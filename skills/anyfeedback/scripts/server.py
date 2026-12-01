@@ -316,7 +316,7 @@ def run(port: int | None = None) -> int:
     """Serve AnyFeedback on 127.0.0.1 forever, trying `port` (or ANYFEEDBACK_PORT or 4780) and the next 20 ports, and record server.json; when a AnyFeedback server already answers on the first port, record it and return without starting another."""
     start = port or int(os.environ.get("ANYFEEDBACK_PORT") or DEFAULT_PORT)
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{start}/api/health", timeout=1) as r:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{start}/api/health", timeout=1) as r:
             running = json.loads(r.read())
         (home() / "server.json").write_text(json.dumps({"port": start, "pid": running["pid"]}))
         return start

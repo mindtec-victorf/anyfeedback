@@ -13,12 +13,13 @@ import snapshot
 from store import home
 
 SERVER = Path(__file__).resolve().parent / "server.py"
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def _health(port: int) -> int | None:
     """Return the pid reported by the server on `port`, or None when it does not answer."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1) as r:
+        with LOCAL.open(f"http://127.0.0.1:{port}/api/health", timeout=1) as r:
             return json.loads(r.read())["pid"]
     except (OSError, ValueError, KeyError):
         return None
@@ -60,7 +61,7 @@ def call(method: str, path: str, body: dict | None = None, timeout: float = 15) 
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(base + path, data=data, method=method, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with LOCAL.open(req, timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise SystemExit(f"anyfeedback: {e.code} {e.read().decode(errors='replace')}")
