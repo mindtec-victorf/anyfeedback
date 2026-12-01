@@ -33,7 +33,7 @@ def _recorded() -> dict:
 
 
 def ensure() -> str:
-    """Return the base URL of a running AnyFeedback server, starting one in the background and waiting up to 5 s when none answers."""
+    """Return the base URL of a running AnyFeedback server, starting one in the background and waiting up to 15 s when none answers."""
     rec = _recorded()
     if rec and _health(rec["port"]) == rec.get("pid"):
         return f"http://127.0.0.1:{rec['port']}"
@@ -46,7 +46,7 @@ def ensure() -> str:
         log = open(home() / "server.log", "ab")
         subprocess.Popen([sys.executable, str(SERVER)], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
         t0 = time.time()
-        while time.time() - t0 < 5:
+        while time.time() - t0 < 15:
             rec = _recorded()
             if rec and rec.get("pid") != old and _health(rec["port"]) == rec["pid"]:
                 return f"http://127.0.0.1:{rec['port']}"

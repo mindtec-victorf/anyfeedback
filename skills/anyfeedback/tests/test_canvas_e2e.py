@@ -531,15 +531,18 @@ def _background_point(page):
       const e = document.elementFromPoint(x, y); if (e && e.id === "stage") return [x, y]; } return [0, 0]; }""")
 
 
-def test_shortcuts_use_windows_names_off_mac(setup):
+def test_shortcuts_use_the_names_of_the_platform(setup):
     page, base, c, a = setup
-    assert "Alt+Shift+C" in page.locator("#t-com").get_attribute("data-tip")
+    mac = page.evaluate("/Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)")
+    com, send, save = ("⌥⇧C", "⌘↵", "↵") if mac else ("Alt+Shift+C", "Ctrl+Enter", "Enter")
+    assert com in page.locator("#t-com").get_attribute("data-tip")
     page.keyboard.press("Alt+Shift+KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").wait_for()
     keys = page.locator(".composer kbd").all_inner_texts()
-    assert "Ctrl+Enter" in keys and "Enter" in keys
-    assert not any(g in "".join(keys) for g in "⌥⇧⌃⌘↵")
+    assert send in keys and save in keys
+    if not mac:
+        assert not any(g in "".join(keys) for g in "⌥⇧⌃⌘↵")
 
 
 def test_comment_on_the_canvas_itself_reaches_the_agent(setup):

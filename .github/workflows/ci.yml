@@ -28,3 +28,5 @@ jobs:
       - run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.0.0
       - run: npx playwright@1.61.0 install chromium
       - run: python -m pytest skills/anyfeedback/tests hooks/tests -q
+      - if: failure()
+        run: find "${RUNNER_TEMP:-/tmp}" /tmp /private/var/folders -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'
