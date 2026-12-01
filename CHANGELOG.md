@@ -1,0 +1,35 @@
+# Changelog
+
+## 1.0.0
+
+AnyFeedback puts Figma-style comments on any screen and delivers them to the agent chat that built it.
+
+- **Canvas:** a local page on `127.0.0.1` shows the screens (artboards) an agent publishes, side by
+  side, on an infinite canvas: the wheel pans, Ctrl+wheel or pinch zooms, Shift+1 fits, Shift+0
+  goes to 100%. Light and dark theme; English and Brazilian Portuguese (`ANYFEEDBACK_LANG=pt-BR`).
+- **Comments:** Alt+Shift+C turns comment mode on. Click pins an element, dragging marks an area,
+  right-click picks the exact layer, Shift groups several places in one comment, and a click on the
+  empty canvas comments on the canvas itself. Enter saves, Ctrl+Enter sends; saved comments go out
+  together from the right-click menu.
+- **Inbox per chat:** each canvas belongs to one chat. `watch` prints one line per new comment,
+  `wait` blocks until comments arrive, `inbox` lists them, and `adopt` moves a canvas to another
+  chat. Claims expire, so a comment is never stuck.
+- **Live status:** `start` claims a comment and shows what the agent is doing, with a pulsing pin
+  and a dither scan on the screens being worked on; `finish` republishes, replies on the pin,
+  resolves and clears the status. Republished screens crossfade to the new version.
+- **Threads:** people answer the agent in a comment's thread; the answer reaches the agent with the
+  whole thread.
+- **Versions:** several versions side by side, a skeleton while one is generating, `link` to mark
+  shared parts across versions, `mark` to choose one and archive the others.
+- **Devices:** desktop, tablet (768) and phone (390) presets for every artboard at once, and a side
+  grip to resize one.
+- **Real screens:** `publish --url` and `snapshot` freeze a page of a running app with AnySnap into
+  one self-contained file with personal data replaced by fakes; `--before` and `--state` give it a
+  session.
+- **Parallel builds:** `cursor` shows a named agent cursor on the element it is working on.
+- **SessionStart hook:** tells the chat its id and any pending comments when a session starts or
+  resumes.
+- **Any agent:** `agent-guide` prints a portable guide for Codex, Cursor or any agent with a shell.
+- **Safety:** the server listens on 127.0.0.1 only, rejects foreign origins and hosts, accepts only
+  JSON, serves screens in a sandbox (CSP `sandbox allow-scripts`), escapes comment text, and caps uploads at
+  20 MB.

@@ -1,0 +1,123 @@
+<p align="center">
+  <img src="docs/media/logo.svg" width="112" alt="AnyFeedback logo">
+</p>
+
+<h1 align="center">AnyFeedback</h1>
+
+<p align="center"><b>Comment on any screen like in Figma, and the AI agent that built it fixes it while you watch.</b></p>
+
+<p align="center">
+  <a href="https://github.com/mindtec-victorf/anyfeedback/actions/workflows/ci.yml"><img src="https://github.com/mindtec-victorf/anyfeedback/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-blue.svg" alt="License: PolyForm Shield 1.0.0"></a>
+  <br>
+  <img src="https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black" alt="Linux">
+  <img src="https://img.shields.io/badge/macOS-supported-000000?logo=apple&logoColor=white" alt="macOS">
+  <img src="https://img.shields.io/badge/WSL-supported-4E9A06?logo=linux&logoColor=white" alt="WSL">
+  <br>
+  <img src="https://img.shields.io/badge/Claude_Code-plugin-D97757?logo=anthropic&logoColor=white" alt="Claude Code">
+  <img src="https://img.shields.io/badge/Codex-CLI-412991?logo=openai&logoColor=white" alt="Codex">
+  <img src="https://img.shields.io/badge/Cursor-CLI-000000?logo=cursor&logoColor=white" alt="Cursor">
+  <img src="https://img.shields.io/badge/any_agent-JSON_CLI-555555" alt="Any agent">
+</p>
+
+![A person groups two places of a screen in one comment and sends it; the agent picks it up, the screen shows a scan while it works, then crossfades to the new version and the reply appears in the thread](docs/media/anyfeedback.gif)
+
+Your agent publishes the screens it builds to a local canvas. You point at what is wrong and write
+what you want. The comment lands in that agent's chat, the agent claims it, edits, republishes, and
+the screen updates in front of you with the reply in the thread. No screenshots pasted into the
+chat, no "the second button from the left".
+
+- **Point, don't describe.** Click an element, drag an area, right-click for the exact layer, or
+  hold Shift to put several places in one comment. The agent gets the selector, the text and the
+  screen, not a guess.
+- **Live, both ways.** You see when the agent receives, takes and finishes each comment: the pin
+  pulses, a scan runs over the screens being worked on, and the new version crossfades in.
+- **Versions side by side.** Variants sit next to each other on an infinite canvas, with shared
+  parts linked across them and desktop, tablet and phone presets for every screen at once.
+- **Real screens too.** `publish --url` freezes a page of a running app into one self-contained
+  file with [AnySnap](https://github.com/mindtec-victorf/anysnap), with personal data swapped for
+  fakes of the same shape.
+- **Any agent.** A small CLI that answers in JSON. Claude Code gets a plugin with a skill and a
+  SessionStart hook; Codex, Cursor or anything with a shell uses the same commands.
+- **Local.** One Python process on `127.0.0.1`, standard library only. Nothing leaves your machine.
+
+## Install
+
+In Claude Code:
+
+```
+/plugin marketplace add mindtec-victorf/anyfeedback
+/plugin install anyfeedback@anyfeedback
+```
+
+Or run it from a clone:
+
+```bash
+git clone https://github.com/mindtec-victorf/anyfeedback
+claude --plugin-dir ./anyfeedback
+```
+
+For `publish --url`, also install AnySnap:
+`npm i -g playwright && npx playwright install chromium && npm i -g github:mindtec-victorf/anysnap`.
+
+## Use
+
+Ask the agent for a screen with comments, for example *"prototype the customers list and open it
+in AnyFeedback"*. The agent:
+
+1. writes each screen as one self-contained HTML file, creates a canvas and publishes the screens;
+2. gives you the canvas link and watches its inbox (`watch`);
+3. for each comment, runs `start` (claims it and shows its live status), edits the files, and runs
+   `finish` (republishes, replies on the pin, resolves).
+
+You open the link and comment:
+
+| Action | How |
+| --- | --- |
+| Comment mode on/off | **Alt+Shift+C**, or the bubble in the toolbar |
+| Comment on an element | click it |
+| Comment on an area | drag a rectangle |
+| Pick the exact layer | right-click, then choose from the layer list |
+| Several places, one comment | hold **Shift** while clicking, release to write |
+| Comment on the canvas itself | click empty canvas ("where is the detail screen?") |
+| Save for later | **Enter** |
+| Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on macOS) |
+| Send the saved ones | right-click the canvas or an artboard |
+| Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
+| Fit everything / 100% | **Shift+1** / **Shift+0** |
+| Leave comment mode | **Esc** |
+
+The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
+between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
+
+Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
+When the session resumes, the SessionStart hook tells the chat its id and any comments still
+pending, so nothing is lost across `/clear` or a restart.
+
+## Works with other agents
+
+The engine is the CLI; nothing in it is specific to Claude Code. Add the portable guide to the
+instructions file your agent reads:
+
+```bash
+python3 skills/anyfeedback/scripts/anyfeedback.py agent-guide >> AGENTS.md
+```
+
+The agent picks a chat id (for example `codex-customers`) and loops on
+`anyfeedback.py wait --chat <id>`, a blocking call that returns as soon as comments arrive. It
+needs no background watcher and no hook.
+
+## Works on
+
+Linux, macOS and WSL. Native Windows is not supported (the server uses POSIX file locks).
+Requires Python 3.10 or newer, standard library only. Node.js and AnySnap are needed only for
+`publish --url`; Playwright for Python only to run the tests.
+
+## Learn more
+
+- [SKILL.md](skills/anyfeedback/SKILL.md): the full agent reference — every verb, the watcher
+  line, comment anchors, versions, real screens, rules.
+- `python3 skills/anyfeedback/scripts/anyfeedback.py agent-guide`: the short guide for any agent.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to help.
+
+[PolyForm Shield 1.0.0](LICENSE): free to use and change, including at work; selling it or offering a competing product is not allowed.
