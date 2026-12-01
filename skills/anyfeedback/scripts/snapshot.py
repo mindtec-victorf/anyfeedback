@@ -18,13 +18,15 @@ def command() -> list[str]:
 
 
 def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None, max_asset_kb: int = 2048,
-             before: list[str] | None = None, state: str | None = None) -> dict:
-    """Freeze `url` into one self-contained HTML file at `out` with AnySnap (scripts run, then removed; CSS, fonts and images inlined; personal data replaced by fakes of the same shape), after loading the saved session `state` and visiting each `before` URL; return AnySnap's JSON report {"file", "url", "title", "width", "height", "bytes", "replaced"}; raise SystemExit with AnySnap's message when it fails or cannot be found."""
+             before: list[str] | None = None, state: str | None = None, click: list[str] | None = None) -> dict:
+    """Freeze `url` into one self-contained HTML file at `out` with AnySnap (scripts run, then removed; CSS, fonts and images inlined; personal data replaced by fakes of the same shape), after loading the saved session `state`, visiting each `before` URL and clicking each `click` target (visible text or CSS selector) in order, then waiting for the `wait_for` selector; return AnySnap's JSON report {"file", "url", "title", "width", "height", "bytes", "replaced"}; raise SystemExit with AnySnap's message when it fails or cannot be found."""
     args = [*command(), url, "--out", str(out), "--width", str(width), "--max-asset-kb", str(max_asset_kb), "--json"]
     for b in before or []:
         args += ["--before", b]
     if state:
         args += ["--state", state]
+    for c in click or []:
+        args += ["--click", c]
     if wait_for:
         args += ["--wait", wait_for]
     Path(out).parent.mkdir(parents=True, exist_ok=True)

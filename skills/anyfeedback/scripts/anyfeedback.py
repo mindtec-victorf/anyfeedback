@@ -171,9 +171,11 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--artboard"); s.add_argument("--width", type=int, default=1100); s.add_argument("--height", type=int)
     s.add_argument("--before", action="append", default=[], help="URL opened first in the same session, such as a test-login route")
     s.add_argument("--state", help="Playwright storageState file with a saved session (AnySSO returns one)")
+    s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)"); s.add_argument("--wait", help="wait for this CSS selector before freezing")
     s = sub.add_parser("snapshot", help="render a page in a headless browser and freeze it into one self-contained HTML file")
     s.add_argument("--url", required=True); s.add_argument("--out", required=True); s.add_argument("--width", type=int, default=1100); s.add_argument("--wait")
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
+    s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)")
     s = sub.add_parser("link"); s.add_argument("--canvas", required=True); s.add_argument("--key", required=True); s.add_argument("--pair", action="append", required=True)
     s = sub.add_parser("mark"); s.add_argument("--artboard", required=True); s.add_argument("--state", required=True, choices=["chosen", "archived", "active"])
     s = sub.add_parser("inbox"); s.add_argument("--chat", required=True); s.add_argument("--since", type=int, default=0)
@@ -191,6 +193,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", required=True); s.add_argument("--files", default="")
     s.add_argument("--publish", action="append", default=[], metavar="ARTBOARD=FILE_OR_URL")
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
+    s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)"); s.add_argument("--wait", help="wait for this CSS selector before freezing")
     s = sub.add_parser("cursor", help="show this agent's named cursor on an element of an artboard, or remove it with --leave")
     s.add_argument("--canvas", required=True); s.add_argument("--agent", required=True); s.add_argument("--artboard", default=""); s.add_argument("--selector", default="")
     s.add_argument("--action", default="point", choices=["point", "click", "select", "type"]); s.add_argument("--text", default=""); s.add_argument("--leave", action="store_true")
@@ -233,7 +236,7 @@ def main(argv: list[str] | None = None) -> None:
             art = labels[aid]
             height = art["height"]
             if path.startswith(("http://", "https://")):
-                snap = snapshot.snapshot(path, home() / "snapshots" / c["canvas_id"] / f"{aid}.html", width=art["width"], before=a.before, state=a.state)
+                snap = snapshot.snapshot(path, home() / "snapshots" / c["canvas_id"] / f"{aid}.html", width=art["width"], before=a.before, state=a.state, click=a.click, wait_for=a.wait)
                 path, height = snap["file"], snap["height"]
             published.append(call("POST", f"/api/canvas/{c['canvas_id']}/artboards", {"label": art["label"], "artboard_id": aid, "html": Path(path).read_text(encoding="utf-8"),
                                                                                     "width": art["width"], "height": height}))
@@ -252,11 +255,11 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", "/api/canvas", {"title": a.title, "chat_id": a.chat, "chat_label": a.label})
         out["url"] = ensure() + "/c/" + out["id"]
     elif a.verb == "snapshot":
-        out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state)
+        out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state, click=a.click)
     elif a.verb == "publish":
         height = a.height or 700
         if a.url:
-            snap = snapshot.snapshot(a.url, home() / "snapshots" / a.canvas / f"{snapshot.slug(a.label)}.html", width=a.width, before=a.before, state=a.state)
+            snap = snapshot.snapshot(a.url, home() / "snapshots" / a.canvas / f"{snapshot.slug(a.label)}.html", width=a.width, before=a.before, state=a.state, click=a.click, wait_for=a.wait)
             html, height = Path(snap["file"]).read_text(encoding="utf-8"), a.height or snap["height"]
         else:
             html = None if a.generating else Path(a.file).read_text(encoding="utf-8")

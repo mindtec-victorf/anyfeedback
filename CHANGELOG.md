@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **States without a URL:** `publish`, `finish` and `snapshot` pass `--click` (repeatable) and `--wait` to
+  AnySnap, so an open menu, tab or dialog can be frozen; the skill explains the recipe.
 - **AnyCanvas:** the camera and the row of artboards live in `assets/anycanvas.js`, a stateless canvas
   library the page mounts (`AnyCanvas.mount`). The automatic fit no longer fires after the person
   moved the camera during its 260 ms wait.

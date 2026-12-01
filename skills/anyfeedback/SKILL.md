@@ -73,6 +73,8 @@ $RF publish --canvas <canvas> --label "Imports" --url http://localhost:8010/impo
 
 `--url` freezes the page with [AnySnap](https://github.com/mindtec-victorf/anysnap): it renders in a headless browser so its scripts run (icons, menus, data), then becomes one self-contained file with no scripts, stylesheets, fonts and images inlined, form values kept, height measured, and personal data (names, e-mails, ID numbers, phones, cards) replaced by fakes of the same shape. `--before` opens URLs first in the same session (a test-login route); `--state <file>` loads a saved session, such as the storageState file `anysso login <url> --json` returns. `$RF snapshot --url ... --out file.html` only writes the file, a cheap base to edit on top of. After changing the app, `finish --publish <artboard id>=<url>` freezes and republishes it (pass the same `--before`/`--state` to `finish`). Needs AnySnap: `npm i -g github:mindtec-victorf/anysnap` (otherwise it runs through `npx`; `ANYFEEDBACK_ANYSNAP` overrides the command).
 
+**A state with no URL of its own** (an open menu, a drawer tab, a dialog): add `--click "<visible text or CSS selector>"` (repeatable, in order) and `--wait "<selector of the open state>"` to `publish`, `finish` or `snapshot`. AnySnap cannot type, press keys or drag; for those states, freeze the closest state with `--click`, edit the frozen file (open the dialog, fill the input) and publish it with `--file`. Never freeze with your own Playwright script: it keeps the real personal data that AnySnap replaces.
+
 ## 3b. Parallel builds (optional)
 
 The canvas plays a short swarm animation (about one second) by itself whenever a screen is born or republished; you do not need to do anything for it.

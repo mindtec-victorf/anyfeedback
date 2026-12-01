@@ -18,6 +18,7 @@ FILES = {
                            " aside { width: 200px; background: url(img/i.png); }"),
     "/app.js": ("text/javascript", "document.getElementById('side').innerHTML = '<svg class=\"lucide\" width=\"16\" height=\"16\"><path d=\"M0 0h16\"/></svg> Menu';"
                                    " document.getElementById('n').value = 'abc';"),
+    "/drop.html": ("text/html", '<!doctype html><body><button onclick="m.hidden = false">Open menu</button><ul id="m" hidden><li>Archive column</li></ul></body>'),
     "/f.woff2": ("font/woff2", "wOF2fake"),
     "/f.ttf": ("font/ttf", "TTFfake"),
     "/img/i.png": ("image/png", "\x89PNGfake"),
@@ -82,3 +83,12 @@ def test_snapshot_opens_before_urls_in_the_same_session(site, tmp_path):
     subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/menu.html", "--before", f"{site}/login", "--out", str(out)],
                    capture_output=True, text=True, check=True)
     assert "Real menu" in out.read_text(encoding="utf-8")
+
+
+def test_snapshot_clicks_before_freezing_and_waits_for_the_state(site, tmp_path):
+    out = tmp_path / "drop.html"
+    subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/drop.html", "--click", "Open menu", "--wait", "#m:not([hidden])", "--out", str(out)],
+                   capture_output=True, text=True, check=True)
+    html = out.read_text(encoding="utf-8")
+    assert "Archive column" in html
+    assert "hidden" not in html.split('id="m"')[1].split(">")[0]
