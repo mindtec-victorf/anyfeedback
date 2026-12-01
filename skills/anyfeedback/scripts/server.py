@@ -112,7 +112,7 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
             return {f"127.0.0.1:{port}", f"localhost:{port}"}
 
         def _reject(self, code: int, error: str) -> None:
-            """Read and discard a request body of up to MAX_BODY bytes, then answer `code` with `error`, so the client receives the answer instead of a connection reset."""
+            """Read and discard a request body of up to MAX_BODY bytes, then answer status `code` with the JSON object {"error": error}."""
             n = int(self.headers.get("Content-Length") or 0)
             if 0 < n <= MAX_BODY:
                 self.rfile.read(n)

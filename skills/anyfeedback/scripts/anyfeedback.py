@@ -6,6 +6,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import snapshot
@@ -20,7 +21,7 @@ except ImportError:
     import msvcrt
 
 
-def _lock(f) -> None:
+def _lock(f: IO[str]) -> None:
     """Block until this process holds an exclusive lock on the open file `f`; closing `f` releases it."""
     if fcntl:
         fcntl.flock(f, fcntl.LOCK_EX)
