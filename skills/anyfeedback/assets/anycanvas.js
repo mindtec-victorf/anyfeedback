@@ -78,8 +78,10 @@
     };
 
     /**
-     * Create, update and position one node element.
-     * @param {Object} n node
+     * Create the section of node `n` on first sight, place it at `x`, record its world box, then fill it:
+     * through `renderNode` when the canvas has one, otherwise with its label and a sandboxed iframe sized
+     * to the node that loads `srcdoc` or `src` only when they changed.
+     * @param {{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number}} n node
      * @param {number} x left offset in world px
      * @returns {void}
      */
