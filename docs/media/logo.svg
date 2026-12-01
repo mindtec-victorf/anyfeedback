@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="AnyFeedback">
+  <defs>
+    <linearGradient id="bubble" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38B6FF"/>
+      <stop offset="1" stop-color="#0D99FF"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="clip">
+      <path transform="scale(4)" d="M16 3.5a12.5 12.5 0 1 1-6.3 23.3L3.5 28.5l1.8-6A12.5 12.5 0 0 1 16 3.5z"/>
+    </clipPath>
+  </defs>
+  <path transform="scale(4)" d="M16 3.5a12.5 12.5 0 1 1-6.3 23.3L3.5 28.5l1.8-6A12.5 12.5 0 0 1 16 3.5z" fill="url(#bubble)"/>
+  <rect x="0" y="0" width="128" height="62" fill="url(#shine)" clip-path="url(#clip)"/>
+  <path transform="translate(42 34) scale(2.4)" d="M4 2l15 9.5-6.6 1.4L9 19.5z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>
+</svg>
