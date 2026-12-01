@@ -298,10 +298,9 @@ def test_dither_runs_only_while_loading(setup):
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
     expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(1, timeout=2000)
     expect(page.locator("#status-dither.on")).to_have_count(1)
-    painted = page.evaluate(f"""(() => {{ const cv = document.querySelector('.ab[data-id="{a}"] canvas.dither');
+    page.wait_for_function(f"""() => {{ const cv = document.querySelector('.ab[data-id="{a}"] canvas.dither');
         const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0;
-        for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; }})()""")
-    assert painted > 50
+        for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n > 50; }}""", timeout=2000)
     api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
     expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(0, timeout=2000)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
