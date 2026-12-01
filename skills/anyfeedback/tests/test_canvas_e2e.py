@@ -8,6 +8,17 @@ from conftest import api
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
 
+def _settle(page, timeout=10.0):
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        page.wait_for_timeout(250)
+        now = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
+        if now == last and now != "none":
+            return
+        last = now
+
+
 @pytest.fixture(scope="module")
 def browser():
     with sync_playwright() as p:
@@ -23,7 +34,7 @@ def setup(browser, base):
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
-    page.wait_for_timeout(1200)
+    _settle(page)
     yield page, base, c, a
     page.close()
 

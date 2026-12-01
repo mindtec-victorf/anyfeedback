@@ -124,9 +124,15 @@ def test_concurrent_ensure_single_server(env, anyfeedback_home):
     assert all(json.loads(o) == [] for o in outs)
     assert json.loads((anyfeedback_home / "server.json").read_text())["port"] == int(env["ANYFEEDBACK_PORT"])
     time.sleep(0.5)
-    ps = subprocess.run(["pgrep", "-f", str(CLI.parent / "server.py")], capture_output=True, text=True).stdout.split()
-    mine = [p for p in ps if f"ANYFEEDBACK_HOME={anyfeedback_home}" in open(f"/proc/{p}/environ", errors="ignore").read().replace("\x00", " ")]
-    assert len(mine) == 1
+    port = int(env["ANYFEEDBACK_PORT"])
+    pids = set()
+    for p in range(port, port + 21):
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{p}/api/health", timeout=1) as r:
+                pids.add(json.loads(r.read())["pid"])
+        except OSError:
+            continue
+    assert len(pids) == 1
 
 
 def test_watch_survives_non_utf8_stdout(env, anyfeedback_home):
