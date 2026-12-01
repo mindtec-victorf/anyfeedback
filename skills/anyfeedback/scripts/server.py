@@ -1,0 +1,344 @@
+import json
+import os
+import queue
+import re
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from store import Conflict, Store, home
+
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+MAX_HTML = 20 * 1024 * 1024
+MAX_BODY = 22 * 1024 * 1024
+DEFAULT_PORT = 4780
+PRESENCE_TTL = 30
+AGENT_COLORS = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"]
+
+
+def agent_color(name: str) -> str:
+    """Return the stable cursor color of an agent name, picked from AGENT_COLORS."""
+    return AGENT_COLORS[sum(map(ord, name)) % len(AGENT_COLORS)]
+
+
+class Hub:
+
+    def __init__(self) -> None:
+        """Create the in-memory fan-out of live events: SSE queues per canvas and a wake-up condition per chat."""
+        self.lock = threading.Lock()
+        self.subs: dict[str, list[queue.Queue]] = {}
+        self.chat = threading.Condition()
+
+    def subscribe(self, canvas_id: str) -> queue.Queue:
+        """Register and return a new event queue for the canvas `canvas_id`."""
+        q: queue.Queue = queue.Queue()
+        with self.lock:
+            self.subs.setdefault(canvas_id, []).append(q)
+        return q
+
+    def unsubscribe(self, canvas_id: str, q: queue.Queue) -> None:
+        """Remove the event queue `q` from the canvas `canvas_id`."""
+        with self.lock:
+            if q in self.subs.get(canvas_id, []):
+                self.subs[canvas_id].remove(q)
+
+    def emit(self, canvas_id: str, event: str) -> None:
+        """Send `event` to every SSE subscriber of `canvas_id` and wake every inbox long-poll."""
+        with self.lock:
+            targets = list(self.subs.get(canvas_id, []))
+        for q in targets:
+            q.put(event)
+        with self.chat:
+            self.chat.notify_all()
+
+
+def _inject(html: str, artboard_id: str) -> str:
+    """Return `html` with the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
+    tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
+    i = html.lower().rfind("</body>")
+    return html[:i] + tag + html[i:] if i >= 0 else html + tag
+
+
+def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServer:
+    """Build (without starting) the AnyFeedback HTTP server on 127.0.0.1:`port` backed by `store`; every `tick` seconds expired claims reopen and their canvases get a live comment event."""
+    hub = Hub()
+    presence: dict[str, dict[str, dict]] = {}
+    plock = threading.Lock()
+
+    def live_presence(canvas_id: str) -> list[dict]:
+        """Return the agent cursors of a canvas reported in the last PRESENCE_TTL seconds, oldest first."""
+        now = time.time()
+        with plock:
+            room = presence.get(canvas_id, {})
+            for k in [k for k, v in room.items() if now - v["at"] > PRESENCE_TTL]:
+                del room[k]
+            return sorted(room.values(), key=lambda v: v["since"])
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt: str, *args: object) -> None:
+            """Discard per-request logging."""
+
+        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None) -> None:
+            """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`."""
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            if csp:
+                self.send_header("Content-Security-Policy", csp)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _allowed(self) -> set[str]:
+            """Return the Host values this server answers to: 127.0.0.1 and localhost on its own port."""
+            port = self.server.server_address[1]
+            return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+        def _guard(self, write: bool) -> bool:
+            """Answer 403 for a foreign Host, 403 for a write from another Origin (including the opaque 'null'), 415 for a non-JSON write; return True when the request may proceed."""
+            if self.headers.get("Host") not in self._allowed():
+                self._json(403, {"error": "bad host"})
+                return False
+            if not write:
+                return True
+            origin = self.headers.get("Origin")
+            if origin is not None and urlparse(origin).netloc not in self._allowed():
+                self._json(403, {"error": "bad origin"})
+                return False
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                self._json(415, {"error": "application/json required"})
+                return False
+            return True
+
+        def _json(self, code: int, data: object) -> None:
+            """Write `data` as a JSON response with status `code`."""
+            self._send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        def _body(self) -> dict:
+            """Read and decode the JSON request body; raise OverflowError when it exceeds MAX_BODY."""
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                raise OverflowError
+            raw = self.rfile.read(n) if n else b"{}"
+            return json.loads(raw or b"{}")
+
+        def _file(self, path: Path, ctype: str, csp: str | None = None) -> None:
+            """Serve a static asset with an optional Content-Security-Policy, or 404 when it does not exist."""
+            if not path.exists():
+                return self._json(404, {"error": "not found"})
+            self._send(200, path.read_bytes(), ctype, csp=csp)
+
+        def _sse(self, canvas_id: str) -> None:
+            """Stream live events of `canvas_id` as Server-Sent Events, with a ping comment every 15 s."""
+            store.get_canvas(canvas_id)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            q = hub.subscribe(canvas_id)
+            try:
+                self.wfile.write(b": ok\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        ev = q.get(timeout=15)
+                        msg = f"event: {ev}\ndata: {json.dumps({'canvas': canvas_id})}\n\n"
+                    except queue.Empty:
+                        msg = ": ping\n\n"
+                    self.wfile.write(msg.encode())
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                hub.unsubscribe(canvas_id, q)
+
+        def _inbox(self, qs: dict) -> None:
+            """Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (max 30); with mark=1 the returned comments are marked as received by the agent."""
+            chat = qs.get("chat", [""])[0]
+            since = int(qs.get("since", ["0"])[0] or 0)
+            wait = min(float(qs.get("wait", ["0"])[0] or 0), 30)
+            deadline = time.time() + wait
+            while True:
+                items = store.inbox(chat, since)
+                left = deadline - time.time()
+                if items or left <= 0:
+                    if items and qs.get("mark", ["0"])[0] == "1":
+                        for cid in store.deliver([i["id"] for i in items]):
+                            hub.emit(cid, "comment")
+                    return self._json(200, items)
+                with hub.chat:
+                    hub.chat.wait(min(left, 1.0))
+
+        def do_GET(self) -> None:
+            """Route GET requests: canvas page, bridge script, artboard HTML, canvas JSON, SSE, inbox, health, config."""
+            if not self._guard(write=False):
+                return
+            u = urlparse(self.path)
+            p, qs = u.path, parse_qs(u.query)
+            try:
+                if m := re.fullmatch(r"/c/([a-z0-9]+)", p):
+                    return self._file(ASSETS / "canvas.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
+                if p == "/bridge.js":
+                    return self._file(ASSETS / "anyfeedback-bridge.js", "text/javascript; charset=utf-8")
+                if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
+                    return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
+                                      csp="sandbox allow-scripts")
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
+                    return self._json(200, store.get_canvas(m[1]))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
+                    return self._json(200, live_presence(m[1]))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/events", p):
+                    return self._sse(m[1])
+                if m := re.fullmatch(r"/api/comments/(\d+)", p):
+                    return self._json(200, store.comment(int(m[1])))
+                if p == "/api/inbox":
+                    return self._inbox(qs)
+                if p == "/api/health":
+                    return self._json(200, {"ok": True, "pid": os.getpid()})
+                if p == "/api/config":
+                    return self._json(200, {"lang": os.environ.get("ANYFEEDBACK_LANG", "en"), "dither": os.environ.get("ANYFEEDBACK_DITHER", "scan")})
+                self._json(404, {"error": "not found"})
+            except KeyError as e:
+                self._json(404, {"error": f"not found: {e}"})
+            except ValueError as e:
+                self._json(400, {"error": str(e)})
+
+        def do_POST(self) -> None:
+            """Route POST requests that change state, emitting the matching live event after each write."""
+            if not self._guard(write=True):
+                return
+            p = urlparse(self.path).path
+            try:
+                b = self._body()
+                if p == "/api/canvas":
+                    return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", "")))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards", p):
+                    html = b.get("html")
+                    if html is not None and len(html.encode()) > MAX_HTML:
+                        return self._json(413, {"error": "artboard html larger than 20 MB"})
+                    r = store.publish(m[1], b["label"], html, b.get("artboard_id"), int(b.get("width") or 1100), int(b.get("height") or 700))
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/state", p):
+                    r = store.set_artboard_state(m[1], b["state"])
+                    hub.emit(r["canvas_id"], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/links", p):
+                    r = store.link(m[1], b["key"], [(x["artboard"], x["selector"]) for x in b["pairs"]])
+                    hub.emit(m[1], "link")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/comments", p):
+                    meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
+                    r = store.add_comment(m[1], b.get("artboard_id"), b.get("anchor") or {}, str(b["text"]), str(b.get("author") or "")[:80],
+                                          held=bool(b.get("held")), meta=meta)
+                    hub.emit(m[1], "comment")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
+                    agent = str(b["agent"])[:40]
+                    with plock:
+                        room = presence.setdefault(m[1], {})
+                        if b.get("leave"):
+                            room.pop(agent, None)
+                            r = {"agent": agent, "left": True}
+                        else:
+                            prev = room.get(agent, {})
+                            r = {"agent": agent, "color": agent_color(agent), "artboard": str(b.get("artboard") or ""), "selector": str(b.get("selector") or ""),
+                                 "action": str(b.get("action") or "point"), "text": str(b.get("text") or "")[:120], "at": time.time(), "since": prev.get("since", time.time())}
+                            room[agent] = r
+                    hub.emit(m[1], "presence")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/release", p):
+                    n = store.release(m[1], b.get("artboard_id") or None)
+                    hub.emit(m[1], "comment")
+                    return self._json(200, {"released": n})
+                if m := re.fullmatch(r"/api/comments/(\d+)/answer", p):
+                    r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
+                    hub.emit(r["canvas_id"], "comment")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/comments/(\d+)/(claim|reply|resolve|fail)", p):
+                    cid, verb = int(m[1]), m[2]
+                    if verb == "claim":
+                        r = store.claim(cid, b.get("chat_id", ""))
+                    elif verb == "reply":
+                        r = store.reply(cid, str(b["text"]), list(b.get("files") or []))
+                    elif verb == "resolve":
+                        r = store.resolve(cid)
+                    else:
+                        r = store.fail(cid, str(b.get("reason", "")))
+                    hub.emit(r["canvas_id"], "comment")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/status", p):
+                    store.get_canvas(m[1])
+                    r = store.set_status(m[1], str(b.get("text", "")), list(b.get("artboards") or []), int(b.get("ttl") or 120))
+                    hub.emit(m[1], "status")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/adopt", p):
+                    r = store.adopt(m[1], b["chat_id"], b.get("chat_label", ""))
+                    hub.emit(m[1], "comment")
+                    return self._json(200, r)
+                self._json(404, {"error": "not found"})
+            except OverflowError:
+                self._json(413, {"error": "request body too large"})
+            except Conflict as e:
+                self._json(409, {"error": str(e)})
+            except KeyError as e:
+                self._json(404, {"error": f"not found: {e}"})
+            except (ValueError, TypeError) as e:
+                self._json(400, {"error": str(e)})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+
+    def ticker() -> None:
+        """Reopen expired claims every `tick` seconds and notify the canvases that changed."""
+        while True:
+            time.sleep(tick)
+            try:
+                for cid in store.expire_claims():
+                    hub.emit(cid, "comment")
+            except Exception:
+                continue
+
+    threading.Thread(target=ticker, daemon=True).start()
+    return srv
+
+
+def run(port: int | None = None) -> int:
+    """Serve AnyFeedback on 127.0.0.1 forever, trying `port` (or ANYFEEDBACK_PORT or 4780) and the next 20 ports, and record server.json; when a AnyFeedback server already answers on the first port, record it and return without starting another."""
+    start = port or int(os.environ.get("ANYFEEDBACK_PORT") or DEFAULT_PORT)
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{start}/api/health", timeout=1) as r:
+            running = json.loads(r.read())
+        (home() / "server.json").write_text(json.dumps({"port": start, "pid": running["pid"]}))
+        return start
+    except (OSError, ValueError, KeyError):
+        pass
+    store = Store(home() / "anyfeedback.db")
+    for p in range(start, start + 21):
+        try:
+            srv = make_server(store, p)
+            break
+        except OSError:
+            continue
+    else:
+        raise OSError(f"no free port from {start}")
+    real = srv.server_address[1]
+    (home() / "server.json").write_text(json.dumps({"port": real, "pid": os.getpid()}))
+    try:
+        srv.serve_forever()
+    finally:
+        srv.server_close()
+    return real
+
+
+if __name__ == "__main__":
+    run(int(sys.argv[1]) if len(sys.argv) > 1 else None)

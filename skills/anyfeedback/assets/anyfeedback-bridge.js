@@ -1,0 +1,419 @@
+(() => {
+  const me = document.currentScript;
+  const artboard = me ? me.dataset.artboard : "";
+  const GREEN = "#0d99ff";
+  const DRAG_MIN = 6;
+  let picking = false;
+  let links = [];
+  const twins = new Set();
+
+  const CURSOR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><path d="M3 27V13A10 10 0 0 1 13 3h4a10 10 0 0 1 10 10v1a10 10 0 0 1-10 10H6z" fill="#1e1e1e" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M15 9v8M11 13h8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+  const cursorCss = document.createElement("style");
+  cursorCss.textContent = `html.rf-pick, html.rf-pick * { cursor: url("data:image/svg+xml,${encodeURIComponent(CURSOR_SVG)}") 3 27, crosshair !important; user-select: none !important; }`;
+
+  const host = document.createElement("anyfeedback-overlay");
+  host.setAttribute("style", "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;display:block");
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<style>
+    :host { all: initial; }
+    .box { position: fixed; border: 1.5px solid ${GREEN}; border-radius: 0; display: none; box-sizing: border-box; transition: all .06s ease-out; }
+    .box.on { display: block; }
+    .tip { position: fixed; display: none; gap: 6px; align-items: center; background: ${GREEN}; color: #fff; font: 500 11px/1 Inter, system-ui, sans-serif;
+      padding: 3px 6px; border-radius: 3px; white-space: nowrap; }
+    .tip.on { display: flex; }
+    .tip b { color: #fff; font-weight: 600; }
+    .tip i { color: rgba(255,255,255,.8); font-style: normal; }
+    .drag { position: fixed; display: none; border: 1px solid ${GREEN}; background: rgba(13,153,255,.08); border-radius: 0; box-sizing: border-box; }
+    .drag.on { display: block; }
+    .drag span { position: absolute; left: 50%; transform: translateX(-50%); bottom: -22px; background: ${GREEN}; color: #fff; font: 500 11px/1 Inter, system-ui, sans-serif; padding: 3px 6px; border-radius: 3px; }
+    .rf-chip { position: fixed; display: flex; align-items: center; gap: 4px; background: ${GREEN}; color: #fff; font: 500 11px/1 Inter, system-ui, sans-serif;
+      padding: 3px 6px; border-radius: 3px; white-space: nowrap; }
+    .twin { position: fixed; border: 1.5px solid ${GREEN}; border-radius: 0; box-sizing: border-box; }
+  </style><div class="box" id="hover"></div><div class="tip" id="tip"></div><div class="drag" id="drag"><span></span></div>`;
+  const hoverBox = root.getElementById("hover");
+  const tip = root.getElementById("tip");
+  const drag = root.getElementById("drag");
+  const attach = () => { document.documentElement.appendChild(host); (document.head || document.documentElement).appendChild(cursorCss); };
+  if (document.documentElement) attach(); else addEventListener("DOMContentLoaded", attach);
+
+  /**
+   * Send one protocol message to the parent canvas.
+   * @param {string} type message type
+   * @param {Object} data message fields
+   * @returns {void}
+   */
+  const send = (type, data) => window.parent.postMessage(Object.assign({ anyfeedback: 1, type }, data || {}), "*");
+
+  /**
+   * Collapse whitespace of an element's text and cut it to `n` characters.
+   * @param {Element} el element
+   * @param {number} n maximum length
+   * @returns {string} normalized text
+   */
+  const textOf = (el, n) => (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, n);
+
+  /**
+   * Return a devtools-like short label: tag plus #id or the first class.
+   * @param {Element} el element
+   * @returns {string} label such as "td.alvo"
+   */
+  const labelOf = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : el.classList.length ? "." + el.classList[0] : "");
+
+  /**
+   * Return the stable selector of an element that carries #id, [data-testid] or [data-rf], or null when it has none.
+   * @param {Element} el element
+   * @returns {(string|null)} selector
+   */
+  const ownSelector = (el) => {
+    if (el.id) return "#" + CSS.escape(el.id);
+    for (const a of ["data-testid", "data-rf"]) {
+      if (el.hasAttribute(a)) return `[${a}="${el.getAttribute(a).replace(/"/g, '\\"')}"]`;
+    }
+    return null;
+  };
+
+  /**
+   * Build a CSS selector for `el`: its own stable selector, or a tag:nth-of-type path rooted at the nearest ancestor with a stable selector (or at body).
+   * @param {Element} el element
+   * @returns {string} selector
+   */
+  const selectorOf = (el) => {
+    const parts = [];
+    let cur = el;
+    while (cur && cur !== document.body && cur.nodeType === 1) {
+      const own = ownSelector(cur);
+      if (own) return [own, ...parts].join(" > ");
+      let i = 1;
+      for (let s = cur.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === cur.tagName) i++;
+      parts.unshift(`${cur.tagName.toLowerCase()}:nth-of-type(${i})`);
+      cur = cur.parentElement;
+    }
+    return ["body", ...parts].join(" > ");
+  };
+
+  /**
+   * Return the human name of an element: its nearest data-rf, else its text, else its label.
+   * @param {Element} el element
+   * @returns {string} name
+   */
+  const nameOf = (el) => {
+    const named = el.closest("[data-rf]");
+    return (named && named.getAttribute("data-rf")) || textOf(el, 34) || labelOf(el);
+  };
+
+  /**
+   * Describe `el` and a point inside it as a resilient anchor.
+   * @param {Element} el element
+   * @param {number} cx point x in viewport px
+   * @param {number} cy point y in viewport px
+   * @returns {{selector: string, text: string, tag: string, attrs: Object, rel: {x: number, y: number}, rect: {x: number, y: number, w: number, h: number}}} anchor
+   */
+  const anchorOf = (el, cx, cy) => {
+    const r = el.getBoundingClientRect();
+    const attrs = {};
+    for (const a of ["id", "data-testid", "data-rf"]) if (el.getAttribute(a)) attrs[a] = el.getAttribute(a);
+    return {
+      selector: selectorOf(el), text: textOf(el, 80), tag: el.tagName.toLowerCase(), attrs,
+      rel: { x: r.width ? (cx - r.left) / r.width : 0.5, y: r.height ? (cy - r.top) / r.height : 0.5 },
+      rect: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height },
+    };
+  };
+
+  /**
+   * Find the element an anchor points to: by selector with the same text, then by same tag and text, then by selector alone (found "changed"); null with found "none" when nothing matches.
+   * @param {Object} a anchor
+   * @returns {{el: (Element|null), found: string}} match and how it was found
+   */
+  const resolve = (a) => {
+    let el = null;
+    try { el = a.selector ? document.querySelector(a.selector) : null; } catch (e) { el = null; }
+    if (el && (!a.text || textOf(el, 80) === a.text)) return { el, found: "selector" };
+    if (a.text && a.tag) {
+      for (const c of document.querySelectorAll(a.tag)) if (textOf(c, 80) === a.text) return { el: c, found: "text" };
+    }
+    return el ? { el, found: "changed" } : { el: null, found: "none" };
+  };
+
+  /**
+   * Pick the element that covers most of a viewport rectangle (ties go to the smaller element); it becomes the base of an area anchor.
+   * @param {{l: number, t: number, r: number, b: number}} box rectangle in viewport px
+   * @returns {(Element|null)} dominant element
+   */
+  const dominantIn = (box) => {
+    let best = null, bestHit = 0, bestArea = Infinity;
+    for (const el of document.body.querySelectorAll("*")) {
+      if (el === host) continue;
+      const r = el.getBoundingClientRect();
+      const w = Math.min(r.right, box.r) - Math.max(r.left, box.l);
+      const h = Math.min(r.bottom, box.b) - Math.max(r.top, box.t);
+      if (w <= 0 || h <= 0) continue;
+      const hit = w * h, area = r.width * r.height;
+      if (hit > bestHit + 1 || (Math.abs(hit - bestHit) <= 1 && area < bestArea)) { best = el; bestHit = hit; bestArea = area; }
+    }
+    return best;
+  };
+
+  /**
+   * Return the outermost elements lying fully inside a viewport rectangle (at most 24), the content a dragged area is about.
+   * @param {{l: number, t: number, r: number, b: number}} box rectangle in viewport px
+   * @returns {Element[]} contained elements, none of them inside another
+   */
+  const membersIn = (box) => {
+    const inside = (r) => r.width > 0 && r.height > 0 && r.left >= box.l - 2 && r.top >= box.t - 2 && r.right <= box.r + 2 && r.bottom <= box.b + 2;
+    const all = [...document.body.querySelectorAll("*")].filter((el) => el !== host && inside(el.getBoundingClientRect()));
+    const set = new Set(all);
+    return all.filter((el) => !set.has(el.parentElement)).slice(0, 24);
+  };
+
+  /**
+   * Build an area anchor: the elements fully inside the rectangle plus its margin around them, so the area keeps wrapping the same content when the layout reflows; the corners as proportions of the dominant element serve as fallback.
+   * @param {{l: number, t: number, r: number, b: number}} box rectangle in viewport px
+   * @returns {(Object|null)} {el, anchor: {kind: "area", base, box, members, pad}} or null when nothing is under it
+   */
+  const areaAnchor = (box) => {
+    const el = dominantIn(box);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const px = (v) => (r.width ? (v - r.left) / r.width : 0), py = (v) => (r.height ? (v - r.top) / r.height : 0);
+    const mem = membersIn(box);
+    const anchor = { kind: "area", base: anchorOf(el, r.left + r.width / 2, r.top + r.height / 2), box: { x0: px(box.l), y0: py(box.t), x1: px(box.r), y1: py(box.b) }, members: [], pad: null };
+    if (mem.length) {
+      const u = union(mem);
+      anchor.members = mem.map((m) => { const mr = m.getBoundingClientRect(); return anchorOf(m, mr.left + mr.width / 2, mr.top + mr.height / 2); });
+      anchor.pad = { l: u.l - box.l, t: u.t - box.t, r: box.r - u.r, b: box.b - u.b };
+    }
+    return { el, anchor };
+  };
+
+  /**
+   * Return the viewport rectangle that wraps every given element.
+   * @param {Element[]} els elements
+   * @returns {{l: number, t: number, r: number, b: number}} union rectangle
+   */
+  const union = (els) => {
+    const rs = els.map((e) => e.getBoundingClientRect());
+    return { l: Math.min(...rs.map((x) => x.left)), t: Math.min(...rs.map((x) => x.top)), r: Math.max(...rs.map((x) => x.right)), b: Math.max(...rs.map((x) => x.bottom)) };
+  };
+
+  /**
+   * Return the page element under the pointer, ignoring the overlay, html and body.
+   * @param {Event} e pointer event
+   * @returns {(Element|null)} target
+   */
+  const targetOf = (e) => {
+    const el = e.target;
+    return el && el !== host && el !== document.documentElement && el !== document.body ? el : null;
+  };
+
+  /**
+   * Show or hide a box around an element and, when given, the technical tip next to it.
+   * @param {HTMLElement} box overlay box
+   * @param {(Element|null)} el element to frame
+   * @param {boolean} [withTip] also show the tag, name and size tip
+   * @returns {void}
+   */
+  const frame = (box, el, withTip) => {
+    if (!el) { box.classList.remove("on"); if (withTip) tip.classList.remove("on"); return; }
+    const r = el.getBoundingClientRect();
+    Object.assign(box.style, { left: r.left - 3 + "px", top: r.top - 3 + "px", width: r.width + 6 + "px", height: r.height + 6 + "px" });
+    box.classList.add("on");
+    if (withTip) {
+      tip.replaceChildren();
+      const b = document.createElement("b"); b.textContent = labelOf(el);
+      const n = document.createElement("span"); n.textContent = nameOf(el).slice(0, 28);
+      const i = document.createElement("i"); i.textContent = `${Math.round(r.width)}×${Math.round(r.height)}`;
+      tip.append(b, n, i);
+      Object.assign(tip.style, { left: Math.max(4, r.left - 3) + "px", top: (r.top > 30 ? r.top - 28 : r.bottom + 8) + "px" });
+      tip.classList.add("on");
+    }
+  };
+
+  /**
+   * Redraw the shared-component chips and twin outlines for the current hover and twin state.
+   * @param {(Element|null)} hovered element under the pointer
+   * @returns {(string|null)} key of the link under the pointer
+   */
+  const drawLinks = (hovered) => {
+    root.querySelectorAll(".rf-chip, .twin").forEach((n) => n.remove());
+    let hitKey = null;
+    for (const l of links) {
+      let els = [];
+      try { els = [...document.querySelectorAll(l.selector)]; } catch (e) { els = []; }
+      const hit = hovered ? els.find((x) => x.contains(hovered)) : null;
+      if (hit) hitKey = l.key;
+      for (const el of els) {
+        if (!(el === hit || twins.has(l.key))) continue;
+        const r = el.getBoundingClientRect();
+        const chip = document.createElement("div");
+        chip.className = "rf-chip";
+        chip.textContent = "🔗 " + l.key;
+        Object.assign(chip.style, { left: Math.max(4, r.right - 70) + "px", top: Math.max(4, r.top - 12) + "px" });
+        root.appendChild(chip);
+        if (twins.has(l.key)) {
+          const b = document.createElement("div");
+          b.className = "twin";
+          Object.assign(b.style, { left: r.left - 3 + "px", top: r.top - 3 + "px", width: r.width + 6 + "px", height: r.height + 6 + "px" });
+          root.appendChild(b);
+        }
+      }
+    }
+    return hitKey;
+  };
+
+  let down = null, dragging = false, lastKey = null;
+  addEventListener("mousemove", (e) => {
+    const t = targetOf(e);
+    if (picking && down) {
+      if (!dragging && Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_MIN) dragging = true;
+      if (dragging) {
+        const l = Math.min(down.x, e.clientX), tp = Math.min(down.y, e.clientY);
+        const w = Math.abs(e.clientX - down.x), h = Math.abs(e.clientY - down.y);
+        Object.assign(drag.style, { left: l + "px", top: tp + "px", width: w + "px", height: h + "px" });
+        drag.firstElementChild.textContent = `${Math.round(w)}×${Math.round(h)}`;
+        drag.classList.add("on");
+        frame(hoverBox, null, true);
+        return;
+      }
+    }
+    frame(hoverBox, picking ? t : null, true);
+    const key = drawLinks(t);
+    if (key !== lastKey) {
+      if (lastKey) send("hover-link", { key: lastKey, on: false });
+      if (key) send("hover-link", { key, on: true });
+      lastKey = key;
+    }
+  }, true);
+
+  addEventListener("mousedown", (e) => {
+    if (!picking || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    down = { x: e.clientX, y: e.clientY, t: targetOf(e) };
+    dragging = false;
+  }, true);
+
+  addEventListener("mouseup", (e) => {
+    if (!picking || !down || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const start = down;
+    down = null;
+    drag.classList.remove("on");
+    if (dragging) {
+      dragging = false;
+      const box = { l: Math.min(start.x, e.clientX), t: Math.min(start.y, e.clientY), r: Math.max(start.x, e.clientX), b: Math.max(start.y, e.clientY) };
+      const area = areaAnchor(box);
+      if (!area) return;
+      send("picked", { kind: "area", shift: e.shiftKey, anchor: area.anchor, x: box.l + scrollX, y: box.t + scrollY, w: box.r - box.l, h: box.b - box.t, name: nameOf(area.el), label: labelOf(area.el) });
+      return;
+    }
+    const t = start.t;
+    if (!t) return;
+    send("picked", { kind: "point", shift: e.shiftKey, anchor: anchorOf(t, e.clientX, e.clientY), x: e.clientX + scrollX, y: e.clientY + scrollY, name: nameOf(t), label: labelOf(t) });
+  }, true);
+
+  addEventListener("click", (e) => { if (picking) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+  addEventListener("contextmenu", (e) => {
+    const t = targetOf(e);
+    if (!t) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const layers = [];
+    for (let el = t; el && el !== document.body && layers.length < 6; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      const cx = el === t ? e.clientX : r.left + r.width / 2, cy = el === t ? e.clientY : r.top + r.height / 2;
+      layers.push({ label: labelOf(el), name: el.getAttribute("data-rf") || textOf(el, 34) || labelOf(el), size: `${Math.round(r.width)}×${Math.round(r.height)}`,
+        anchor: anchorOf(el, cx, cy), x: Math.round(cx + scrollX), y: Math.round(cy + scrollY) });
+    }
+    send("context", { x: e.clientX + scrollX, y: e.clientY + scrollY, layers, picking });
+  }, true);
+
+  addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || m.anyfeedback !== 1 || e.source !== window.parent) return;
+    if (m.type === "pick") {
+      picking = !!m.on;
+      document.documentElement.classList.toggle("rf-pick", picking);
+      if (!picking) { frame(hoverBox, null, true); drag.classList.remove("on"); down = null; }
+    } else if (m.type === "anchors") {
+      send("positions", {
+        items: (m.items || []).map((it) => {
+          const a = it.anchor || {};
+          if (a.kind === "area" && a.members && a.members.length && a.pad) {
+            const got = a.members.map(resolve).filter((x) => x.el && x.found !== "none").map((x) => x.el);
+            if (got.length >= Math.ceil(a.members.length / 2)) {
+              const u = union(got), p = a.pad;
+              return { id: it.id, kind: "area", found: "members", x: Math.round(u.l - p.l + scrollX), y: Math.round(u.t - p.t + scrollY),
+                w: Math.round(u.r - u.l + p.l + p.r), h: Math.round(u.b - u.t + p.t + p.b) };
+            }
+          }
+          if (a.kind === "area") {
+            const { el, found } = resolve(a.base || {});
+            const r = el ? el.getBoundingClientRect() : null;
+            const rc = r ? { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } : (a.base && a.base.rect) || { x: 0, y: 0, w: 0, h: 0 };
+            const b = a.box || { x0: 0, y0: 0, x1: 1, y1: 1 };
+            return { id: it.id, kind: "area", found, x: Math.round(rc.x + rc.w * b.x0), y: Math.round(rc.y + rc.h * b.y0),
+              w: Math.round(rc.w * (b.x1 - b.x0)), h: Math.round(rc.h * (b.y1 - b.y0)) };
+          }
+          const { el, found } = resolve(a);
+          const rel = a.rel || { x: 0.5, y: 0.5 };
+          if (el) {
+            const r = el.getBoundingClientRect();
+            return { id: it.id, x: Math.round(r.left + scrollX + r.width * rel.x), y: Math.round(r.top + scrollY + r.height * rel.y), found,
+              bx: Math.round(r.left + scrollX), by: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) };
+          }
+          const rc = a.rect || { x: 0, y: 0, w: 0, h: 0 };
+          return { id: it.id, x: Math.round(rc.x + rc.w * rel.x), y: Math.round(rc.y + rc.h * rel.y), found };
+        }),
+      });
+    } else if (m.type === "links") {
+      links = m.items || [];
+      drawLinks(null);
+    } else if (m.type === "twin") {
+      if (m.on) twins.add(m.key); else twins.delete(m.key);
+      drawLinks(null);
+    } else if (m.type === "flash" && m.anchor) {
+      const { el } = resolve(m.anchor.kind === "area" ? m.anchor.base : m.anchor);
+      if (el) { frame(hoverBox, el, true); setTimeout(() => frame(hoverBox, null, true), 1200); }
+    }
+  });
+
+  addEventListener("scroll", () => drawLinks(null), true);
+  let resizeTimer = null;
+  addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => send("resized", { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) }), 60);
+  });
+
+  addEventListener("keydown", (e) => {
+    const t = e.target;
+    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (picking && e.key === "Shift") send("key", { key: "shift-down" });
+    const ctrl = e.ctrlKey || e.metaKey;
+    const cam = (ctrl && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) || (!typing && e.shiftKey && !ctrl && /^Digit[01]$/.test(e.code));
+    if (cam) { e.preventDefault(); send("key", { key: "cam", code: e.code, ctrl, shift: e.shiftKey }); return; }
+    if (!typing && e.code === "Space" && !e.repeat) { e.preventDefault(); send("key", { key: "space", on: true }); }
+    if (e.key === "Escape") send("key", { key: "Escape" });
+    else if (!typing && e.altKey && e.shiftKey && e.code === "KeyC") { e.preventDefault(); send("key", { key: "toggle" }); }
+  }, true);
+
+  addEventListener("keyup", (e) => {
+    if (picking && e.key === "Shift") send("key", { key: "shift-up" });
+    if (e.code === "Space") send("key", { key: "space", on: false });
+  }, true);
+
+  addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+    send("wheel", { dx: e.deltaX * k, dy: e.deltaY * k, zoom: e.ctrlKey || e.metaKey, x: e.clientX, y: e.clientY });
+  }, { passive: false, capture: true });
+  document.documentElement.style.overscrollBehavior = "none";
+
+  /**
+   * Announce this artboard to the parent with its content height.
+   * @returns {void}
+   */
+  const ready = () => send("ready", { artboard, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) });
+  if (document.readyState === "complete") ready(); else addEventListener("load", ready);
+})();

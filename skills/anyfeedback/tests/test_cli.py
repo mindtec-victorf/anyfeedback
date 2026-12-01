@@ -1,0 +1,243 @@
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
+
+
+def _free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+@pytest.fixture
+def env(anyfeedback_home, monkeypatch):
+    port = _free_port()
+    monkeypatch.setenv("ANYFEEDBACK_PORT", str(port))
+    yield dict(os.environ)
+    sj = anyfeedback_home / "server.json"
+    if sj.exists():
+        try:
+            os.kill(json.loads(sj.read_text())["pid"], signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def cli(env, *args):
+    r = subprocess.run([sys.executable, str(CLI), *args], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _post_comment(env, home, canvas, text="hi"):
+    port = json.loads((home / "server.json").read_text())["port"]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/canvas/{canvas}/comments",
+                                 data=json.dumps({"artboard_id": None, "anchor": {}, "text": text, "author": "V"}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(req, timeout=5).read())
+
+
+def test_create_canvas_starts_server_and_writes_session(env, anyfeedback_home):
+    out = cli(env, "create-canvas", "--title", "Customers", "--chat", "chat-x", "--label", "proto")
+    assert (anyfeedback_home / "server.json").exists()
+    assert out["url"].endswith("/c/" + out["id"])
+    assert not (anyfeedback_home / "sessions").exists()
+
+
+def test_server_restart_keeps_data(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    _post_comment(env, anyfeedback_home, c)
+    pid = json.loads((anyfeedback_home / "server.json").read_text())["pid"]
+    os.kill(pid, signal.SIGTERM)
+    time.sleep(0.5)
+    items = cli(env, "inbox", "--chat", "chat-x")
+    assert [i["text"] for i in items] == ["hi"]
+    assert json.loads((anyfeedback_home / "server.json").read_text())["pid"] != pid
+
+
+def test_watch_prints_line_per_comment(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    p = subprocess.Popen([sys.executable, str(CLI), "watch", "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        time.sleep(0.5)
+        _post_comment(env, anyfeedback_home, c, "first")
+        _post_comment(env, anyfeedback_home, c, "second\nwith a break")
+        t0 = time.time()
+        lines = []
+        while len(lines) < 2 and time.time() - t0 < 5:
+            lines.append(p.stdout.readline())
+        assert all(line.startswith("ANYFEEDBACK comment=") for line in lines)
+        assert "second with a break" in lines[1]
+    finally:
+        p.kill()
+
+
+def test_port_in_use_falls_back(env, anyfeedback_home):
+    port = int(env["ANYFEEDBACK_PORT"])
+    busy = socket.socket()
+    busy.bind(("127.0.0.1", port))
+    busy.listen()
+    try:
+        p = subprocess.Popen([sys.executable, str(CLI), "serve"], env=env)
+        t0 = time.time()
+        while not (anyfeedback_home / "server.json").exists() and time.time() - t0 < 5:
+            time.sleep(0.1)
+        got = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+        p.terminate()
+        assert got != port
+    finally:
+        busy.close()
+
+
+def test_full_cycle_cli(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    m = _post_comment(env, anyfeedback_home, c)
+    cli(env, "claim", "--comment", str(m["id"]), "--chat", "chat-x")
+    assert cli(env, "status", "--canvas", c, "--text", "Editing")["text"] == "Editing"
+    cli(env, "reply", "--comment", str(m["id"]), "--text", "done", "--files", "a.html")
+    cli(env, "resolve", "--comment", str(m["id"]))
+    assert cli(env, "inbox", "--chat", "chat-x") == []
+
+
+def test_watch_line_marks_truncation():
+    sys.path.insert(0, str(CLI.parent))
+    import anyfeedback
+    line = anyfeedback._line({"id": 1, "canvas_id": "c", "number": 1, "artboard_label": "A", "text": "x" * 400})
+    assert line.endswith("…")
+    assert anyfeedback._line({"id": 1, "canvas_id": "c", "number": 1, "artboard_label": "A", "text": "short"}).endswith(":: short")
+
+
+def test_concurrent_ensure_single_server(env, anyfeedback_home):
+    procs = [subprocess.Popen([sys.executable, str(CLI), "inbox", "--chat", "x"], env=env, stdout=subprocess.PIPE, text=True) for _ in range(3)]
+    outs = [p.communicate(timeout=20)[0] for p in procs]
+    assert all(json.loads(o) == [] for o in outs)
+    assert json.loads((anyfeedback_home / "server.json").read_text())["port"] == int(env["ANYFEEDBACK_PORT"])
+    time.sleep(0.5)
+    ps = subprocess.run(["pgrep", "-f", str(CLI.parent / "server.py")], capture_output=True, text=True).stdout.split()
+    mine = [p for p in ps if f"ANYFEEDBACK_HOME={anyfeedback_home}" in open(f"/proc/{p}/environ", errors="ignore").read().replace("\x00", " ")]
+    assert len(mine) == 1
+
+
+def test_watch_survives_non_utf8_stdout(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    e2 = dict(env, PYTHONIOENCODING="ascii")
+    p = subprocess.Popen([sys.executable, str(CLI), "watch", "--chat", "chat-x"], env=e2, stdout=subprocess.PIPE)
+    try:
+        time.sleep(0.5)
+        _post_comment(env, anyfeedback_home, c, "café 🔗")
+        line = p.stdout.readline().decode("utf-8")
+        assert "café 🔗" in line
+        _post_comment(env, anyfeedback_home, c, "later")
+        assert "later" in p.stdout.readline().decode("utf-8")
+    finally:
+        p.kill()
+
+
+def test_watch_line_shows_intent_area_and_latest_answer():
+    sys.path.insert(0, str(CLI.parent))
+    import anyfeedback
+    item = {"id": 9, "canvas_id": "c", "number": 4, "artboard_label": "A", "text": "original",
+            "anchor": {"kind": "area"}, "meta": {"via": "context-menu", "layer": "table"},
+            "thread": [{"author": "agent", "text": "done"}, {"author": "Alice", "text": "almost"}]}
+    line = anyfeedback._line(item)
+    assert "kind=area" in line and "via=context-menu" in line and "layer=table" in line
+    assert "answer=yes" in line and line.endswith(":: almost")
+
+
+def test_wait_returns_when_comment_arrives(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "codex-x", "--label", "l")["id"]
+    p = subprocess.Popen([sys.executable, str(CLI), "wait", "--chat", "codex-x", "--timeout", "20"], env=env, stdout=subprocess.PIPE, text=True)
+    time.sleep(0.8)
+    assert p.poll() is None
+    _post_comment(env, anyfeedback_home, c, "hi codex")
+    out, _ = p.communicate(timeout=10)
+    assert [i["text"] for i in json.loads(out)] == ["hi codex"]
+
+
+def test_wait_times_out_with_empty_list(env, anyfeedback_home):
+    cli(env, "create-canvas", "--title", "T", "--chat", "cursor-x", "--label", "l")
+    assert cli(env, "wait", "--chat", "cursor-x", "--timeout", "1") == []
+
+
+def test_agent_guide_is_portable(env):
+    r = subprocess.run([sys.executable, str(CLI), "agent-guide"], env=env, capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0
+    for word in ("wait --chat", "claim", "publish", "reply", "resolve", str(CLI)):
+        assert word in r.stdout
+
+
+def test_start_and_finish_cover_the_whole_cycle(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    page = tmp_path / "a.html"
+    page.write_text("<p>v1</p>")
+    a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
+    m = _post_comment(env, anyfeedback_home, c, "change")
+    got = cli(env, "start", "--comment", str(m["id"]), "--chat", "chat-x", "--text", "Changing", "--artboards", a)
+    assert got["comment"]["state"] == "claimed" and got["status"]["text"] == "Changing"
+    page.write_text("<p>v2</p>")
+    out = cli(env, "finish", "--comment", str(m["id"]), "--text", "Done", "--publish", f"{a}={page}")
+    assert out["comment"]["state"] == "resolved"
+    assert out["published"][0]["rev"] == 2
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    canvas = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=5).read())
+    assert canvas["status"]["text"] == ""
+    assert canvas["comments"][0]["replies"][0]["files"] == ["a.html"]
+
+
+def test_cursor_verb(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    out = cli(env, "cursor", "--canvas", c, "--agent", "Grace", "--artboard", "a1", "--selector", ".tbl", "--action", "click", "--text", "Adjusting")
+    assert out["agent"] == "Grace" and out["action"] == "click"
+    assert cli(env, "cursor", "--canvas", c, "--agent", "Grace", "--leave")["left"] is True
+
+
+def test_watch_line_counts_group_targets():
+    sys.path.insert(0, str(CLI.parent))
+    import anyfeedback
+    item = {"id": 1, "canvas_id": "c", "number": 1, "artboard_label": "A", "text": "align",
+            "meta": {"via": "group", "targets": [{"artboard_id": "a"}, {"artboard_id": "b"}, {"artboard_id": "b"}]}}
+    assert " via=group targets=3 " in anyfeedback._line(item)
+
+
+def test_start_scans_every_screen_of_a_group_and_finish_scans_what_it_republishes(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-g", "--label", "l")["id"]
+    page = tmp_path / "a.html"
+    page.write_text("<p>v1</p>")
+    a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
+    b = cli(env, "publish", "--canvas", c, "--label", "B", "--file", str(page))["id"]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/canvas/{c}/comments",
+                                 data=json.dumps({"artboard_id": a, "anchor": {}, "text": "align", "author": "V",
+                                                  "meta": {"via": "group", "targets": [{"artboard_id": a}, {"artboard_id": b}]}}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    m = json.loads(urllib.request.urlopen(req, timeout=5).read())
+    got = cli(env, "start", "--comment", str(m["id"]), "--chat", "chat-g", "--text", "Aligning")
+    assert sorted(got["status"]["artboards"]) == sorted([a, b])
+    seen = []
+    import threading
+    stop = threading.Event()
+
+    def poll():
+        while not stop.is_set():
+            st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=5).read())["status"]
+            seen.append(tuple(sorted(st.get("artboards") or [])))
+            time.sleep(0.02)
+
+    t = threading.Thread(target=poll)
+    t.start()
+    page.write_text("<p>v2</p>")
+    cli(env, "finish", "--comment", str(m["id"]), "--text", "Done", "--publish", f"{a}={page}", "--publish", f"{b}={page}")
+    stop.set()
+    t.join()
+    assert tuple(sorted([a, b])) in seen

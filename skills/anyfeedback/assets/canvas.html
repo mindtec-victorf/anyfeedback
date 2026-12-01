@@ -1,0 +1,1678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnyFeedback</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
+<style>
+:root {
+  --rf: #0d99ff; --rf-2: #0d99ff; --rf-soft: #e5f4ff; --ink: #1e1e1e; --ink-2: #2c2c2c; --muted: #6b7a80;
+  --canvas: #e9ecee; --line: #dfe3e6; --amber: #d99a14; --red: #c2412d; --ok: #2f9e44; --term: #d8f0a8;
+  --f: "Inter", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--canvas); font-family: var(--f); color: var(--ink); -webkit-font-smoothing: antialiased; }
+button { font: inherit; }
+[hidden] { display: none !important; }
+.top { position: fixed; inset: 0 0 auto; height: 60px; background: rgba(255,255,255,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 22px; z-index: 50; }
+.logo { display: flex; align-items: center; gap: 9px; font: 800 19px var(--f); letter-spacing: -.035em; color: var(--ink); white-space: nowrap; }
+.logo svg { width: 32px; height: 32px; flex: none; }
+.logo .wm { font: inherit; }
+.logo span { color: var(--rf); }
+.logo .mark { transform-origin: 30% 80%; }
+.busy-logo .logo .mark { animation: mark-pulse 1.2s ease-in-out infinite; }
+@keyframes mark-pulse { 50% { transform: scale(.86); } }
+.sep { width: 1px; height: 26px; background: var(--line); }
+.title-wrap { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; flex: 1; }
+#title { font: 700 18px var(--f); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title.thinking { background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 35%, var(--rf) 45%, var(--rf-2) 55%, var(--ink) 65%, var(--ink) 100%); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.8s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.status { display: flex; align-items: center; gap: 7px; font: 500 13px var(--f); color: var(--muted); height: 18px; white-space: nowrap; overflow: hidden; }
+.status svg { width: 14px; height: 14px; display: none; flex: none; }
+.busy-on .status { color: var(--rf); }
+.busy-on .status svg { display: block; animation: spin 1.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.chip { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 6px 13px 6px 9px; font: 600 13px var(--f); white-space: nowrap; }
+.chip .d { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(47,158,68,.2); }
+.chip small { color: var(--muted); font-weight: 500; }
+.chip { transition: box-shadow .3s, border-color .3s; }
+.chip.wait { border-color: var(--ink); box-shadow: 0 0 0 4px rgba(5,47,65,.08); }
+.chip.wait .d { background: var(--ink); animation: dotp 1s ease-in-out infinite; }
+.chip.recv .d { background: var(--rf-2); animation: dotp .7s ease-in-out infinite; }
+.chip.wait small, .chip.recv small { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
+.chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
+@keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
+@keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(143,187,25,.25); } }
+.fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px rgba(143,187,25,.3), 0 0 18px rgba(143,187,25,.8); pointer-events: none; }
+.pin.sending { background: var(--ink); box-shadow: 0 6px 16px rgba(5,47,65,.45); }
+.pin.sending::after, .pin.recv::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; border: 2px solid var(--ink); animation: wave 1.3s ease-out infinite; }
+.pin.recv { background: var(--ink-2); }
+.pin.recv::after { border-color: var(--rf-2); animation-duration: .9s; }
+@keyframes wave { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
+.pin.ok.burst::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; border: 3px solid var(--ok); animation: wave .8s ease-out 2; }
+.waitline { display: flex; align-items: center; gap: 8px; padding: 8px 16px 0; font: 600 12px var(--mono); color: var(--ink); }
+.tools { display: flex; gap: 8px; align-items: center; }
+.tools button { border: 0; background: #f1f3f4; border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 13px; color: var(--ink); display: flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; }
+.tools button.on { background: var(--rf); color: #fff; box-shadow: 0 4px 12px rgba(114,150,20,.35); }
+.tools kbd { font: 600 11px var(--mono); background: rgba(0,0,0,.08); border-radius: 4px; padding: 2px 6px; letter-spacing: .04em; }
+.tools button.on kbd { background: rgba(255,255,255,.25); }
+#t-send { background: var(--ink); color: #fff; }
+#t-send b { font: 700 12px var(--mono); background: var(--rf-2); color: var(--ink); border-radius: 99px; padding: 1px 7px; }
+.tools button:focus-visible { outline: 2px solid var(--rf-2); outline-offset: 2px; }
+
+.stage { position: fixed; inset: 60px 0 0; background-image: radial-gradient(#cdd3d6 1.2px, transparent 1.2px); background-size: 24px 24px; overflow: hidden; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 1.3s cubic-bezier(.65,0,.25,1); }
+.ab { position: absolute; top: 0; transition: opacity .6s, filter .6s; }
+.ab-lab { display: flex; align-items: center; gap: 10px; font: 600 17px var(--f); color: var(--muted); margin: 0 0 12px 4px; height: 26px; white-space: nowrap; }
+.ab-lab b { color: var(--ink); }
+.ab-lab .rev { font: 600 12px var(--mono); color: var(--muted); }
+.tag { font: 700 12px var(--f); border-radius: 99px; padding: 3px 10px; display: none; }
+.tag.show { display: inline-block; }
+.tag.gen { background: var(--rf-soft); color: var(--rf); }
+.tag.win { background: #e6f6ea; color: var(--ok); }
+.tag.arc { background: #eceef0; color: var(--muted); }
+.ab.archived { opacity: .45; filter: grayscale(.7); }
+.frame { position: relative; border-radius: 14px; background: #fff; box-shadow: 0 1px 3px rgba(5,47,65,.08), 0 18px 50px rgba(5,47,65,.12); transition: box-shadow .4s; }
+.frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: #fff; transition: opacity .38s ease, filter .38s ease; }
+.frame iframe.next { position: absolute; inset: 0; opacity: 0; z-index: 1; transition: none; }
+.frame iframe.next.in { opacity: 1; }
+.whiteout { position: absolute; inset: 0; border-radius: 14px; background: #fff; z-index: 4; pointer-events: none; opacity: 0; }
+.picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
+.ab.working .frame { box-shadow: 0 0 0 3px var(--rf), 0 0 0 10px rgba(114,150,20,.15), 0 18px 50px rgba(114,150,20,.25); animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 3px var(--rf-2), 0 0 0 14px rgba(143,187,25,.16), 0 18px 50px rgba(114,150,20,.25); } }
+.breath { position: absolute; inset: 0; border-radius: 14px; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
+.ab.working .breath { animation: breath 2.8s ease-in-out infinite; }
+@keyframes breath { 0%, 100% { opacity: 0; } 50% { opacity: .5; } }
+.dither { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; pointer-events: none; image-rendering: pixelated; opacity: 0; transition: opacity .35s; z-index: 6; }
+.dither.on { opacity: 1; }
+#status-dither { width: 72px; height: 10px; image-rendering: pixelated; border-radius: 2px; display: none; flex: none; }
+#status-dither.on { display: block; }
+.sk { position: absolute; inset: 0; padding: 26px; display: flex; flex-direction: column; gap: 16px; background: #f3f5f6; border-radius: 14px; }
+.sk div { opacity: .55; }
+.sk div { border-radius: 10px; background: linear-gradient(90deg, #e3e8ea 0%, #f4f7f8 50%, #e3e8ea 100%); background-size: 200% 100%; animation: skl 1.1s linear infinite; }
+@keyframes skl { from { background-position: 200% 0; } to { background-position: 0 0; } }
+.changed { animation: chg 1.8s ease-out; }
+@keyframes chg { 0% { box-shadow: 0 0 0 0 rgba(143,187,25,.7); } 100% { box-shadow: 0 0 0 22px rgba(143,187,25,0); } }
+
+.area { position: absolute; border: 2px dashed var(--rf); background: rgba(143,187,25,.08); border-radius: 6px; pointer-events: none; z-index: 7; }
+.area.ok { border-color: var(--ok); background: rgba(47,158,68,.06); }
+.area.held { border-color: var(--amber); background: rgba(217,154,20,.08); }
+.pin { position: absolute; width: 34px; height: 34px; border-radius: 50% 50% 50% 6px; background: var(--rf); color: #fff; font: 800 14px/30px var(--f); text-align: center; box-shadow: 0 6px 16px rgba(114,150,20,.45); transform: translate(-4px, -30px); z-index: 8; border: 2px solid #fff; cursor: pointer; padding: 0; }
+.pin.snap { animation: snap .55s cubic-bezier(.2,1.6,.4,1) both; }
+.pin.snap::before { content: ""; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--rf-2); animation: ring .7s ease-out both; }
+@keyframes snap { 0% { transform: translate(-4px, -60px) scale(.4); opacity: 0; } 60% { transform: translate(-4px, -26px) scale(1.08); opacity: 1; } 100% { transform: translate(-4px, -30px) scale(1); } }
+@keyframes ring { from { transform: scale(1); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
+.pin.busy { animation: pinb 1s ease-in-out infinite; }
+@keyframes pinb { 50% { box-shadow: 0 0 0 10px rgba(114,150,20,.2), 0 6px 16px rgba(114,150,20,.45); } }
+.pin.ok { background: var(--ok); box-shadow: 0 6px 16px rgba(47,158,68,.4); }
+.pin.held { background: var(--amber); box-shadow: 0 6px 16px rgba(217,154,20,.4); }
+.pin.fail { background: var(--red); }
+.pin.lost { opacity: .6; border-style: dashed; }
+
+body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M3%2027V13A10%2010%200%200%201%2013%203h4a10%2010%200%200%201%2010%2010v1a10%2010%200%200%201-10%2010H6z%22%20fill%3D%22%230d99ff%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22/%3E%3Cpath%20d%3D%22M15%209v8M11%2013h8%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E") 3 27, crosshair; }
+.ov { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+.thread, .composer { position: absolute; width: 390px; background: #fff; border-radius: 16px; box-shadow: 0 24px 60px rgba(5,47,65,.25), 0 0 0 1px rgba(5,47,65,.06); pointer-events: auto; overflow: hidden; animation: pop .22s cubic-bezier(.2,1.2,.4,1) both; }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+.th-hd { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #eef0f2; font-size: 13px; color: var(--muted); }
+.th-hd b { color: var(--ink); flex: none; font-family: var(--mono); }
+.th-hd .tg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.st { flex: none; white-space: nowrap; margin-left: auto; font: 700 11px var(--mono); border-radius: 99px; padding: 3px 9px; background: #eef0f2; color: #4a5a60; letter-spacing: .02em; }
+.st.claimed { background: var(--rf-soft); color: var(--rf); }
+.st.resolved { background: #e6f6ea; color: var(--ok); }
+.st.failed { background: #fbe9e6; color: var(--red); }
+.st.held { background: #fbefd2; color: #8a5f00; }
+.meta-line { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 16px 0; }
+.meta-line span { font: 600 10.5px var(--mono); color: var(--ink-2); background: #f1f4f5; border: 1px solid #e3e8ea; border-radius: 5px; padding: 2px 6px; }
+.meta-line span.int { color: var(--rf); background: var(--rf-soft); border-color: #d6e7a8; }
+.msgs { max-height: 300px; overflow-y: auto; }
+.m { display: grid; grid-template-columns: 30px 1fr; gap: 11px; padding: 12px 16px 4px; font-size: 15px; line-height: 1.45; }
+.av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 12px var(--f); color: #fff; background: #2b7a9e; }
+.av.c { background: linear-gradient(135deg, var(--rf), var(--rf-2)); }
+.who { font-size: 12.5px; color: var(--muted); margin-bottom: 2px; }
+.who b { color: var(--ink); }
+.via { font: 600 11px var(--f); background: var(--rf-soft); color: var(--rf); border-radius: 99px; padding: 1px 7px; margin-left: 4px; }
+.tx { white-space: pre-wrap; word-break: break-word; }
+.typing { display: inline-flex; gap: 4px; padding: 6px 0; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--rf); animation: tp 1.1s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes tp { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; transform: translateY(-3px); } }
+.files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.files span { font: 500 11.5px var(--mono); background: #f4f5f6; border: 1px solid #e6e8ea; border-radius: 6px; padding: 2px 7px; color: #4a5a60; }
+.reason { color: var(--red); font-size: 13px; padding: 4px 16px; }
+.answer { padding: 10px 16px 14px; border-top: 1px solid #eef0f2; margin-top: 10px; }
+.answer textarea, .composer textarea { display: block; width: 100%; border: 2px solid var(--line); border-radius: 12px; padding: 9px 12px; font: 14.5px/1.4 var(--f); color: var(--ink); resize: none; outline: 0; transition: border-color .15s; }
+.answer textarea { min-height: 42px; }
+.answer textarea:focus, .composer textarea:focus { border-color: var(--rf); }
+.composer .tgt { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.composer .tgt code { font: 600 11px var(--mono); color: var(--ink); background: #f1f4f5; border: 1px solid #e3e8ea; border-radius: 5px; padding: 2px 6px; }
+.composer .tgt b { color: var(--rf); overflow: hidden; text-overflow: ellipsis; }
+.composer textarea { margin: 8px 16px 0; width: calc(100% - 32px); min-height: 72px; border-color: var(--rf); }
+.composer .ft { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px 14px; font-size: 12.5px; color: var(--muted); gap: 10px; }
+.now { display: flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+.now input { accent-color: var(--rf); width: 16px; height: 16px; margin: 0; }
+.composer .send { background: var(--rf); color: #fff; border: 0; border-radius: 9px; padding: 7px 14px; font-weight: 700; font-size: 13px; cursor: pointer; flex: none; display: flex; align-items: center; gap: 6px; }
+.composer .send.hold { background: var(--amber); }
+.composer .send kbd { font: 600 10px var(--mono); opacity: .8; }
+.composer .btns { display: flex; gap: 8px; flex: none; }
+.composer .save { background: #fff; color: #8a5f00; border: 1.5px solid var(--amber); border-radius: 9px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.composer .save kbd { font: 600 10px var(--mono); opacity: .8; }
+.composer .ft { justify-content: flex-end; }
+.live { font: 600 12.5px var(--mono); color: var(--rf); margin-top: 2px; }
+.live::after { content: "▍"; animation: blink 1s steps(1) infinite; margin-left: 2px; }
+.presets { display: inline-flex; gap: 3px; margin-left: 6px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px; opacity: 0; transform: translateY(3px); transition: opacity .2s, transform .2s; }
+.ab:hover .presets, .presets.custom, .presets:focus-within { opacity: 1; transform: none; }
+.presets button { border: 0; background: transparent; font: 600 11px var(--mono); color: var(--muted); padding: 3px 7px; border-radius: 6px; cursor: pointer; }
+.presets button.on { background: var(--ink); color: #fff; }
+.presets button:hover { color: var(--ink); }
+.ab-lab .w { font: 600 11.5px var(--mono); color: var(--rf); }
+.grip { opacity: 0; transition: opacity .2s, background .15s; }
+.ab:hover .grip, .resizing .grip { opacity: 1; }
+.grip { position: absolute; right: -14px; top: 50%; width: 10px; height: 64px; margin-top: -32px; border-radius: 6px; background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(5,47,65,.15); cursor: ew-resize; z-index: 9; display: grid; place-items: center; }
+.grip::after { content: ""; width: 2px; height: 28px; border-left: 2px dotted #9aa8ad; }
+.grip:hover, .resizing .grip { background: var(--rf-2); border-color: var(--rf-2); }
+.resizing .frame iframe { pointer-events: none; }
+.composer .err { color: var(--red); font-size: 12.5px; padding: 6px 16px 0; }
+
+.ctx { position: absolute; width: 340px; background: rgba(5,47,65,.97); backdrop-filter: blur(10px); color: #e9f3f5; border-radius: 14px; box-shadow: 0 30px 70px rgba(5,47,65,.45), 0 0 0 1px rgba(143,187,25,.28), inset 0 1px 0 rgba(255,255,255,.06); pointer-events: auto; padding: 6px; font: 500 13px var(--f); transform-origin: var(--ox, 0) var(--oy, 0); animation: ctxIn .26s cubic-bezier(.2,1.25,.35,1) both; }
+.ctx > * { animation: itemIn .28s cubic-bezier(.2,.9,.3,1) both; }
+.ctx.closing { animation: ctxOut .14s ease-in forwards; pointer-events: none; }
+@keyframes ctxIn { from { opacity: 0; transform: scale(.88) translateY(-6px); filter: blur(4px); } }
+@keyframes itemIn { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes ctxOut { to { opacity: 0; transform: scale(.94); filter: blur(2px); } }
+.ctx button { position: relative; }
+.ctx button::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--rf-2); transform: scaleY(0); transition: transform .15s; }
+.ctx button:hover::before, .ctx button:focus-visible::before { transform: scaleY(1); }
+.ctx button[disabled] { opacity: .4; cursor: default; }
+.ctx .act b { margin-left: auto; font: 700 11px var(--mono); background: var(--rf-2); color: var(--ink); border-radius: 99px; padding: 1px 8px; }
+.ctx .act i { font-style: normal; color: var(--rf-2); width: 14px; text-align: center; }
+.ctx h6 { margin: 6px 10px 4px; font: 700 10px var(--mono); letter-spacing: .14em; color: var(--rf-2); text-transform: uppercase; }
+.ctx button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; color: inherit; text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.ctx button:hover, .ctx button:focus-visible { background: rgba(143,187,25,.16); outline: 0; }
+.ctx .layer code { font: 700 11.5px var(--mono); color: var(--term); flex: none; }
+.ctx .layer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: #b8cdd3; }
+.ctx .layer em { margin-left: auto; font: 600 10.5px var(--mono); color: #7f9ea8; font-style: normal; flex: none; }
+.ctx .layer .d { width: 14px; flex: none; color: var(--rf-2); font: 700 11px var(--mono); }
+.ctx hr { border: 0; border-top: 1px solid rgba(255,255,255,.1); margin: 6px 4px; }
+.ctx .opt .box { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #7f9ea8; display: grid; place-items: center; flex: none; font: 700 11px var(--mono); }
+.ctx .opt.on .box { background: var(--rf-2); border-color: var(--rf-2); color: var(--ink); }
+.ctx kbd { margin-left: auto; font: 600 10.5px var(--mono); color: #7f9ea8; }
+
+.roster { display: flex; align-items: center; gap: 6px; }
+.roster:empty { display: none; }
+.roster .who { display: flex; align-items: center; gap: 7px; background: #fff; border: 1.5px solid var(--c); border-radius: 99px; padding: 4px 11px 4px 5px; font: 600 12px var(--f); max-width: 230px; animation: pop .25s ease-out both; }
+.roster .who i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: #fff; font: 800 10.5px/20px var(--f); text-align: center; font-style: normal; flex: none; }
+.roster .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 500; }
+.roster .who b { color: var(--ink); }
+.agents { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 20; pointer-events: none; }
+.agent-cursor { position: absolute; left: 0; top: 0; transition: left .75s cubic-bezier(.65,0,.35,1), top .75s cubic-bezier(.65,0,.35,1), opacity .3s; }
+.agent-cursor .wob { transform-origin: 0 0; transform: scale(var(--inv, 1)); }
+.agent-cursor .wob > div { animation: wob 2.4s ease-in-out infinite; }
+@keyframes wob { 25% { transform: translate(1.5px, -1px); } 50% { transform: translate(-1px, 1.5px); } 75% { transform: translate(1px, 1px); } }
+.agent-cursor svg { display: block; filter: drop-shadow(0 2px 3px rgba(5,47,65,.35)); }
+.agent-cursor .tagname { position: absolute; left: 18px; top: 18px; background: var(--c); color: #fff; font: 700 12px var(--f); padding: 3px 9px; border-radius: 99px; white-space: nowrap; box-shadow: 0 4px 12px rgba(5,47,65,.2); }
+.agent-cursor .say { position: absolute; left: 18px; top: 42px; background: #fff; color: var(--ink); border: 1.5px solid var(--c); font: 600 11.5px var(--mono); padding: 4px 8px; border-radius: 8px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 6px 14px rgba(5,47,65,.15); }
+.agent-cursor .say:empty { display: none; }
+.agent-cursor.leaving { opacity: 0; }
+.agent-cursor .ripple { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--c); animation: ring .6s ease-out both; }
+.agent-sel { position: absolute; border: 2px dashed var(--c); background: color-mix(in srgb, var(--c) 9%, transparent); border-radius: 6px; transition: all .75s cubic-bezier(.65,0,.35,1), opacity .3s; pointer-events: none; z-index: 19; }
+.agent-sel .dim { position: absolute; right: -2px; bottom: -24px; background: var(--c); color: #fff; font: 700 11px var(--mono); padding: 3px 7px; border-radius: 5px; transform-origin: 100% 0; transform: scale(var(--inv, 1)); white-space: nowrap; }
+.agent-caret { position: absolute; width: 2px; background: var(--c); animation: blink 1s steps(1) infinite; transition: all .75s cubic-bezier(.65,0,.35,1); z-index: 19; }
+@keyframes blink { 50% { opacity: 0; } }
+.log { position: fixed; left: 16px; bottom: 14px; z-index: 55; display: flex; flex-direction: column; gap: 4px; pointer-events: none; font: 600 12px var(--mono); }
+.log div { background: rgba(5,47,65,.92); color: var(--term); padding: 6px 10px; border-radius: 7px; box-shadow: 0 6px 18px rgba(5,47,65,.25); animation: logIn .25s ease-out both; max-width: 560px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log div b { color: #fff; }
+.log div.out { animation: logOut .4s ease-in both; }
+@keyframes logIn { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes logOut { to { opacity: 0; transform: translateX(-10px); } }
+.hint { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); z-index: 55; background: rgba(5,47,65,.92); color: #e9f3f5; font: 600 12.5px var(--f); padding: 8px 14px; border-radius: 99px; pointer-events: none; display: none; gap: 14px; align-items: center; }
+.hint.on { display: flex; animation: pop .2s ease-out both; }
+.hint kbd { font: 700 11px var(--mono); color: var(--term); }
+.empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* figma-like theme */
+:root {
+  --bgc: #f5f5f5; --panel: #ffffff; --line: #e6e6e6; --text: #1e1e1e; --muted: #8c8c8c; --hover: #f0f0f0;
+  --accent: #0d99ff; --accent-soft: #e5f4ff; --menu: #1e1e1e; --menu-text: #ffffff; --menu-muted: #a0a0a0; --menu-hover: #0d99ff;
+  --shadow: 0 2px 14px rgba(0,0,0,.15), 0 0 0 .5px rgba(0,0,0,.12);
+  --rf: var(--accent); --rf-2: var(--accent); --rf-soft: var(--accent-soft); --ink: var(--text); --canvas: var(--bgc); --ok: #14ae5c; --amber: #ffa629; --red: #f24822;
+  --f: "Inter", system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  --bgc: #1e1e1e; --panel: #2c2c2c; --line: #3d3d3d; --text: #f5f5f5; --muted: #a0a0a0; --hover: #383838;
+  --accent: #0c8ce9; --accent-soft: rgba(13,153,255,.2); --menu: #2c2c2c; --menu-text: #f5f5f5; --menu-muted: #a0a0a0; --menu-hover: #0c8ce9;
+  --shadow: 0 2px 14px rgba(0,0,0,.45), 0 0 0 .5px rgba(255,255,255,.08); color-scheme: dark;
+}
+html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
+.top { height: 40px; background: var(--panel); border-bottom: 1px solid var(--line); backdrop-filter: none; gap: 10px; padding: 0 10px; }
+.logo svg { width: 24px; height: 24px; }
+.sep { height: 18px; background: var(--line); }
+#title { font: 600 12px var(--f); color: var(--text); letter-spacing: 0; }
+#title.thinking { background: linear-gradient(90deg, var(--text) 0%, var(--text) 35%, var(--accent) 50%, var(--text) 65%, var(--text) 100%); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.status { font: 400 11px var(--f); color: var(--muted); height: 14px; }
+.busy-on .status { color: var(--accent); }
+.status svg path { fill: var(--accent); }
+.title-wrap { line-height: 1.25; }
+.chip { border: 0; background: transparent; padding: 4px 8px; font: 500 11px var(--f); color: var(--text); border-radius: 5px; }
+.chip:hover { background: var(--hover); }
+.chip small { color: var(--muted); }
+.chip .d { width: 6px; height: 6px; box-shadow: none; }
+.chip.wait { border: 0; box-shadow: none; background: var(--accent-soft); }
+.chip.wait .d { background: var(--accent); }
+.chip.wait small, .chip.recv small { color: var(--accent); font: 500 11px var(--f); }
+.roster .who { background: var(--panel); border-width: 1px; font: 500 11px var(--f); padding: 2px 8px 2px 3px; }
+.roster .who i { width: 16px; height: 16px; font: 700 9px/16px var(--f); }
+.roster .who b { color: var(--text); }
+.stage { inset: 40px 0 0; background: var(--bgc); background-image: none; }
+.ab-lab { font: 400 11px var(--f); color: var(--muted); margin: 0 0 6px 0; height: 18px; gap: 6px; }
+.ab-lab b { color: var(--muted); font-weight: 500; }
+.ab:hover .ab-lab b, .ab.working .ab-lab b { color: var(--accent); }
+.ab-lab .rev { font: 500 10px var(--f); color: var(--muted); }
+.tag { font: 500 10px var(--f); padding: 1px 6px; border-radius: 4px; }
+.tag.gen { background: var(--accent-soft); color: var(--accent); }
+.tag.win { background: rgba(20,174,92,.14); color: var(--ok); }
+.tag.arc { background: var(--hover); color: var(--muted); }
+.frame { border-radius: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
+:root[data-theme="dark"] .frame { box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+.frame iframe, .sk, .breath, .whiteout, .dither { border-radius: 0; }
+.picking .frame { box-shadow: 0 0 0 1px var(--accent); }
+.ab.working .frame { box-shadow: 0 0 0 2px var(--accent); animation: none; }
+.presets { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 1px; }
+.presets button { font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; }
+.presets button.on { background: var(--accent); color: #fff; }
+.ab-lab .w { font: 500 10px var(--f); color: var(--accent); }
+.grip { background: var(--panel); border-color: var(--line); border-radius: 3px; width: 6px; right: -10px; }
+.grip:hover, .resizing .grip { background: var(--accent); border-color: var(--accent); }
+.pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; background: var(--panel); color: var(--text); font: 600 11px/24px var(--f); border: 2px solid var(--panel); box-shadow: var(--shadow); transform: translate(0, -28px); }
+.pin::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; z-index: -1; }
+.pin { background: #1e1e1e; color: #fff; border-color: #fff; }
+.pin.sending { background: #1e1e1e; } .pin.recv { background: #1e1e1e; }
+.pin.busy { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
+.pin.ok { background: var(--ok); box-shadow: var(--shadow); }
+.pin.held { background: var(--amber); }
+.pin.fail { background: var(--red); }
+.pin.sending::after, .pin.recv::after { border-color: var(--accent); inset: -5px; border-radius: 50% 50% 50% 0; }
+@keyframes snap { 0% { transform: translate(0, -48px) scale(.4); opacity: 0; } 60% { transform: translate(0, -26px) scale(1.06); opacity: 1; } 100% { transform: translate(0, -28px) scale(1); } }
+@keyframes pinb { 50% { box-shadow: 0 0 0 7px var(--accent-soft), var(--shadow); } }
+.area { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 0; }
+.area.ok { border-color: var(--ok); background: rgba(20,174,92,.08); }
+.area.held { border-color: var(--amber); background: rgba(255,166,41,.1); }
+.thread, .composer { width: 300px; background: var(--panel); color: var(--text); border-radius: 13px; box-shadow: var(--shadow); font-size: 12px; }
+.th-hd { padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.th-hd b { color: var(--text); font: 600 11px var(--f); }
+.st { font: 500 10px var(--f); padding: 2px 7px; border-radius: 4px; background: var(--hover); color: var(--muted); letter-spacing: 0; }
+.st.claimed { background: var(--accent-soft); color: var(--accent); }
+.st.resolved { background: rgba(20,174,92,.14); color: var(--ok); }
+.st.held { background: rgba(255,166,41,.16); color: #b86e00; }
+.meta-line { padding: 6px 12px 0; }
+.meta-line span { font: 500 10px var(--f); color: var(--muted); background: var(--hover); border: 0; border-radius: 4px; }
+.meta-line span.int { color: var(--accent); background: var(--accent-soft); }
+.m { grid-template-columns: 24px 1fr; gap: 8px; padding: 9px 12px 2px; font-size: 12px; line-height: 1.45; color: var(--text); }
+.av { width: 24px; height: 24px; font: 600 10px var(--f); }
+.av.c { background: var(--accent); }
+.who { font-size: 11px; color: var(--muted); }
+.who b { color: var(--text); font-weight: 600; }
+.via { font: 500 10px var(--f); background: var(--hover); color: var(--muted); }
+.typing i { background: var(--accent); }
+.waitline { font: 400 11px var(--f); color: var(--muted); padding: 6px 12px 0; }
+.live { font: 500 11px var(--f); color: var(--accent); }
+.files span { font: 500 10px var(--f); background: var(--hover); border: 0; color: var(--muted); }
+.answer { padding: 8px 12px 10px; border-top: 1px solid var(--line); margin-top: 8px; }
+.answer textarea, .composer textarea { border: 1px solid var(--line); border-radius: 6px; font: 12px/1.4 var(--f); color: var(--text); background: var(--panel); padding: 7px 9px; }
+.answer textarea { min-height: 30px; }
+.answer textarea:focus, .composer textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.composer .tgt { padding: 10px 12px 0; font-size: 11px; color: var(--muted); }
+.composer .tgt code { font: 500 10px var(--f); background: var(--hover); border: 0; color: var(--text); }
+.composer .tgt b { color: var(--accent); font-weight: 500; }
+.composer textarea { margin: 6px 12px 0; width: calc(100% - 24px); min-height: 56px; border-color: var(--line); }
+.composer .ft { padding: 8px 12px 10px; }
+.composer .save, .composer .send { font: 500 11px var(--f); border-radius: 6px; padding: 5px 10px; }
+.composer .save { background: transparent; color: var(--text); border: 1px solid var(--line); }
+.composer .send { background: var(--accent); color: #fff; }
+.composer .save kbd, .composer .send kbd { font: 500 10px var(--f); opacity: .7; }
+.ctx { width: 260px; background: var(--menu); color: var(--menu-text); border-radius: 6px; box-shadow: 0 5px 17px rgba(0,0,0,.25), 0 0 0 .5px rgba(0,0,0,.3); padding: 6px 0; font: 400 12px var(--f); }
+.ctx h6 { margin: 6px 12px 3px; font: 500 10px var(--f); letter-spacing: 0; color: var(--menu-muted); text-transform: none; }
+.ctx button { padding: 4px 12px; border-radius: 0; font-size: 12px; min-height: 24px; gap: 8px; color: var(--menu-text); }
+.ctx button:hover, .ctx button:focus-visible { background: var(--menu-hover); color: #fff; }
+.ctx button::before { display: none; }
+.ctx .layer code { font: 500 11px var(--f); color: var(--menu-text); }
+.ctx .layer span { color: var(--menu-muted); }
+.ctx .layer em, .ctx kbd { font: 400 11px var(--f); color: var(--menu-muted); }
+.ctx button:hover span, .ctx button:hover em, .ctx button:hover kbd, .ctx button:focus-visible span, .ctx button:focus-visible em { color: #fff; }
+.ctx .layer .d { color: var(--menu-muted); font: 400 11px var(--f); }
+.ctx hr { border-top-color: rgba(255,255,255,.12); margin: 6px 0; }
+.ctx .act i { color: var(--menu-muted); }
+.ctx .act b { background: rgba(255,255,255,.14); color: var(--menu-text); font: 500 10px var(--f); }
+.log { left: 50%; bottom: 64px; transform: translateX(-50%); align-items: center; font: 500 11px var(--f); }
+.log div { background: var(--menu); color: var(--menu-text); border-radius: 6px; padding: 6px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+.log div b { color: #fff; }
+.hint { top: 52px; background: var(--menu); color: var(--menu-text); font: 400 11px var(--f); padding: 6px 12px; border-radius: 6px; }
+.hint kbd { font: 500 11px var(--f); color: var(--menu-muted); }
+.dock { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 2px; background: var(--panel); border-radius: 12px; padding: 4px; box-shadow: var(--shadow); }
+.dock button { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; position: relative; padding: 0; }
+.dock button:hover { background: var(--hover); }
+.dock button.on, .dock button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dock button svg { width: 18px; height: 18px; }
+.dock .sep2 { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.dock #t-send { width: auto; padding: 0 10px; gap: 6px; display: flex; background: var(--accent); color: #fff; font: 500 11px var(--f); }
+.dock #t-send b { background: rgba(255,255,255,.25); color: #fff; font: 600 10px var(--f); border-radius: 99px; padding: 0 6px; }
+.dock button[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); background: var(--menu); color: var(--menu-text); font: 400 11px var(--f); padding: 4px 8px; border-radius: 5px; white-space: nowrap; pointer-events: none; }
+.pick-mark { position: absolute; z-index: 6; transform: translate(-50%, -50%); min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font: 600 11px/20px var(--f); text-align: center; padding: 0 5px; box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); pointer-events: none; animation: markin .18s ease-out; }
+.pick-mark.area { transform: none; border-radius: 0; background: var(--accent-soft); border: 1px dashed var(--accent); color: var(--accent); text-align: left; line-height: 16px; box-shadow: none; padding: 1px 4px; }
+@keyframes markin { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } }
+.pin-sub { position: absolute; z-index: 5; transform: translate(-50%, -50%); height: 18px; min-width: 18px; padding: 0 5px; border: 2px solid #fff; border-radius: 9px; background: #1e1e1e; color: #fff; font: 600 10px/14px var(--f); cursor: pointer; box-shadow: var(--shadow); }
+.pin-sub.ok { background: var(--ok); } .pin-sub.held { background: var(--amber); }
+html, body { overscroll-behavior: none; }
+.world { transition: none; will-change: transform; }
+.world.anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
+.stage.grab, .pan-shield { cursor: grab; }
+.stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
+.pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
+.pan-shield.on { display: block; }
+.dock #t-zoom { width: auto; min-width: 48px; padding: 0 8px; font: 500 11px var(--f); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo" title="AnyFeedback" aria-label="AnyFeedback"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5a12.5 12.5 0 1 1-6.3 23.3L3.5 28.5l1.8-6A12.5 12.5 0 0 1 16 3.5z" style="fill: var(--accent)"/></svg></div>
+  <div class="sep"></div>
+  <div class="title-wrap" id="tw">
+    <div id="title"></div>
+    <div class="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z" fill="#0d99ff"/></svg><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
+  </div>
+  <div class="roster" id="roster"></div>
+  <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
+</header>
+<div class="dock" id="dock" role="toolbar" aria-label="Tools">
+  <button id="t-move" type="button" data-tip="Move  V" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
+  <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
+  <span class="sep2"></span>
+  <button type="button" data-dev="desktop" data-tip="Desktop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></button>
+  <button type="button" data-dev="768" data-tip="Tablet · 768"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M11 18h2"/></svg></button>
+  <button type="button" data-dev="390" data-tip="Phone · 390"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>
+  <span class="sep2"></span>
+  <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
+  <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
+  <button id="t-send" type="button" hidden></button>
+</div>
+<div class="stage" id="stage"><div class="world" id="world"></div></div>
+<div class="pan-shield" id="pan-shield"></div>
+<div class="ov" id="ov"></div>
+<div class="hint" id="hint"></div>
+<div class="log" id="log" aria-live="polite"></div>
+<div class="empty" id="empty" hidden></div>
+<script>
+(() => {
+  const STR = {
+    en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
+          placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", lost: "element changed",
+          sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
+          keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
+          layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
+          copySel: "Copy selector", area: "area", intent: "chosen layer",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", hintEsc: "Esc exits",
+          logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
+          stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
+          waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
+    "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
+          placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", lost: "elemento mudou",
+          sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
+          keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
+          layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
+          copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", hintEsc: "Esc sai",
+          logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
+          stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
+          waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
+  };
+  let L = STR.en;
+  const ID = location.pathname.split("/").filter(Boolean).pop();
+  const $ = (id) => document.getElementById(id);
+  const world = $("world"), stage = $("stage"), ov = $("ov");
+  const frames = new Map();
+  const pos = new Map();
+  const subPos = new Map();
+  const canvasPins = new Map();
+  const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+  const KEY = MAC ? { com: "⌥⇧C", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
+  const snapped = new Set();
+  let group = [], shiftHeld = false;
+  let fitTimer = 0;
+  let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camKey = "", cam = { x: 0, y: 0, s: 1 }, userCam = false, camFrame = 0;
+
+  /**
+   * Create an element with a class and optional text set through textContent.
+   * @param {string} tag tag name
+   * @param {string} cls class list
+   * @param {string} [text] plain text content
+   * @returns {HTMLElement} element
+   */
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  /**
+   * Send one protocol message to an artboard iframe.
+   * @param {{iframe: HTMLIFrameElement}} f artboard frame record
+   * @param {Object} msg message fields
+   * @returns {void}
+   */
+  const post = (f, msg) => { if (f.iframe && f.iframe.contentWindow) f.iframe.contentWindow.postMessage(Object.assign({ anyfeedback: 1 }, msg), "*"); };
+
+  /**
+   * Read a value kept in this browser, or `fallback` when storage is unavailable or empty.
+   * @param {string} k key
+   * @param {string} fallback default value
+   * @returns {string} stored value
+   */
+  const getPref = (k, fallback) => { try { const v = localStorage.getItem(k); return v == null ? fallback : v; } catch (e) { return fallback; } };
+
+  /**
+   * Keep a value in this browser, ignoring storage errors.
+   * @param {string} k key
+   * @param {string} v value
+   * @returns {void}
+   */
+  const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
+
+  const author = () => getPref("anyfeedback.name", L.you);
+  const viewW = new Map();
+  const widthOf = (a) => viewW.get(a.id) || a.width;
+
+  /**
+   * Return the initials shown in an avatar: two letters for two or more words, one for a single word.
+   * @param {string} name author name
+   * @returns {string} initials
+   */
+  const initials = (name) => { const w = (name || "?").trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : w[0][0]).toUpperCase(); };
+
+  /**
+   * Print one line in the technical event log at the bottom-left; it fades out after a few seconds.
+   * @param {string} who bold prefix such as "#4"
+   * @param {string} text rest of the line
+   * @returns {void}
+   */
+  const log = (who, text) => {
+    const line = el("div");
+    line.append(document.createTextNode("› "), el("b", "", who), document.createTextNode(" " + text));
+    $("log").append(line);
+    while ($("log").children.length > 5) $("log").firstChild.remove();
+    setTimeout(() => { line.classList.add("out"); setTimeout(() => line.remove(), 400); }, 4500);
+  };
+
+  /**
+   * Return the displayed height of an artboard: its declared height or its content height, whichever is larger.
+   * @param {Object} a artboard from the API
+   * @returns {number} height in px
+   */
+  const heightOf = (a) => Math.max(a.height, (frames.get(a.id) || {}).h || 0);
+
+  /**
+   * Set the preview width of artboard `id` (null goes back to its own width) and forget its measured height, so the artboard measures again at the new width instead of keeping a taller mobile height.
+   * @param {string} id artboard id
+   * @param {(number|null)} w width in pixels or null
+   * @returns {void}
+   */
+  const setWidth = (id, w) => {
+    if (w == null) viewW.delete(id); else viewW.set(id, w);
+    const f = frames.get(id);
+    if (f) f.h = 0;
+  };
+
+  /**
+   * Fit the camera so every artboard is visible, animating when the layout changed.
+   * @returns {void}
+   */
+  const fit = () => {
+    const arts = S ? S.artboards : [];
+    if (!arts.length) return;
+    const w = arts.reduce((t, b) => t + widthOf(b), 0) + 80 * (arts.length - 1);
+    const h = Math.max(...arts.map(heightOf)) + 40;
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const s = Math.min((W - 120) / w, (H - 110) / h, 1);
+    cam = { x: (W - w * s) / 2, y: (H - h * s) / 2, s };
+    applyCam(true);
+  };
+
+  /**
+   * Write the camera to the world transform, update the zoom label and keep the open thread and composer next to their pins.
+   * @param {boolean} [anim] animate the move, used by fit
+   * @returns {void}
+   */
+  const applyCam = (anim) => {
+    world.classList.toggle("anim", !!anim);
+    world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
+    world.style.setProperty("--inv", String(1 / cam.s));
+    $("t-zoom").textContent = Math.round(cam.s * 100) + "%";
+    cancelAnimationFrame(camFrame);
+    camFrame = requestAnimationFrame(() => {
+      if (openId != null) drawThread();
+      if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
+    });
+  };
+
+  /**
+   * Move the camera by a screen delta; the person took control, so layout changes stop refitting.
+   * @param {number} dx horizontal pixels
+   * @param {number} dy vertical pixels
+   * @returns {void}
+   */
+  const panBy = (dx, dy) => { userCam = true; cam.x += dx; cam.y += dy; applyCam(false); };
+
+  /**
+   * Zoom by `factor` keeping the screen point (cx, cy) fixed, between 2% and 800%.
+   * @param {number} factor scale multiplier
+   * @param {number} cx viewport x
+   * @param {number} cy viewport y
+   * @returns {void}
+   */
+  const zoomAt = (factor, cx, cy) => {
+    const r = stage.getBoundingClientRect();
+    const mx = cx - r.left, my = cy - r.top;
+    const s = Math.max(0.02, Math.min(8, cam.s * factor));
+    cam.x = mx - (mx - cam.x) * (s / cam.s);
+    cam.y = my - (my - cam.y) * (s / cam.s);
+    cam.s = s;
+    userCam = true;
+    applyCam(false);
+  };
+
+  /**
+   * Turn a wheel or trackpad gesture into camera movement: with Ctrl or Cmd (and trackpad pinch) it zooms at the pointer, otherwise it pans.
+   * @param {number} dx deltaX in pixels
+   * @param {number} dy deltaY in pixels
+   * @param {boolean} zoom whether Ctrl or Cmd was held
+   * @param {number} cx viewport x of the pointer
+   * @param {number} cy viewport y of the pointer
+   * @returns {void}
+   */
+  const wheelCam = (dx, dy, zoom, cx, cy) => {
+    if (zoom) zoomAt(Math.exp(-dy * 0.0025), cx, cy);
+    else panBy(-dx, -dy);
+  };
+
+  /**
+   * Run a camera shortcut: zoom in or out at the center, 100%, or fit everything.
+   * @param {string} what "in", "out", "100" or "fit"
+   * @returns {void}
+   */
+  const camKey_ = (what) => {
+    const r = stage.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (what === "in") zoomAt(1.25, cx, cy);
+    else if (what === "out") zoomAt(0.8, cx, cy);
+    else if (what === "100") zoomAt(1 / cam.s, cx, cy);
+    else { userCam = false; fit(); }
+  };
+
+  /**
+   * Map a keyboard event to a camera shortcut name, or null: Ctrl/Cmd with = + - 0, Shift+1 to fit, Shift+0 for 100%.
+   * @param {{code: string, ctrl: boolean, shift: boolean}} k key code and modifiers
+   * @returns {(string|null)} shortcut name
+   */
+  const camShortcut = (k) => {
+    if (k.ctrl && (k.code === "Equal" || k.code === "NumpadAdd")) return "in";
+    if (k.ctrl && (k.code === "Minus" || k.code === "NumpadSubtract")) return "out";
+    if (k.ctrl && (k.code === "Digit0" || k.code === "Numpad0")) return "100";
+    if (k.shift && !k.ctrl && k.code === "Digit1") return "fit";
+    if (k.shift && !k.ctrl && k.code === "Digit0") return "100";
+    return null;
+  };
+
+  /**
+   * Send the anchors of every comment placed on artboard `id` so the iframe answers with positions.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const askPositions = (id) => {
+    const f = frames.get(id);
+    if (!f || !f.ready) return;
+    const items = S.comments.filter((c) => c.artboard_id === id).map((c) => ({ id: c.id, anchor: c.anchor }));
+    for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
+    for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
+    post(f, { type: "anchors", items });
+    for (const [name, p] of agents) if (p.data.artboard === id && !p.data.selector) placeAgent(name, null);
+  };
+
+  /**
+   * Send the shared-component links that involve artboard `id` to its iframe.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const sendLinks = (id) => {
+    const f = frames.get(id);
+    if (!f || !f.ready) return;
+    const items = [];
+    for (const [key, pairs] of Object.entries(S.links || {})) for (const p of pairs) if (p.artboard === id) items.push({ key, selector: p.selector });
+    post(f, { type: "links", items });
+  };
+
+  /**
+   * Create or update the section of one artboard: label, revision, tag, skeleton or iframe, working state.
+   * @param {Object} a artboard from the API
+   * @param {number} x left offset in world px
+   * @returns {void}
+   */
+  const drawArtboard = (a, x) => {
+    let f = frames.get(a.id);
+    if (!f) {
+      const sec = el("section", "ab");
+      sec.dataset.id = a.id;
+      const lab = el("div", "ab-lab");
+      const name = el("b"), rev = el("span", "rev"), tag = el("span", "tag");
+      const pre = el("span", "presets");
+      for (const w of [a.width, 768, 390]) {
+        const b = el("button", "", w === a.width ? "▭ " + w : (w === 768 ? "▯ " : "▮ ") + w);
+        b.type = "button";
+        b.dataset.w = String(w);
+        if (w === a.width) b.dataset.default = "1";
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          for (const x of S.artboards) setWidth(x.id, w === a.width ? null : w);
+          render();
+        });
+        pre.append(b);
+      }
+      const wl = el("span", "w");
+      lab.append(name, rev, tag, pre, wl);
+      const fr = el("div", "frame");
+      fr.append(el("div", "breath"));
+      const dither = el("canvas", "dither");
+      dither.setAttribute("aria-hidden", "true");
+      fr.append(dither);
+      sec.append(lab, fr);
+      world.append(sec);
+      const grip = el("div", "grip");
+      grip.title = "↔";
+      fr.append(grip);
+      grip.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        grip.setPointerCapture(e.pointerId);
+        const x0 = e.clientX, w0 = widthOf(S.artboards.find((x) => x.id === a.id));
+        document.body.classList.add("resizing");
+        const move = (ev) => {
+          const w = Math.round(Math.max(320, Math.min(1920, w0 + (ev.clientX - x0) / cam.s)));
+          setWidth(a.id, w);
+          f.fr.style.width = w + "px";
+          f.wl.textContent = w + "px";
+        };
+        const up = () => { grip.removeEventListener("pointermove", move); document.body.classList.remove("resizing"); render(); };
+        grip.addEventListener("pointermove", move);
+        grip.addEventListener("pointerup", up, { once: true });
+      });
+      f = { sec, name, rev, tag, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      frames.set(a.id, f);
+    }
+    f.sec.style.left = x + "px";
+    f.fr.style.width = widthOf(a) + "px";
+    f.wl.textContent = viewW.has(a.id) ? widthOf(a) + "px" : "";
+    for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
+    f.pre.classList.toggle("custom", viewW.has(a.id));
+    f.fr.style.height = heightOf(a) + "px";
+    f.name.textContent = a.label;
+    f.rev.textContent = "v" + a.rev;
+    f.sec.classList.toggle("archived", a.state === "archived");
+    const working = (S.status.artboards || []).includes(a.id);
+    f.sec.classList.toggle("working", working);
+    Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
+    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: ["arc", L.archived] }[a.state];
+    f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
+    f.tag.textContent = tags ? tags[1] : "";
+    if (a.state === "generating") {
+      if (!f.sk) {
+        f.sk = el("div", "sk");
+        for (const h of ["52px", "88px", ""]) { const d = el("div"); if (h) d.style.height = h; else d.style.flex = "1"; f.sk.append(d); }
+        f.fr.append(f.sk);
+      }
+      return;
+    }
+    if (f.sk) { f.sk.remove(); f.sk = null; }
+    if (!f.iframe) {
+      f.iframe = el("iframe");
+      f.iframe.setAttribute("sandbox", "allow-scripts");
+      f.iframe.dataset.artboard = a.id;
+      f.fr.prepend(f.iframe);
+    }
+    if (f.rev0 !== a.rev) {
+      const first = f.rev0 === 0;
+      f.rev0 = a.rev;
+      if (first) {
+        f.ready = false;
+        f.iframe.src = `/a/${a.id}?r=${a.rev}`;
+      } else {
+        if (f.next) f.next.remove();
+        const next = el("iframe", "next");
+        next.setAttribute("sandbox", "allow-scripts");
+        f.iframe.after(next);
+        next.src = `/a/${a.id}?r=${a.rev}`;
+        f.next = next;
+      }
+    }
+  };
+
+  /**
+   * Create, move and restyle the pins and area boxes of every placed comment from the latest positions.
+   * @returns {void}
+   */
+  const drawPins = () => {
+    for (const c of S.comments) {
+      const f = frames.get(c.artboard_id);
+      const p = pos.get(c.id);
+      if (!f || !p) continue;
+      let pin = f.pins.get(c.id);
+      if (!pin) {
+        pin = el("button", "pin");
+        pin.type = "button";
+        pin.dataset.id = c.id;
+        pin.addEventListener("click", (e) => { e.stopPropagation(); openId = openId === c.id ? null : c.id; drawThread(); });
+        f.fr.append(pin);
+        f.pins.set(c.id, pin);
+        if (!snapped.has(c.id)) { snapped.add(c.id); pin.classList.add("snap"); setTimeout(() => pin.classList.remove("snap"), 700); }
+      }
+      const lost = p.found === "none" || (p.found === "changed" && c.state !== "resolved");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail" }[c.state] || "");
+      const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
+      pin.dataset.state = c.state;
+      pin.textContent = c.state === "resolved" ? "✓" : String(c.number);
+      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "");
+      pin.title = lost ? L.lost : "";
+      pin.style.left = p.x + "px";
+      pin.style.top = p.y + "px";
+      if (p.kind === "area") {
+        let box = f.areas.get(c.id);
+        if (!box) { box = el("div", "area"); f.fr.append(box); f.areas.set(c.id, box); }
+        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "");
+        Object.assign(box.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
+      }
+    }
+    for (const c of S.comments) {
+      if (c.artboard_id || !c.anchor || c.anchor.kind !== "canvas") continue;
+      let pin = canvasPins.get(c.id);
+      if (!pin) {
+        pin = el("button", "pin canvas-pin");
+        pin.type = "button";
+        pin.addEventListener("click", (e) => { e.stopPropagation(); openId = openId === c.id ? null : c.id; drawThread(); });
+        world.append(pin);
+        canvasPins.set(c.id, pin);
+      }
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail" }[c.state] || "");
+      pin.className = "pin canvas-pin" + st;
+      pin.textContent = c.state === "resolved" ? "✓" : String(c.number);
+      Object.assign(pin.style, { left: c.anchor.x + "px", top: c.anchor.y + "px" });
+    }
+    for (const [key, p] of subPos) {
+      const [, cid, i] = key.split(":");
+      const c = S.comments.find((x) => String(x.id) === cid);
+      const f = frames.get(p.artboard);
+      if (!c || !f) continue;
+      let sub = f.pins.get(key);
+      if (!sub) {
+        sub = el("button", "pin-sub");
+        sub.type = "button";
+        sub.addEventListener("click", (e) => { e.stopPropagation(); openId = openId === c.id ? null : c.id; drawThread(); });
+        f.fr.append(sub);
+        f.pins.set(key, sub);
+      }
+      sub.textContent = `${c.number}.${Number(i) + 1}`;
+      sub.className = "pin-sub" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "");
+      Object.assign(sub.style, { left: p.x + "px", top: p.y + "px" });
+    }
+  };
+
+  /**
+   * Build one message of the conversation; `typing` renders the agent typing indicator instead of text.
+   * @param {string} who author name, "agent" for the agent
+   * @param {(string|null)} text message text
+   * @param {string[]} files files touched by the agent
+   * @returns {HTMLElement} message element
+   */
+  const msg = (who, text, files) => {
+    const agent = who === "agent";
+    const m = el("div", "m");
+    const body = el("div");
+    const head = el("div", "who");
+    head.append(el("b", "", agent ? L.agent : who || L.you));
+    if (agent) head.append(el("span", "via", S.chat_label || ""));
+    body.append(head);
+    if (text == null) {
+      const t = el("span", "typing");
+      t.append(el("i"), el("i"), el("i"));
+      body.append(t);
+      if (S.status.text) body.append(el("div", "live", S.status.text));
+    } else {
+      body.append(el("div", "tx", text));
+      if (files && files.length) {
+        const fl = el("div", "files");
+        for (const f of files) fl.append(el("span", "", f));
+        body.append(fl);
+      }
+    }
+    m.append(el("div", agent ? "av c" : "av", agent ? "AI" : initials(who || L.you)), body);
+    return m;
+  };
+
+  /**
+   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent.
+   * @returns {void}
+   */
+  const drawThread = () => {
+    const keep = ov.querySelector(".thread .answer textarea");
+    const draft = keep ? keep.value : "";
+    const hadFocus = keep && document.activeElement === keep;
+    ov.querySelectorAll(".thread").forEach((n) => n.remove());
+    const c = S && S.comments.find((x) => x.id === openId);
+    if (!c) return;
+    const art = S.artboards.find((a) => a.id === c.artboard_id);
+    const th = el("div", "thread");
+    th.dataset.id = c.id;
+    const hd = el("div", "th-hd");
+    hd.append(el("b", "", "#" + c.number), el("span", "tg", art ? art.label : L.canvas), el("span", "st " + c.state, L[c.state] || c.state));
+    const meta = el("div", "meta-line");
+    const a = c.anchor || {};
+    meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : (a.tag || "")));
+    if (c.meta && c.meta.via === "context-menu") meta.append(el("span", "int", "◉ " + L.intent + (c.meta.layer ? " · " + c.meta.layer : "")));
+    const msgs = el("div", "msgs");
+    msgs.append(msg(c.author || L.you, c.text, []));
+    const replies = c.replies || [];
+    for (const r of replies) msgs.append(msg(r.author, r.text, r.files));
+    const last = replies[replies.length - 1];
+    if (c.state === "claimed" && (!last || last.author !== "agent")) msgs.append(msg("agent", null, []));
+    th.append(hd, meta, msgs);
+    if (c.state !== "held") {
+      if (c.state === "open") {
+        const w = el("div", "waitline");
+        const t = el("span", "typing");
+        t.append(el("i"), el("i"), el("i"));
+        w.append(t, el("span", "", c.delivered_at ? L.recvLine : L.waitLine));
+        th.append(w);
+      }
+    }
+    if (c.state === "failed" && c.reason) th.append(el("div", "reason", c.reason));
+    const ans = el("div", "answer");
+    const ta = el("textarea");
+    ta.placeholder = L.answer;
+    ta.rows = 1;
+    ta.value = draft;
+    ta.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter" || e.shiftKey) return;
+      e.preventDefault();
+      const text = ta.value.trim();
+      if (!text) return;
+      const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author() }) });
+      if (r.ok) { ta.value = ""; log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
+    });
+    ans.append(ta);
+    th.append(ans);
+    ov.append(th);
+    msgs.scrollTop = msgs.scrollHeight;
+    if (hadFocus) ta.focus();
+    follow();
+  };
+
+  /**
+   * Keep the open conversation card next to its pin on every frame.
+   * @returns {void}
+   */
+  const follow = () => {
+    const th = ov.querySelector(".thread");
+    if (th && S) {
+      const c = S.comments.find((x) => x.id === Number(th.dataset.id));
+      const pin = c && (c.artboard_id ? frames.get(c.artboard_id) && frames.get(c.artboard_id).pins.get(c.id) : canvasPins.get(c.id));
+      if (pin) {
+        const r = pin.getBoundingClientRect();
+        let x = r.right + 14;
+        if (x + 400 > innerWidth) x = r.left - 404;
+        th.style.left = Math.max(10, x) + "px";
+        th.style.top = Math.max(70, Math.min(r.top - 8, innerHeight - th.offsetHeight - 20)) + "px";
+      }
+    }
+  };
+  const loop = () => { follow(); requestAnimationFrame(loop); };
+
+  const DITHER_STYLES = ["scan", "sonar", "rain"];
+  let ditherStyle = "scan";
+  const Dither = (() => {
+    const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+      3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21].map((v) => (v + 0.5) / 64);
+    const GREEN = (150 << 24) | (255 << 16) | (153 << 8) | 13, INK = (110 << 24) | (255 << 16) | (153 << 8) | 13, PALE = (45 << 24) | (255 << 16) | (153 << 8) | 13;
+    const live = new Map();
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0, last = 0;
+
+    /**
+     * Return the brightness (0..1) of one dither cell for a mode at time t: a soft band sweeping down for "scan", rising diagonal waves for "build", a travelling pulse for "bar".
+     * @param {string} mode effect mode
+     * @param {number} u x in 0..1
+     * @param {number} v y in 0..1
+     * @param {number} t time in seconds
+     * @returns {number} brightness
+     */
+    const hash = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+    const field = (mode, u, v, t) => {
+      if (mode === "sonar") {
+        const dx = (u - 0.5) * 1.5, dy = v - 0.42, d = Math.sqrt(dx * dx + dy * dy);
+        let s = 0;
+        for (let k = 0; k < 3; k++) {
+          const r = ((t * 0.42 + k / 3) % 1) * 1.15;
+          s += Math.exp(-((d - r) ** 2) * 340) * (1 - r / 1.15);
+        }
+        return s * 1.1;
+      }
+      if (mode === "rain") {
+        const col = Math.floor(u * 70), sp = 0.18 + 0.42 * hash(col + 1), head = ((t * sp + hash(col * 7.13)) % 1) * 1.5 - 0.25;
+        return v <= head ? Math.exp(-(head - v) * 7) * (0.55 + 0.45 * hash(col * 3.7)) : 0;
+      }
+      if (mode === "scan") {
+        const band = ((t * 0.32) % 1.3) - 0.15;
+        const d = v - band;
+        return Math.exp(-d * d * 260) * 0.8 * (0.75 + 0.25 * Math.sin(u * 18 + t * 4));
+      }
+      if (mode === "build") return 0.12 + 0.3 * (0.5 + 0.5 * Math.sin((u + v) * 9 - t * 2.6)) + 0.14 * (0.5 + 0.5 * Math.sin(u * 31 - v * 17 + t * 4));
+      const p = (t * 0.9) % 1.4 - 0.2;
+      return Math.exp(-((u - p) ** 2) * 40) + 0.18;
+    };
+
+    /**
+     * Paint one frame of every active dither canvas with ordered (Bayer 8x8) dithering at a quarter of its display size.
+     * @param {number} now animation timestamp in ms
+     * @returns {void}
+     */
+    const frame = (now) => {
+      raf = 0;
+      if (now - last < 33 && !still) { raf = requestAnimationFrame(frame); return; }
+      last = now;
+      const t = now / 1000;
+      for (const [cv, mode] of live) {
+        if (mode !== "bar") {
+          const w = Math.max(8, Math.round(cv.clientWidth / 4)), h = Math.max(8, Math.round(cv.clientHeight / 4));
+          if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+        }
+        const W = cv.width, H = cv.height, g = cv.getContext("2d");
+        const img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer);
+        const on = mode === "build" ? INK : GREEN, soft = mode === "build" ? PALE : 0;
+        for (let y = 0; y < H; y++) {
+          const v = y / H, row = (y & 7) << 3;
+          for (let x = 0; x < W; x++) {
+            const b = field(mode, x / W, v, t), th = BAYER[row | (x & 7)];
+            px[y * W + x] = b > th ? on : (soft && b > th * 0.55 ? soft : 0);
+          }
+        }
+        g.putImageData(img, 0, 0);
+      }
+      if (live.size && !still) raf = requestAnimationFrame(frame);
+    };
+
+    return {
+      /**
+       * Start a dither effect on a canvas, or stop it with mode null; the shared loop runs only while at least one effect is active.
+       * @param {HTMLCanvasElement} cv target canvas
+       * @param {(string|null)} mode "scan", "build", "bar" or null
+       * @returns {void}
+       */
+      set(cv, mode) {
+        if (!cv) return;
+        if (!mode) { live.delete(cv); cv.classList.remove("on"); return; }
+        live.set(cv, mode);
+        cv.classList.add("on");
+        if (!raf) raf = requestAnimationFrame(frame);
+      },
+    };
+  })();
+
+  /**
+   * Log what changed between the previous and the current canvas state: deliveries, claims, resolutions, failures and new revisions.
+   * @returns {void}
+   */
+  const diffLog = () => {
+    if (!prev) return;
+    const before = new Map(prev.comments.map((c) => [c.id, c.state]));
+    const got = new Map(prev.comments.map((c) => [c.id, c.delivered_at]));
+    for (const c of S.comments) {
+      if (c.delivered_at && !got.get(c.id) && got.has(c.id)) log("#" + c.number, L.logDelivered);
+      const was = before.get(c.id);
+      if (was === c.state) continue;
+      if (c.state === "claimed") log("#" + c.number, L.logClaimed);
+      else if (c.state === "resolved") log("#" + c.number, L.logResolved);
+      else if (c.state === "failed") log("#" + c.number, L.logFailed);
+    }
+    const revs = new Map(prev.artboards.map((a) => [a.id, a.rev]));
+    for (const a of S.artboards) if (revs.has(a.id) && revs.get(a.id) !== a.rev && a.state !== "generating") log(a.label, "v" + a.rev + " " + L.logPublished);
+  };
+
+  /**
+   * Render the whole canvas from the latest API state.
+   * @returns {void}
+   */
+  const render = () => {
+    document.title = S.title + " · AnyFeedback";
+    $("title").textContent = S.title;
+    $("chat").textContent = S.chat_label || S.chat_id;
+    const waiting = S.comments.some((c) => c.state === "open" && !c.delivered_at);
+    const received = S.comments.some((c) => c.state === "open" && c.delivered_at);
+    const chip = document.querySelector(".chip");
+    chip.classList.toggle("wait", waiting);
+    chip.classList.toggle("recv", !waiting && received);
+    $("chat-note").textContent = waiting ? "· " + L.waitAgent : received ? "· " + L.agentGot : L.linked;
+    const busy = !!S.status.text;
+    $("title").className = busy ? "thinking" : "";
+    $("tw").classList.toggle("busy-on", busy);
+    document.body.classList.toggle("busy-logo", busy);
+    $("status-text").textContent = busy ? S.status.text : L.ready;
+    Dither.set($("status-dither"), busy ? "bar" : null);
+    let x = 0;
+    for (const a of S.artboards) { drawArtboard(a, x); x += widthOf(a) + 80; }
+    $("empty").hidden = S.artboards.length > 0;
+    const key = S.artboards.map((a) => a.id + ":" + widthOf(a) + "x" + heightOf(a)).join("|");
+    if (key !== camKey) { camKey = key; if (!userCam) { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 260); } }
+    for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
+    const curW = S.artboards.length ? widthOf(S.artboards[0]) : 0, baseW = S.artboards.length ? S.artboards[0].width : 0;
+    for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", b.dataset.dev === "desktop" ? curW === baseW : Number(b.dataset.dev) === curW);
+    const held = S.comments.filter((c) => c.state === "held").length;
+    const ts = $("t-send");
+    ts.hidden = held === 0;
+    ts.replaceChildren(document.createTextNode(L.sendN + " "), el("b", "", String(held)), document.createTextNode(" ↗"));
+    drawPins();
+    drawThread();
+  };
+
+  let pending = null, asked = 0, applied = 0;
+  /**
+   * Fetch the canvas state and re-render, coalescing bursts of live events.
+   * @returns {void}
+   */
+  const refresh = () => {
+    if (pending) return;
+    pending = setTimeout(async () => {
+      pending = null;
+      const mine = ++asked;
+      try {
+        const r = await fetch(`/api/canvas/${ID}`);
+        if (!r.ok) return;
+        const data = await r.json();
+        if (mine < applied) return;
+        applied = mine;
+        prev = S; S = data; diffLog(); render();
+      } catch (e) { setTimeout(refresh, 1000); }
+    }, 40);
+  };
+
+  /**
+   * Turn comment mode on or off in the toolbar and in every artboard.
+   * @param {boolean} on new mode
+   * @returns {void}
+   */
+  const setPick = (on) => {
+    picking = on;
+    $("t-com").classList.toggle("on", on);
+    $("t-com").setAttribute("aria-pressed", String(on));
+    $("t-move").setAttribute("aria-pressed", String(!on));
+    document.body.classList.toggle("picking", on);
+    $("hint").classList.toggle("on", on);
+    for (const f of frames.values()) post(f, { type: "pick", on });
+    if (on) { openId = null; drawThread(); }
+    else { closeCtx(); clearGroup(); }
+  };
+
+  /**
+   * Put the composer next to its target point on screen, inside the window.
+   * @param {HTMLElement} node composer element
+   * @param {{x: number, y: number}} sp target point in viewport pixels
+   * @returns {void}
+   */
+  const placeComposer = (node, sp) => {
+    node.style.left = Math.min(sp.x + 18, innerWidth - 410) + "px";
+    node.style.top = Math.max(70, Math.min(sp.y - 20, innerHeight - 220)) + "px";
+  };
+
+  /**
+   * Remove the open comment composer, if any.
+   * @returns {void}
+   */
+  const closeComposer = () => { if (composer) { composer.node.remove(); composer = null; } clearGroup(); };
+
+  /**
+   * Drop the targets gathered with Shift and their provisional marks.
+   * @returns {void}
+   */
+  const clearGroup = () => { for (const g of group) g.mark.remove(); group = []; };
+
+  /**
+   * Add a target picked with Shift held to the pending group and mark it with its order number.
+   * @param {string} id artboard id
+   * @param {Object} t picked target
+   * @returns {void}
+   */
+  const addToGroup = (id, t) => {
+    const f = frames.get(id);
+    if (!f) return;
+    const mark = el("div", "pick-mark" + (t.kind === "area" ? " area" : ""), String(group.length + 1));
+    Object.assign(mark.style, { left: t.x + "px", top: t.y + "px" });
+    if (t.kind === "area") Object.assign(mark.style, { width: t.w + "px", height: t.h + "px" });
+    f.fr.append(mark);
+    group.push({ id, t, mark });
+  };
+
+  /**
+   * Record that Shift was released and open the composer for the gathered group; a Shift click that arrives after the release closes the group in the picked handler.
+   * @returns {void}
+   */
+  const shiftUp = () => { shiftHeld = false; commitGroup(); };
+
+  /**
+   * Open the composer for the gathered group when Shift is released: one target is a plain comment, several become one grouped comment.
+   * @returns {void}
+   */
+  const commitGroup = () => {
+    if (!group.length || composer) return;
+    const g = group.slice();
+    if (g.length === 1) { clearGroup(); openComposer(g[0].id, g[0].t); return; }
+    openComposer(g[0].id, g[0].t, g);
+  };
+
+  /**
+   * Remove the open context menu, if any.
+   * @returns {void}
+   */
+  const closeCtx = () => { if (ctx) { const n = ctx; ctx = null; n.classList.add("closing"); setTimeout(() => n.remove(), 150); } };
+
+  /**
+   * Convert a point inside artboard `id` (iframe px) into viewport px.
+   * @param {string} id artboard id
+   * @param {number} x x in iframe px
+   * @param {number} y y in iframe px
+   * @returns {{x: number, y: number}} viewport point
+   */
+  const toScreen = (id, x, y) => {
+    if (id == null) { const r = stage.getBoundingClientRect(); return { x: r.left + cam.x + x * cam.s, y: r.top + cam.y + y * cam.s }; }
+    const r = frames.get(id).iframe.getBoundingClientRect();
+    return { x: r.left + x * cam.s, y: r.top + y * cam.s };
+  };
+
+  /**
+   * Open the comment composer for a picked target: element, chosen layer or area; the checkbox decides between sending now and holding.
+   * @param {string} id artboard id
+   * @param {Object} t target: {kind, anchor, x, y, name, label, meta}
+   * @param {Array<{id: string, t: Object}>} [many] every target of a Shift group, in the order they were picked; the first is `t`
+   * @returns {void}
+   */
+  const openComposer = (id, t, many) => {
+    if (composer) { composer.node.remove(); composer = null; }
+    if (!many) clearGroup();
+    closeCtx();
+    const f = frames.get(id);
+    const sp = toScreen(id, t.x, t.y);
+    const node = el("div", "composer");
+    const tgt = el("div", "tgt");
+    if (many) {
+      const boards = [...new Set(many.map((g) => frames.get(g.id).name.textContent))].join(", ");
+      tgt.append(el("code", "", `${L.group} · ${many.length} ${L.targets}`), el("span", "", L.on + " " + boards));
+    } else if (!f) tgt.append(el("code", "", L.canvas), el("span", "", L.canvasHint));
+    else tgt.append(el("code", "", t.kind === "area" ? `${L.area} · ${t.label}` : t.label || ""), el("b", "", t.name), el("span", "", L.on + " " + f.name.textContent));
+    const meta = many ? { via: "group", targets: many.map((g) => ({ artboard_id: g.id, artboard_label: frames.get(g.id).name.textContent, kind: g.t.kind, anchor: g.t.anchor, label: g.t.label, name: g.t.name })) }
+      : t.meta || { via: t.kind === "area" ? "area" : t.kind === "canvas" ? "canvas" : "click" };
+    const ta = el("textarea");
+    ta.placeholder = L.placeholder;
+    const ft = el("div", "ft");
+    const save = el("button", "save");
+    save.type = "button";
+    save.append(document.createTextNode(L.save), el("kbd", "", KEY.save));
+    const send = el("button", "send");
+    send.type = "button";
+    send.append(document.createTextNode(L.sendNow), el("kbd", "", KEY.send));
+    const btns = el("div", "btns");
+    btns.append(save, send);
+    ft.append(btns);
+    node.append(tgt, ta, ft);
+    placeComposer(node, sp);
+    ov.append(node);
+    composer = { node, id, at: { x: t.x, y: t.y } };
+    const submit = async (now) => {
+      const text = ta.value.trim();
+      if (!text) return;
+      save.disabled = send.disabled = true;
+      let r = null;
+      try {
+        r = await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ artboard_id: id, anchor: t.anchor, text, author: author(), held: !now, meta }) });
+      } catch (e) { r = null; }
+      save.disabled = send.disabled = false;
+      if (!r || !r.ok) {
+        let err = node.querySelector(".err");
+        if (!err) { err = el("div", "err"); node.insertBefore(err, ft); }
+        err.textContent = L.sendFail;
+        return;
+      }
+      const c = await r.json();
+      if (!S.comments.some((x) => x.id === c.id)) S.comments.push(Object.assign({ replies: [] }, c));
+      closeComposer();
+      if (now) setPick(false);
+      openId = now ? c.id : null;
+      pos.set(c.id, t.kind === "area" ? { kind: "area", x: t.x, y: t.y, w: t.w, h: t.h, found: "selector" } : { x: t.x, y: t.y, found: "selector" });
+      log("#" + c.number, now ? L.logSent + " " + (S.chat_label || "") : L.logHeld);
+      if (now) { flyTo(sp.x, sp.y); render(); }
+      refresh();
+    };
+    save.addEventListener("click", () => submit(false));
+    send.addEventListener("click", () => submit(true));
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(e.ctrlKey || e.metaKey); }
+      if (e.key === "Escape") closeComposer();
+    });
+    ta.focus();
+  };
+
+  const agents = new Map();
+  const agentLayer = el("div", "agents");
+  world.append(agentLayer);
+  const ARROW = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M1.5 1.5 L1.5 21 L7 16 L10.5 24 L14 22.5 L10.5 14.5 L18 14.5 Z" fill="currentColor" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+
+  /**
+   * Load the agent cursors of this canvas, add new ones, update moved ones and fade out the ones that left.
+   * @returns {Promise<void>} resolves after the cursors were updated
+   */
+  const fetchAgents = async () => {
+    let list = [];
+    try { list = await (await fetch(`/api/canvas/${ID}/presence`)).json(); } catch (e) { return; }
+    const seen = new Set();
+    for (const d of list) {
+      seen.add(d.agent);
+      let p = agents.get(d.agent);
+      if (!p) {
+        const node = el("div", "agent-cursor");
+        node.dataset.agent = d.agent;
+        node.style.setProperty("--c", d.color);
+        node.style.color = d.color;
+        const wob = el("div", "wob"), inner = el("div");
+        inner.innerHTML = ARROW;
+        inner.append(el("span", "tagname", d.agent), el("span", "say", ""));
+        wob.append(inner);
+        node.append(wob);
+        agentLayer.append(node);
+        p = { node, sel: null, caret: null, data: d };
+        agents.set(d.agent, p);
+      }
+      const clicked = d.action === "click" && (p.data.at !== d.at);
+      p.data = d;
+      p.click = clicked;
+      p.node.querySelector(".say").textContent = d.text || "";
+      const f = frames.get(d.artboard);
+      if (f && f.ready && d.selector) askPositions(d.artboard);
+      else placeAgent(d.agent, null);
+    }
+    const roster = $("roster");
+    roster.replaceChildren(...list.map((d) => {
+      const w = el("div", "who");
+      w.style.setProperty("--c", d.color);
+      const t = el("span");
+      t.append(el("b", "", d.agent), document.createTextNode(d.text ? " · " + d.text : ""));
+      w.append(el("i", "", d.agent.slice(0, 1).toUpperCase()), t);
+      return w;
+    }));
+    for (const [name, p] of agents) if (!seen.has(name)) {
+      agents.delete(name);
+      for (const n of [p.node, p.sel, p.caret]) if (n) { n.classList.add("leaving"); n.style.opacity = "0"; setTimeout(() => n.remove(), 320); }
+    }
+  };
+
+  /**
+   * Move an agent cursor to the element it reported (or to the middle of its artboard when the element is not on screen yet) and draw its selection box or typing caret.
+   * @param {string} name agent name
+   * @param {(Object|null)} it resolved position from the bridge, with bx, by, w and h of the element
+   * @returns {void}
+   */
+  const placeAgent = (name, it) => {
+    const p = agents.get(name);
+    if (!p) return;
+    const f = frames.get(p.data.artboard);
+    if (!f) return;
+    const ox = f.sec.offsetLeft + f.fr.offsetLeft, oy = f.sec.offsetTop + f.fr.offsetTop;
+    const ok = it && it.found !== "none" && it.w;
+    const W = f.fr.offsetWidth, H = f.fr.offsetHeight, j = (name.length * 37) % 120;
+    const bx = ok ? it.bx : W * 0.3 + j, by = ok ? it.by : H * 0.3 + j / 2, w = ok ? it.w : 120, h = ok ? it.h : 40;
+    const act = p.data.action;
+    const cx = act === "select" ? bx + w - 6 : act === "type" ? bx + 10 : bx + w * 0.62;
+    const cy = act === "select" ? by + h - 4 : by + h * 0.62;
+    p.node.style.left = ox + cx + "px";
+    p.node.style.top = oy + cy + "px";
+    const style = (n) => n.style.setProperty("--c", p.data.color);
+    if (act === "select" && ok) {
+      if (!p.sel) { p.sel = el("div", "agent-sel"); p.sel.dataset.agent = name; p.sel.append(el("span", "dim")); style(p.sel); agentLayer.append(p.sel); }
+      Object.assign(p.sel.style, { left: ox + bx + "px", top: oy + by + "px", width: w + "px", height: h + "px" });
+      p.sel.firstChild.textContent = `${w} × ${h}`;
+    } else if (p.sel) { p.sel.remove(); p.sel = null; }
+    if (act === "type" && ok) {
+      if (!p.caret) { p.caret = el("div", "agent-caret"); style(p.caret); agentLayer.append(p.caret); }
+      Object.assign(p.caret.style, { left: ox + bx + 4 + "px", top: oy + by + h * 0.2 + "px", height: Math.max(12, h * 0.6) + "px" });
+    } else if (p.caret) { p.caret.remove(); p.caret = null; }
+    if (p.click) { p.click = false; const r = el("span", "ripple"); p.node.querySelector(".wob > div").append(r); setTimeout(() => r.remove(), 650); }
+  };
+
+  /**
+   * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
+   * @param {string} id artboard id
+   * @param {Object} m ready message from the new frame
+   * @returns {void}
+   */
+  const crossfade = (id, m) => {
+    const f = frames.get(id), next = f.next, old = f.iframe;
+    if (!next) return;
+    f.next = null;
+    old.removeAttribute("data-artboard");
+    next.dataset.artboard = id;
+    f.iframe = next;
+    f.ready = true;
+    if (m.height && m.height !== f.h) { f.h = m.height; render(); }
+    post(f, { type: "pick", on: picking });
+    sendLinks(id);
+    askPositions(id);
+    const white = el("div", "whiteout");
+    f.fr.append(white);
+    white.animate([{ opacity: 0 }, { opacity: 0.35, offset: 0.45 }, { opacity: 0 }], { duration: 700, easing: "ease-in-out", fill: "forwards" });
+    const fade = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" });
+    fade.onfinish = () => { old.remove(); white.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); };
+  };
+
+  /**
+   * Animate a glowing dot from a viewport point to the chat chip, then bump the chip: the visible moment a comment leaves for the agent.
+   * @param {number} x start x in viewport px
+   * @param {number} y start y in viewport px
+   * @returns {void}
+   */
+  const flyTo = (x, y) => {
+    const chip = document.querySelector(".chip");
+    const r = chip.getBoundingClientRect();
+    const dot = el("div", "fly");
+    document.body.append(dot);
+    const tx = r.left + 14, ty = r.top + r.height / 2;
+    const mx = (x + tx) / 2, my = Math.min(y, ty) - 120;
+    const a = dot.animate([
+      { transform: `translate(${x - 7}px, ${y - 7}px) scale(1)` },
+      { transform: `translate(${mx - 7}px, ${my - 7}px) scale(1.3)`, offset: 0.5 },
+      { transform: `translate(${tx - 7}px, ${ty - 7}px) scale(.5)`, opacity: 0.4 },
+    ], { duration: 700, easing: "cubic-bezier(.5,0,.3,1)" });
+    a.onfinish = () => { dot.remove(); chip.classList.remove("hit"); void chip.offsetWidth; chip.classList.add("hit"); };
+  };
+
+  /**
+   * Deliver held comments to the agent: all of them, or only those of artboard `artboardId`.
+   * @param {(string|null)} artboardId artboard to release, or null for the whole canvas
+   * @returns {Promise<void>} resolves after the server answered
+   */
+  const release = async (artboardId) => {
+    closeCtx();
+    const r = await fetch(`/api/canvas/${ID}/release`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: artboardId }) });
+    if (r.ok) {
+      const d = await r.json();
+      log(String(d.released), L.logReleased + " " + (S.chat_label || ""));
+      for (const c of S.comments) if (c.state === "held" && (!artboardId || c.artboard_id === artboardId)) {
+        c.state = "open";
+        const f = frames.get(c.artboard_id), pin = f && f.pins.get(c.id);
+        if (pin) { const pr = pin.getBoundingClientRect(); flyTo(pr.left + 10, pr.top + 10); }
+      }
+      render();
+      refresh();
+    }
+  };
+
+  /**
+   * Count the held comments of the canvas, or of one artboard.
+   * @param {(string|null)} artboardId artboard to count, or null for all
+   * @returns {number} held comments
+   */
+  const heldCount = (artboardId) => S.comments.filter((c) => c.state === "held" && (!artboardId || c.artboard_id === artboardId)).length;
+
+  /**
+   * Show a menu at a viewport point, staggering the entrance of its items.
+   * @param {HTMLElement} menu menu element filled with items
+   * @param {number} x viewport x
+   * @param {number} y viewport y
+   * @returns {void}
+   */
+  const showMenu = (menu, x, y) => {
+    [...menu.children].forEach((c, i) => { c.style.animationDelay = (40 + i * 22) + "ms"; });
+    ov.append(menu);
+    const h = menu.offsetHeight;
+    const left = Math.min(x + 6, innerWidth - 350), top = Math.max(66, Math.min(y + 6, innerHeight - h - 16));
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+    menu.style.setProperty("--ox", (x - left) + "px");
+    menu.style.setProperty("--oy", (y - top) + "px");
+    ctx = menu;
+    const first = menu.querySelector("button:not([disabled])");
+    if (first) first.focus();
+  };
+
+  /**
+   * Append the "send to the agent" actions: this artboard's held comments (when an artboard is given) and every held comment.
+   * @param {HTMLElement} menu menu element
+   * @param {(string|null)} artboardId artboard under the cursor, or null
+   * @returns {void}
+   */
+  const sendActions = (menu, artboardId) => {
+    menu.append(el("h6", "", L.actions));
+    const act = (key, label, n, fn) => {
+      const b = el("button", "act");
+      b.type = "button";
+      b.dataset.act = key;
+      b.disabled = n === 0;
+      b.append(el("i", "", "↗"), el("span", "", label), el("b", "", String(n)));
+      b.addEventListener("click", fn);
+      menu.append(b);
+    };
+    if (artboardId) act("send-board", L.sendBoard, heldCount(artboardId), () => release(artboardId));
+    act("send-all", L.sendAll, heldCount(null), () => release(null));
+  };
+
+  /**
+   * Open the right-click menu of an artboard: the layers under the cursor (choosing one marks the comment as an intentional layer choice), the send actions and copy selector.
+   * @param {string} id artboard id
+   * @param {Object} m context message from the bridge
+   * @returns {void}
+   */
+  const openCtx = (id, m) => {
+    closeCtx();
+    closeComposer();
+    const sp = toScreen(id, m.x, m.y);
+    const menu = el("div", "ctx");
+    menu.append(el("h6", "", L.layers));
+    m.layers.forEach((ly, i) => {
+      const b = el("button", "layer");
+      b.type = "button";
+      b.append(el("span", "d", i === 0 ? "▸" : "↑".repeat(Math.min(i, 3))), el("code", "", ly.label), el("span", "", ly.name), el("em", "", ly.size));
+      b.addEventListener("click", () => openComposer(id, { kind: "point", anchor: ly.anchor, x: ly.x, y: ly.y, name: ly.name, label: ly.label,
+        meta: { via: "context-menu", layer: ly.label, depth: i } }));
+      menu.append(b);
+    });
+    menu.append(el("hr"));
+    sendActions(menu, id);
+    menu.append(el("hr"));
+    const cp = el("button", "copy");
+    cp.type = "button";
+    cp.append(el("span", "", L.copySel), el("kbd", "", m.layers[0] ? m.layers[0].label : ""));
+    cp.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(m.layers[0].anchor.selector); log("⧉", L.copied); } catch (e) { log("⧉", m.layers[0].anchor.selector); }
+      closeCtx();
+    });
+    menu.append(cp);
+    showMenu(menu, sp.x, sp.y);
+  };
+
+  /**
+   * Open the right-click menu of the canvas background or of an artboard frame: comment mode and the send actions.
+   * @param {MouseEvent} e contextmenu event on the stage
+   * @returns {void}
+   */
+  const openStageMenu = (e) => {
+    e.preventDefault();
+    closeCtx();
+    closeComposer();
+    const sec = e.target.closest && e.target.closest(".ab");
+    const menu = el("div", "ctx");
+    const cm = el("button", "act");
+    cm.type = "button";
+    cm.append(el("i", "", "✎"), el("span", "", L.comment), el("kbd", "", KEY.com));
+    cm.addEventListener("click", () => { closeCtx(); setPick(true); });
+    menu.append(cm, el("hr"));
+    sendActions(menu, sec ? sec.dataset.id : null);
+    showMenu(menu, e.clientX, e.clientY);
+  };
+
+  addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || m.anyfeedback !== 1) return;
+    let id = null;
+    let incoming = false;
+    for (const [k, f] of frames) {
+      if (f.iframe && f.iframe.contentWindow === e.source) id = k;
+      else if (f.next && f.next.contentWindow === e.source) { id = k; incoming = true; }
+    }
+    if (!id) return;
+    const f = frames.get(id);
+    if (incoming) {
+      if (m.type === "ready") crossfade(id, m);
+      return;
+    }
+    if (m.type === "ready") {
+      f.ready = true;
+      if (m.height && m.height !== f.h) { f.h = m.height; render(); }
+      post(f, { type: "pick", on: picking });
+      sendLinks(id);
+      askPositions(id);
+    } else if (m.type === "resized") {
+      if (m.height && m.height !== f.h) { f.h = m.height; f.fr.style.height = heightOf(S.artboards.find((x) => x.id === id)) + "px"; }
+      askPositions(id);
+    } else if (m.type === "picked" && picking) {
+      if (m.shift) { addToGroup(id, m); if (!shiftHeld) commitGroup(); }
+      else if (group.length) { addToGroup(id, m); commitGroup(); }
+      else openComposer(id, m);
+    } else if (m.type === "wheel") {
+      const r = f.iframe.getBoundingClientRect();
+      wheelCam(m.dx, m.dy, m.zoom, r.left + m.x * cam.s, r.top + m.y * cam.s);
+    } else if (m.type === "context") {
+      openCtx(id, m);
+    } else if (m.type === "positions") {
+      for (const it of m.items) {
+        if (typeof it.id === "string" && it.id.startsWith("p:")) placeAgent(it.id.slice(2), it);
+        else if (typeof it.id === "string" && it.id.startsWith("t:")) subPos.set(it.id, Object.assign({ artboard: id }, it));
+        else pos.set(it.id, it);
+      }
+      drawPins();
+    } else if (m.type === "hover-link") {
+      for (const [k, g] of frames) if (k !== id) post(g, { type: "twin", key: m.key, on: m.on });
+    } else if (m.type === "key") {
+      if (m.key === "Escape") { if (ctx) closeCtx(); else if (composer || group.length) closeComposer(); else setPick(false); }
+      else if (m.key === "toggle" && !composer) setPick(!picking);
+      else if (m.key === "shift-up") shiftUp();
+      else if (m.key === "shift-down") shiftHeld = true;
+      else if (m.key === "cam") { const w = camShortcut(m); if (w) camKey_(w); }
+      else if (m.key === "space") setShield(m.on);
+    }
+  });
+
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (ctx) closeCtx(); else if (composer || group.length) closeComposer(); else { setPick(false); openId = null; drawThread(); } return; }
+    if (e.altKey && e.shiftKey && e.code === "KeyC" && !composer && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(!picking); }
+  });
+  addEventListener("keyup", (e) => { if (e.key === "Shift") shiftUp(); if (e.code === "Space") setShield(false); });
+  addEventListener("wheel", (e) => {
+    if (e.ctrlKey || e.metaKey || stage.contains(e.target) || e.target === $("pan-shield")) {
+      e.preventDefault();
+      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+      wheelCam(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
+    }
+  }, { passive: false });
+  addEventListener("keydown", (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+    const w = camShortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+    if (w && (e.ctrlKey || e.metaKey || !typing)) { e.preventDefault(); camKey_(w); return; }
+    if (e.code === "Space" && !typing && !e.repeat) { e.preventDefault(); setShield(true); }
+  });
+
+  /**
+   * Show or hide the transparent layer that turns any drag into a pan while Space is held, even over artboards.
+   * @param {boolean} on whether Space is held
+   * @returns {void}
+   */
+  const setShield = (on) => $("pan-shield").classList.toggle("on", !!on);
+
+  /**
+   * Pan the camera while the pointer drags from `target`: the canvas background with the left button, any point with the middle button, or the Space layer.
+   * @param {HTMLElement} target element that receives the drag
+   * @returns {void}
+   */
+  const dragPan = (target) => target.addEventListener("pointerdown", (e) => {
+    const bg = e.target === stage || e.target === world || target.id === "pan-shield";
+    if (!(e.button === 1 || (e.button === 0 && bg))) return;
+    e.preventDefault();
+    let lx = e.clientX, ly = e.clientY, moved = 0;
+    target.setPointerCapture(e.pointerId);
+    target.classList.add("grabbing");
+    const move = (ev) => { moved += Math.abs(ev.clientX - lx) + Math.abs(ev.clientY - ly); panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; };
+    const up = () => {
+      target.removeEventListener("pointermove", move);
+      target.classList.remove("grabbing");
+      if (moved > 3) addEventListener("click", (c) => { c.stopPropagation(); }, { capture: true, once: true });
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up, { once: true });
+  });
+  dragPan(stage);
+  dragPan($("pan-shield"));
+  $("t-zoom").addEventListener("click", () => camKey_("fit"));
+  $("t-com").dataset.tip = "Comment  " + KEY.com;
+  $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
+  addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
+  $("t-com").addEventListener("click", () => setPick(!picking));
+  $("t-move").addEventListener("click", () => setPick(false));
+  for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => {
+    const d = b.dataset.dev;
+    for (const x of S.artboards) setWidth(x.id, d === "desktop" ? null : Number(d));
+    render();
+  });
+  /**
+   * Apply the light or dark theme to the canvas and remember the choice in this browser.
+   * @param {string} t "light" or "dark"
+   * @returns {void}
+   */
+  const setTheme = (t) => { document.documentElement.dataset.theme = t; setPref("anyfeedback.theme", t); };
+  setTheme(getPref("anyfeedback.theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  $("t-theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+  $("t-send").addEventListener("click", () => release(null));
+  stage.addEventListener("click", (e) => {
+    closeCtx();
+    if (picking && !composer && (e.target === stage || e.target === world)) {
+      const r = stage.getBoundingClientRect();
+      const x = (e.clientX - r.left - cam.x) / cam.s, y = (e.clientY - r.top - cam.y) / cam.s;
+      openComposer(null, { kind: "canvas", anchor: { kind: "canvas", x, y }, x, y });
+      return;
+    }
+    if (openId != null) { openId = null; drawThread(); }
+  });
+  stage.addEventListener("contextmenu", openStageMenu);
+  addEventListener("resize", fit);
+
+  (async () => {
+    let cfg = {};
+    try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
+    L = STR[cfg.lang] || STR.en;
+    const want = new URLSearchParams(location.search).get("dither") || cfg.dither;
+    ditherStyle = DITHER_STYLES.includes(want) ? want : "scan";
+    window.__ditherStyle = ditherStyle;
+    document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
+    $("t-com-l").textContent = L.comment;
+    $("chat-note").textContent = L.linked;
+    $("empty").textContent = L.empty;
+    $("hint").replaceChildren(el("span", "", L.hint), el("kbd", "", L.hintEsc));
+    const es = new EventSource(`/api/canvas/${ID}/events`);
+    for (const ev of ["artboard", "comment", "status", "link"]) es.addEventListener(ev, refresh);
+    es.addEventListener("presence", fetchAgents);
+    setInterval(fetchAgents, 10000);
+    fetchAgents();
+    setInterval(refresh, 30000);
+    refresh();
+    loop();
+  })();
+})();
+</script>
+</body>
+</html>

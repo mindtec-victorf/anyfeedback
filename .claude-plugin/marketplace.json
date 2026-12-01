@@ -1,0 +1,16 @@
+{
+  "name": "anyfeedback",
+  "owner": {
+    "name": "AnyFeedback contributors"
+  },
+  "plugins": [
+    {
+      "name": "anyfeedback",
+      "source": "./",
+      "description": "Figma-style comments on any screen that go straight to the agent chat that built it."
+    }
+  ],
+  "metadata": {
+    "description": "AnyFeedback — comment on any screen, and the agent that built it fixes it."
+  }
+}

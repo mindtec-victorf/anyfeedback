@@ -1,0 +1,84 @@
+import json
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
+ROWS = "".join(f'<p class="row">Line {i}</p>' for i in range(60))
+FILES = {
+    "/page.html": ("text/html", f'<!doctype html><html><head><link rel="stylesheet" href="/s.css"><script type="module" src="/app.js"></script></head>'
+                                f'<body><div class="app"><aside id="side"></aside><main><input id="n">{ROWS}</main></div>'
+                                f'<img src="img/i.png" alt="logo"></body></html>'),
+    "/s.css": ("text/css", "@font-face { font-family: T; src: url(/f.woff2) format('woff2'), url(/f.ttf) format('truetype'); } body { margin: 0; font-family: T; }"
+                           " .app { height: 100vh; display: flex; } main { overflow-y: auto; flex: 1; } .row { height: 30px; margin: 0; }"
+                           " aside { width: 200px; background: url(img/i.png); }"),
+    "/app.js": ("text/javascript", "document.getElementById('side').innerHTML = '<svg class=\"lucide\" width=\"16\" height=\"16\"><path d=\"M0 0h16\"/></svg> Menu';"
+                                   " document.getElementById('n').value = 'abc';"),
+    "/f.woff2": ("font/woff2", "wOF2fake"),
+    "/f.ttf": ("font/ttf", "TTFfake"),
+    "/img/i.png": ("image/png", "\x89PNGfake"),
+}
+
+
+@pytest.fixture
+def site():
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/login":
+                self.send_response(200)
+                self.send_header("Set-Cookie", "sess=ok; Path=/")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+                return
+            if self.path == "/menu.html":
+                logged = "sess=ok" in (self.headers.get("Cookie") or "")
+                data = f'<!doctype html><body><nav>{"Real menu" if logged else ""}</nav></body>'.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            ctype, body = FILES.get(self.path, ("text/plain", None))
+            data = (body or "").encode("latin-1")
+            self.send_response(200 if body is not None else 404)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def test_snapshot_freezes_the_rendered_screen_into_one_file(site, tmp_path):
+    out = tmp_path / "screen.html"
+    r = subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/page.html", "--out", str(out), "--width", "1100"],
+                       capture_output=True, text=True, check=True)
+    info = json.loads(r.stdout)
+    html = out.read_text(encoding="utf-8")
+    assert "<script" not in html.lower()
+    assert 'class="lucide"' in html
+    assert 'value="abc"' in html
+    assert "@font-face" in html and "data:font/woff2;base64," in html and "data:font/ttf" not in html
+    assert 'src="data:image/png;base64,' in html
+    assert "url(data:image/png;base64," in html.replace('"', "").replace("'", "")
+    assert info["height"] >= 60 * 30
+    assert info["file"] == str(out)
+
+
+def test_snapshot_opens_before_urls_in_the_same_session(site, tmp_path):
+    out = tmp_path / "menu.html"
+    subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/menu.html", "--before", f"{site}/login", "--out", str(out)],
+                   capture_output=True, text=True, check=True)
+    assert "Real menu" in out.read_text(encoding="utf-8")

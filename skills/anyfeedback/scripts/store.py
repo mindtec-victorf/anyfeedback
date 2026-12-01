@@ -1,0 +1,332 @@
+import json
+import os
+import secrets
+import sqlite3
+import string
+import time
+from pathlib import Path
+from typing import Callable, Literal
+
+CLAIM_TTL = 900
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS canvases (
+  id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, chat_label TEXT,
+  status_text TEXT DEFAULT '', status_artboards TEXT DEFAULT '[]', status_until REAL DEFAULT 0,
+  next_number INTEGER DEFAULT 1, created_at REAL);
+CREATE TABLE IF NOT EXISTS artboards (
+  id TEXT PRIMARY KEY, canvas_id TEXT, label TEXT, html TEXT, state TEXT, rev INTEGER,
+  width INTEGER, height INTEGER, pos INTEGER, updated_at REAL);
+CREATE TABLE IF NOT EXISTS links (canvas_id TEXT, key TEXT, artboard_id TEXT, selector TEXT);
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, canvas_id TEXT, artboard_id TEXT, parent_id INTEGER,
+  number INTEGER, anchor TEXT, text TEXT, author TEXT, files TEXT DEFAULT '[]',
+  state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
+CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
+"""
+
+
+class Conflict(Exception):
+    pass
+
+
+def _next_seq(db: sqlite3.Connection) -> int:
+    """Advance and return the global inbox sequence inside the caller's open transaction."""
+    db.execute("INSERT OR IGNORE INTO meta VALUES ('seq', '0')")
+    db.execute("UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k='seq'")
+    return int(db.execute("SELECT v FROM meta WHERE k='seq'").fetchone()[0])
+
+
+def home() -> Path:
+    """Return the AnyFeedback state directory (ANYFEEDBACK_HOME or ~/.anyfeedback), creating it if missing."""
+    p = Path(os.environ.get("ANYFEEDBACK_HOME") or Path.home() / ".anyfeedback")
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _id(n: int = 8) -> str:
+    """Return a random lowercase alphanumeric id of length `n`."""
+    return "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(n))
+
+
+class Store:
+
+    def __init__(self, path: Path, now: Callable[[], float] = time.time) -> None:
+        """Open (and create if needed) the SQLite state database at `path`, shareable between processes; `now` supplies the current time in seconds."""
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.now = now
+        db = self._db()
+        try:
+            db.executescript(SCHEMA)
+            db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')")
+        finally:
+            db.close()
+
+    def _db(self) -> sqlite3.Connection:
+        """Return a new autocommit connection with row access by column name."""
+        db = sqlite3.connect(self.path, isolation_level=None, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def _write(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
+        """Run one write statement inside an immediate transaction and return its cursor."""
+        db = self._db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            cur = db.execute(sql, args)
+            db.execute("COMMIT")
+            return cur
+        finally:
+            db.close()
+
+    def _one(self, sql: str, args: tuple = ()) -> sqlite3.Row:
+        """Return the single row selected by `sql`; raise KeyError when there is none."""
+        db = self._db()
+        try:
+            row = db.execute(sql, args).fetchone()
+        finally:
+            db.close()
+        if row is None:
+            raise KeyError(args[0] if args else sql)
+        return row
+
+    def _all(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+        """Return every row selected by `sql`."""
+        db = self._db()
+        try:
+            return db.execute(sql, args).fetchall()
+        finally:
+            db.close()
+
+    def _reopen(self, where: str, args: tuple) -> list[str]:
+        """Set every top-level comment matching `where` back to open with a fresh inbox sequence, so running watchers see it again; return the ids of the affected canvases."""
+        db = self._db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(f"SELECT id, canvas_id FROM comments WHERE parent_id IS NULL AND {where} ORDER BY id", args).fetchall()
+            for r in rows:
+                db.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, seq=? WHERE id=?", (_next_seq(db), r["id"]))
+            db.execute("COMMIT")
+        finally:
+            db.close()
+        return list(dict.fromkeys(r["canvas_id"] for r in rows))
+
+    def _reopen_ids(self, where: str, args: tuple) -> list[int]:
+        """Like _reopen, but return the ids of the comments that were reopened."""
+        ids = [r["id"] for r in self._all(f"SELECT id FROM comments WHERE parent_id IS NULL AND {where}", args)]
+        if ids:
+            self._reopen(f"id IN ({','.join('?' * len(ids))})", tuple(ids))
+        return ids
+
+    def expire_claims(self) -> list[str]:
+        """Turn claimed comments older than CLAIM_TTL seconds back into open ones and return the ids of the canvases that changed."""
+        return self._reopen("state='claimed' AND claimed_at < ?", (self.now() - CLAIM_TTL,))
+
+    def _expire_claims(self) -> None:
+        """Apply expire_claims, discarding the list of changed canvases."""
+        self.expire_claims()
+
+    def create_canvas(self, title: str, chat_id: str, chat_label: str) -> dict:
+        """Create a canvas bound to the chat `chat_id` and return {id, title, chat_id, chat_label}."""
+        cid = _id()
+        self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at) VALUES (?,?,?,?,?)",
+                    (cid, title, chat_id, chat_label, self.now()))
+        return {"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label}
+
+    def _artboard(self, aid: str) -> dict:
+        """Return the artboard `aid` without its HTML."""
+        r = self._one("SELECT id, canvas_id, label, state, rev, width, height, pos FROM artboards WHERE id=?", (aid,))
+        return dict(r)
+
+    def artboard_html(self, aid: str) -> str:
+        """Return the published HTML of artboard `aid` (empty while generating)."""
+        return self._one("SELECT html FROM artboards WHERE id=?", (aid,))["html"] or ""
+
+    def _comment(self, row: sqlite3.Row) -> dict:
+        """Convert a comments row into a dict with decoded anchor and files."""
+        d = dict(row)
+        d["anchor"] = json.loads(d["anchor"] or "{}")
+        d["files"] = json.loads(d["files"] or "[]")
+        d["meta"] = json.loads(d.get("meta") or "{}")
+        return d
+
+    def get_canvas(self, canvas_id: str) -> dict:
+        """Return the canvas with its artboards, links {key: [{artboard, selector}]}, comments (each with replies) and live status."""
+        self._expire_claims()
+        c = dict(self._one("SELECT * FROM canvases WHERE id=?", (canvas_id,)))
+        arts = [dict(r) for r in self._all(
+            "SELECT id, canvas_id, label, state, rev, width, height, pos FROM artboards WHERE canvas_id=? ORDER BY pos", (canvas_id,))]
+        links: dict = {}
+        for r in self._all("SELECT key, artboard_id, selector FROM links WHERE canvas_id=? ORDER BY rowid", (canvas_id,)):
+            links.setdefault(r["key"], []).append({"artboard": r["artboard_id"], "selector": r["selector"]})
+        rows = [self._comment(r) for r in self._all("SELECT * FROM comments WHERE canvas_id=? ORDER BY id", (canvas_id,))]
+        top = [r for r in rows if r["parent_id"] is None]
+        for t in top:
+            t["replies"] = [r for r in rows if r["parent_id"] == t["id"]]
+        active = bool(c["status_text"]) and c["status_until"] > self.now()
+        return {
+            "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
+            "artboards": arts, "links": links, "comments": top,
+            "status": {"text": c["status_text"] if active else "", "artboards": json.loads(c["status_artboards"]) if active else []},
+        }
+
+    def publish(self, canvas_id: str, label: str, html: str | None, artboard_id: str | None = None,
+                width: int = 1100, height: int = 700) -> dict:
+        """Create or republish an artboard; html=None marks it as generating, otherwise it becomes active and rev grows by 1."""
+        self._one("SELECT id FROM canvases WHERE id=?", (canvas_id,))
+        state = "generating" if html is None else "active"
+        if artboard_id:
+            self._one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", (artboard_id, canvas_id))
+            self._write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=?, height=?, updated_at=? WHERE id=?",
+                        (label, html, state, width, height, self.now(), artboard_id))
+            return self._artboard(artboard_id)
+        aid = _id()
+        pos = self._one("SELECT COUNT(*) n FROM artboards WHERE canvas_id=?", (canvas_id,))["n"]
+        self._write("INSERT INTO artboards VALUES (?,?,?,?,?,1,?,?,?,?)",
+                    (aid, canvas_id, label, html or "", state, width, height, pos, self.now()))
+        return self._artboard(aid)
+
+    def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating"]) -> dict:
+        """Set the display state of artboard `artboard_id` and return it; raise ValueError for an unknown state."""
+        if state not in ("active", "chosen", "archived", "generating"):
+            raise ValueError(state)
+        self._write("UPDATE artboards SET state=? WHERE id=?", (state, artboard_id))
+        return self._artboard(artboard_id)
+
+    def link(self, canvas_id: str, key: str, pairs: list[tuple[str, str]]) -> dict:
+        """Replace the shared-component link `key` (one uppercase letter) with the given (artboard_id, selector) pairs."""
+        if len(key) != 1 or not key.isupper():
+            raise ValueError(key)
+        db = self._db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM links WHERE canvas_id=? AND key=?", (canvas_id, key))
+            db.executemany("INSERT INTO links VALUES (?,?,?,?)", [(canvas_id, key, a, s) for a, s in pairs])
+            db.execute("COMMIT")
+        finally:
+            db.close()
+        return {"key": key, "pairs": [{"artboard": a, "selector": s} for a, s in pairs]}
+
+    def add_comment(self, canvas_id: str, artboard_id: str | None, anchor: dict, text: str, author: str,
+                    held: bool = False, meta: dict | None = None) -> dict:
+        """Add a top-level comment and return it: open (delivered to the chat inbox) or held (kept until release); `meta` records how it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas; raise KeyError for an unknown canvas."""
+        db = self._db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT next_number FROM canvases WHERE id=?", (canvas_id,)).fetchone()
+            if row is None:
+                db.execute("ROLLBACK")
+                raise KeyError(canvas_id)
+            n = row["next_number"]
+            db.execute("UPDATE canvases SET next_number=? WHERE id=?", (n + 1, canvas_id))
+            cur = db.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                             (canvas_id, artboard_id, n, json.dumps(anchor, ensure_ascii=False), text, author, "held" if held else "open",
+                              self.now(), _next_seq(db), json.dumps(meta or {}, ensure_ascii=False)))
+            db.execute("COMMIT")
+            cid = cur.lastrowid
+        finally:
+            db.close()
+        return self.comment(cid)
+
+    def comment(self, comment_id: int) -> dict:
+        """Return the comment `comment_id` with the chat_id of its canvas; raise KeyError when missing."""
+        r = self._one("SELECT c.*, v.chat_id FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE c.id=?", (comment_id,))
+        return self._comment(r)
+
+    def inbox(self, chat_id: str, since: int = 0) -> list[dict]:
+        """Return the open top-level comments whose inbox sequence is > since from every canvas bound to `chat_id`, in sequence order, each with its artboard label."""
+        self._expire_claims()
+        rows = self._all(
+            "SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id "
+            "LEFT JOIN artboards a ON a.id=c.artboard_id "
+            "WHERE v.chat_id=? AND c.parent_id IS NULL AND c.state='open' AND c.seq>? ORDER BY c.seq", (chat_id, since))
+        items = [self._comment(r) for r in rows]
+        for it in items:
+            it["thread"] = self._thread(it["id"])
+        return items
+
+    def deliver(self, comment_ids: list[int]) -> list[str]:
+        """Mark the open comments `comment_ids` as received by the agent now (first delivery only) and return the ids of the canvases that changed."""
+        if not comment_ids:
+            return []
+        q = ",".join("?" * len(comment_ids))
+        rows = self._all(f"SELECT DISTINCT canvas_id FROM comments WHERE id IN ({q}) AND delivered_at IS NULL", tuple(comment_ids))
+        self._write(f"UPDATE comments SET delivered_at=? WHERE id IN ({q}) AND delivered_at IS NULL", (self.now(), *comment_ids))
+        return [r["canvas_id"] for r in rows]
+
+    def release(self, canvas_id: str, artboard_id: str | None = None) -> int:
+        """Deliver the held comments of the canvas (only those on `artboard_id` when given) to its chat inbox at once and return how many were released."""
+        if artboard_id:
+            return len(self._reopen_ids("canvas_id=? AND artboard_id=? AND state='held'", (canvas_id, artboard_id)))
+        return len(self._reopen_ids("canvas_id=? AND state='held'", (canvas_id,)))
+
+    def answer(self, comment_id: int, text: str, author: str) -> dict:
+        """Add a reply from a person to the top-level comment `comment_id` and send the comment back to the chat inbox with its whole thread (a held comment stays held); return the reply; raise ValueError when `comment_id` is itself a reply."""
+        parent = self.comment(comment_id)
+        if parent["parent_id"] is not None:
+            raise ValueError(f"comment {comment_id} is a reply; answer comment {parent['parent_id']}")
+        cur = self._write("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, state, created_at) "
+                          "VALUES (?,?,?,?,'{}',?,?,'reply',?)",
+                          (parent["canvas_id"], parent["artboard_id"], comment_id, parent["number"], text, author, self.now()))
+        if parent["state"] != "held":
+            self._reopen("id=?", (comment_id,))
+        return self.comment(cur.lastrowid)
+
+    def claim(self, comment_id: int, chat_id: str) -> dict:
+        """Claim the open top-level comment `comment_id` for `chat_id` and return it; raise Conflict when it is not open or its canvas belongs to another chat."""
+        self.comment(comment_id)
+        cur = self._write("UPDATE comments SET state='claimed', claimed_by=?, claimed_at=? WHERE id=? AND parent_id IS NULL AND state='open' "
+                          "AND canvas_id IN (SELECT id FROM canvases WHERE chat_id=?)", (chat_id, self.now(), comment_id, chat_id))
+        if cur.rowcount != 1:
+            raise Conflict(f"comment {comment_id} is not open for chat {chat_id}")
+        out = self.comment(comment_id)
+        out["thread"] = self._thread(comment_id)
+        return out
+
+    def _thread(self, comment_id: int) -> list[dict]:
+        """Return the replies under comment `comment_id`, oldest first, as {author, text, files}."""
+        return [{"author": t["author"], "text": t["text"], "files": json.loads(t["files"] or "[]")}
+                for t in self._all("SELECT author, text, files FROM comments WHERE parent_id=? ORDER BY id", (comment_id,))]
+
+    def reply(self, comment_id: int, text: str, files: list[str]) -> dict:
+        """Add an agent reply listing the touched `files` under the top-level comment `comment_id` and return the reply; raise ValueError when `comment_id` is itself a reply."""
+        parent = self.comment(comment_id)
+        if parent["parent_id"] is not None:
+            raise ValueError(f"comment {comment_id} is a reply; reply to comment {parent['parent_id']}")
+        cur = self._write("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, created_at) "
+                          "VALUES (?,?,?,?,'{}',?,'agent',?,'reply',?)",
+                          (parent["canvas_id"], parent["artboard_id"], comment_id, parent["number"], text,
+                           json.dumps(files, ensure_ascii=False), self.now()))
+        return self.comment(cur.lastrowid)
+
+    def resolve(self, comment_id: int) -> dict:
+        """Mark comment `comment_id` as resolved and return it."""
+        self._write("UPDATE comments SET state='resolved' WHERE id=?", (comment_id,))
+        return self.comment(comment_id)
+
+    def fail(self, comment_id: int, reason: str) -> dict:
+        """Mark comment `comment_id` as failed with `reason` and return it."""
+        self._write("UPDATE comments SET state='failed', reason=? WHERE id=?", (reason, comment_id))
+        return self.comment(comment_id)
+
+    def set_status(self, canvas_id: str, text: str, artboards: list[str], ttl: int = 120) -> dict:
+        """Show `text` as the agent's live status on the canvas for `ttl` seconds, highlighting `artboards`; text='' clears it."""
+        self._write("UPDATE canvases SET status_text=?, status_artboards=?, status_until=? WHERE id=?",
+                    (text, json.dumps(artboards), self.now() + ttl if text else 0, canvas_id))
+        return {"text": text, "artboards": artboards if text else []}
+
+    def adopt(self, canvas_id: str, chat_id: str, chat_label: str) -> dict:
+        """Bind canvas `canvas_id` to another chat, which then receives its pending and in-progress comments; return the canvas summary."""
+        self._one("SELECT id FROM canvases WHERE id=?", (canvas_id,))
+        self._write("UPDATE canvases SET chat_id=?, chat_label=? WHERE id=?", (chat_id, chat_label, canvas_id))
+        self._reopen("canvas_id=? AND state IN ('open', 'claimed')", (canvas_id,))
+        return {"id": canvas_id, "chat_id": chat_id, "chat_label": chat_label}
+
+    def canvases_for_chat(self, chat_id: str) -> list[dict]:
+        """Return [{id, title, pending}] for every canvas bound to `chat_id`, pending being its open comment count."""
+        self._expire_claims()
+        rows = self._all(
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') pending "
+            "FROM canvases v WHERE v.chat_id=? ORDER BY v.created_at", (chat_id,))
+        return [dict(r) for r in rows]

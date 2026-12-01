@@ -1,0 +1,45 @@
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+PINNED = "github:mindtec-victorf/anysnap#v1.0.0"
+
+
+def command() -> list[str]:
+    """Return the AnySnap command line to run: ANYFEEDBACK_ANYSNAP when set, the `anysnap` on PATH, or npx with the pinned release."""
+    if os.environ.get("ANYFEEDBACK_ANYSNAP"):
+        return shlex.split(os.environ["ANYFEEDBACK_ANYSNAP"])
+    found = shutil.which("anysnap")
+    return [found] if found else ["npx", "-y", PINNED]
+
+
+def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None, max_asset_kb: int = 2048,
+             before: list[str] | None = None, state: str | None = None) -> dict:
+    """Freeze `url` into one self-contained HTML file at `out` with AnySnap (scripts run, then removed; CSS, fonts and images inlined; personal data replaced by fakes of the same shape), after loading the saved session `state` and visiting each `before` URL; return AnySnap's JSON report {"file", "url", "title", "width", "height", "bytes", "replaced"}; raise SystemExit with AnySnap's message when it fails or cannot be found."""
+    args = [*command(), url, "--out", str(out), "--width", str(width), "--max-asset-kb", str(max_asset_kb), "--json"]
+    for b in before or []:
+        args += ["--before", b]
+    if state:
+        args += ["--state", state]
+    if wait_for:
+        args += ["--wait", wait_for]
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=300)
+    except FileNotFoundError:
+        raise SystemExit("snapshot needs AnySnap: npm i -g " + PINNED)
+    lines = [x for x in r.stdout.splitlines() if x.strip()]
+    report = json.loads(lines[-1]) if lines else {}
+    if r.returncode != 0:
+        raise SystemExit(f"anysnap failed ({r.returncode}): {report.get('message') or r.stderr.strip()[-400:]}")
+    return report
+
+
+def slug(text: str) -> str:
+    """Return a short file-safe name for `text`, used to name snapshots of a URL."""
+    s = re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
+    return s[:80] or "tela"
