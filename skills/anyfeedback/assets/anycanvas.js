@@ -138,8 +138,11 @@
     };
 
     /**
-     * Compute the world position of every node: explicit `x` and `y` first, otherwise a row when there are no
-     * edges, or columns by longest path from the start screens, with variants right of their screen.
+     * Compute the world position of every node. Without edges, nodes form one row, `gap` px apart. With edges,
+     * each screen takes the column of its longest path from the screens nobody points to (edges that close a
+     * cycle do not count); columns sit 3 × `gap` apart, screens of a column stack in node order with their
+     * label height and `gap` between them, and variants follow their screen to the right, `gap` px apart.
+     * A node with both `x` and `y` keeps them in every case.
      * @returns {Map<string, {x: number, y: number}>} position by node id
      */
     const layout = () => {
