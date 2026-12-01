@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **AnyCanvas:** the camera and the row of artboards live in `assets/anycanvas.js`, a stateless canvas
+  library the page mounts (`AnyCanvas.mount`). The automatic fit no longer fires after the person
+  moved the camera during its 260 ms wait.
 - **Windows:** the engine runs on native Windows; CI tests Linux and Windows.
 - **Rejected writes:** a request refused for its host, origin or content type now gets its 403 or 415
   answer instead of a connection reset.

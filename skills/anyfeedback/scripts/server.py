@@ -206,6 +206,8 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                     return self._file(ASSETS / "canvas.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if p == "/bridge.js":
                     return self._file(ASSETS / "anyfeedback-bridge.js", "text/javascript; charset=utf-8")
+                if p == "/anycanvas.js":
+                    return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
                                       csp="sandbox allow-scripts")

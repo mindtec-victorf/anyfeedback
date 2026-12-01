@@ -365,7 +365,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin-sub.ok { background: var(--ok); } .pin-sub.held { background: var(--amber); }
 html, body { overscroll-behavior: none; }
 .world { transition: none; will-change: transform; }
-.world.anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
+.world.ac-anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
 .stage.grab, .pan-shield { cursor: grab; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
@@ -396,12 +396,13 @@ html, body { overscroll-behavior: none; }
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
   <button id="t-send" type="button" hidden></button>
 </div>
-<div class="stage" id="stage"><div class="world" id="world"></div></div>
+<div class="stage" id="stage"><div class="world ac-world" id="world"></div></div>
 <div class="pan-shield" id="pan-shield"></div>
 <div class="ov" id="ov"></div>
 <div class="hint" id="hint"></div>
 <div class="log" id="log" aria-live="polite"></div>
 <div class="empty" id="empty" hidden></div>
+<script src="/anycanvas.js"></script>
 <script>
 (() => {
   const STR = {
@@ -432,6 +433,8 @@ html, body { overscroll-behavior: none; }
   const ID = location.pathname.split("/").filter(Boolean).pop();
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
+  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => drawArtboard(n.a, sec) });
+  cv.on("camera", () => onCamera());
   const frames = new Map();
   const pos = new Map();
   const subPos = new Map();
@@ -440,8 +443,7 @@ html, body { overscroll-behavior: none; }
   const KEY = MAC ? { com: "⌥⇧C", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
   const snapped = new Set();
   let group = [], shiftHeld = false;
-  let fitTimer = 0;
-  let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camKey = "", cam = { x: 0, y: 0, s: 1 }, userCam = false, camFrame = 0;
+  let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -521,102 +523,16 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Fit the camera so every artboard is visible, animating when the layout changed.
+   * Keep the zoom label current and the open thread and composer next to their pins after every camera move.
    * @returns {void}
    */
-  const fit = () => {
-    const arts = S ? S.artboards : [];
-    if (!arts.length) return;
-    const w = arts.reduce((t, b) => t + widthOf(b), 0) + 80 * (arts.length - 1);
-    const h = Math.max(...arts.map(heightOf)) + 40;
-    const W = stage.clientWidth, H = stage.clientHeight;
-    const s = Math.min((W - 120) / w, (H - 110) / h, 1);
-    cam = { x: (W - w * s) / 2, y: (H - h * s) / 2, s };
-    applyCam(true);
-  };
-
-  /**
-   * Write the camera to the world transform, update the zoom label and keep the open thread and composer next to their pins.
-   * @param {boolean} [anim] animate the move, used by fit
-   * @returns {void}
-   */
-  const applyCam = (anim) => {
-    world.classList.toggle("anim", !!anim);
-    world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
-    world.style.setProperty("--inv", String(1 / cam.s));
-    $("t-zoom").textContent = Math.round(cam.s * 100) + "%";
+  const onCamera = () => {
+    $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
       if (openId != null) drawThread();
       if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
     });
-  };
-
-  /**
-   * Move the camera by a screen delta; the person took control, so layout changes stop refitting.
-   * @param {number} dx horizontal pixels
-   * @param {number} dy vertical pixels
-   * @returns {void}
-   */
-  const panBy = (dx, dy) => { userCam = true; cam.x += dx; cam.y += dy; applyCam(false); };
-
-  /**
-   * Zoom by `factor` keeping the screen point (cx, cy) fixed, between 2% and 800%.
-   * @param {number} factor scale multiplier
-   * @param {number} cx viewport x
-   * @param {number} cy viewport y
-   * @returns {void}
-   */
-  const zoomAt = (factor, cx, cy) => {
-    const r = stage.getBoundingClientRect();
-    const mx = cx - r.left, my = cy - r.top;
-    const s = Math.max(0.02, Math.min(8, cam.s * factor));
-    cam.x = mx - (mx - cam.x) * (s / cam.s);
-    cam.y = my - (my - cam.y) * (s / cam.s);
-    cam.s = s;
-    userCam = true;
-    applyCam(false);
-  };
-
-  /**
-   * Turn a wheel or trackpad gesture into camera movement: with Ctrl or Cmd (and trackpad pinch) it zooms at the pointer, otherwise it pans.
-   * @param {number} dx deltaX in pixels
-   * @param {number} dy deltaY in pixels
-   * @param {boolean} zoom whether Ctrl or Cmd was held
-   * @param {number} cx viewport x of the pointer
-   * @param {number} cy viewport y of the pointer
-   * @returns {void}
-   */
-  const wheelCam = (dx, dy, zoom, cx, cy) => {
-    if (zoom) zoomAt(Math.exp(-dy * 0.0025), cx, cy);
-    else panBy(-dx, -dy);
-  };
-
-  /**
-   * Run a camera shortcut: zoom in or out at the center, 100%, or fit everything.
-   * @param {string} what "in", "out", "100" or "fit"
-   * @returns {void}
-   */
-  const camKey_ = (what) => {
-    const r = stage.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    if (what === "in") zoomAt(1.25, cx, cy);
-    else if (what === "out") zoomAt(0.8, cx, cy);
-    else if (what === "100") zoomAt(1 / cam.s, cx, cy);
-    else { userCam = false; fit(); }
-  };
-
-  /**
-   * Map a keyboard event to a camera shortcut name, or null: Ctrl/Cmd with = + - 0, Shift+1 to fit, Shift+0 for 100%.
-   * @param {{code: string, ctrl: boolean, shift: boolean}} k key code and modifiers
-   * @returns {(string|null)} shortcut name
-   */
-  const camShortcut = (k) => {
-    if (k.ctrl && (k.code === "Equal" || k.code === "NumpadAdd")) return "in";
-    if (k.ctrl && (k.code === "Minus" || k.code === "NumpadSubtract")) return "out";
-    if (k.ctrl && (k.code === "Digit0" || k.code === "Numpad0")) return "100";
-    if (k.shift && !k.ctrl && k.code === "Digit1") return "fit";
-    if (k.shift && !k.ctrl && k.code === "Digit0") return "100";
-    return null;
   };
 
   /**
@@ -648,16 +564,15 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Create or update the section of one artboard: label, revision, tag, skeleton or iframe, working state.
+   * Fill or update the canvas section of one artboard: label, revision, tag, skeleton or iframe, working state.
    * @param {Object} a artboard from the API
-   * @param {number} x left offset in world px
+   * @param {HTMLElement} sec section the canvas created for the artboard
    * @returns {void}
    */
-  const drawArtboard = (a, x) => {
+  const drawArtboard = (a, sec) => {
     let f = frames.get(a.id);
     if (!f) {
-      const sec = el("section", "ab");
-      sec.dataset.id = a.id;
+      sec.classList.add("ab");
       const lab = el("div", "ab-lab");
       const name = el("b"), rev = el("span", "rev"), tag = el("span", "tag");
       const pre = el("span", "presets");
@@ -681,7 +596,6 @@ html, body { overscroll-behavior: none; }
       dither.setAttribute("aria-hidden", "true");
       fr.append(dither);
       sec.append(lab, fr);
-      world.append(sec);
       const grip = el("div", "grip");
       grip.title = "↔";
       fr.append(grip);
@@ -691,7 +605,7 @@ html, body { overscroll-behavior: none; }
         const x0 = e.clientX, w0 = widthOf(S.artboards.find((x) => x.id === a.id));
         document.body.classList.add("resizing");
         const move = (ev) => {
-          const w = Math.round(Math.max(320, Math.min(1920, w0 + (ev.clientX - x0) / cam.s)));
+          const w = Math.round(Math.max(320, Math.min(1920, w0 + (ev.clientX - x0) / cv.cam.s)));
           setWidth(a.id, w);
           f.fr.style.width = w + "px";
           f.wl.textContent = w + "px";
@@ -703,7 +617,6 @@ html, body { overscroll-behavior: none; }
       f = { sec, name, rev, tag, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       frames.set(a.id, f);
     }
-    f.sec.style.left = x + "px";
     f.fr.style.width = widthOf(a) + "px";
     f.wl.textContent = viewW.has(a.id) ? widthOf(a) + "px" : "";
     for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
@@ -1059,11 +972,8 @@ html, body { overscroll-behavior: none; }
     document.body.classList.toggle("busy-logo", busy);
     $("status-text").textContent = busy ? S.status.text : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
-    let x = 0;
-    for (const a of S.artboards) { drawArtboard(a, x); x += widthOf(a) + 80; }
+    cv.set({ nodes: S.artboards.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), a })) });
     $("empty").hidden = S.artboards.length > 0;
-    const key = S.artboards.map((a) => a.id + ":" + widthOf(a) + "x" + heightOf(a)).join("|");
-    if (key !== camKey) { camKey = key; if (!userCam) { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 260); } }
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     const curW = S.artboards.length ? widthOf(S.artboards[0]) : 0, baseW = S.artboards.length ? S.artboards[0].width : 0;
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", b.dataset.dev === "desktop" ? curW === baseW : Number(b.dataset.dev) === curW);
@@ -1183,9 +1093,9 @@ html, body { overscroll-behavior: none; }
    * @returns {{x: number, y: number}} viewport point
    */
   const toScreen = (id, x, y) => {
-    if (id == null) { const r = stage.getBoundingClientRect(); return { x: r.left + cam.x + x * cam.s, y: r.top + cam.y + y * cam.s }; }
+    if (id == null) return cv.toScreen(null, x, y);
     const r = frames.get(id).iframe.getBoundingClientRect();
-    return { x: r.left + x * cam.s, y: r.top + y * cam.s };
+    return { x: r.left + x * cv.cam.s, y: r.top + y * cv.cam.s };
   };
 
   /**
@@ -1547,7 +1457,7 @@ html, body { overscroll-behavior: none; }
       else openComposer(id, m);
     } else if (m.type === "wheel") {
       const r = f.iframe.getBoundingClientRect();
-      wheelCam(m.dx, m.dy, m.zoom, r.left + m.x * cam.s, r.top + m.y * cam.s);
+      cv.wheel(m.dx, m.dy, m.zoom, r.left + m.x * cv.cam.s, r.top + m.y * cv.cam.s);
     } else if (m.type === "context") {
       openCtx(id, m);
     } else if (m.type === "positions") {
@@ -1564,7 +1474,7 @@ html, body { overscroll-behavior: none; }
       else if (m.key === "toggle" && !composer) setPick(!picking);
       else if (m.key === "shift-up") shiftUp();
       else if (m.key === "shift-down") shiftHeld = true;
-      else if (m.key === "cam") { const w = camShortcut(m); if (w) camKey_(w); }
+      else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
       else if (m.key === "space") setShield(m.on);
     }
   });
@@ -1578,13 +1488,13 @@ html, body { overscroll-behavior: none; }
     if (e.ctrlKey || e.metaKey || stage.contains(e.target) || e.target === $("pan-shield")) {
       e.preventDefault();
       const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
-      wheelCam(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
+      cv.wheel(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
     }
   }, { passive: false });
   addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
-    const w = camShortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
-    if (w && (e.ctrlKey || e.metaKey || !typing)) { e.preventDefault(); camKey_(w); return; }
+    const w = AnyCanvas.shortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+    if (w && (e.ctrlKey || e.metaKey || !typing)) { e.preventDefault(); cv.key(w); return; }
     if (e.code === "Space" && !typing && !e.repeat) { e.preventDefault(); setShield(true); }
   });
 
@@ -1607,7 +1517,7 @@ html, body { overscroll-behavior: none; }
     let lx = e.clientX, ly = e.clientY, moved = 0;
     target.setPointerCapture(e.pointerId);
     target.classList.add("grabbing");
-    const move = (ev) => { moved += Math.abs(ev.clientX - lx) + Math.abs(ev.clientY - ly); panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; };
+    const move = (ev) => { moved += Math.abs(ev.clientX - lx) + Math.abs(ev.clientY - ly); cv.panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; };
     const up = () => {
       target.removeEventListener("pointermove", move);
       target.classList.remove("grabbing");
@@ -1618,7 +1528,7 @@ html, body { overscroll-behavior: none; }
   });
   dragPan(stage);
   dragPan($("pan-shield"));
-  $("t-zoom").addEventListener("click", () => camKey_("fit"));
+  $("t-zoom").addEventListener("click", () => cv.key("fit"));
   $("t-com").dataset.tip = "Comment  " + KEY.com;
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
@@ -1641,15 +1551,14 @@ html, body { overscroll-behavior: none; }
   stage.addEventListener("click", (e) => {
     closeCtx();
     if (picking && !composer && (e.target === stage || e.target === world)) {
-      const r = stage.getBoundingClientRect();
-      const x = (e.clientX - r.left - cam.x) / cam.s, y = (e.clientY - r.top - cam.y) / cam.s;
+      const { x, y } = cv.toWorld(e.clientX, e.clientY);
       openComposer(null, { kind: "canvas", anchor: { kind: "canvas", x, y }, x, y });
       return;
     }
     if (openId != null) { openId = null; drawThread(); }
   });
   stage.addEventListener("contextmenu", openStageMenu);
-  addEventListener("resize", fit);
+  addEventListener("resize", () => cv.fit());
 
   (async () => {
     let cfg = {};
