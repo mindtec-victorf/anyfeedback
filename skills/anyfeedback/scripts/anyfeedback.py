@@ -1,5 +1,4 @@
 import argparse
-import fcntl
 import json
 import subprocess
 import sys
@@ -14,6 +13,24 @@ from store import home
 
 SERVER = Path(__file__).resolve().parent / "server.py"
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+    import msvcrt
+
+
+def _lock(f) -> None:
+    """Block until this process holds an exclusive lock on the open file `f`; closing `f` releases it."""
+    if fcntl:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return
+    while True:
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+            return
+        except OSError:
+            pass
 
 
 def _health(port: int) -> int | None:
@@ -39,7 +56,7 @@ def ensure() -> str:
     if rec and _health(rec["port"]) == rec.get("pid"):
         return f"http://127.0.0.1:{rec['port']}"
     with open(home() / "server.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        _lock(lock)
         rec = _recorded()
         if rec and _health(rec["port"]) == rec.get("pid"):
             return f"http://127.0.0.1:{rec['port']}"

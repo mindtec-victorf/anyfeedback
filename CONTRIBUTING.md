@@ -26,7 +26,7 @@ python -m pytest skills/anyfeedback/tests hooks/tests -q
 ```
 
 Tests run against a server on a free port with a temporary `ANYFEEDBACK_HOME`, and never touch
-your real state. CI runs them on Linux and macOS.
+your real state. CI runs them on Linux and Windows.
 
 ## Layout
 

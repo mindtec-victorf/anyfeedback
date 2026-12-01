@@ -111,19 +111,26 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
             port = self.server.server_address[1]
             return {f"127.0.0.1:{port}", f"localhost:{port}"}
 
+        def _reject(self, code: int, error: str) -> None:
+            """Read and discard a request body of up to MAX_BODY bytes, then answer `code` with `error`, so the client receives the answer instead of a connection reset."""
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= MAX_BODY:
+                self.rfile.read(n)
+            self._json(code, {"error": error})
+
         def _guard(self, write: bool) -> bool:
             """Answer 403 for a foreign Host, 403 for a write from another Origin (including the opaque 'null'), 415 for a non-JSON write; return True when the request may proceed."""
             if self.headers.get("Host") not in self._allowed():
-                self._json(403, {"error": "bad host"})
+                self._reject(403, "bad host")
                 return False
             if not write:
                 return True
             origin = self.headers.get("Origin")
             if origin is not None and urlparse(origin).netloc not in self._allowed():
-                self._json(403, {"error": "bad origin"})
+                self._reject(403, "bad origin")
                 return False
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
-                self._json(415, {"error": "application/json required"})
+                self._reject(415, "application/json required")
                 return False
             return True
 

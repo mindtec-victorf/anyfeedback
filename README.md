@@ -11,6 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-blue.svg" alt="License: PolyForm Shield 1.0.0"></a>
   <br>
   <img src="https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black" alt="Linux">
+  <img src="https://img.shields.io/badge/Windows-supported-0078D6?logo=windows&logoColor=white" alt="Windows">
   <img src="https://img.shields.io/badge/macOS-supported-000000?logo=apple&logoColor=white" alt="macOS">
   <img src="https://img.shields.io/badge/WSL-supported-4E9A06?logo=linux&logoColor=white" alt="WSL">
   <br>
@@ -109,7 +110,7 @@ needs no background watcher and no hook.
 
 ## Works on
 
-Linux, macOS and WSL. Native Windows is not supported (the server uses POSIX file locks).
+Linux, Windows, macOS and WSL. CI tests Linux and Windows.
 Requires Python 3.10 or newer, standard library only. Node.js and AnySnap are needed only for
 `publish --url`; Playwright for Python only to run the tests.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Windows:** the engine runs on native Windows; CI tests Linux and Windows.
+- **Rejected writes:** a request refused for its host, origin or content type now gets its 403 or 415
+  answer instead of a connection reset.
+
 ## 1.0.0
 
 AnyFeedback puts Figma-style comments on any screen and delivers them to the agent chat that built it.
