@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import urllib.request
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -62,6 +63,15 @@ def _inject(html: str, artboard_id: str) -> str:
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
     i = html.lower().rfind("</body>")
     return html[:i] + tag + html[i:] if i >= 0 else html + tag
+
+
+
+class LocalServer(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        """Bind the socket and set the server name to 127.0.0.1 without the reverse DNS lookup HTTPServer does, which can hang on machines with slow DNS."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
 
 
 def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServer:
@@ -295,7 +305,7 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
             except (ValueError, TypeError) as e:
                 self._json(400, {"error": str(e)})
 
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv = LocalServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
 
     def ticker() -> None:
