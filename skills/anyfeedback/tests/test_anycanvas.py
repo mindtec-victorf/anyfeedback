@@ -111,3 +111,91 @@ def test_render_node_hook(page):
 
 def test_camera_event(page):
     assert page.evaluate("let got = null; c.on('camera', (cam) => { got = cam; }); c.panBy(5, 0); got.x === c.cam.x && got.s === c.cam.s")
+
+
+def _flow(page, nodes, edges):
+    page.evaluate(f"c.set({{nodes: {nodes}, edges: {edges}}})")
+
+
+def _n(*ids, w=400, h=300):
+    return "[" + ", ".join(f"{{id: '{i}', width: {w}, height: {h}, srcdoc: '<p>{i}'}}" for i in ids) + "]"
+
+
+def test_edges_lay_nodes_out_in_columns_by_order(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}]")
+    xs = page.evaluate("['a', 'b', 'c'].map(i => c.box(i).x)")
+    assert xs[0] < xs[1] < xs[2]
+
+
+def test_branches_share_a_column(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}]")
+    b, c = page.evaluate("[c.box('b'), c.box('c')]")
+    assert b["x"] == c["x"] and c["y"] >= b["y"] + 300
+
+
+def test_cycle_still_places_every_node(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ba', from: 'b', to: 'a'}, {id: 'ca', from: 'c', to: 'a'}]")
+    boxes = page.evaluate("['a', 'b', 'c'].map(i => c.box(i))")
+    assert all(b is not None for b in boxes)
+    assert len({(b["x"], b["y"]) for b in boxes}) == 3
+
+
+def test_explicit_position_wins(page):
+    _flow(page, "[{id: 'a', width: 400, height: 300, x: 5000, y: 700}, {id: 'b', width: 400, height: 300}]", "[{id: 'ab', from: 'a', to: 'b'}]")
+    assert page.evaluate("c.box('a')") == {"x": 5000, "y": 700, "w": 400, "h": 300}
+
+
+def test_variants_sit_right_of_their_screen(page):
+    _flow(page, "[{id: 'a', width: 400, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'b2', group: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300}]",
+          "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}]")
+    a, b, b2, c = page.evaluate("['a', 'b', 'b2', 'c'].map(i => c.box(i))")
+    assert b2["y"] == b["y"] and b2["x"] == b["x"] + 400 + 80
+    assert c["x"] == b2["x"] + 400 + 240
+
+
+def test_edge_has_label_and_runs_between_the_boxes(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b', label: 'Clicked <New>'}]")
+    assert page.evaluate("document.querySelector('.ac-edge-label[data-id=\"ab\"]').textContent") == "Clicked <New>"
+    a, b, p0, p1 = page.evaluate("[c.box('a'), c.box('b'), c.edgePoint('ab', 0), c.edgePoint('ab', 1)]")
+    assert abs(p0["x"] - (a["x"] + a["w"])) < 1 and abs(p1["x"] - b["x"]) < 1
+    assert a["y"] + 40 <= p0["y"] <= a["y"] + 40 + a["h"]
+
+
+def test_edge_leaves_from_the_chosen_variant_group_edge(page):
+    _flow(page, "[{id: 'a', width: 400, height: 300}, {id: 'a2', group: 'a', state: 'chosen', width: 400, height: 300}, {id: 'b', width: 400, height: 300}]",
+          "[{id: 'ab', from: 'a', to: 'b'}]")
+    a2, p0 = page.evaluate("[c.box('a2'), c.edgePoint('ab', 0)]")
+    assert abs(p0["x"] - (a2["x"] + a2["w"])) < 1
+
+
+def test_set_port_moves_the_start_and_null_goes_back_to_the_border(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b'}]")
+    a = page.evaluate("c.box('a')")
+    p = page.evaluate("c.setPort('ab', {x: 100, y: 50}); c.edgePoint('ab', 0)")
+    assert (p["x"], p["y"]) == (a["x"] + 100, a["y"] + 40 + 50)
+    p = page.evaluate("c.setPort('ab', null); c.edgePoint('ab', 0)")
+    assert abs(p["x"] - (a["x"] + a["w"])) < 1
+
+
+def test_click_on_edge_reports_id_and_position(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b', label: 'go'}]")
+    page.evaluate("c.panBy(0, 0); window.hit = null; c.on('edge-click', (e) => { window.hit = [e.id, e.t]; })")
+    s = page.evaluate("const p = c.edgePoint('ab', 0.5); c.toScreen(null, p.x, p.y)")
+    page.mouse.click(s["x"], s["y"])
+    hit = page.evaluate("window.hit")
+    assert hit[0] == "ab" and 0.4 < hit[1] < 0.6
+
+
+def test_edges_follow_set_and_disappear(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b'}]")
+    assert page.evaluate("document.querySelectorAll('.ac-edge').length") == 1
+    _flow(page, _n("a", "b"), "[]")
+    assert page.evaluate("document.querySelectorAll('.ac-edge, .ac-edge-label').length") == 0
+
+
+def test_back_edge_runs_below_from_bottom_to_bottom(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ba', from: 'b', to: 'a'}]")
+    a, b, p0, mid, p1 = page.evaluate("[c.box('a'), c.box('b'), c.edgePoint('ba', 0), c.edgePoint('ba', 0.5), c.edgePoint('ba', 1)]")
+    assert (p0["x"], p0["y"]) == (b["x"] + 200, b["y"] + 40 + 300)
+    assert (p1["x"], p1["y"]) == (a["x"] + 200, a["y"] + 40 + 300)
+    assert mid["y"] > p0["y"]

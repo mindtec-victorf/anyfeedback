@@ -2,7 +2,13 @@
   const CSS = ".ac-world{position:absolute;left:0;top:0;transform-origin:0 0}"
     + ".ac-node{position:absolute;top:0}"
     + ".ac-label{font:600 14px system-ui,sans-serif;color:var(--ac-muted,#6b7280);height:26px;margin:0 0 12px 4px;white-space:nowrap}"
-    + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}";
+    + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}"
+    + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}"
+    + ".ac-edge{fill:none;stroke:var(--ac-edge,#8a94a6);stroke-width:2;pointer-events:none}"
+    + ".ac-edge-hit{fill:none;stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}"
+    + ".ac-edge-label{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 13px system-ui,sans-serif;color:var(--ac-ink,#1f2937);"
+    + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#8a94a6);border-radius:8px;padding:3px 8px;white-space:nowrap;cursor:pointer}";
+  const SVG = "http://www.w3.org/2000/svg";
 
   /**
    * Add the AnyCanvas stylesheet to the document once.
@@ -32,17 +38,26 @@
   };
 
   /**
-   * Mount AnyCanvas, a stateless infinite canvas, inside `stage`: nodes sit left to right, `gap` px apart,
-   * at the top of a world element that a camera pans and zooms (scale 0.02 to 8). The canvas keeps no data
+   * Mount AnyCanvas, a stateless infinite canvas, inside `stage`, on a world element that a camera pans and
+   * zooms (scale 0.02 to 8). Without edges, nodes sit left to right, `gap` px apart. With edges, each screen
+   * goes to the column of its longest path from a start screen (edges that close a cycle do not count),
+   * columns sit 3 × `gap` apart to leave room for edge labels, and screens of one column stack top to bottom
+   * in node order. A node with `group` set to another node's id is
+   * a variant: it sits right of that screen, in its row. A node with both `x` and `y` stays there. Each edge is
+   * a labelled curve from the right border of its source group to the left border of its target screen, leaving
+   * from the group's chosen variant (state "chosen") or from the screen itself; an edge whose target lies left
+   * of its start runs below instead, from the bottom of the source to the bottom of the target. Edge labels keep
+   * their screen size at any zoom. `setPort` moves an edge's start to a point inside the source. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`,
+   * both with {id, t, event}, `t` being the position along the curve from 0 to 1. The canvas keeps no data
    * and talks to no server; the page owns the nodes and the input events and calls the handle's methods.
    * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl and on.
+   * set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
-   *   nodes to show; gap between nodes (80); height reserved above nodes for labels when fitting (40); node renderer
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string}>, edges?: Array<{id: string, from: string, to: string, label?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
+   *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
    * @returns {Object} canvas handle
    */
   const mount = (stage, opts) => {
@@ -54,7 +69,15 @@
     const els = new Map();
     const boxes = new Map();
     const handlers = {};
-    let nodes = [], layoutKey = "", fitTimer = 0;
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "ac-edges");
+    svg.innerHTML = '<defs><marker id="ac-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">'
+      + '<path d="M0 0L10 5L0 10z" fill="var(--ac-edge,#8a94a6)"/></marker></defs>';
+    world.prepend(svg);
+    const edgeEls = new Map();
+    const curves = new Map();
+    const ports = new Map();
+    let nodes = [], edges = [], layoutKey = "", fitTimer = 0;
     const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
 
     /**
@@ -78,14 +101,14 @@
     };
 
     /**
-     * Create the section of node `n` on first sight, place it at `x`, record its world box, then fill it:
+     * Create the section of node `n` on first sight, place it at `at`, record its world box, then fill it:
      * through `renderNode` when the canvas has one, otherwise with its label and a sandboxed iframe sized
      * to the node that loads `srcdoc` or `src` only when they changed.
      * @param {{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number}} n node
-     * @param {number} x left offset in world px
+     * @param {{x: number, y: number}} at world position
      * @returns {void}
      */
-    const draw = (n, x) => {
+    const draw = (n, at) => {
       let el = els.get(n.id);
       const isNew = !el;
       if (isNew) {
@@ -95,8 +118,9 @@
         world.append(el);
         els.set(n.id, el);
       }
-      el.style.left = x + "px";
-      boxes.set(n.id, { x, y: 0, w: n.width, h: n.height });
+      el.style.left = at.x + "px";
+      el.style.top = at.y + "px";
+      boxes.set(n.id, { x: at.x, y: at.y, w: n.width, h: n.height });
       if (opts.renderNode) return opts.renderNode(n, el, isNew);
       if (isNew) {
         const label = document.createElement("div");
@@ -114,33 +138,196 @@
     };
 
     /**
-     * Fit the camera so every node is visible with 60 px side margins and 55 px top and bottom margins,
-     * never above 100%, animating the move.
+     * Compute the world position of every node: explicit `x` and `y` first, otherwise a row when there are no
+     * edges, or columns by longest path from the start screens, with variants right of their screen.
+     * @returns {Map<string, {x: number, y: number}>} position by node id
+     */
+    const layout = () => {
+      const pos = new Map();
+      if (!edges.length) {
+        let x = 0;
+        for (const n of nodes) { pos.set(n.id, { x, y: 0 }); x += n.width + gap; }
+      } else {
+        const byId = new Map(nodes.map((n) => [n.id, n]));
+        const heads = nodes.filter((n) => !n.group || !byId.has(n.group));
+        const out = new Map(heads.map((n) => [n.id, []]));
+        const into = new Set();
+        for (const e of edges) if (out.has(e.from) && out.has(e.to) && e.from !== e.to) { out.get(e.from).push(e.to); into.add(e.to); }
+        const seen = new Map(), forward = [];
+        const visit = (id) => {
+          seen.set(id, 1);
+          for (const t of out.get(id)) {
+            if (seen.get(t) === 1) continue;
+            forward.push([id, t]);
+            if (!seen.has(t)) visit(t);
+          }
+          seen.set(id, 2);
+        };
+        for (const n of heads) if (!into.has(n.id) && !seen.has(n.id)) visit(n.id);
+        for (const n of heads) if (!seen.has(n.id)) visit(n.id);
+        const rank = new Map(heads.map((n) => [n.id, 0]));
+        for (let i = 0; i < heads.length; i++) for (const [f, t] of forward) rank.set(t, Math.max(rank.get(t), rank.get(f) + 1));
+        const cells = heads.map((h) => {
+          const members = nodes.filter((n) => n.group === h.id);
+          return { h, members, w: members.reduce((t, m) => t + gap + m.width, h.width), hgt: Math.max(h.height, ...members.map((m) => m.height)) };
+        });
+        const cols = [];
+        for (const cell of cells) (cols[rank.get(cell.h.id)] = cols[rank.get(cell.h.id)] || []).push(cell);
+        let x = 0;
+        for (const col of cols) {
+          if (!col) continue;
+          let y = 0;
+          for (const cell of col) {
+            pos.set(cell.h.id, { x, y });
+            let vx = x + cell.h.width + gap;
+            for (const m of cell.members) { pos.set(m.id, { x: vx, y }); vx += m.width + gap; }
+            y += cell.hgt + labelHeight + gap;
+          }
+          x += Math.max(...col.map((cell) => cell.w)) + 3 * gap;
+        }
+      }
+      for (const n of nodes) if (n.x != null && n.y != null) pos.set(n.id, { x: n.x, y: n.y });
+      return pos;
+    };
+
+    /**
+     * Return the box of the version an edge leaves from or arrives at for screen `id`: its chosen variant
+     * when it has one, otherwise the screen itself.
+     * @param {string} id screen id
+     * @returns {({x: number, y: number, w: number, h: number}|undefined)} world box
+     */
+    const lead = (id) => {
+      const chosen = nodes.find((n) => n.group === id && n.state === "chosen");
+      return boxes.get(chosen ? chosen.id : id);
+    };
+
+    /**
+     * Return the four control points of edge `e`: from the right border of its source group (or its port),
+     * at the middle height of the leading version, to the middle of the left border of its target screen; when
+     * the target lies left of that start, from the middle of the source's bottom (or its port) to the middle of
+     * the target's bottom, bending below both.
+     * @param {{id: string, from: string, to: string}} e edge
+     * @returns {(Array<{x: number, y: number}>|null)} start, two controls and end, or null when an end is missing
+     */
+    const controls = (e) => {
+      const a = lead(e.from), b = lead(e.to);
+      if (!a || !b) return null;
+      const right = Math.max(...nodes.filter((n) => n.id === e.from || n.group === e.from).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
+      const port = ports.get(e.id);
+      const tb = boxes.get(e.to);
+      const at = (x, y) => (port ? { x: a.x + port.x, y: a.y + labelHeight + port.y } : { x, y });
+      if (tb.x < right) {
+        const p0 = at(a.x + a.w / 2, a.y + labelHeight + a.h), p3 = { x: b.x + b.w / 2, y: b.y + labelHeight + b.h };
+        const dy = Math.max(160, Math.abs(p3.x - p0.x) / 4);
+        return [p0, { x: p0.x, y: Math.max(p0.y, p3.y) + dy }, { x: p3.x, y: Math.max(p0.y, p3.y) + dy }, p3];
+      }
+      const p0 = at(right, a.y + labelHeight + a.h / 2), p3 = { x: tb.x, y: b.y + labelHeight + b.h / 2 };
+      const dx = Math.max(80, Math.abs(p3.x - p0.x) / 2);
+      return [p0, { x: p0.x + dx, y: p0.y }, { x: p3.x - dx, y: p3.y }, p3];
+    };
+
+    /**
+     * Return the point at `t` (0 to 1) of a cubic curve.
+     * @param {Array<{x: number, y: number}>} q start, two controls and end
+     * @param {number} t position along the curve
+     * @returns {{x: number, y: number}} point
+     */
+    const bez = (q, t) => {
+      const u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+      return { x: a * q[0].x + b * q[1].x + d * q[2].x + e * q[3].x, y: a * q[0].y + b * q[1].y + d * q[2].y + e * q[3].y };
+    };
+
+    /**
+     * Return the position along edge `id` (0 to 1, in steps of 0.01) closest to the world point `w`.
+     * @param {string} id edge id
+     * @param {{x: number, y: number}} w world point
+     * @returns {number} position along the curve
+     */
+    const nearestT = (id, w) => {
+      const q = curves.get(id);
+      let best = 0, dist = Infinity;
+      for (let i = 0; i <= 100; i++) {
+        const p = bez(q, i / 100), d = (p.x - w.x) ** 2 + (p.y - w.y) ** 2;
+        if (d < dist) { dist = d; best = i / 100; }
+      }
+      return best;
+    };
+
+    /**
+     * Create, update or remove the curve, arrowhead, hit area and label of every edge, and emit `edge-click`
+     * or `edge-contextmenu` with {id, t, event} when one is clicked; the label reports t = 0.5.
+     * @returns {void}
+     */
+    const drawEdges = () => {
+      const keep = new Set(edges.map((e) => e.id));
+      for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }
+      for (const e of edges) {
+        let g = edgeEls.get(e.id);
+        if (!g) {
+          const path = document.createElementNS(SVG, "path"), hit = document.createElementNS(SVG, "path");
+          path.setAttribute("class", "ac-edge");
+          path.setAttribute("marker-end", "url(#ac-arrow)");
+          hit.setAttribute("class", "ac-edge-hit");
+          const label = document.createElement("div");
+          label.className = "ac-edge-label";
+          for (const n of [path, hit, label]) n.dataset.id = e.id;
+          for (const [type, name] of [["click", "edge-click"], ["contextmenu", "edge-contextmenu"]]) {
+            for (const n of [hit, label]) n.addEventListener(type, (ev) => {
+              ev.stopPropagation();
+              emit(name, { id: e.id, t: n === label ? 0.5 : nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
+            });
+          }
+          svg.append(path, hit);
+          world.append(label);
+          g = { path, hit, label };
+          edgeEls.set(e.id, g);
+        }
+        const q = controls(e);
+        g.path.style.display = g.hit.style.display = g.label.style.display = q ? "" : "none";
+        if (!q) { curves.delete(e.id); continue; }
+        curves.set(e.id, q);
+        const d = `M${q[0].x} ${q[0].y}C${q[1].x} ${q[1].y} ${q[2].x} ${q[2].y} ${q[3].x} ${q[3].y}`;
+        g.path.setAttribute("d", d);
+        g.hit.setAttribute("d", d);
+        const mid = bez(q, 0.5);
+        g.label.textContent = e.label || "";
+        g.label.hidden = !e.label;
+        g.label.style.left = mid.x + "px";
+        g.label.style.top = mid.y + "px";
+      }
+    };
+
+    /**
+     * Fit the camera so every node and its label is visible with 60 px side margins and 55 px top and bottom
+     * margins, never above 100%, animating the move.
      * @returns {void}
      */
     const fit = () => {
       if (!nodes.length) return;
-      const w = nodes.reduce((t, n) => t + n.width, 0) + gap * (nodes.length - 1);
-      const h = Math.max(...nodes.map((n) => n.height)) + labelHeight;
+      const all = nodes.map((n) => boxes.get(n.id));
+      const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
+      const w = Math.max(...all.map((b) => b.x + b.w)) - x0, h = Math.max(...all.map((b) => b.y + b.h + labelHeight)) - y0;
       const W = stage.clientWidth, H = stage.clientHeight;
       const s = Math.min((W - 120) / w, (H - 110) / h, 1);
-      c.cam = { x: (W - w * s) / 2, y: (H - h * s) / 2, s };
+      c.cam = { x: (W - w * s) / 2 - x0 * s, y: (H - h * s) / 2 - y0 * s, s };
       apply(true);
     };
 
     /**
-     * Replace the nodes: draw new and changed ones, remove those that are gone, and refit 260 ms later
-     * when the layout changed, unless the person has moved the camera by then.
-     * @param {{nodes: Array<Object>}} next new node list
+     * Replace the nodes and edges: lay them out, draw new and changed ones, remove those that are gone, and
+     * refit 260 ms later when the layout changed, unless the person has moved the camera by then.
+     * @param {{nodes: Array<Object>, edges?: Array<Object>}} next new node and edge lists
      * @returns {void}
      */
     const set = (next) => {
       nodes = next.nodes || [];
+      edges = next.edges || [];
       const keep = new Set(nodes.map((n) => n.id));
       for (const [id, el] of els) if (!keep.has(id)) { el.remove(); els.delete(id); boxes.delete(id); }
-      let x = 0;
-      for (const n of nodes) { draw(n, x); x += n.width + gap; }
-      const key = nodes.map((n) => n.id + ":" + n.width + "x" + n.height).join("|");
+      const pos = layout();
+      for (const n of nodes) draw(n, pos.get(n.id));
+      drawEdges();
+      const key = nodes.map((n) => { const b = boxes.get(n.id); return `${n.id}:${b.x},${b.y},${b.w}x${b.h}`; }).join("|");
       if (key !== layoutKey) {
         layoutKey = key;
         if (!c.userCam) { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (!c.userCam) fit(); }, 260); }
@@ -240,15 +427,36 @@
     const nodeEl = (id) => els.get(id);
 
     /**
-     * Register `fn` for `event`; "camera" fires after every camera change with {x, y, s}.
+     * Return the world point at position `t` (0 to 1) along edge `id`.
+     * @param {string} id edge id
+     * @param {number} t position along the curve, 0 at the source and 1 at the target
+     * @returns {({x: number, y: number}|undefined)} world point, or undefined for an unknown or hidden edge
+     */
+    const edgePoint = (id, t) => (curves.has(id) ? bez(curves.get(id), t) : undefined);
+
+    /**
+     * Make edge `id` start at a point inside its leading source version, given in px from the top-left of that
+     * version's content (below its label), or back at the right border of the source group with null.
+     * @param {string} id edge id
+     * @param {({x: number, y: number}|null)} p start point in content px, or null
+     * @returns {void}
+     */
+    const setPort = (id, p) => {
+      if (p) ports.set(id, p); else ports.delete(id);
+      drawEdges();
+    };
+
+    /**
+     * Register `fn` for `event`: "camera" fires after every camera change with {x, y, s}; "edge-click" and
+     * "edge-contextmenu" fire with {id, t, event} when an edge or its label is clicked.
      * @param {string} event event name
      * @param {function(Object): void} fn handler
      * @returns {void}
      */
     const on = (event, fn) => { (handlers[event] = handlers[event] || []).push(fn); };
 
-    Object.assign(c, { set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, on });
-    set({ nodes: opts.nodes || [] });
+    Object.assign(c, { set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };
 

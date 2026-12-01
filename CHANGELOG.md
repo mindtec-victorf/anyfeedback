@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Flow layout in AnyCanvas:** with edges, screens go to columns by their longest path (cycles
+  included), variants sit right of their screen, and labelled curves join them; a back edge runs below.
+  Edges report clicks with their position along the curve, and `setPort` starts one inside the source.
 - **States without a URL:** `publish`, `finish` and `snapshot` pass `--click` (repeatable) and `--wait` to
   AnySnap, so an open menu, tab or dialog can be frozen; the skill explains the recipe.
 - **AnyCanvas:** the camera and the row of artboards live in `assets/anycanvas.js`, a stateless canvas
