@@ -202,6 +202,7 @@ def test_answer_in_thread_reopens(setup):
 def test_area_comment_draws_box(setup):
     page, base, c, a = setup
     page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("html.rf-pick").wait_for()
     fb = page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").bounding_box()
     page.mouse.move(fb["x"] + 10, fb["y"] + 5)
     page.mouse.down()
@@ -257,6 +258,7 @@ def test_artboard_menu_sends_only_that_board(setup):
 def test_resize_preset_keeps_area_proportional(setup):
     page, base, c, a = setup
     page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("html.rf-pick").wait_for()
     fb = page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").bounding_box()
     page.mouse.move(fb["x"] + 5, fb["y"] + 5)
     page.mouse.down()
