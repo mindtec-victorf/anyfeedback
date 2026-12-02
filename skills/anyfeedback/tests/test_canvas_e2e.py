@@ -803,23 +803,45 @@ def test_eye_hides_every_comment_until_comment_mode(setup):
     expect(pin).to_be_visible()
 
 
-def test_timeline_shows_only_comments_newer_than_its_mark(setup):
+def test_time_ruler_on_right_click_shows_a_window_of_comments(setup, anyfeedback_home):
+    import sqlite3
     page, base, c, a = setup
-    _comment_on_button(page, a, "old")
-    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
-    page.wait_for_timeout(2000)
+    for i, age in enumerate((7 * 86400, 3 * 3600, 10)):
+        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": f"c{i}", "author": "Ana",
+            "anchor": {"kind": "canvas", "x": 100 + 60 * i, "y": -60}})
+    db = sqlite3.connect(anyfeedback_home / "anyfeedback.db")
+    db.execute("UPDATE comments SET created_at = (SELECT MAX(created_at) FROM comments) - CASE text WHEN 'c0' THEN 604800 WHEN 'c1' THEN 10800 ELSE 10 END")
+    db.commit()
+    db.close()
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    page.locator("#t-pins").click(button="right")
+    expect(page.locator("#dock.rul .track")).to_be_visible()
+    expect(page.locator(".track .dot")).to_have_count(3)
+    track = page.locator(".track").bounding_box()
+    tick = lambda label: page.locator(".track .tl", has_text=label).bounding_box()
+    y = track["y"] + 16
+    page.mouse.move(track["x"] + 1, y)
+    page.mouse.down()
+    page.mouse.move(tick("1 d")["x"] + tick("1 d")["width"] / 2, y, steps=6)
+    page.mouse.up()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
+    page.mouse.move(track["x"] + track["width"] - 1, y)
+    page.mouse.down()
+    page.mouse.move(tick("1 h")["x"] + tick("1 h")["width"] / 2, y, steps=6)
+    page.mouse.up()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
+    expect(page.locator(".ruler .count")).to_contain_text("1 of 3")
+    page.locator(".ruler .done").click()
+    expect(page.locator("#t-pins")).to_be_visible()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
+    expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
+    page.locator("#t-pins").click(button="right")
     page.keyboard.press("Escape")
-    page.keyboard.press("Alt+Shift+KeyC")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click()
-    page.locator(".composer textarea").fill("new")
-    page.locator(".composer textarea").press("Control+Enter")
-    expect(page.locator(".pin")).to_have_count(2, timeout=3000)
-    page.keyboard.press("Escape")
-    page.locator("#t-age").fill("50")
-    expect(page.locator(".pin:visible")).to_have_count(1)
-    expect(page.locator("#t-age-l")).to_contain_text("· 1")
-    page.locator("#t-age").fill("0")
-    expect(page.locator(".pin:visible")).to_have_count(2)
+    expect(page.locator("#dock.rul")).to_have_count(0)
+    page.locator("#t-pins").click()
+    page.locator("#t-pins").click()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
 
 
 def test_trash_removes_the_comment_after_5s_unless_undone(setup):
