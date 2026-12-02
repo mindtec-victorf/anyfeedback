@@ -241,7 +241,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/api/inbox":
                     return self._inbox(qs)
                 if p == "/api/canvases":
-                    return self._json(200, store.list_canvases())
+                    return self._json(200, store.list_canvases(qs.get("chat", [""])[0]))
                 if p == "/api/health":
                     return self._json(200, {"ok": True, "pid": os.getpid()})
                 if p == "/api/config":

@@ -64,7 +64,7 @@
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * set, fit, look, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
    * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
@@ -408,6 +408,13 @@
     };
 
     /**
+     * Put the camera at `cam` without animating and mark it as moved by the person, so layout changes stop refitting.
+     * @param {{x: number, y: number, s: number}} cam screen offset of the world origin and scale, the scale kept between 0.02 and 8
+     * @returns {void}
+     */
+    const look = (cam) => { c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(false); };
+
+    /**
      * Move the camera by a screen delta and mark it as moved by the person, so layout changes stop refitting.
      * @param {number} dx horizontal pixels
      * @param {number} dy vertical pixels
@@ -568,7 +575,7 @@
     };
     stage.addEventListener("pointerdown", startDrag);
 
-    Object.assign(c, { set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    Object.assign(c, { set, fit, look, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };

@@ -84,7 +84,7 @@ def test_comment_text_escaped(setup):
     assert page.evaluate("window.__x") is None
 
 
-def test_generating_then_active(setup):
+def test_generating_then_active_keeps_the_camera(setup):
     page, base, c, a = setup
     before = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": None})["id"]
@@ -93,7 +93,7 @@ def test_generating_then_active(setup):
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".filters").wait_for(timeout=3000)
     time.sleep(1.5)
     after = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
-    assert after != before
+    assert after == before
 
 
 def test_twin_link(setup):
@@ -510,9 +510,9 @@ def test_drag_on_background_pans_and_layout_change_keeps_the_camera(setup):
     page, base, c, a = setup
     page.wait_for_timeout(1700)
     x0, y0, s0 = _cam(page)
-    page.mouse.move(60, 860)
+    page.mouse.move(20, 860)
     page.mouse.down()
-    page.mouse.move(260, 760, steps=8)
+    page.mouse.move(220, 760, steps=8)
     page.mouse.up()
     x1, y1, s1 = _cam(page)
     assert abs((x1 - x0) - 200) < 2 and abs((y1 - y0) + 100) < 2
@@ -749,8 +749,10 @@ def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
 
 def test_left_menu_lists_canvases_and_opens_one(setup):
     page, base, c, a = setup
-    other = api(base, "POST", "/api/canvas", {"title": "Checkout flow", "chat_id": "chat-y", "chat_label": "shop"})["id"]
+    other = api(base, "POST", "/api/canvas", {"title": "Checkout flow", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    stranger = api(base, "POST", "/api/canvas", {"title": "Someone else", "chat_id": "chat-y", "chat_label": "shop"})["id"]
     page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[href="/c/{stranger}"]')).to_have_count(0)
     item = page.locator(f'.nav a[href="/c/{other}"]')
     expect(item).to_contain_text("Checkout flow")
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
@@ -765,12 +767,13 @@ def test_pages_far_from_the_view_unload_and_come_back(browser, base):
         api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<p id='p'>screen {i}</p>", "width": 1440, "height": 900})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab")).to_have_count(8, timeout=10000)
+    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 8", timeout=5000)
+    page.keyboard.press("Shift+Digit1")
     expect(page.locator(".ab iframe")).to_have_count(8, timeout=10000)
     page.keyboard.press("Shift+Digit0")
     page.wait_for_function("document.querySelectorAll('.ab iframe').length < 8", timeout=5000)
     assert page.locator(".ab").count() == 8
-    page.keyboard.press("Shift+Digit1")
-    expect(page.locator(".ab iframe")).to_have_count(8, timeout=5000)
     page.close()
 
 
@@ -800,26 +803,51 @@ def test_eye_hides_every_comment_until_comment_mode(setup):
     expect(pin).to_be_visible()
 
 
-def test_timeline_shows_only_comments_newer_than_its_mark(setup):
+def test_time_ruler_on_right_click_shows_a_window_of_comments(setup, anyfeedback_home):
+    import sqlite3
     page, base, c, a = setup
-    _comment_on_button(page, a, "old")
-    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
-    page.wait_for_timeout(2000)
+    for i, age in enumerate((7 * 86400, 3 * 3600, 10)):
+        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": f"c{i}", "author": "Ana",
+            "anchor": {"kind": "canvas", "x": 100 + 60 * i, "y": -60}})
+    db = sqlite3.connect(anyfeedback_home / "anyfeedback.db")
+    db.execute("UPDATE comments SET created_at = (SELECT MAX(created_at) FROM comments) - CASE text WHEN 'c0' THEN 604800 WHEN 'c1' THEN 10800 ELSE 10 END")
+    db.commit()
+    db.close()
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    page.locator("#t-pins").click(button="right")
+    expect(page.locator("#dock.rul .track")).to_be_visible()
+    expect(page.locator(".track .dot")).to_have_count(3)
+    track = page.locator(".track").bounding_box()
+    tick = lambda label: page.locator(".track .tl", has_text=label).bounding_box()
+    y = track["y"] + 16
+    page.mouse.move(track["x"] + 1, y)
+    page.mouse.down()
+    page.mouse.move(tick("1 d")["x"] + tick("1 d")["width"] / 2, y, steps=6)
+    page.mouse.up()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
+    page.mouse.move(track["x"] + track["width"] - 1, y)
+    page.mouse.down()
+    page.mouse.move(tick("1 h")["x"] + tick("1 h")["width"] / 2, y, steps=6)
+    page.mouse.up()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
+    expect(page.locator(".ruler .count")).to_contain_text("1 of 3")
+    page.locator(".ruler .done").click()
+    expect(page.locator("#t-pins")).to_be_visible()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
+    expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
+    page.locator("#t-pins").click(button="right")
     page.keyboard.press("Escape")
-    page.keyboard.press("Alt+Shift+KeyC")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click()
-    page.locator(".composer textarea").fill("new")
-    page.locator(".composer textarea").press("Control+Enter")
-    expect(page.locator(".pin")).to_have_count(2, timeout=3000)
-    page.keyboard.press("Escape")
-    page.locator("#t-age").fill("50")
-    expect(page.locator(".pin:visible")).to_have_count(1)
-    expect(page.locator("#t-age-l")).to_contain_text("· 1")
-    page.locator("#t-age").fill("0")
-    expect(page.locator(".pin:visible")).to_have_count(2)
+    expect(page.locator("#dock.rul")).to_have_count(0)
+    page.locator("#t-pins").click()
+    page.locator("#t-pins").click()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
 
 
-def test_trash_in_the_thread_removes_the_comment_and_its_replies(setup):
+def test_trash_removes_the_comment_after_5s_unless_undone(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "remove me")
     m = _inbox(base)[0]
@@ -828,8 +856,43 @@ def test_trash_in_the_thread_removes_the_comment_and_its_replies(setup):
     page.keyboard.press("Escape")
     expect(page.locator(".thread")).to_have_count(0)
     page.locator(".pin").click()
-    page.once("dialog", lambda d: d.accept())
     page.locator(".thread .th-del").click()
     expect(page.locator(".pin")).to_have_count(0, timeout=3000)
     expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".undo button").click()
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.wait_for_timeout(5500)
+    assert len(api(base, "GET", f"/api/canvas/{c}")["comments"]) == 1
+    page.locator(".pin").click()
+    page.locator(".thread .th-del").click()
+    expect(page.locator(".undo")).to_be_visible()
+    assert len(api(base, "GET", f"/api/canvas/{c}")["comments"]) == 1
+    expect(page.locator(".undo")).to_have_count(0, timeout=7000)
+    expect(page.locator(".pin")).to_have_count(0)
     assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []
+
+
+def test_arrange_can_be_undone_before_it_is_saved(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": a, "x": 900, "y": 700})
+    page.wait_for_timeout(500)
+    page.locator("#t-arrange").click()
+    expect(page.locator(".undo")).to_contain_text("Screens arranged")
+    page.keyboard.press("Control+KeyZ")
+    expect(page.locator(".undo")).to_have_count(0)
+    page.wait_for_timeout(5500)
+    b = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]
+    assert (b["x"], b["y"]) == (900, 700)
+
+
+def test_canvas_opens_where_it_was_left_without_fitting(setup):
+    page, base, c, a = setup
+    assert _cam(page) == [60, 100, 1]
+    page.mouse.move(20, 860)
+    page.mouse.down()
+    page.mouse.move(120, 860, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    page.reload()
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    assert _cam(page) == [160, 100, 1]

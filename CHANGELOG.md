@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0
+
+- **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot
+  per comment on a log scale. Two handles bound the window of comments shown (drag the band between them to slide
+  it); hovering a dot highlights its pin. Done, Esc or a click outside brings the tools back and keeps the window;
+  the eye stays lit while a filter applies, and turning the comments back on with it shows all of them. Each canvas
+  remembers its window in the browser for the next visit. It replaces
+  the slider of 1.2.0.
+- **Undo instead of dialogs:** removing a comment and arranging the screens happen at once, with a notice that
+  offers Undo (or Ctrl+Z) for 5 s before the change is saved. Arranging moves only screens; comments stay on
+  their elements.
+- **Canvases menu shows only this chat:** the left menu lists the canvases of the same chat, not every canvas on
+  the server.
+- **The canvas opens where you left it:** each canvas remembers its camera in the browser and opens there, at 100%
+  with the first screen at the top left the first time, with no zoom-out animation; it no longer refits when
+  screens arrive or the window resizes. Shift+1 still fits everything.
+
 ## 1.2.0
 
 - **Present without comments:** the eye button in the toolbar hides every pin and area; turning comment mode on
