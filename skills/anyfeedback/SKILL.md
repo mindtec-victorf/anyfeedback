@@ -111,6 +111,8 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 
 A comment with `anchor.kind == "canvas"` and no `artboard_id` was left on the empty canvas: it is about the canvas as a whole ("where is screen X?", "add a version C"). Answer it like any other comment.
 
+A comment with `anchor.kind == "edge"` and no `artboard_id` was left on an arrow of a flow canvas (the watcher line says `edge=<from>→<to>`): it is about that step of the flow, the arrow `anchor.edge` in flow.json from screen `anchor.from` to `anchor.to` ("only managers get here", "this should open a dialog"). Change the edge in flow.json or the screens it joins, then `finish` without `--publish`.
+
 ## Rules
 
 - Work on one comment at a time, in the order they arrive.

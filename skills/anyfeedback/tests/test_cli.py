@@ -264,3 +264,10 @@ def test_publish_and_move_place_artboards(env, anyfeedback_home, tmp_path):
     a = cli(env, "publish", "--canvas", c, "--label", "S", "--file", str(f), "--x", "100", "--y", "1200")
     assert (a["x"], a["y"]) == (100, 1200)
     assert cli(env, "move", "--canvas", c, "--artboard", a["id"], "--x", "0", "--y", "-900") == {"id": a["id"], "x": 0, "y": -900}
+
+
+def test_watch_line_names_the_arrow_of_an_edge_comment():
+    import anyfeedback
+    line = anyfeedback._line({"id": 1, "canvas_id": "c", "number": 1, "artboard_label": None, "text": "why here?",
+                              "anchor": {"kind": "edge", "edge": "list-new", "t": 0.5, "from": "list", "to": "new"}, "meta": {"via": "edge"}})
+    assert 'artboard="" kind=edge edge=list→new via=edge :: why here?' in line

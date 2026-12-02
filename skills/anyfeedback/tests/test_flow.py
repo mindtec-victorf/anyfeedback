@@ -297,3 +297,26 @@ def test_resize_writes_the_width_to_flow_json_or_the_database(base, tmp_path):
     a = api(base, "POST", f"/api/canvas/{d}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
     api(base, "POST", f"/api/canvas/{d}/width", {"artboard_id": a, "width": 768})
     assert api(base, "GET", f"/api/canvas/{d}")["artboards"][0]["width"] == 768
+
+
+def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
+    page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
+    page.keyboard.press("Alt+Shift+KeyC")
+    box = page.locator(".ac-edge-dot").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2 + 60, box["y"] + box["height"] / 2)
+    page.locator(".composer textarea").fill("managers only?")
+    page.locator(".composer textarea").press("Control+Enter")
+    expect = page.locator(".canvas-pin")
+    expect.wait_for(timeout=5000)
+    com = api(base, "GET", f"/api/canvas/{c}")["comments"][0]
+    assert com["artboard_id"] is None and com["anchor"]["kind"] == "edge" and com["anchor"]["edge"] == "list-new"
+    assert (com["anchor"]["from"], com["anchor"]["to"]) == ("list", "new") and 0 < com["anchor"]["t"] < 1
+    x0 = page.evaluate("parseFloat(document.querySelector('.canvas-pin').style.left)")
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "list", "x": -600, "y": 0})
+    page.wait_for_function(f"parseFloat(document.querySelector('.canvas-pin').style.left) < {x0} - 100", timeout=10000)
+    page.close()

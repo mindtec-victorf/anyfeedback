@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Comments on arrows:** in comment mode, clicking an arrow of a flow pins a comment on it; the pin follows the
+  arrow and the watcher line says `kind=edge edge=<from>→<to>`.
 - **Widths:** the toolbar and each screen's label offer 1920, 1440, 768 and 390 px with clearer icons, and they
   resize every screen; clicking the number by the wrench on a screen's label (or dragging its side) sets the width of
   that screen alone and saves it, in flow.json for a flow folder.
