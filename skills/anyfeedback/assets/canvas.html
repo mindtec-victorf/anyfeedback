@@ -392,6 +392,7 @@ html, body { overscroll-behavior: none; }
   <button type="button" data-dev="768" data-tip="Tablet · 768"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M11 18h2"/></svg></button>
   <button type="button" data-dev="390" data-tip="Phone · 390"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>
   <span class="sep2"></span>
+  <button id="t-arch" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
   <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
   <button id="t-send" type="button" hidden></button>
@@ -408,7 +409,7 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived", showArch: "Show archived", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -419,7 +420,7 @@ html, body { overscroll-behavior: none; }
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder arquivadas", showArch: "Mostrar arquivadas", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -483,6 +484,7 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
+  let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
 
   const author = () => getPref("anyfeedback.name", L.you);
   const viewW = new Map();
@@ -970,6 +972,21 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
+   * Return the artboards and edges to draw: all of them, or, while archived screens are hidden, every artboard but
+   * those in state "archived". A hidden screen whose chosen variant stays takes no place: the variant stands alone
+   * in its column and the edges of the screen start and end at it.
+   * @returns {{arts: Object[], edges: Object[]}} artboards and edges to draw
+   */
+  const view = () => {
+    if (!hideArchived) return { arts: S.artboards, edges: S.edges || [] };
+    const heir = new Map(S.artboards.filter((a) => a.state === "archived" && !a.group).map((a) => [a.id, leadOf(a.id)]).filter(([id, c]) => id !== c));
+    return {
+      arts: S.artboards.filter((a) => a.state !== "archived").map((a) => (heir.has(a.group) ? Object.assign({}, a, { group: null }) : a)),
+      edges: (S.edges || []).map((e) => Object.assign({}, e, { from: heir.get(e.from) || e.from, to: heir.get(e.to) || e.to })),
+    };
+  };
+
+  /**
    * Render the whole canvas from the latest API state.
    * @returns {void}
    */
@@ -990,8 +1007,13 @@ html, body { overscroll-behavior: none; }
     const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
-    cv.set({ nodes: S.artboards.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges: S.edges || [] });
-    for (const id of [...frames.keys()]) if (!S.artboards.some((a) => a.id === id)) frames.delete(id);
+    const { arts, edges } = view();
+    cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges });
+    for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) frames.delete(id);
+    const ta = $("t-arch");
+    ta.hidden = !S.artboards.some((a) => a.state === "archived");
+    ta.setAttribute("aria-pressed", String(hideArchived));
+    ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
     $("empty").hidden = S.artboards.length > 0;
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     const curW = S.artboards.length ? widthOf(S.artboards[0]) : 0, baseW = S.artboards.length ? S.artboards[0].width : 0;
@@ -1549,6 +1571,7 @@ html, body { overscroll-behavior: none; }
   dragPan(stage);
   dragPan($("pan-shield"));
   $("t-zoom").addEventListener("click", () => cv.key("fit"));
+  $("t-arch").addEventListener("click", () => { hideArchived = !hideArchived; setPref("anyfeedback.hideArchived", hideArchived ? "1" : "0"); render(); });
   $("t-com").dataset.tip = "Comment  " + KEY.com;
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });

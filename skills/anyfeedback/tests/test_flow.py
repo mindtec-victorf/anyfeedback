@@ -227,3 +227,21 @@ def test_flow_folder_serves_shared_assets_and_reloads_screens_when_they_change(b
     assert flow.signature(tmp_path) != s0
     revs1 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
     assert all(b > a for a, b in zip(revs0, revs1))
+
+
+def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="new"]').wait_for()
+    page.click("#t-arch")
+    page.locator('.ab[data-id="new"]').wait_for(state="detached")
+    assert page.locator('.ab[data-id="new-b"]').count() == 1 and page.locator(".ac-edge-dot").count() == 1
+    page.reload()
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    assert page.locator('.ab[data-id="new"]').count() == 0 and page.get_attribute("#t-arch", "aria-pressed") == "true"
+    page.click("#t-arch")
+    page.locator('.ab[data-id="new"]').wait_for()
+    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
+    page.close()
