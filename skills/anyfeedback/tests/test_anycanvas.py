@@ -218,7 +218,7 @@ def _label_opacity(page):
     return page.evaluate("getComputedStyle(document.querySelector('.ac-edge-label[data-id=\"ab\"]')).opacity")
 
 
-def test_edge_label_shows_on_hover_or_at_high_zoom(page):
+def test_edge_label_shows_only_on_hover(page):
     _flow(page, _n("a", "b", w=1440, h=900), "[{id: 'ab', from: 'a', to: 'b', label: 'go'}]")
     page.evaluate("c.fit()")
     page.wait_for_timeout(200)
@@ -232,7 +232,7 @@ def test_edge_label_shows_on_hover_or_at_high_zoom(page):
     assert _label_opacity(page) == "0"
     page.evaluate("c.key('100')")
     page.wait_for_timeout(200)
-    assert _label_opacity(page) == "1"
+    assert _label_opacity(page) == "0"
 
 
 def test_edges_use_right_angles(page):

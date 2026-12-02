@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Prototype edges:** edges are blue right-angle lines with rounded corners, above the screens, with a dot
-  at the start; they arrive level with where they start. The label shows on hover or from 75% zoom, and
+  at the start; they arrive level with where they start. The label shows only on hover, and
   hovering it shows the edge's logic.
 - **Flow layout in AnyCanvas:** with edges, screens go to columns by their longest path (cycles
   included), variants sit right of their screen, and labelled curves join them; a back edge runs below.

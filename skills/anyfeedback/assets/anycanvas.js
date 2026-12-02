@@ -10,7 +10,7 @@
     + ".ac-edge-label{position:absolute;z-index:3;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 12px system-ui,sans-serif;color:var(--ac-edge,#0d99ff);"
     + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#0d99ff);border-radius:6px;padding:2px 8px;white-space:nowrap;cursor:pointer;"
     + "opacity:0;pointer-events:none;transition:opacity .12s}"
-    + ".ac-zoomed .ac-edge-label,.ac-edge-label.ac-show{opacity:1;pointer-events:auto}"
+    + ".ac-edge-label.ac-show{opacity:1;pointer-events:auto}"
     + ".ac-edge.ac-hover{stroke-width:calc(3px * var(--inv,1))}"
     + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
     + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
@@ -54,7 +54,7 @@
    * variant (state "chosen") or the screen itself, and reaches the left border of its target screen at the start's
    * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
    * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
-   * its screen size, shows while the edge is hovered or the scale is 0.75 or more, and shows the edge's `logic`
+   * its screen size, shows only while the edge or the label is hovered, and shows the edge's `logic`
    * when hovered. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
    * {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data and talks to no
    * server; the page owns the nodes and the input events and calls the handle's methods.
@@ -97,8 +97,7 @@
     const emit = (event, data) => { for (const fn of handlers[event] || []) fn(data); };
 
     /**
-     * Write the camera to the world transform and the `--inv` property (1 / scale), mark the world `ac-zoomed`
-     * while the scale is at least 0.75, then emit `camera`.
+     * Write the camera to the world transform and the `--inv` property (1 / scale), then emit `camera`.
      * @param {boolean} anim whether the move animates; the world carries the class `ac-anim` while it does
      * @returns {void}
      */
@@ -106,7 +105,6 @@
       world.classList.toggle("ac-anim", !!anim);
       world.style.transform = `translate(${c.cam.x}px, ${c.cam.y}px) scale(${c.cam.s})`;
       world.style.setProperty("--inv", String(1 / c.cam.s));
-      world.classList.toggle("ac-zoomed", c.cam.s >= 0.75);
       emit("camera", { x: c.cam.x, y: c.cam.y, s: c.cam.s });
     };
 
@@ -298,8 +296,7 @@
 
     /**
      * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge. The label sits
-     * halfway along the edge and shows only while the pointer is on the edge or its label, or while the scale is
-     * at least 0.75; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
+     * halfway along the edge and shows only while the pointer is on the edge or its label; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
      * label emits `edge-click` or `edge-contextmenu` with {id, t, event}; the label reports t = 0.5.
      * @returns {void}
      */
