@@ -1,7 +1,7 @@
 {
   "name": "anyfeedback",
   "description": "Figma-style comments on any screen that go straight to the agent chat that built it: local canvas with prototype artboards, live updates, versions side by side, shared-component badges and an inbox per chat that survives resume.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": {
     "name": "AnyFeedback contributors"
   },

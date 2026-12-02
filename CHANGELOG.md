@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - **Agent questions:** `ask` pins a question from the agent on an element of a screen or on an arrow; the pin
   shows "?" and the person's answer in its thread reaches the agent like a comment (`via=agent answer=yes`).

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-PINNED = "github:mindtec-victorf/anysnap#v1.0.0"
+PINNED = "github:mindtec-victorf/anysnap#v1.1.0"
 
 
 def command() -> list[str]:
