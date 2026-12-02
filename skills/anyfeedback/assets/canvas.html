@@ -46,7 +46,7 @@ button { font: inherit; }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(143,187,25,.25); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px rgba(143,187,25,.3), 0 0 18px rgba(143,187,25,.8); pointer-events: none; }
 .pin.sending { background: var(--ink); box-shadow: 0 6px 16px rgba(5,47,65,.45); }
-.pin.sending::after, .pin.recv::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; border: 2px solid var(--ink); animation: wave 1.3s ease-out infinite; }
+.pin.sending::after, .pin.recv::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; border: 2px solid var(--ink); opacity: 0; animation: wave 1.3s ease-out 3; }
 .pin.recv { background: var(--ink-2); }
 .pin.recv::after { border-color: var(--rf-2); animation-duration: .9s; }
 @keyframes wave { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
@@ -447,7 +447,7 @@ html, body { overscroll-behavior: none; }
   const world = $("world"), stage = $("stage"), ov = $("ov");
   const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => drawArtboard(n.a, sec) });
   cv.on("camera", () => onCamera());
-  cv.on("node-drag", (m) => { if (frames.has(m.id)) askPositions(m.id); });
+  cv.on("node-drag", (m) => { kick(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
     const a = S && S.artboards.find((x) => x.id === m.id);
     if (a) Object.assign(a, { x: m.x, y: m.y });
@@ -575,6 +575,7 @@ html, body { overscroll-behavior: none; }
    */
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
+    kick();
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
       if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
@@ -769,6 +770,7 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const drawPins = () => {
+    kick();
     for (const c of S.comments) {
       const f = frames.get(c.artboard_id);
       const p = pos.get(c.id);
@@ -871,6 +873,7 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const drawThread = () => {
+    kick();
     const keep = ov.querySelector(".thread .answer textarea");
     const draft = keep ? keep.value : "";
     const hadFocus = keep && document.activeElement === keep;
@@ -929,7 +932,7 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Keep the open conversation card next to its pin, and the composer of a comment on an artboard next to its target, on every frame.
+   * Place the open conversation card next to its pin, and the composer of a comment on an artboard next to its target; `kick` runs it while things move.
    * @returns {void}
    */
   const follow = () => {
@@ -947,7 +950,18 @@ html, body { overscroll-behavior: none; }
       }
     }
   };
-  const loop = () => { follow(); requestAnimationFrame(loop); };
+  let followUntil = 0, followFrame = 0;
+
+  /**
+   * Run `follow` on every frame for the next 900 ms (long enough for an animated camera move), starting the frame loop if it is not running.
+   * @returns {void}
+   */
+  const kick = () => {
+    followUntil = performance.now() + 900;
+    if (followFrame) return;
+    const step = (now) => { follow(); followFrame = now < followUntil ? requestAnimationFrame(step) : 0; };
+    followFrame = requestAnimationFrame(step);
+  };
 
   const DITHER_STYLES = ["scan", "sonar", "rain"];
   let ditherStyle = "scan";
@@ -993,7 +1007,8 @@ html, body { overscroll-behavior: none; }
     };
 
     /**
-     * Paint one frame of every active dither canvas with ordered (Bayer 8x8) dithering at a quarter of its display size.
+     * Paint one frame of every active dither canvas with ordered (Bayer 8x8) dithering at a quarter of its size on screen
+     * (its layout size times the camera zoom, at most 1), at most 240 × 240 dots.
      * @param {number} now animation timestamp in ms
      * @returns {void}
      */
@@ -1001,10 +1016,10 @@ html, body { overscroll-behavior: none; }
       raf = 0;
       if (now - last < 33 && !still) { raf = requestAnimationFrame(frame); return; }
       last = now;
-      const t = now / 1000;
+      const t = now / 1000, z = Math.min(1, cv.cam.s) / 4;
       for (const [cv, mode] of live) {
         if (mode !== "bar") {
-          const w = Math.max(8, Math.round(cv.clientWidth / 4)), h = Math.max(8, Math.round(cv.clientHeight / 4));
+          const w = Math.max(8, Math.min(240, Math.round(cv.clientWidth * z))), h = Math.max(8, Math.min(240, Math.round(cv.clientHeight * z)));
           if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
         }
         const W = cv.width, H = cv.height, g = cv.getContext("2d");
@@ -1720,7 +1735,6 @@ html, body { overscroll-behavior: none; }
     fetchAgents();
     setInterval(refresh, 30000);
     refresh();
-    loop();
   })();
 })();
 </script>

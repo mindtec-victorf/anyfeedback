@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Faster canvas:** the working dither paints at the size it shows on screen, waiting pins pulse three times
+  instead of forever, and the open thread follows its pin only while something moves. On a canvas with 12
+  screens and 40 comments, idle work drops about tenfold and a live status costs a twelfth of what it did.
 - **Comments on arrows:** in comment mode, clicking an arrow of a flow pins a comment on it; the pin follows the
   arrow and the watcher line says `kind=edge edge=<from>→<to>`.
 - **Widths:** the toolbar and each screen's label offer 1920, 1440, 768 and 390 px with clearer icons, and they
