@@ -259,6 +259,19 @@ class Store:
             raise KeyError(artboard_id)
         return {"id": artboard_id, "x": x, "y": y}
 
+    def resize(self, canvas_id: str, artboard_id: str, width: int) -> dict:
+        """Set the width in px (320 to 1920) of artboard `artboard_id` of canvas `canvas_id` and return {id, width}: written into
+        flow.json for a flow canvas, kept in the database otherwise; raise ValueError for a width outside that range and KeyError
+        when the canvas has no such artboard."""
+        if isinstance(width, bool) or not isinstance(width, int) or not 320 <= width <= 1920:
+            raise ValueError(f"width must be an integer from 320 to 1920: {width!r}")
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if c["flow_dir"]:
+            flow.resize(c["flow_dir"], artboard_id, width)
+        elif self._write("UPDATE artboards SET width=? WHERE id=? AND canvas_id=?", (width, artboard_id, canvas_id)).rowcount != 1:
+            raise KeyError(artboard_id)
+        return {"id": artboard_id, "width": width}
+
     def choose(self, canvas_id: str, artboard_id: str) -> dict:
         """Make version `artboard_id` the chosen one of its screen in the flow canvas `canvas_id`, written into flow.json, and return
         {id}; raise KeyError when the canvas has no folder or the flow has no such version in a screen with variants."""

@@ -147,6 +147,12 @@ def place(folder: str | Path, version_id: str, x: float, y: float) -> None:
     _rewrite(folder, version_id, lambda s, v: v.update(x=x, y=y))
 
 
+def resize(folder: str | Path, version_id: str, width: int) -> None:
+    """Set the `width` of the screen or variant `version_id` in `folder`/flow.json, keeping every other field, with the same atomic
+    write as `place`; raise KeyError when flow.json has no such version and ValueError when it cannot be read as JSON."""
+    _rewrite(folder, version_id, lambda s, v: v.update(width=width))
+
+
 def choose(folder: str | Path, version_id: str) -> None:
     """Make `version_id` the chosen version of its screen in `folder`/flow.json by setting the screen's `chosen`, keeping every
     other field, with the same atomic write as `place`; raise KeyError when flow.json has no such version or its screen has no

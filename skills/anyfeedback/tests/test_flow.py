@@ -282,3 +282,18 @@ def test_choose_button_on_an_archived_version(browser, base, tmp_path):
     assert page.evaluate("document.querySelector('.ab[data-id=\"new-b\"]').classList.contains('archived')")
     assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
     page.close()
+
+
+def test_resize_writes_the_width_to_flow_json_or_the_database(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/width", {"artboard_id": "new-b", "width": 1280})
+    assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["screens"][1]["variants"][0]["width"] == 1280
+    assert {a["id"]: a["width"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]}["new-b"] == 1280
+    for bad in (100, 4000, "wide", 1280.5):
+        with pytest.raises(Exception, match="400"):
+            api(base, "POST", f"/api/canvas/{c}/width", {"artboard_id": "new-b", "width": bad})
+    d = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "c2", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{d}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
+    api(base, "POST", f"/api/canvas/{d}/width", {"artboard_id": a, "width": 768})
+    assert api(base, "GET", f"/api/canvas/{d}")["artboards"][0]["width"] == 768

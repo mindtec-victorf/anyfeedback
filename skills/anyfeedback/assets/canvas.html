@@ -166,7 +166,6 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .presets button { border: 0; background: transparent; font: 600 11px var(--mono); color: var(--muted); padding: 3px 7px; border-radius: 6px; cursor: pointer; }
 .presets button.on { background: var(--ink); color: #fff; }
 .presets button:hover { color: var(--ink); }
-.ab-lab .w { font: 600 11.5px var(--mono); color: var(--rf); }
 .grip { opacity: 0; transition: opacity .2s, background .15s; }
 .ab:hover .grip, .resizing .grip { opacity: 1; }
 .grip { position: absolute; right: -14px; top: 50%; width: 10px; height: 64px; margin-top: -32px; border-radius: 6px; background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(5,47,65,.15); cursor: ew-resize; z-index: 9; display: grid; place-items: center; }
@@ -289,10 +288,9 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .presets button { font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; display: inline-flex; align-items: center; gap: 3px; }
 .presets button svg { width: 12px; height: 12px; }
 .presets button.on { background: var(--accent); color: #fff; }
-.ab-lab .w { font: 500 10px var(--f); color: var(--muted); width: 46px; height: 18px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; -moz-appearance: textfield; }
-.ab-lab .w::-webkit-inner-spin-button, .ab-lab .w::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.ab:hover .ab-lab .w, .ab-lab .w:focus { border-color: var(--line); background: var(--panel); color: var(--text); outline: none; }
-.ab-lab .w:focus { border-color: var(--accent); }
+.presets .cw { display: inline-flex; align-items: center; gap: 3px; font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; cursor: text; }
+.presets .cw svg { width: 12px; height: 12px; }
+.presets .cw:hover .w, .presets .cw .w:focus { text-decoration: underline; color: var(--text); outline: none; }
 .grip { background: var(--panel); border-color: var(--line); border-radius: 3px; width: 6px; right: -10px; }
 .grip:hover, .resizing .grip { background: var(--accent); border-color: var(--accent); }
 .pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; background: var(--panel); color: var(--text); font: 600 11px/24px var(--f); border: 2px solid var(--panel); box-shadow: var(--shadow); transform: translate(0, -28px); }
@@ -542,6 +540,22 @@ html, body { overscroll-behavior: none; }
     if (f) f.h = 0;
   };
 
+  /**
+   * Make `w` the own width of artboard `id`: shown at once in this browser, then saved (into flow.json for a flow canvas,
+   * in the database otherwise); the canvas reloads its state when saving fails.
+   * @param {string} id artboard id
+   * @param {number} w width in pixels, 320 to 1920
+   * @returns {void}
+   */
+  const saveWidth = (id, w) => {
+    const own = S.artboards.find((x) => x.id === id);
+    if (own) own.width = w;
+    setWidth(id, null);
+    render();
+    fetch(`/api/canvas/${ID}/width`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, width: w }) })
+      .then((res) => { if (!res.ok) refresh(); }, () => refresh());
+  };
+
   const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
 
   /**
@@ -624,18 +638,29 @@ html, body { overscroll-behavior: none; }
         b.addEventListener("click", (e) => { e.stopPropagation(); widthAll(w); });
         pre.append(b);
       }
-      const wl = el("input", "w");
-      wl.type = "number";
-      wl.min = "320";
-      wl.max = "1920";
-      wl.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") wl.blur(); });
-      wl.addEventListener("change", () => {
-        const w = Math.round(Number(wl.value));
-        if (!Number.isFinite(w) || w <= 0) return render();
-        const own = S.artboards.find((x) => x.id === a.id);
-        const c = Math.max(320, Math.min(1920, w));
-        setWidth(a.id, own && c === own.width ? null : c);
-        render();
+      const cw = el("span", "cw");
+      cw.innerHTML = ICON.wrench;
+      const wl = el("span", "w");
+      cw.append(wl);
+      pre.append(cw);
+      cw.addEventListener("pointerdown", (e) => e.stopPropagation());
+      cw.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (wl.isContentEditable) return;
+        wl.contentEditable = "plaintext-only";
+        wl.focus();
+        getSelection().selectAllChildren(wl);
+      });
+      wl.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); wl.blur(); }
+        if (e.key === "Escape") { wl.textContent = ""; wl.blur(); }
+      });
+      wl.addEventListener("blur", () => {
+        wl.contentEditable = "false";
+        const w = Math.round(Number(wl.textContent.trim()));
+        if (Number.isFinite(w) && w > 0) saveWidth(a.id, Math.max(320, Math.min(1920, w)));
+        else render();
       });
       const pick = el("button", "pick");
       pick.type = "button";
@@ -643,7 +668,7 @@ html, body { overscroll-behavior: none; }
         e.stopPropagation();
         fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id }) }).finally(() => refresh());
       });
-      lab.append(name, rev, tag, pick, pre, wl);
+      lab.append(name, rev, tag, pick, pre);
       const fr = el("div", "frame");
       fr.append(el("div", "breath"));
       const dither = el("canvas", "dither");
@@ -662,9 +687,13 @@ html, body { overscroll-behavior: none; }
           const w = Math.round(Math.max(320, Math.min(1920, w0 + (ev.clientX - x0) / cv.cam.s)));
           setWidth(a.id, w);
           f.fr.style.width = w + "px";
-          f.wl.value = String(w);
+          f.wl.textContent = String(w);
         };
-        const up = () => { grip.removeEventListener("pointermove", move); document.body.classList.remove("resizing"); render(); };
+        const up = () => {
+          grip.removeEventListener("pointermove", move);
+          document.body.classList.remove("resizing");
+          if (viewW.has(a.id)) saveWidth(a.id, viewW.get(a.id)); else render();
+        };
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
@@ -672,8 +701,9 @@ html, body { overscroll-behavior: none; }
       frames.set(a.id, f);
     }
     f.fr.style.width = widthOf(a) + "px";
-    if (document.activeElement !== f.wl) f.wl.value = String(widthOf(a));
-    f.wl.title = L.width;
+    if (document.activeElement !== f.wl) f.wl.textContent = String(widthOf(a));
+    f.wl.parentNode.title = L.width;
+    f.wl.setAttribute("role", "textbox");
     f.wl.setAttribute("aria-label", L.width);
     for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
     f.pre.classList.toggle("custom", viewW.has(a.id));
@@ -1262,6 +1292,7 @@ html, body { overscroll-behavior: none; }
   const agentLayer = el("div", "agents");
   world.append(agentLayer);
   const ICON = {
+    wrench: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
     monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="13" rx="1.5"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>',
     laptop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10" rx="1.2"/><path d="M2 18.5h20l-1.5-3.5h-17z"/></svg>',
     tablet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/></svg>',

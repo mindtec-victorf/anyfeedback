@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **Widths:** the toolbar and each screen's label offer 1920, 1440, 768 and 390 px with clearer icons, and they
-  resize every screen; a field on the label sets the width of that screen alone, like dragging its side.
+  resize every screen; clicking the number by the wrench on a screen's label (or dragging its side) sets the width of
+  that screen alone and saves it, in flow.json for a flow folder.
 - **Choose a version on the canvas:** in a flow folder, hovering an archived version shows **Choose**; it writes
   `chosen` into flow.json (atomically) and the arrows follow the new version.
 - **Hide archived screens:** a toolbar button hides archived versions and remembers the choice in the browser;
