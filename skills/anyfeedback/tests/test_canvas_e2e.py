@@ -706,3 +706,19 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     assert (width(a), width(b)) == (1920, 1920)
     assert page.locator('[data-dev="1920"]').evaluate("b => b.classList.contains('on')")
     page.close()
+
+
+def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "bigger")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
+    pin = page.locator(".pin.ok")
+    expect(pin).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(1800)
+    assert pin.evaluate("p => [getComputedStyle(p).opacity, p.classList.contains('lost')]") == ["0.4", False]
+    page.locator("#t-arch").click()
+    expect(pin).to_be_hidden()
+    page.locator("#t-arch").click()
+    expect(pin).to_be_visible()

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Resolved comments step back:** their pins are faint, never dashed, and the archive button now hides them
+  together with archived screens.
+
 ## 1.1.0
 
 - **Agent questions:** `ask` pins a question from the agent on an element of a screen or on an arrow; the pin
