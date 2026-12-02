@@ -76,7 +76,6 @@ You open the link and comment:
 | Action | How |
 | --- | --- |
 | Comment mode on/off | **Alt+Shift+C**, or the bubble in the toolbar |
-| Move mode | **Alt+Shift+V**, or the arrow in the toolbar |
 | Comment on an element | click it |
 | Comment on an area | drag a rectangle |
 | Pick the exact layer | right-click, then choose from the layer list |
@@ -87,7 +86,9 @@ You open the link and comment:
 | Send the saved ones | right-click the canvas or an artboard |
 | Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
-| Close the open comment / leave comment mode | **Esc**, one at a time (or the × on the comment) |
+| Close the open comment | **Esc**, or the × on the comment (comment mode stays on) |
+| Leave comment mode | **Alt+Shift+V**, or the arrow in the toolbar |
+| Arrange every screen again | the grid button in the toolbar |
 
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.

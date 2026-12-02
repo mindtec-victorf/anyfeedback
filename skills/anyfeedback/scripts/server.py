@@ -278,6 +278,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.move(m[1], str(b["artboard_id"]), x, y)
                     hub.emit(m[1], "artboard")
                     return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/arrange", p):
+                    r = store.arrange(m[1])
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/width", p):
                     r = store.resize(m[1], str(b["artboard_id"]), b["width"])
                     hub.emit(m[1], "artboard")

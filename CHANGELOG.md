@@ -2,14 +2,17 @@
 
 ## Unreleased
 
+- **Screens never overlap:** a screen that grows or is resized pushes its neighbours right or down instead of covering
+  them, and the grid button in the toolbar arranges every screen again (forgetting the positions set by hand).
+- **Esc keeps comment mode on:** it closes the composer, the open comment or a menu, and never switches back to
+  moving; Alt+Shift+V does.
 - **Cheaper working effect:** each frame of the dither is computed once, in a 4-second loop, and shared by every
   screen being edited (about 12 times less script with 12 screens at work).
 - **Pages load near the view:** on a canvas of more than 6 screens, a screen far from the view (beyond 30% of the
   screen size around it) unloads its page and loads it again when it comes near; its frame, size and pins stay.
 - **Canvases menu:** a button left of the logo opens a side menu with every canvas (its chat, a flow tag and its
   open comments); the canvas steps aside while it is open.
-- **Esc, one layer at a time:** Esc keeps what you wrote as a draft on its pin (held, like Enter), then closes the open
-  comment, then leaves comment mode. The open comment also has a ×.
+- **Esc keeps drafts:** Esc keeps what you wrote as a draft on its pin (held, like Enter). The open comment has a ×.
 - **Move mode on Alt+Shift+V**, next to comment mode on Alt+Shift+C.
 - **Resolved comments step back:** their pins are faint, never dashed, and the archive button now hides them
   together with archived screens.

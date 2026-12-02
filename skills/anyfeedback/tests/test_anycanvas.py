@@ -266,3 +266,15 @@ def test_a_click_on_the_handle_does_not_move(page):
     lab = page.evaluate("(() => { const r = c.nodeEl('a').querySelector('.ac-label').getBoundingClientRect(); return {x: r.left + 5, y: r.top + 5}; })()")
     page.mouse.click(lab["x"], lab["y"])
     assert page.evaluate("window.moved") is None
+
+
+def test_nodes_never_overlap_and_a_grown_node_pushes_its_neighbour(page):
+    page.evaluate("c.set({nodes: [{id: 'a', width: 400, height: 300, x: 0, y: 0}, {id: 'b', width: 400, height: 300, x: 100, y: 50}], edges: []})")
+    a, b = page.evaluate("[c.box('a'), c.box('b')]")
+    assert b == {"x": 100, "y": 420, "w": 400, "h": 300}
+    page.evaluate("c.set({nodes: [{id: 'a', width: 400, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300, x: 480, y: 0}], edges: []})")
+    page.evaluate("c.set({nodes: [{id: 'a', width: 900, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300, x: 480, y: 0}], edges: []})")
+    boxes = page.evaluate("['a', 'b', 'c'].map(i => c.box(i))")
+    for i, p in enumerate(boxes):
+        for q in boxes[i + 1:]:
+            assert not (p["x"] < q["x"] + q["w"] and p["x"] + p["w"] > q["x"] and p["y"] < q["y"] + q["h"] + 38 and p["y"] + p["h"] + 38 > q["y"]), boxes

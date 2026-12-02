@@ -259,6 +259,16 @@ class Store:
             raise KeyError(artboard_id)
         return {"id": artboard_id, "x": x, "y": y}
 
+    def arrange(self, canvas_id: str) -> dict:
+        """Forget every position set on canvas `canvas_id` (removed from flow.json for a flow canvas, cleared in the database
+        otherwise), so the canvas lays all its artboards out again, and return {id}; raise KeyError for an unknown canvas."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if c["flow_dir"]:
+            flow.unplace(c["flow_dir"])
+        else:
+            self._write("UPDATE artboards SET x=NULL, y=NULL WHERE canvas_id=?", (canvas_id,))
+        return {"id": canvas_id}
+
     def resize(self, canvas_id: str, artboard_id: str, width: int) -> dict:
         """Set the width in px (320 to 1920) of artboard `artboard_id` of canvas `canvas_id` and return {id, width}: written into
         flow.json for a flow canvas, kept in the database otherwise; raise ValueError for a width outside that range and KeyError

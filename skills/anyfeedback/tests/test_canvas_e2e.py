@@ -732,6 +732,8 @@ def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
     page.locator(".composer textarea").press("Escape")
     expect(page.locator(".composer")).to_have_count(0)
     expect(page.locator(".pin.held")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
     held = api(base, "GET", f"/api/canvas/{c}")["comments"][0]
     assert held["state"] == "held" and held["text"] == "draft text"
     page.keyboard.press("Alt+Shift+KeyV")

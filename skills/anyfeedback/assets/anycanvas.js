@@ -152,7 +152,9 @@
      * each screen takes the column of its longest path from the screens nobody points to (edges that close a
      * cycle do not count); columns sit 3 × `gap` apart, screens of a column stack in node order with their
      * label height and `gap` between them, and variants follow their screen to the right, `gap` px apart.
-     * A node with both `x` and `y` keeps them in every case.
+     * A node with both `x` and `y` starts there. Then no two nodes overlap: taking nodes from top to bottom and left to
+     * right, a node that overlaps one already placed (label included) moves right or down, whichever is the shorter move,
+     * to sit `gap` px past it, until it overlaps none.
      * @returns {Map<string, {x: number, y: number}>} position by node id
      */
     const layout = () => {
@@ -200,6 +202,23 @@
         }
       }
       for (const n of nodes) if (n.x != null && n.y != null) pos.set(n.id, { x: n.x, y: n.y });
+      const placed = [];
+      const order = nodes.slice().sort((a, b) => pos.get(a.id).y - pos.get(b.id).y || pos.get(a.id).x - pos.get(b.id).x);
+      for (const n of order) {
+        const p = Object.assign({}, pos.get(n.id)), w = n.width, h = n.height + labelHeight;
+        for (let hit = true; hit;) {
+          hit = false;
+          for (const q of placed) {
+            if (p.x < q.x + q.w && p.x + w > q.x && p.y < q.y + q.h && p.y + h > q.y) {
+              const dx = q.x + q.w + gap - p.x, dy = q.y + q.h + gap - p.y;
+              if (dx <= dy) p.x += dx; else p.y += dy;
+              hit = true;
+            }
+          }
+        }
+        pos.set(n.id, p);
+        placed.push({ x: p.x, y: p.y, w, h });
+      }
       return pos;
     };
 
