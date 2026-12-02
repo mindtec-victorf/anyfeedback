@@ -408,10 +408,10 @@ def test_device_preset_applies_to_every_artboard(setup):
     time.sleep(0.6)
     widths = page.evaluate("[...document.querySelectorAll('.ab .frame iframe')].map(f => f.offsetWidth)")
     assert widths == [390, 390]
-    page.locator(f'.ab[data-id="{a}"] [data-default]').click()
+    page.locator(f'.ab[data-id="{a}"] [data-w="1920"]').click()
     time.sleep(0.6)
     widths = page.evaluate("[...document.querySelectorAll('.ab .frame iframe')].map(f => f.offsetWidth)")
-    assert widths == [1100, 1100]
+    assert widths == [1920, 1920]
 
 
 def test_shift_groups_targets_across_boards_into_one_comment(setup):
@@ -591,7 +591,8 @@ def test_back_to_desktop_restores_the_height(browser, base):
     page.locator('[data-dev="390"]').click()
     page.wait_for_timeout(800)
     assert h() > h0 + 300
-    page.locator('[data-dev="desktop"]').click()
+    page.locator(f'.ab[data-id="{a}"] input.w').fill("1100")
+    page.locator(f'.ab[data-id="{a}"] input.w').press("Enter")
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
     page.close()
@@ -680,3 +681,22 @@ def test_dragging_carries_the_open_composer(setup):
     _drag_artboard(page, a, 120)
     box1 = page.locator(".composer").bounding_box()
     assert abs((box1["y"] - box0["y"]) - 120) < 3
+
+
+def test_typing_a_width_changes_only_that_screen(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-w", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": "<p>b</p>"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator(f'iframe[data-artboard="{b}"]').locator("p").wait_for()
+    width = lambda x: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{x}\"]').offsetWidth")
+    page.locator(f'.ab[data-id="{a}"] input.w').fill("1280")
+    page.locator(f'.ab[data-id="{a}"] input.w').press("Enter")
+    page.wait_for_timeout(300)
+    assert (width(a), width(b)) == (1280, 1100)
+    page.locator('[data-dev="1920"]').click()
+    page.wait_for_timeout(300)
+    assert (width(a), width(b)) == (1920, 1920)
+    assert page.locator('[data-dev="1920"]').evaluate("b => b.classList.contains('on')")
+    page.close()

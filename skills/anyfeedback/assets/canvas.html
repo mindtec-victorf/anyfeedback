@@ -289,7 +289,10 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .presets button { font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; display: inline-flex; align-items: center; gap: 3px; }
 .presets button svg { width: 12px; height: 12px; }
 .presets button.on { background: var(--accent); color: #fff; }
-.ab-lab .w { font: 500 10px var(--f); color: var(--accent); }
+.ab-lab .w { font: 500 10px var(--f); color: var(--muted); width: 46px; height: 18px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; -moz-appearance: textfield; }
+.ab-lab .w::-webkit-inner-spin-button, .ab-lab .w::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.ab:hover .ab-lab .w, .ab-lab .w:focus { border-color: var(--line); background: var(--panel); color: var(--text); outline: none; }
+.ab-lab .w:focus { border-color: var(--accent); }
 .grip { background: var(--panel); border-color: var(--line); border-radius: 3px; width: 6px; right: -10px; }
 .grip:hover, .resizing .grip { background: var(--accent); border-color: var(--accent); }
 .pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; background: var(--panel); color: var(--text); font: 600 11px/24px var(--f); border: 2px solid var(--panel); box-shadow: var(--shadow); transform: translate(0, -28px); }
@@ -397,7 +400,7 @@ html, body { overscroll-behavior: none; }
   <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
   <span class="sep2"></span>
   <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
-  <button type="button" data-dev="desktop" data-icon="laptop" data-tip="Original"></button>
+  <button type="button" data-dev="1440" data-icon="laptop" data-tip="Laptop · 1440"></button>
   <button type="button" data-dev="768" data-icon="tablet" data-tip="Tablet · 768"></button>
   <button type="button" data-dev="390" data-icon="phone" data-tip="Phone · 390"></button>
   <span class="sep2"></span>
@@ -418,7 +421,7 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived", showArch: "Show archived", choose: "Choose", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived", showArch: "Show archived", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -429,7 +432,7 @@ html, body { overscroll-behavior: none; }
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder arquivadas", showArch: "Mostrar arquivadas", choose: "Escolher", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder arquivadas", showArch: "Mostrar arquivadas", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -539,6 +542,18 @@ html, body { overscroll-behavior: none; }
     if (f) f.h = 0;
   };
 
+  const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
+
+  /**
+   * Show every artboard at width `w` in this browser, and re-render.
+   * @param {number} w width in pixels
+   * @returns {void}
+   */
+  const widthAll = (w) => {
+    for (const x of S.artboards) setWidth(x.id, w === x.width ? null : w);
+    render();
+  };
+
   /**
    * Keep the zoom label current and the composer next to its target after every camera move; the open thread follows its pin through `follow`.
    * @returns {void}
@@ -600,21 +615,28 @@ html, body { overscroll-behavior: none; }
       const lab = el("div", "ab-lab ac-handle");
       const name = el("b"), rev = el("span", "rev"), tag = el("span", "tag");
       const pre = el("span", "presets");
-      for (const w of [...new Set([a.width, 1920, 768, 390])]) {
+      for (const [w, icon] of DEVICES) {
         const b = el("button");
-        b.innerHTML = ICON[w === 1920 ? "monitor" : w === 768 ? "tablet" : w === 390 ? "phone" : "laptop"];
+        b.innerHTML = ICON[icon];
         b.append(String(w));
         b.type = "button";
         b.dataset.w = String(w);
-        if (w === a.width) b.dataset.default = "1";
-        b.addEventListener("click", (e) => {
-          e.stopPropagation();
-          for (const x of S.artboards) setWidth(x.id, w === a.width ? null : w);
-          render();
-        });
+        b.addEventListener("click", (e) => { e.stopPropagation(); widthAll(w); });
         pre.append(b);
       }
-      const wl = el("span", "w");
+      const wl = el("input", "w");
+      wl.type = "number";
+      wl.min = "320";
+      wl.max = "1920";
+      wl.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") wl.blur(); });
+      wl.addEventListener("change", () => {
+        const w = Math.round(Number(wl.value));
+        if (!Number.isFinite(w) || w <= 0) return render();
+        const own = S.artboards.find((x) => x.id === a.id);
+        const c = Math.max(320, Math.min(1920, w));
+        setWidth(a.id, own && c === own.width ? null : c);
+        render();
+      });
       const pick = el("button", "pick");
       pick.type = "button";
       pick.addEventListener("click", (e) => {
@@ -640,7 +662,7 @@ html, body { overscroll-behavior: none; }
           const w = Math.round(Math.max(320, Math.min(1920, w0 + (ev.clientX - x0) / cv.cam.s)));
           setWidth(a.id, w);
           f.fr.style.width = w + "px";
-          f.wl.textContent = w + "px";
+          f.wl.value = String(w);
         };
         const up = () => { grip.removeEventListener("pointermove", move); document.body.classList.remove("resizing"); render(); };
         grip.addEventListener("pointermove", move);
@@ -650,7 +672,9 @@ html, body { overscroll-behavior: none; }
       frames.set(a.id, f);
     }
     f.fr.style.width = widthOf(a) + "px";
-    f.wl.textContent = viewW.has(a.id) ? widthOf(a) + "px" : "";
+    if (document.activeElement !== f.wl) f.wl.value = String(widthOf(a));
+    f.wl.title = L.width;
+    f.wl.setAttribute("aria-label", L.width);
     for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
     f.pre.classList.toggle("custom", viewW.has(a.id));
     f.fr.style.height = heightOf(a) + "px";
@@ -1039,8 +1063,7 @@ html, body { overscroll-behavior: none; }
     ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
     $("empty").hidden = S.artboards.length > 0;
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
-    const curW = S.artboards.length ? widthOf(S.artboards[0]) : 0, baseW = S.artboards.length ? S.artboards[0].width : 0;
-    for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", b.dataset.dev === "desktop" ? curW === baseW : Number(b.dataset.dev) === curW);
+    for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
     const held = S.comments.filter((c) => c.state === "held").length;
     const ts = $("t-send");
     ts.hidden = held === 0;
@@ -1607,11 +1630,7 @@ html, body { overscroll-behavior: none; }
   $("t-com").addEventListener("click", () => setPick(!picking));
   $("t-move").addEventListener("click", () => setPick(false));
   for (const b of document.querySelectorAll("[data-icon]")) b.innerHTML = ICON[b.dataset.icon];
-  for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => {
-    const d = b.dataset.dev;
-    for (const x of S.artboards) setWidth(x.id, d === "desktop" ? null : Number(d));
-    render();
-  });
+  for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => widthAll(Number(b.dataset.dev)));
   /**
    * Apply the light or dark theme to the canvas and remember the choice in this browser.
    * @param {string} t "light" or "dark"
