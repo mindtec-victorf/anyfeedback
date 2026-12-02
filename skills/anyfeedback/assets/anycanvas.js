@@ -45,19 +45,19 @@
 
   /**
    * Mount AnyCanvas, a stateless infinite canvas, inside `stage`, on a world element that a camera pans and
-   * zooms (scale 0.02 to 8). Without edges, nodes sit left to right, `gap` px apart. With edges, each screen
-   * goes to the column of its longest path from a start screen (edges that close a cycle do not count),
-   * columns sit 3 × `gap` apart to leave room for edge labels, and screens of one column stack top to bottom
-   * in node order. A node with `group` set to another node's id is
-   * a variant: it sits right of that screen, in its row. A node with both `x` and `y` stays there. Each edge is
-   * a blue prototype line with right-angle, slightly rounded corners, drawn above the nodes, with a dot at its start and an
-   * arrowhead, from the right border of its source group to the left border of its target screen at the start's height. Its
-   * label chip shows only on hover or at a scale of 0.75 or more, and hovering the label shows its `logic`. The edge leaves
-   * from the group's chosen variant (state "chosen") or from the screen itself; an edge whose target lies left
-   * of its start runs below both screens instead, from the bottom of the source to the bottom of the target. Edge labels keep
-   * their screen size at any zoom. `setPort` moves an edge's start to a point inside the source. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`,
-   * both with {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data
-   * and talks to no server; the page owns the nodes and the input events and calls the handle's methods.
+   * zooms (scale 0.02 to 8). Without edges, nodes sit left to right, `gap` px apart. With edges, each screen goes
+   * to the column of its longest path from a start screen (edges that close a cycle do not count), columns sit
+   * 3 × `gap` apart, and screens of one column stack top to bottom in node order. A node whose `group` is another
+   * node's id is a variant of that screen and sits right of it, in its row. A node with both `x` and `y` stays there.
+   * Each edge is a blue line with right-angle, slightly rounded corners, drawn above the nodes, with a dot at its
+   * start and an arrowhead at its end. It leaves the right border of its source group, from the group's chosen
+   * variant (state "chosen") or the screen itself, and reaches the left border of its target screen at the start's
+   * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
+   * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
+   * its screen size, shows while the edge is hovered or the scale is 0.75 or more, and shows the edge's `logic`
+   * when hovered. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
+   * {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data and talks to no
+   * server; the page owns the nodes and the input events and calls the handle's methods.
    * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
