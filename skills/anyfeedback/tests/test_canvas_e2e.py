@@ -84,7 +84,7 @@ def test_comment_text_escaped(setup):
     assert page.evaluate("window.__x") is None
 
 
-def test_generating_then_active(setup):
+def test_generating_then_active_keeps_the_camera(setup):
     page, base, c, a = setup
     before = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": None})["id"]
@@ -93,7 +93,7 @@ def test_generating_then_active(setup):
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".filters").wait_for(timeout=3000)
     time.sleep(1.5)
     after = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
-    assert after != before
+    assert after == before
 
 
 def test_twin_link(setup):
@@ -510,9 +510,9 @@ def test_drag_on_background_pans_and_layout_change_keeps_the_camera(setup):
     page, base, c, a = setup
     page.wait_for_timeout(1700)
     x0, y0, s0 = _cam(page)
-    page.mouse.move(60, 860)
+    page.mouse.move(20, 860)
     page.mouse.down()
-    page.mouse.move(260, 760, steps=8)
+    page.mouse.move(220, 760, steps=8)
     page.mouse.up()
     x1, y1, s1 = _cam(page)
     assert abs((x1 - x0) - 200) < 2 and abs((y1 - y0) + 100) < 2
@@ -765,12 +765,13 @@ def test_pages_far_from_the_view_unload_and_come_back(browser, base):
         api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<p id='p'>screen {i}</p>", "width": 1440, "height": 900})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab")).to_have_count(8, timeout=10000)
+    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 8", timeout=5000)
+    page.keyboard.press("Shift+Digit1")
     expect(page.locator(".ab iframe")).to_have_count(8, timeout=10000)
     page.keyboard.press("Shift+Digit0")
     page.wait_for_function("document.querySelectorAll('.ab iframe').length < 8", timeout=5000)
     assert page.locator(".ab").count() == 8
-    page.keyboard.press("Shift+Digit1")
-    expect(page.locator(".ab iframe")).to_have_count(8, timeout=5000)
     page.close()
 
 
@@ -855,3 +856,16 @@ def test_arrange_can_be_undone_before_it_is_saved(setup):
     page.wait_for_timeout(5500)
     b = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]
     assert (b["x"], b["y"]) == (900, 700)
+
+
+def test_canvas_opens_where_it_was_left_without_fitting(setup):
+    page, base, c, a = setup
+    assert _cam(page) == [60, 100, 1]
+    page.mouse.move(20, 860)
+    page.mouse.down()
+    page.mouse.move(120, 860, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    page.reload()
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    assert _cam(page) == [160, 100, 1]

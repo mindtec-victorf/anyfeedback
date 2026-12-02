@@ -532,6 +532,17 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
+  /**
+   * Return the camera last left on this canvas in this browser, or 100% with the first screen at the top left when there is none or it is unreadable.
+   * @returns {{x: number, y: number, s: number}} camera
+   */
+  const savedCam = () => {
+    let c = null;
+    try { c = JSON.parse(getPref("anyfeedback.cam." + ID, "null")); } catch (e) { c = null; }
+    return c && [c.x, c.y, c.s].every(Number.isFinite) && c.s > 0 ? c : { x: 60, y: 100, s: 1 };
+  };
+  let camSave = 0;
+  cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
   let since = null;
@@ -1993,9 +2004,9 @@ html, body { overscroll-behavior: none; }
     const label = arrowName(e.from, e.to) + (e.label ? ` · ${e.label}` : "");
     openComposer(null, { kind: "edge", anchor: { kind: "edge", edge: e.id, t: Math.round(m.t * 1000) / 1000, from: e.from, to: e.to, x: p.x, y: p.y }, x: p.x, y: p.y, label });
   });
-  addEventListener("resize", () => cv.fit());
 
   (async () => {
+    cv.look(savedCam());
     let cfg = {};
     try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
     L = STR[cfg.lang] || STR.en;
