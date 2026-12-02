@@ -164,6 +164,7 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     cx, cy = page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]")
     assert 150 <= cx <= 170 and 40 + 40 <= cy <= 40 + 80
     assert page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
+    assert page.locator('.ab[data-id="list"] .rev').text_content() == ""
     time.sleep(0.05)
     (tmp_path / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
     page.frame_locator('iframe[data-artboard="list"]').locator("#v2").wait_for(timeout=10000)

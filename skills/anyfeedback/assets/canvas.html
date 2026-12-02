@@ -718,7 +718,7 @@ html, body { overscroll-behavior: none; }
     f.pre.classList.toggle("custom", viewW.has(a.id));
     f.fr.style.height = heightOf(a) + "px";
     f.name.textContent = a.label;
-    f.rev.textContent = "v" + a.rev;
+    f.rev.textContent = a.src ? "" : "v" + a.rev;
     f.sec.classList.toggle("archived", a.state === "archived");
     f.sec.classList.toggle("can-pick", a.state === "archived" && !!a.src);
     f.pick.innerHTML = ICON.check;
@@ -1056,7 +1056,7 @@ html, body { overscroll-behavior: none; }
       else if (c.state === "failed") log("#" + c.number, L.logFailed);
     }
     const revs = new Map(prev.artboards.map((a) => [a.id, a.rev]));
-    for (const a of S.artboards) if (revs.has(a.id) && revs.get(a.id) !== a.rev && a.state !== "generating") log(a.label, "v" + a.rev + " " + L.logPublished);
+    for (const a of S.artboards) if (revs.has(a.id) && revs.get(a.id) !== a.rev && a.state !== "generating") log(a.label, (a.src ? "" : "v" + a.rev + " ") + L.logPublished);
   };
 
   /**
