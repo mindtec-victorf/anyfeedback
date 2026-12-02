@@ -299,6 +299,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin { background: #1e1e1e; color: #fff; border-color: #fff; }
 .pin.sending { background: #1e1e1e; } .pin.recv { background: #1e1e1e; }
 .pin.ask { background: var(--accent); color: #fff; font-weight: 700; }
+.pin.ans { background: #7c3aed; color: #fff; font-size: 13px; }
+.th-hd .st.answered { background: #ede9fe; color: #6d28d9; }
 .pin.busy { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
 .pin.ok { background: var(--ok); box-shadow: var(--shadow); }
 .pin.held { background: var(--amber); }
@@ -311,6 +313,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .area.held { border-color: var(--amber); background: rgba(255,166,41,.1); }
 .thread, .composer { width: 300px; background: var(--panel); color: var(--text); border-radius: 13px; box-shadow: var(--shadow); font-size: 12px; }
 .th-hd { padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.th-x, .th-del { margin-left: 4px; width: 22px; height: 22px; flex: none; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font: 400 17px/1 var(--f); cursor: pointer; padding: 0; }
+.th-x:hover, .th-del:hover { background: var(--hover); color: var(--text); }
 .th-hd b { color: var(--text); font: 600 11px var(--f); }
 .st { font: 500 10px var(--f); padding: 2px 7px; border-radius: 4px; background: var(--hover); color: var(--muted); letter-spacing: 0; }
 .st.claimed { background: var(--accent-soft); color: var(--accent); }
@@ -374,6 +378,16 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 @keyframes markin { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } }
 .pin-sub { position: absolute; z-index: 5; transform: translate(-50%, -50%); height: 18px; min-width: 18px; padding: 0 5px; border: 2px solid #fff; border-radius: 9px; background: #1e1e1e; color: #fff; font: 600 10px/14px var(--f); cursor: pointer; box-shadow: var(--shadow); }
 .pin-sub.ok { background: var(--ok); } .pin-sub.held { background: var(--amber); }
+.pin.ok:not(.burst), .pin-sub.ok, .area.ok { opacity: .4; }
+.hide-arch .pin.ok:not(.burst), .hide-arch .pin-sub.ok, .hide-arch .area.ok { display: none; }
+.hide-pins .pin, .hide-pins .pin-sub, .hide-pins .area, .pin.aged, .pin-sub.aged, .area.aged { display: none; }
+.dock .tl { display: flex; align-items: center; gap: 6px; padding: 0 6px; font: 400 11px var(--f); color: var(--muted); white-space: nowrap; }
+.dock .tl[hidden] { display: none; }
+.dock .tl input { width: 96px; accent-color: var(--accent); cursor: pointer; }
+.dock .tl span { min-width: 52px; }
+.th-del { display: grid; place-items: center; }
+.th-del svg { width: 14px; height: 14px; }
+.th-del:hover { color: #dc2626 !important; }
 html, body { overscroll-behavior: none; }
 .world { transition: none; will-change: transform; }
 .world.ac-anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
@@ -382,10 +396,24 @@ html, body { overscroll-behavior: none; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
 .pan-shield.on { display: block; }
 .dock #t-zoom { width: auto; min-width: 48px; padding: 0 8px; font: 500 11px var(--f); }
+.nav-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.nav-btn:hover, .nav-btn[aria-expanded="true"] { background: var(--hover); }
+.nav-btn svg { width: 18px; height: 18px; }
+.nav { position: fixed; left: 0; top: 40px; bottom: 0; width: 248px; z-index: 56; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; font: 400 12px var(--f); color: var(--text); }
+.nav-open .stage { left: 248px; }
+.nav h2 { font: 600 11px var(--f); color: var(--muted); margin: 4px 8px 8px; }
+.nav a { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
+.nav a:hover { background: var(--hover); }
+.nav a.on { background: var(--accent-soft); color: var(--accent); }
+.nav a .t { flex: 1; min-width: 0; }
+.nav a .t b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav a .t small { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
 </style>
 </head>
 <body>
 <header class="top">
+  <button id="t-nav" class="nav-btn" type="button" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
   <div class="logo" title="AnyFeedback" aria-label="AnyFeedback"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5a12.5 12.5 0 1 1-6.3 23.3L3.5 28.5l1.8-6A12.5 12.5 0 0 1 16 3.5z" style="fill: var(--accent)"/></svg></div>
   <div class="sep"></div>
   <div class="title-wrap" id="tw">
@@ -395,8 +423,9 @@ html, body { overscroll-behavior: none; }
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
 </header>
+<nav class="nav" id="nav" hidden></nav>
 <div class="dock" id="dock" role="toolbar" aria-label="Tools">
-  <button id="t-move" type="button" data-tip="Move  V" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
+  <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
   <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
   <span class="sep2"></span>
   <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
@@ -405,6 +434,9 @@ html, body { overscroll-behavior: none; }
   <button type="button" data-dev="390" data-icon="phone" data-tip="Phone · 390"></button>
   <span class="sep2"></span>
   <button id="t-arch" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
+  <button id="t-pins" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  <label class="tl" id="tl" hidden><input id="t-age" type="range" min="0" max="100" value="0"><span id="t-age-l"></span></label>
+  <button id="t-arrange" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></button>
   <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
   <button id="t-send" type="button" hidden></button>
@@ -421,24 +453,24 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived", showArch: "Show archived", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hidePins: "Hide comments", showPins: "Show comments", age: "Show comments by age", ageAll: "all", ageUpTo: "last {t}", remove: "Remove comment", removeAsk: "Remove this comment and its replies?", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", hintEsc: "Esc exits",
-          logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", arrangeAsk: "Arrange every screen automatically? The positions people and agents set are forgotten.", hintEsc: "{key} exits",
+          logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder arquivadas", showArch: "Mostrar arquivadas", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hidePins: "Esconder comentários", showPins: "Mostrar comentários", age: "Mostrar comentários pela idade", ageAll: "todos", ageUpTo: "últimos {t}", remove: "Remover comentário", removeAsk: "Remover este comentário e as respostas?", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", hintEsc: "Esc sai",
-          logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", arrangeAsk: "Organizar todas as telas automaticamente? As posições definidas por pessoas e agentes serão esquecidas.", hintEsc: "{key} sai",
+          logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
   };
@@ -459,7 +491,7 @@ html, body { overscroll-behavior: none; }
   const subPos = new Map();
   const canvasPins = new Map();
   const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-  const KEY = MAC ? { com: "⌥⇧C", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
+  const KEY = MAC ? { com: "⌥⇧C", move: "⌥⇧V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", move: "Alt+Shift+V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
   const snapped = new Set();
   let group = [], shiftHeld = false;
   let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
@@ -497,6 +529,14 @@ html, body { overscroll-behavior: none; }
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
+  let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
+  let since = null;
+  /**
+   * Tell whether comment `c` passes the age filter of the timeline: every comment when the timeline is at its start, otherwise only those created at or after `since`.
+   * @param {{created_at: number}} c comment with its creation time in seconds
+   * @returns {boolean} whether its pin shows
+   */
+  const shown = (c) => since == null || c.created_at >= since;
 
   const author = () => getPref("anyfeedback.name", L.you);
   const viewW = new Map();
@@ -558,6 +598,41 @@ html, body { overscroll-behavior: none; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
+  const LAZY_FROM = 6, LAZY_MARGIN = 0.3;
+  let lazyTimer = 0;
+
+  /**
+   * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens, otherwise when its
+   * box on screen reaches into the stage grown by LAZY_MARGIN (30%) of the stage size on every side.
+   * @param {string} id artboard id
+   * @returns {boolean} whether its page stays loaded
+   */
+  const nearView = (id) => {
+    const b = cv.box(id);
+    if (!S || S.artboards.length <= LAZY_FROM || !b) return true;
+    const r = stage.getBoundingClientRect(), mx = r.width * LAZY_MARGIN, my = r.height * LAZY_MARGIN;
+    const p = cv.toScreen(null, b.x, b.y), q = cv.toScreen(null, b.x + b.w, b.y + b.h);
+    return p.x < r.right + mx && q.x > r.left - mx && p.y < r.bottom + my && q.y > r.top - my;
+  };
+
+  /**
+   * Unload the pages of artboards that moved away from the view (their frame, label, pins and size stay) and reload, through a
+   * render, the ones that came near it again.
+   * @returns {void}
+   */
+  const lazyCheck = () => {
+    let reload = false;
+    for (const [id, f] of frames) {
+      const near = nearView(id);
+      if (f.iframe && !near) {
+        f.iframe.remove();
+        if (f.next) f.next.remove();
+        Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0 });
+      } else if (!f.iframe && near && !f.sk) reload = true;
+    }
+    if (reload) render();
+  };
+
   const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
 
   /**
@@ -577,6 +652,8 @@ html, body { overscroll-behavior: none; }
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
     kick();
+    clearTimeout(lazyTimer);
+    lazyTimer = setTimeout(lazyCheck, 150);
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
       if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
@@ -743,6 +820,7 @@ html, body { overscroll-behavior: none; }
       return;
     }
     if (f.sk) { f.sk.remove(); f.sk = null; }
+    if (!f.iframe && !nearView(a.id)) return;
     if (!f.iframe) {
       f.iframe = el("iframe");
       f.iframe.setAttribute("sandbox", "allow-scripts");
@@ -772,6 +850,12 @@ html, body { overscroll-behavior: none; }
    */
   const drawPins = () => {
     kick();
+    const ids = new Set(S.comments.map((c) => c.id));
+    for (const f of frames.values()) {
+      for (const [k, n] of f.pins) if (!ids.has(typeof k === "string" ? Number(k.split(":")[1]) : k)) { n.remove(); f.pins.delete(k); }
+      for (const [k, n] of f.areas) if (!ids.has(k)) { n.remove(); f.areas.delete(k); }
+    }
+    for (const [k, n] of canvasPins) if (!ids.has(k)) { n.remove(); canvasPins.delete(k); }
     for (const c of S.comments) {
       const f = frames.get(c.artboard_id);
       const p = pos.get(c.id);
@@ -786,19 +870,19 @@ html, body { overscroll-behavior: none; }
         f.pins.set(c.id, pin);
         if (!snapped.has(c.id)) { snapped.add(c.id); pin.classList.add("snap"); setTimeout(() => pin.classList.remove("snap"), 700); }
       }
-      const lost = p.found === "none" || (p.found === "changed" && c.state !== "resolved");
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
+      const lost = c.state !== "resolved" && (p.found === "none" || p.found === "changed");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
-      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
-      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "");
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
+      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "") + (shown(c) ? "" : " aged");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
       pin.style.top = p.y + "px";
       if (p.kind === "area") {
         let box = f.areas.get(c.id);
         if (!box) { box = el("div", "area"); f.fr.append(box); f.areas.set(c.id, box); }
-        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "");
+        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (shown(c) ? "" : " aged");
         Object.assign(box.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
       }
     }
@@ -812,9 +896,9 @@ html, body { overscroll-behavior: none; }
         world.append(pin);
         canvasPins.set(c.id, pin);
       }
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
-      pin.className = "pin canvas-pin" + st;
-      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
+      pin.className = "pin canvas-pin" + st + (shown(c) ? "" : " aged");
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
       const at = (c.anchor.kind === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
       Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
     }
@@ -832,7 +916,7 @@ html, body { overscroll-behavior: none; }
         f.pins.set(key, sub);
       }
       sub.textContent = `${c.number}.${Number(i) + 1}`;
-      sub.className = "pin-sub" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "");
+      sub.className = "pin-sub" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (shown(c) ? "" : " aged");
       Object.assign(sub.style, { left: p.x + "px", top: p.y + "px" });
     }
   };
@@ -889,7 +973,22 @@ html, body { overscroll-behavior: none; }
     if (wasId === String(c.id)) th.style.animation = "none";
     const hd = el("div", "th-hd");
     const where = art ? art.label : c.anchor && c.anchor.kind === "edge" ? `${L.edge} · ${arrowName(c.anchor.from, c.anchor.to)}` : L.canvas;
-    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state));
+    const x = el("button", "th-x", "×");
+    x.type = "button";
+    x.setAttribute("aria-label", L.close);
+    x.addEventListener("click", (e) => { e.stopPropagation(); openId = null; drawThread(); });
+    const del = el("button", "th-del");
+    del.type = "button";
+    del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+    del.title = L.remove;
+    del.setAttribute("aria-label", L.remove);
+    del.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!confirm(L.removeAsk)) return;
+      const r = await fetch(`/api/comments/${c.id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+      if (r && r.ok) { S.comments = S.comments.filter((x) => x.id !== c.id); openId = null; drawPins(); drawThread(); refresh(); }
+    });
+    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state), del, x);
     const meta = el("div", "meta-line");
     const a = c.anchor || {};
     meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : (a.tag || "")));
@@ -947,7 +1046,7 @@ html, body { overscroll-behavior: none; }
         let x = r.right + 14;
         if (x + 400 > innerWidth) x = r.left - 404;
         th.style.left = Math.max(10, x) + "px";
-        th.style.top = Math.max(70, Math.min(r.top - 8, innerHeight - th.offsetHeight - 20)) + "px";
+        th.style.top = Math.max(70, Math.min(r.top - 8, innerHeight - th.offsetHeight - 76)) + "px";
       }
     }
   };
@@ -988,52 +1087,86 @@ html, body { overscroll-behavior: none; }
         const dx = (u - 0.5) * 1.5, dy = v - 0.42, d = Math.sqrt(dx * dx + dy * dy);
         let s = 0;
         for (let k = 0; k < 3; k++) {
-          const r = ((t * 0.42 + k / 3) % 1) * 1.15;
+          const r = ((t * 0.5 + k / 3) % 1) * 1.15;
           s += Math.exp(-((d - r) ** 2) * 340) * (1 - r / 1.15);
         }
         return s * 1.1;
       }
       if (mode === "rain") {
-        const col = Math.floor(u * 70), sp = 0.18 + 0.42 * hash(col + 1), head = ((t * sp + hash(col * 7.13)) % 1) * 1.5 - 0.25;
+        const col = Math.floor(u * 70), sp = 0.25 * (1 + Math.floor(hash(col + 1) * 2.7)), head = ((t * sp + hash(col * 7.13)) % 1) * 1.5 - 0.25;
         return v <= head ? Math.exp(-(head - v) * 7) * (0.55 + 0.45 * hash(col * 3.7)) : 0;
       }
       if (mode === "scan") {
-        const band = ((t * 0.32) % 1.3) - 0.15;
+        const band = ((t * 0.325) % 1.3) - 0.15;
         const d = v - band;
-        return Math.exp(-d * d * 260) * 0.8 * (0.75 + 0.25 * Math.sin(u * 18 + t * 4));
+        return Math.exp(-d * d * 260) * 0.8 * (0.75 + 0.25 * Math.sin(u * 18 + t * Math.PI));
       }
-      if (mode === "build") return 0.12 + 0.3 * (0.5 + 0.5 * Math.sin((u + v) * 9 - t * 2.6)) + 0.14 * (0.5 + 0.5 * Math.sin(u * 31 - v * 17 + t * 4));
+      if (mode === "build") return 0.12 + 0.3 * (0.5 + 0.5 * Math.sin((u + v) * 9 - t * Math.PI)) + 0.14 * (0.5 + 0.5 * Math.sin(u * 31 - v * 17 + t * Math.PI * 1.5));
       const p = (t * 0.9) % 1.4 - 0.2;
       return Math.exp(-((u - p) ** 2) * 40) + 0.18;
     };
 
+    const FPS = 20, LOOP = 4, FRAMES = FPS * LOOP;
+    const sprites = new Map();
+
     /**
-     * Paint one frame of every active dither canvas with ordered (Bayer 8x8) dithering at a quarter of its size on screen
-     * (its layout size times the camera zoom, at most 1), at most 240 × 240 dots.
+     * Return a W × H canvas with the ordered (Bayer 8x8) dithering of `mode` at time `t`.
+     * @param {number} W width in dots
+     * @param {number} H height in dots
+     * @param {string} mode effect mode
+     * @param {number} t time in seconds
+     * @param {HTMLCanvasElement} [into] canvas to paint into instead of a new one
+     * @returns {HTMLCanvasElement} the painted canvas
+     */
+    const paint = (W, H, mode, t, into) => {
+      const c = into || document.createElement("canvas");
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      const g = c.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer);
+      const on = mode === "build" ? INK : GREEN, soft = mode === "build" ? PALE : 0;
+      for (let y = 0; y < H; y++) {
+        const v = y / H, row = (y & 7) << 3;
+        for (let x = 0; x < W; x++) {
+          const b = field(mode, x / W, v, t), th = BAYER[row | (x & 7)];
+          px[y * W + x] = b > th ? on : (soft && b > th * 0.55 ? soft : 0);
+        }
+      }
+      g.putImageData(img, 0, 0);
+      return c;
+    };
+
+    /**
+     * Return frame `i` of the 4-second loop of `mode` (240 × 150 dots, or 120 × 240 for a portrait screen), painting it the first
+     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens.
+     * @param {string} mode effect mode
+     * @param {boolean} portrait whether the screen is taller than wide
+     * @param {number} i frame index, 0 to FRAMES - 1
+     * @returns {HTMLCanvasElement} the frame
+     */
+    const sprite = (mode, portrait, i) => {
+      const key = mode + (portrait ? ":p" : ":l");
+      if (!sprites.has(key)) sprites.set(key, []);
+      const frames = sprites.get(key);
+      return frames[i] || (frames[i] = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS));
+    };
+
+    /**
+     * Show the current frame on every active dither canvas, 20 times a second: screens copy the shared frame of their effect, and
+     * the status bar paints its own small strip.
      * @param {number} now animation timestamp in ms
      * @returns {void}
      */
     const frame = (now) => {
       raf = 0;
-      if (now - last < 33 && !still) { raf = requestAnimationFrame(frame); return; }
+      if (now - last < 1000 / FPS && !still) { raf = requestAnimationFrame(frame); return; }
       last = now;
-      const t = now / 1000, z = Math.min(1, cv.cam.s) / 4;
-      for (const [cv, mode] of live) {
-        if (mode !== "bar") {
-          const w = Math.max(8, Math.min(240, Math.round(cv.clientWidth * z))), h = Math.max(8, Math.min(240, Math.round(cv.clientHeight * z)));
-          if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-        }
-        const W = cv.width, H = cv.height, g = cv.getContext("2d");
-        const img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer);
-        const on = mode === "build" ? INK : GREEN, soft = mode === "build" ? PALE : 0;
-        for (let y = 0; y < H; y++) {
-          const v = y / H, row = (y & 7) << 3;
-          for (let x = 0; x < W; x++) {
-            const b = field(mode, x / W, v, t), th = BAYER[row | (x & 7)];
-            px[y * W + x] = b > th ? on : (soft && b > th * 0.55 ? soft : 0);
-          }
-        }
-        g.putImageData(img, 0, 0);
+      const i = Math.floor(now / 1000 * FPS) % FRAMES;
+      for (const [el, mode] of live) {
+        if (mode === "bar") { paint(el.width, el.height, mode, now / 1000, el); continue; }
+        const src = sprite(mode, el.clientHeight > el.clientWidth, i);
+        if (el.width !== src.width || el.height !== src.height) { el.width = src.width; el.height = src.height; }
+        const g = el.getContext("2d");
+        g.clearRect(0, 0, el.width, el.height);
+        g.drawImage(src, 0, 0);
       }
       if (live.size && !still) raf = requestAnimationFrame(frame);
     };
@@ -1069,6 +1202,7 @@ html, body { overscroll-behavior: none; }
       if (was === c.state) continue;
       if (c.state === "claimed") log("#" + c.number, L.logClaimed);
       else if (c.state === "resolved") log("#" + c.number, L.logResolved);
+      else if (c.state === "answered") log("#" + c.number, L.logAnswered);
       else if (c.state === "failed") log("#" + c.number, L.logFailed);
     }
     const revs = new Map(prev.artboards.map((a) => [a.id, a.rev]));
@@ -1108,16 +1242,25 @@ html, body { overscroll-behavior: none; }
     $("title").className = busy ? "thinking" : "";
     $("tw").classList.toggle("busy-on", busy);
     document.body.classList.toggle("busy-logo", busy);
-    const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
+    const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && c.state !== "answered" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
     const { arts, edges } = view();
     cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges });
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) frames.delete(id);
     const ta = $("t-arch");
-    ta.hidden = !S.artboards.some((a) => a.state === "archived");
+    ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");
+    document.body.classList.toggle("hide-arch", hideArchived);
     ta.setAttribute("aria-pressed", String(hideArchived));
     ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
+    const tp = $("t-pins");
+    tp.hidden = S.comments.length === 0;
+    document.body.classList.toggle("hide-pins", hidePins);
+    tp.setAttribute("aria-pressed", String(hidePins));
+    tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
+    tp.setAttribute("aria-label", tp.dataset.tip);
+    $("tl").hidden = hidePins || S.comments.length < 2;
+    ageLabel();
     $("empty").hidden = S.artboards.length > 0;
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
@@ -1151,7 +1294,7 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Turn comment mode on or off in the toolbar and in every artboard.
+   * Turn comment mode on or off in the toolbar and in every artboard; turning it on shows the comments again when they were hidden.
    * @param {boolean} on new mode
    * @returns {void}
    */
@@ -1163,6 +1306,7 @@ html, body { overscroll-behavior: none; }
     document.body.classList.toggle("picking", on);
     $("hint").classList.toggle("on", on);
     for (const f of frames.values()) post(f, { type: "pick", on });
+    if (on && hidePins) { hidePins = false; setPref("anyfeedback.hidePins", "0"); if (S) render(); }
     if (on) { openId = null; drawThread(); }
     else { closeCtx(); clearGroup(); }
   };
@@ -1183,6 +1327,18 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const closeComposer = () => { if (composer) { composer.node.remove(); composer = null; } clearGroup(); };
+
+  /**
+   * Handle Escape, one layer at a time: close the context menu; or keep the open composer's text as a held draft on its pin (an
+   * empty composer just closes); or drop the Shift group; or close the open conversation card. Comment mode stays as it is.
+   * @returns {void}
+   */
+  const onEscape = () => {
+    if (ctx) return closeCtx();
+    if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
+    if (group.length) return closeComposer();
+    if (openId != null) { openId = null; drawThread(); }
+  };
 
   /**
    * Drop the targets gathered with Shift and their provisional marks.
@@ -1281,7 +1437,7 @@ html, body { overscroll-behavior: none; }
     placeComposer(node, sp);
     ov.append(node);
     composer = { node, id, at: { x: t.x, y: t.y } };
-    const submit = async (now) => {
+    const submit = composer.submit = async (now) => {
       const text = ta.value.trim();
       if (!text) return;
       save.disabled = send.disabled = true;
@@ -1311,7 +1467,7 @@ html, body { overscroll-behavior: none; }
     send.addEventListener("click", () => submit(true));
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(e.ctrlKey || e.metaKey); }
-      if (e.key === "Escape") closeComposer();
+      if (e.key === "Escape") { e.stopPropagation(); onEscape(); }
     });
     ta.focus();
   };
@@ -1623,8 +1779,9 @@ html, body { overscroll-behavior: none; }
     } else if (m.type === "hover-link") {
       for (const [k, g] of frames) if (k !== id) post(g, { type: "twin", key: m.key, on: m.on });
     } else if (m.type === "key") {
-      if (m.key === "Escape") { if (ctx) closeCtx(); else if (composer || group.length) closeComposer(); else setPick(false); }
+      if (m.key === "Escape") onEscape();
       else if (m.key === "toggle" && !composer) setPick(!picking);
+      else if (m.key === "move") setPick(false);
       else if (m.key === "shift-up") shiftUp();
       else if (m.key === "shift-down") shiftHeld = true;
       else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
@@ -1633,7 +1790,8 @@ html, body { overscroll-behavior: none; }
   });
 
   addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (ctx) closeCtx(); else if (composer || group.length) closeComposer(); else { setPick(false); openId = null; drawThread(); } return; }
+    if (e.key === "Escape") { onEscape(); return; }
+    if (e.altKey && e.shiftKey && e.code === "KeyV" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(false); }
     if (e.altKey && e.shiftKey && e.code === "KeyC" && !composer && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(!picking); }
   });
   addEventListener("keyup", (e) => { if (e.key === "Shift") shiftUp(); if (e.code === "Space") setShield(false); });
@@ -1682,8 +1840,82 @@ html, body { overscroll-behavior: none; }
   dragPan(stage);
   dragPan($("pan-shield"));
   $("t-zoom").addEventListener("click", () => cv.key("fit"));
-  $("t-arch").addEventListener("click", () => { hideArchived = !hideArchived; setPref("anyfeedback.hideArchived", hideArchived ? "1" : "0"); render(); });
+  /**
+   * Write the timeline label: "all" at its start, otherwise how far back it reaches and how many comments it shows.
+   * @returns {void}
+   */
+  const ageLabel = () => {
+    if (since == null) { $("t-age-l").textContent = L.ageAll; return; }
+    const s = Math.max(0, Date.now() / 1000 - since);
+    const t = s < 3600 ? Math.max(1, Math.round(s / 60)) + " min" : s < 172800 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d";
+    $("t-age-l").textContent = L.ageUpTo.replace("{t}", t) + " · " + S.comments.filter(shown).length;
+  };
+  $("t-age").addEventListener("input", () => {
+    const v = Number($("t-age").value), times = S.comments.map((c) => c.created_at);
+    const old = Math.min(...times), now = Date.now() / 1000;
+    since = v === 0 || !times.length ? null : old + (now - old) * v / 100;
+    const open = S.comments.find((c) => c.id === openId);
+    if (open && !shown(open)) { openId = null; drawThread(); }
+    ageLabel();
+    drawPins();
+  });
+  $("t-pins").addEventListener("click", () => {
+    hidePins = !hidePins;
+    if (hidePins) { openId = null; drawThread(); }
+    setPref("anyfeedback.hidePins", hidePins ? "1" : "0");
+    render();
+  });
+  $("t-arch").addEventListener("click", () => {
+    hideArchived = !hideArchived;
+    const open = S.comments.find((c) => c.id === openId);
+    if (hideArchived && open && open.state === "resolved") { openId = null; drawThread(); }
+    setPref("anyfeedback.hideArchived", hideArchived ? "1" : "0");
+    render();
+  });
+  /**
+   * Fill the left menu with every canvas (title, chat, a flow tag and its open comment count), marking this one.
+   * @returns {Promise<void>}
+   */
+  const loadNav = async () => {
+    let list = [];
+    try { list = await (await fetch("/api/canvases")).json(); } catch (e) { return; }
+    const nav = $("nav");
+    nav.replaceChildren(el("h2", "", L.canvases));
+    for (const c of list) {
+      const a = el("a", c.id === ID ? "on" : "");
+      a.href = "/c/" + c.id;
+      const t = el("span", "t");
+      t.append(el("b", "", c.title), el("small", "", [c.chat_label, c.flow ? L.flowTag : ""].filter(Boolean).join(" · ")));
+      a.append(t);
+      if (c.pending) a.append(el("span", "n", String(c.pending)));
+      nav.append(a);
+    }
+  };
+
+  /**
+   * Open or close the left menu of canvases, remembering the choice in this browser.
+   * @param {boolean} open whether the menu shows
+   * @returns {void}
+   */
+  const setNav = (open) => {
+    $("nav").hidden = !open;
+    document.body.classList.toggle("nav-open", open);
+    $("t-nav").setAttribute("aria-expanded", String(open));
+    setPref("anyfeedback.nav", open ? "1" : "0");
+    if (open) loadNav();
+  };
+  $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+  $("t-arrange").addEventListener("click", async () => {
+    if (!confirm(L.arrangeAsk)) return;
+    for (const a of S.artboards) { a.x = null; a.y = null; }
+    render();
+    cv.fit();
+    await fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    refresh();
+  });
+  addEventListener("focus", () => { if (!$("nav").hidden) loadNav(); });
   $("t-com").dataset.tip = "Comment  " + KEY.com;
+  $("t-move").dataset.tip = "Move  " + KEY.move;
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
   $("t-com").addEventListener("click", () => setPick(!picking));
@@ -1721,6 +1953,13 @@ html, body { overscroll-behavior: none; }
     let cfg = {};
     try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
     L = STR[cfg.lang] || STR.en;
+    $("t-nav").title = L.canvases;
+    $("t-arrange").dataset.tip = L.arrange;
+    $("t-age").title = L.age;
+    $("t-age").setAttribute("aria-label", L.age);
+    $("t-arrange").setAttribute("aria-label", L.arrange);
+    $("t-nav").setAttribute("aria-label", L.canvases);
+    setNav(getPref("anyfeedback.nav", "0") === "1");
     const want = new URLSearchParams(location.search).get("dither") || cfg.dither;
     ditherStyle = DITHER_STYLES.includes(want) ? want : "scan";
     window.__ditherStyle = ditherStyle;
@@ -1728,7 +1967,7 @@ html, body { overscroll-behavior: none; }
     $("t-com-l").textContent = L.comment;
     $("chat-note").textContent = L.linked;
     $("empty").textContent = L.empty;
-    $("hint").replaceChildren(el("span", "", L.hint), el("kbd", "", L.hintEsc));
+    $("hint").replaceChildren(el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move)));
     const es = new EventSource(`/api/canvas/${ID}/events`);
     for (const ev of ["artboard", "comment", "status", "link"]) es.addEventListener(ev, refresh);
     es.addEventListener("presence", fetchAgents);

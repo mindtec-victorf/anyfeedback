@@ -341,3 +341,18 @@ def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, bas
     after = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"])
     assert after["state"] == "open"
     page.close()
+
+
+def test_arrange_forgets_positions_in_flow_json_and_the_database(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "new-b", "x": 3000, "y": 1200})
+    api(base, "POST", f"/api/canvas/{c}/arrange", {})
+    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    assert all("x" not in v and "y" not in v for s in data["screens"] for v in [s, *s.get("variants", [])])
+    assert data["edges"] and data["screens"][1]["chosen"] == "new-b"
+    d = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "c2", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{d}/artboards", {"label": "A", "html": "<p>a</p>", "x": 10, "y": 20})["id"]
+    api(base, "POST", f"/api/canvas/{d}/arrange", {})
+    art = api(base, "GET", f"/api/canvas/{d}")["artboards"][0]
+    assert (art["id"], art["x"], art["y"]) == (a, None, None)

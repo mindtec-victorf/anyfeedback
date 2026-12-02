@@ -259,6 +259,16 @@ class Store:
             raise KeyError(artboard_id)
         return {"id": artboard_id, "x": x, "y": y}
 
+    def arrange(self, canvas_id: str) -> dict:
+        """Forget every position set on canvas `canvas_id` (removed from flow.json for a flow canvas, cleared in the database
+        otherwise), so the canvas lays all its artboards out again, and return {id}; raise KeyError for an unknown canvas."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if c["flow_dir"]:
+            flow.unplace(c["flow_dir"])
+        else:
+            self._write("UPDATE artboards SET x=NULL, y=NULL WHERE canvas_id=?", (canvas_id,))
+        return {"id": canvas_id}
+
     def resize(self, canvas_id: str, artboard_id: str, width: int) -> dict:
         """Set the width in px (320 to 1920) of artboard `artboard_id` of canvas `canvas_id` and return {id, width}: written into
         flow.json for a flow canvas, kept in the database otherwise; raise ValueError for a width outside that range and KeyError
@@ -416,10 +426,20 @@ class Store:
                            json.dumps(files, ensure_ascii=False), self.now()))
         return self.comment(cur.lastrowid)
 
-    def resolve(self, comment_id: int) -> dict:
-        """Mark comment `comment_id` as resolved and return it."""
-        self._write("UPDATE comments SET state='resolved' WHERE id=?", (comment_id,))
+    def resolve(self, comment_id: int, answered: bool = False) -> dict:
+        """Close comment `comment_id` and return it, in state "answered" when `answered` is true and "resolved" otherwise; the canvas
+        shows an answered comment with its own pin."""
+        self._write("UPDATE comments SET state=? WHERE id=?", ("answered" if answered else "resolved", comment_id))
         return self.comment(comment_id)
+
+    def delete(self, comment_id: int) -> dict:
+        """Delete the top-level comment `comment_id` with all its replies and return {"id", "canvas_id"}; raise KeyError when there is
+        no such comment and ValueError when `comment_id` is a reply."""
+        c = self.comment(comment_id)
+        if c["parent_id"] is not None:
+            raise ValueError(f"comment {comment_id} is a reply; delete comment {c['parent_id']}")
+        self._write("DELETE FROM comments WHERE id=? OR parent_id=?", (comment_id, comment_id))
+        return {"id": comment_id, "canvas_id": c["canvas_id"]}
 
     def fail(self, comment_id: int, reason: str) -> dict:
         """Mark comment `comment_id` as failed with `reason` and return it."""
@@ -438,6 +458,15 @@ class Store:
         self._write("UPDATE canvases SET chat_id=?, chat_label=? WHERE id=?", (chat_id, chat_label, canvas_id))
         self._reopen("canvas_id=? AND state IN ('open', 'claimed')", (canvas_id,))
         return {"id": canvas_id, "chat_id": chat_id, "chat_label": chat_label}
+
+    def list_canvases(self) -> list[dict]:
+        """Return every canvas, newest first, as {id, title, chat_label, flow, pending}: `flow` is true for a canvas bound to a flow
+        folder and `pending` counts its open top-level comments."""
+        self._expire_claims()
+        rows = self._all(
+            "SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id "
+            "AND c.parent_id IS NULL AND c.state='open') pending FROM canvases v ORDER BY v.created_at DESC")
+        return [dict(r, flow=bool(r["flow"])) for r in rows]
 
     def canvases_for_chat(self, chat_id: str) -> list[dict]:
         """Return [{id, title, pending}] for every canvas bound to `chat_id`, pending being its open comment count."""

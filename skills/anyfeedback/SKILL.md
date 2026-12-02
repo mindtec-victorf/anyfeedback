@@ -23,7 +23,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    $RF create-canvas --title "Customers · prototype" --chat <chat-id> --label <short-topic>
    $RF publish --canvas <canvas> --label "Version A · Table" --file screens/a.html
    ```
-3. Give the user the `url` from `create-canvas` and tell them how to comment: **Alt+Shift+C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** saves the comment for later, **Ctrl+Enter** sends it to you right away, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
+3. Give the user the `url` from `create-canvas` and tell them how to comment: **Alt+Shift+C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **Alt+Shift+V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
    ```bash
    python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py watch --chat <chat-id>
    ```
@@ -50,7 +50,7 @@ For each line, in order. Use as few tool calls as possible: every call costs the
 3. **One call to finish:** `$RF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file> [--publish ...]`. It republishes every listed screen (the canvas crossfades to the new version), replies with the touched files, resolves and clears the status.
 4. If you cannot do it, run `$RF fail --comment <id> --reason "<why>"` and `$RF status --canvas <canvas> --text ""`.
 
-Not every comment asks for a change. A question or a conversation about something on the screen gets an answer: `$RF finish --comment <id> --text "<answer>"` with no `--publish`. When the person answers in the thread, the comment comes back with `answer=yes`; keep the conversation going the same way.
+Not every comment asks for a change. A question or a conversation about something on the screen gets an answer: `$RF finish --comment <id> --answer --text "<answer>"` with no `--publish`. `--answer` closes it as answered, with its own pin icon, so the person finds the answers at a glance; write the answer so it stands on its own. When the person answers in the thread, the comment comes back with `answer=yes`; keep the conversation going the same way.
 
 The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist for anything `start`/`finish` do not cover.
 

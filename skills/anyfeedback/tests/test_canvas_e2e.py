@@ -706,3 +706,130 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     assert (width(a), width(b)) == (1920, 1920)
     assert page.locator('[data-dev="1920"]').evaluate("b => b.classList.contains('on')")
     page.close()
+
+
+def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "bigger")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
+    pin = page.locator(".pin.ok")
+    expect(pin).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(1800)
+    assert pin.evaluate("p => [getComputedStyle(p).opacity, p.classList.contains('lost')]") == ["0.4", False]
+    page.locator("#t-arch").click()
+    expect(pin).to_be_hidden()
+    page.locator("#t-arch").click()
+    expect(pin).to_be_visible()
+
+
+def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
+    page, base, c, a = setup
+    page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    page.locator(".composer textarea").fill("draft text")
+    page.locator(".composer textarea").press("Escape")
+    expect(page.locator(".composer")).to_have_count(0)
+    expect(page.locator(".pin.held")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
+    held = api(base, "GET", f"/api/canvas/{c}")["comments"][0]
+    assert held["state"] == "held" and held["text"] == "draft text"
+    page.keyboard.press("Alt+Shift+KeyV")
+    expect(page.locator("#t-move")).to_have_attribute("aria-pressed", "true")
+    page.locator(".pin.held").click()
+    page.locator(".thread").wait_for()
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".pin.held").click()
+    page.locator(".thread .th-x").click()
+    expect(page.locator(".thread")).to_have_count(0)
+
+
+def test_left_menu_lists_canvases_and_opens_one(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", "/api/canvas", {"title": "Checkout flow", "chat_id": "chat-y", "chat_label": "shop"})["id"]
+    page.locator("#t-nav").click()
+    item = page.locator(f'.nav a[href="/c/{other}"]')
+    expect(item).to_contain_text("Checkout flow")
+    expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
+    item.click()
+    page.wait_for_url(f"**/c/{other}")
+    expect(page.locator("#nav")).to_be_visible()
+
+
+def test_pages_far_from_the_view_unload_and_come_back(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Many", "chat_id": "chat-lazy", "chat_label": "p"})["id"]
+    for i in range(8):
+        api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<p id='p'>screen {i}</p>", "width": 1440, "height": 900})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab iframe")).to_have_count(8, timeout=10000)
+    page.keyboard.press("Shift+Digit0")
+    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 8", timeout=5000)
+    assert page.locator(".ab").count() == 8
+    page.keyboard.press("Shift+Digit1")
+    expect(page.locator(".ab iframe")).to_have_count(8, timeout=5000)
+    page.close()
+
+
+def test_an_answered_question_gets_its_own_pin(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "why is this blue?")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    api(base, "POST", f"/api/comments/{m['id']}/reply", {"text": "Blue is the brand's action colour.", "files": []})
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": True})
+    pin = page.locator(".pin.ans")
+    expect(pin).to_have_count(1, timeout=3000)
+    assert pin.text_content() == "💬" and pin.evaluate("p => getComputedStyle(p).opacity") == "1"
+    expect(page.locator("#t-arch")).to_be_hidden()
+
+
+def test_eye_hides_every_comment_until_comment_mode(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "one")
+    pin = page.locator(".pin")
+    expect(pin).to_have_count(1, timeout=3000)
+    page.keyboard.press("Alt+Shift+KeyV")
+    page.locator("#t-pins").click()
+    expect(pin).to_be_hidden()
+    expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Alt+Shift+KeyC")
+    expect(pin).to_be_visible()
+
+
+def test_timeline_shows_only_comments_newer_than_its_mark(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "old")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.wait_for_timeout(2000)
+    page.keyboard.press("Escape")
+    page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click()
+    page.locator(".composer textarea").fill("new")
+    page.locator(".composer textarea").press("Control+Enter")
+    expect(page.locator(".pin")).to_have_count(2, timeout=3000)
+    page.keyboard.press("Escape")
+    page.locator("#t-age").fill("50")
+    expect(page.locator(".pin:visible")).to_have_count(1)
+    expect(page.locator("#t-age-l")).to_contain_text("· 1")
+    page.locator("#t-age").fill("0")
+    expect(page.locator(".pin:visible")).to_have_count(2)
+
+
+def test_trash_in_the_thread_removes_the_comment_and_its_replies(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "remove me")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/answer", {"text": "more", "author": "Ana"})
+    page.keyboard.press("Alt+Shift+KeyV")
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".pin").click()
+    page.once("dialog", lambda d: d.accept())
+    page.locator(".thread .th-del").click()
+    expect(page.locator(".pin")).to_have_count(0, timeout=3000)
+    expect(page.locator(".thread")).to_have_count(0)
+    assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []

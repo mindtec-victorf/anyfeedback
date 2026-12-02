@@ -203,6 +203,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("finish", help="republish screens, reply, resolve and clear the status in one call")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", required=True); s.add_argument("--files", default="")
     s.add_argument("--publish", action="append", default=[], metavar="ARTBOARD=FILE_OR_URL")
+    s.add_argument("--answer", action="store_true", help="the comment was a question: close it as answered (its own pin icon) instead of resolved")
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
     s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)"); s.add_argument("--wait", help="wait for this CSS selector before freezing")
     s = sub.add_parser("cursor", help="show this agent's named cursor on an element of an artboard, or remove it with --leave")
@@ -254,7 +255,7 @@ def main(argv: list[str] | None = None) -> None:
             if not a.files:
                 touched.append(Path(path).name)
         call("POST", f"/api/comments/{a.comment}/reply", {"text": a.text, "files": touched})
-        done = call("POST", f"/api/comments/{a.comment}/resolve", {})
+        done = call("POST", f"/api/comments/{a.comment}/resolve", {"answered": a.answer})
         call("POST", f"/api/canvas/{c['canvas_id']}/status", {"text": "", "artboards": []})
         print(json.dumps({"comment": done, "published": published}, ensure_ascii=False))
         return

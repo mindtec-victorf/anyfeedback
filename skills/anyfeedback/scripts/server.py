@@ -207,7 +207,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, SSE, inbox, health, config."""
+            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
@@ -240,6 +240,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.comment(int(m[1])))
                 if p == "/api/inbox":
                     return self._inbox(qs)
+                if p == "/api/canvases":
+                    return self._json(200, store.list_canvases())
                 if p == "/api/health":
                     return self._json(200, {"ok": True, "pid": os.getpid()})
                 if p == "/api/config":
@@ -274,6 +276,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     if x is None or y is None:
                         raise ValueError("x and y are required")
                     r = store.move(m[1], str(b["artboard_id"]), x, y)
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/arrange", p):
+                    r = store.arrange(m[1])
                     hub.emit(m[1], "artboard")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/width", p):
@@ -324,14 +330,16 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
                     hub.emit(r["canvas_id"], "comment")
                     return self._json(200, r)
-                if m := re.fullmatch(r"/api/comments/(\d+)/(claim|reply|resolve|fail)", p):
+                if m := re.fullmatch(r"/api/comments/(\d+)/(claim|reply|resolve|fail|delete)", p):
                     cid, verb = int(m[1]), m[2]
                     if verb == "claim":
                         r = store.claim(cid, b.get("chat_id", ""))
                     elif verb == "reply":
                         r = store.reply(cid, str(b["text"]), list(b.get("files") or []))
                     elif verb == "resolve":
-                        r = store.resolve(cid)
+                        r = store.resolve(cid, answered=bool(b.get("answered")))
+                    elif verb == "delete":
+                        r = store.delete(cid)
                     else:
                         r = store.fail(cid, str(b.get("reason", "")))
                     hub.emit(r["canvas_id"], "comment")

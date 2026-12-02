@@ -81,12 +81,14 @@ You open the link and comment:
 | Pick the exact layer | right-click, then choose from the layer list |
 | Several places, one comment | hold **Shift** while clicking, release to write |
 | Comment on the canvas itself | click empty canvas ("where is the detail screen?") |
-| Save for later | **Enter** |
+| Save for later | **Enter**, or **Esc** (keeps what you wrote as a draft on its pin) |
 | Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on macOS) |
 | Send the saved ones | right-click the canvas or an artboard |
 | Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
-| Leave comment mode | **Esc** |
+| Close the open comment | **Esc**, or the × on the comment (comment mode stays on) |
+| Leave comment mode | **Alt+Shift+V**, or the arrow in the toolbar |
+| Arrange every screen again | the grid button in the toolbar |
 
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.

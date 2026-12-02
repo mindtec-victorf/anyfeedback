@@ -140,6 +140,24 @@ def _rewrite(folder: str | Path, version_id: str, change: Callable[[dict, dict],
         os.replace(tmp, path)
 
 
+def unplace(folder: str | Path) -> None:
+    """Remove `x` and `y` from every screen and variant in `folder`/flow.json, so the canvas lays them all out again, keeping every
+    other field, with the same atomic write as `place`; raise ValueError when flow.json cannot be read as JSON."""
+    path = Path(folder) / "flow.json"
+    with WRITE:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise ValueError(f"cannot read flow.json: {e}") from e
+        for s in data.get("screens") or []:
+            for v in [s, *(s.get("variants") or [])]:
+                v.pop("x", None)
+                v.pop("y", None)
+        tmp = path.with_name(f".flow.json.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+
+
 def place(folder: str | Path, version_id: str, x: float, y: float) -> None:
     """Set the `x` and `y` of the screen or variant `version_id` in `folder`/flow.json, keeping every other field, by writing a
     temporary file and renaming it over flow.json under a process-wide lock; raise KeyError when flow.json has no such version and

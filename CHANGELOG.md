@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.2.0
+
+- **Present without comments:** the eye button in the toolbar hides every pin and area; turning comment mode on
+  shows them again.
+- **Comment timeline:** a slider next to the eye shows only the comments created after its mark, with how far back
+  it reaches and how many comments it shows; at its start it shows all of them.
+- **Remove a comment:** the trash button in the open comment deletes it with its replies, after a confirmation.
+- **Answers stand out:** `finish --answer` closes a question as answered; its pin is a purple speech bubble that
+  stays in full colour, and the thread says Answered. The open thread no longer covers the toolbar.
+- **Screens never overlap:** a screen that grows or is resized pushes its neighbours right or down instead of covering
+  them, and the grid button in the toolbar arranges every screen again (forgetting the positions set by hand).
+- **Esc keeps comment mode on:** it closes the composer, the open comment or a menu, and never switches back to
+  moving; Alt+Shift+V does.
+- **Cheaper working effect:** each frame of the dither is computed once, in a 4-second loop, and shared by every
+  screen being edited (about 12 times less script with 12 screens at work).
+- **Pages load near the view:** on a canvas of more than 6 screens, a screen far from the view (beyond 30% of the
+  screen size around it) unloads its page and loads it again when it comes near; its frame, size and pins stay.
+- **Canvases menu:** a button left of the logo opens a side menu with every canvas (its chat, a flow tag and its
+  open comments); the canvas steps aside while it is open.
+- **Esc keeps drafts:** Esc keeps what you wrote as a draft on its pin (held, like Enter). The open comment has a ×.
+- **Move mode on Alt+Shift+V**, next to comment mode on Alt+Shift+C.
+- **Resolved comments step back:** their pins are faint, never dashed, and the archive button now hides them
+  together with archived screens.
+
 ## 1.1.0
 
 - **Agent questions:** `ask` pins a question from the agent on an element of a screen or on an arrow; the pin
