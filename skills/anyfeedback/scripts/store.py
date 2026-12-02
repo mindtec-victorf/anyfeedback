@@ -426,9 +426,10 @@ class Store:
                            json.dumps(files, ensure_ascii=False), self.now()))
         return self.comment(cur.lastrowid)
 
-    def resolve(self, comment_id: int) -> dict:
-        """Mark comment `comment_id` as resolved and return it."""
-        self._write("UPDATE comments SET state='resolved' WHERE id=?", (comment_id,))
+    def resolve(self, comment_id: int, answered: bool = False) -> dict:
+        """Close comment `comment_id` and return it: state "answered" when `answered` (the agent replied to a question and changed
+        nothing), "resolved" otherwise."""
+        self._write("UPDATE comments SET state=? WHERE id=?", ("answered" if answered else "resolved", comment_id))
         return self.comment(comment_id)
 
     def fail(self, comment_id: int, reason: str) -> dict:

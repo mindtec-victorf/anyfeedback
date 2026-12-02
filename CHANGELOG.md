@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Answers stand out:** `finish --answer` closes a question as answered; its pin is a purple speech bubble that
+  stays in full colour, and the thread says Answered. The open thread no longer covers the toolbar.
 - **Screens never overlap:** a screen that grows or is resized pushes its neighbours right or down instead of covering
   them, and the grid button in the toolbar arranges every screen again (forgetting the positions set by hand).
 - **Esc keeps comment mode on:** it closes the composer, the open comment or a menu, and never switches back to

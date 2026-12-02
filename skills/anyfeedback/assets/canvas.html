@@ -299,6 +299,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin { background: #1e1e1e; color: #fff; border-color: #fff; }
 .pin.sending { background: #1e1e1e; } .pin.recv { background: #1e1e1e; }
 .pin.ask { background: var(--accent); color: #fff; font-weight: 700; }
+.pin.ans { background: #7c3aed; color: #fff; font-size: 13px; }
+.th-hd .st.answered { background: #ede9fe; color: #6d28d9; }
 .pin.busy { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
 .pin.ok { background: var(--ok); box-shadow: var(--shadow); }
 .pin.held { background: var(--amber); }
@@ -446,8 +448,8 @@ html, body { overscroll-behavior: none; }
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", arrangeAsk: "Arrange every screen automatically? The positions people and agents set are forgotten.", hintEsc: "{key} exits",
-          logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", arrangeAsk: "Arrange every screen automatically? The positions people and agents set are forgotten.", hintEsc: "{key} exits",
+          logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
@@ -457,8 +459,8 @@ html, body { overscroll-behavior: none; }
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", arrangeAsk: "Organizar todas as telas automaticamente? As posições definidas por pessoas e agentes serão esquecidas.", hintEsc: "{key} sai",
-          logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", arrangeAsk: "Organizar todas as telas automaticamente? As posições definidas por pessoas e agentes serão esquecidas.", hintEsc: "{key} sai",
+          logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
   };
@@ -845,10 +847,10 @@ html, body { overscroll-behavior: none; }
         if (!snapped.has(c.id)) { snapped.add(c.id); pin.classList.add("snap"); setTimeout(() => pin.classList.remove("snap"), 700); }
       }
       const lost = c.state !== "resolved" && (p.found === "none" || p.found === "changed");
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
-      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
       pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
@@ -870,9 +872,9 @@ html, body { overscroll-behavior: none; }
         world.append(pin);
         canvasPins.set(c.id, pin);
       }
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
       pin.className = "pin canvas-pin" + st;
-      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
       const at = (c.anchor.kind === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
       Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
     }
@@ -1009,7 +1011,7 @@ html, body { overscroll-behavior: none; }
         let x = r.right + 14;
         if (x + 400 > innerWidth) x = r.left - 404;
         th.style.left = Math.max(10, x) + "px";
-        th.style.top = Math.max(70, Math.min(r.top - 8, innerHeight - th.offsetHeight - 20)) + "px";
+        th.style.top = Math.max(70, Math.min(r.top - 8, innerHeight - th.offsetHeight - 76)) + "px";
       }
     }
   };
@@ -1165,6 +1167,7 @@ html, body { overscroll-behavior: none; }
       if (was === c.state) continue;
       if (c.state === "claimed") log("#" + c.number, L.logClaimed);
       else if (c.state === "resolved") log("#" + c.number, L.logResolved);
+      else if (c.state === "answered") log("#" + c.number, L.logAnswered);
       else if (c.state === "failed") log("#" + c.number, L.logFailed);
     }
     const revs = new Map(prev.artboards.map((a) => [a.id, a.rev]));
@@ -1204,7 +1207,7 @@ html, body { overscroll-behavior: none; }
     $("title").className = busy ? "thinking" : "";
     $("tw").classList.toggle("busy-on", busy);
     document.body.classList.toggle("busy-logo", busy);
-    const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
+    const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && c.state !== "answered" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
     const { arts, edges } = view();

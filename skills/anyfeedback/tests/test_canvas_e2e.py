@@ -772,3 +772,16 @@ def test_pages_far_from_the_view_unload_and_come_back(browser, base):
     page.keyboard.press("Shift+Digit1")
     expect(page.locator(".ab iframe")).to_have_count(8, timeout=5000)
     page.close()
+
+
+def test_an_answered_question_gets_its_own_pin(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "why is this blue?")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    api(base, "POST", f"/api/comments/{m['id']}/reply", {"text": "Blue is the brand's action colour.", "files": []})
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": True})
+    pin = page.locator(".pin.ans")
+    expect(pin).to_have_count(1, timeout=3000)
+    assert pin.text_content() == "💬" and pin.evaluate("p => getComputedStyle(p).opacity") == "1"
+    expect(page.locator("#t-arch")).to_be_hidden()

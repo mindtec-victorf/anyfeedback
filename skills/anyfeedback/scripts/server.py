@@ -337,7 +337,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     elif verb == "reply":
                         r = store.reply(cid, str(b["text"]), list(b.get("files") or []))
                     elif verb == "resolve":
-                        r = store.resolve(cid)
+                        r = store.resolve(cid, answered=bool(b.get("answered")))
                     else:
                         r = store.fail(cid, str(b.get("reason", "")))
                     hub.emit(r["canvas_id"], "comment")
