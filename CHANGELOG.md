@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 - **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot
   per comment on a log scale. Two handles bound the window of comments shown (drag the band between them to slide
