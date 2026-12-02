@@ -101,6 +101,17 @@ When several screens are independent (a first version of many screens, or a full
 
 Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json, and a person setting a screen's width writes its `width`. Screens may link files of the folder by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): keep the app's CSS in one shared file, and editing it updates every screen at once. To freeze screens of a running app into the folder, run `$RF snapshot --url <page> --out <folder>/screens/<name>.html --css-dir <folder>/shared` for each screen: screens with the same CSS share one file there. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
 
+## 3d. Asking the people on the canvas
+
+When you need a decision about something on a screen or a step of the flow, pin the question there instead of asking in the chat:
+
+```bash
+$RF ask --canvas <canvas> --artboard <id> --selector "<css of the element>" --text "Only managers see this button?"
+$RF ask --canvas <canvas> --edge <arrow id> [--t 0.5] --text "Does this open a dialog or a new page?"
+```
+
+The pin shows a "?" until someone answers in its thread. The answer arrives like a comment, with `via=agent answer=yes` on the watcher line, your question as its `text` and the answer last in `thread`. Handle it as in section 2: change what the answer asks for, or reply with `finish --text` alone.
+
 ## 4. Choosing
 
 When the user picks a version, run `$RF mark --artboard <chosen> --state chosen` and `--state archived` on the others. On a flow canvas, set the screen's `chosen` in flow.json instead; people can also hover an archived version and click **Choose**, which writes `chosen` for them.

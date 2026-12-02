@@ -298,6 +298,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; z-index: -1; }
 .pin { background: #1e1e1e; color: #fff; border-color: #fff; }
 .pin.sending { background: #1e1e1e; } .pin.recv { background: #1e1e1e; }
+.pin.ask { background: var(--accent); color: #fff; font-weight: 700; }
 .pin.busy { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
 .pin.ok { background: var(--ok); box-shadow: var(--shadow); }
 .pin.held { background: var(--amber); }
@@ -425,7 +426,7 @@ html, body { overscroll-behavior: none; }
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", hintEsc: "Esc exits",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", hintEsc: "Esc exits",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
@@ -436,7 +437,7 @@ html, body { overscroll-behavior: none; }
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", hintEsc: "Esc sai",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", hintEsc: "Esc sai",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
@@ -786,10 +787,10 @@ html, body { overscroll-behavior: none; }
         if (!snapped.has(c.id)) { snapped.add(c.id); pin.classList.add("snap"); setTimeout(() => pin.classList.remove("snap"), 700); }
       }
       const lost = p.found === "none" || (p.found === "changed" && c.state !== "resolved");
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail" }[c.state] || "");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
-      pin.textContent = c.state === "resolved" ? "✓" : String(c.number);
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
       pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
@@ -811,9 +812,9 @@ html, body { overscroll-behavior: none; }
         world.append(pin);
         canvasPins.set(c.id, pin);
       }
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail" }[c.state] || "");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
       pin.className = "pin canvas-pin" + st;
-      pin.textContent = c.state === "resolved" ? "✓" : String(c.number);
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
       const at = (c.anchor.kind === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
       Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
     }

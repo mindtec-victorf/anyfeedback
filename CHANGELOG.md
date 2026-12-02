@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Agent questions:** `ask` pins a question from the agent on an element of a screen or on an arrow; the pin
+  shows "?" and the person's answer in its thread reaches the agent like a comment (`via=agent answer=yes`).
 - **Faster canvas:** the working dither paints at the size it shows on screen, waiting pins pulse three times
   instead of forever, and the open thread follows its pin only while something moves. On a canvas with 12
   screens and 40 comments, idle work drops about tenfold and a live status costs a twelfth of what it did.

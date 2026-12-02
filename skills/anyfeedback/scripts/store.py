@@ -323,6 +323,28 @@ class Store:
             db.close()
         return self.comment(cid)
 
+    def ask(self, canvas_id: str, text: str, artboard_id: str | None = None, selector: str | None = None,
+            edge: str | None = None, t: float = 0.5) -> dict:
+        """Pin a question from the agent on the element `selector` of artboard `artboard_id`, or at `t` (0 to 1) along the arrow `edge`
+        of a flow canvas, and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox until a person
+        answers it, which sends it to the chat with that answer; raise ValueError without a selector on an artboard or an edge, and
+        KeyError for an unknown canvas, artboard or edge."""
+        c = self.get_canvas(canvas_id)
+        if edge:
+            e = next((x for x in c["edges"] if x["id"] == edge), None)
+            if e is None:
+                raise KeyError(edge)
+            artboard_id, anchor = None, {"kind": "edge", "edge": edge, "t": min(1.0, max(0.0, float(t))), "from": e["from"], "to": e["to"]}
+        elif artboard_id and selector:
+            if not any(a["id"] == artboard_id for a in c["artboards"]):
+                raise KeyError(artboard_id)
+            anchor = {"selector": selector, "rel": {"x": 0.5, "y": 0.5}}
+        else:
+            raise ValueError("a question needs an artboard and a selector, or an edge")
+        q = self.add_comment(canvas_id, artboard_id, anchor, text, "agent", meta={"via": "agent"})
+        self._write("UPDATE comments SET state='asking' WHERE id=?", (q["id"],))
+        return self.comment(q["id"])
+
     def comment(self, comment_id: int) -> dict:
         """Return the comment `comment_id` with the chat_id of its canvas; raise KeyError when missing."""
         r = self._one("SELECT c.*, v.chat_id FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE c.id=?", (comment_id,))

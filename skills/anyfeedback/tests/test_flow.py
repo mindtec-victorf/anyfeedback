@@ -321,3 +321,23 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, tmp_
     api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "list", "x": -600, "y": 0})
     page.wait_for_function(f"parseFloat(document.querySelector('.canvas-pin').style.left) < {x0} - 100", timeout=10000)
     page.close()
+
+
+def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": "list", "selector": "a.go", "text": "Only managers?"})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    pin = page.locator('.ab[data-id="list"] .pin.ask')
+    pin.wait_for(timeout=10000)
+    assert pin.text_content() == "?"
+    pin.click(force=True)
+    page.locator(".thread").wait_for()
+    assert page.locator(".thread .m .who b").first.text_content() == "Agent"
+    page.locator(".thread .answer textarea").fill("Yes, managers only")
+    page.locator(".thread .answer textarea").press("Enter")
+    page.wait_for_function("!document.querySelector('.pin.ask')", timeout=10000)
+    after = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"])
+    assert after["state"] == "open"
+    page.close()

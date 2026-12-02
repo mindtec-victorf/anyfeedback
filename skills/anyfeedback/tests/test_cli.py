@@ -271,3 +271,24 @@ def test_watch_line_names_the_arrow_of_an_edge_comment():
     line = anyfeedback._line({"id": 1, "canvas_id": "c", "number": 1, "artboard_label": None, "text": "why here?",
                               "anchor": {"kind": "edge", "edge": "list-new", "t": 0.5, "from": "list", "to": "new"}, "meta": {"via": "edge"}})
     assert 'artboard="" kind=edge edge=list→new via=edge :: why here?' in line
+
+
+def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedback_home, tmp_path):
+    from test_flow import write_flow
+    write_flow(tmp_path)
+    c = cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-q")["id"]
+    q = cli(env, "ask", "--canvas", c, "--artboard", "list", "--selector", "a.go", "--text", "Only managers see this?")
+    assert q["author"] == "agent" and q["state"] == "asking" and q["anchor"]["selector"] == "a.go"
+    e = cli(env, "ask", "--canvas", c, "--edge", "list-new", "--t", "0.3", "--text", "Dialog or page?")
+    assert e["artboard_id"] is None and e["anchor"] == {"kind": "edge", "edge": "list-new", "t": 0.3, "from": "list", "to": "new"}
+    assert cli(env, "inbox", "--chat", "chat-q") == []
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/comments/{q['id']}/answer", method="POST",
+                                 data=json.dumps({"text": "yes, managers only", "author": "Ana"}).encode(), headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=10).read()
+    items = cli(env, "inbox", "--chat", "chat-q")
+    assert [i["id"] for i in items] == [q["id"]] and items[0]["thread"][-1] == {"author": "Ana", "text": "yes, managers only", "files": []}
+    import anyfeedback
+    assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
+    r = subprocess.run([sys.executable, str(CLI), "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode != 0
