@@ -274,8 +274,11 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .tag.gen { background: var(--accent-soft); color: var(--accent); }
 .tag.win { background: rgba(20,174,92,.14); color: var(--ok); }
 .tag.arc { background: var(--hover); color: var(--muted); }
-.ab-lab .pick { display: none; font: 500 10px var(--f); border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0 6px; cursor: pointer; }
-.ab.can-pick:hover .ab-lab .pick { display: inline-block; }
+.ab-lab .pick { display: none; width: 18px; height: 18px; place-items: center; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0; cursor: pointer; }
+.ab.can-pick:hover .ab-lab .pick { display: inline-grid; }
+.ab-lab .pick svg { width: 12px; height: 12px; }
+.tag.arc { padding: 2px 3px; line-height: 0; }
+.tag.arc svg { width: 12px; height: 12px; }
 .ab-lab .pick:hover { background: var(--accent); color: #fff; }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 :root[data-theme="dark"] .frame { box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
@@ -651,13 +654,17 @@ html, body { overscroll-behavior: none; }
     f.rev.textContent = "v" + a.rev;
     f.sec.classList.toggle("archived", a.state === "archived");
     f.sec.classList.toggle("can-pick", a.state === "archived" && !!a.src);
-    f.pick.textContent = L.choose;
+    f.pick.innerHTML = ICON.check;
+    f.pick.title = L.choose;
+    f.pick.setAttribute("aria-label", L.choose);
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
     const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: ["arc", L.archived] }[a.state];
     f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
-    f.tag.textContent = tags ? tags[1] : "";
+    if (a.state === "archived") f.tag.innerHTML = ICON.box;
+    else f.tag.textContent = tags ? tags[1] : "";
+    f.tag.title = a.state === "archived" ? L.archived : "";
     if (a.state === "generating") {
       if (!f.sk) {
         f.sk = el("div", "sk");
@@ -1227,6 +1234,7 @@ html, body { overscroll-behavior: none; }
   const agents = new Map();
   const agentLayer = el("div", "agents");
   world.append(agentLayer);
+  const ICON = { box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>', check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' };
   const ARROW = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M1.5 1.5 L1.5 21 L7 16 L10.5 24 L14 22.5 L10.5 14.5 L18 14.5 Z" fill="currentColor" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
   /**
