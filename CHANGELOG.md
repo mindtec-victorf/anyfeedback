@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Files and home page:** canvases live in files, like Figma files. Each chat gets its own file, and `--file` on
+  `create-canvas` or `open` picks or creates another. The server's home page lists the files with a live preview of
+  the first screen, open comments, the agent's questions and how long ago they changed, with a search over files,
+  canvases, screens and comments; titles are renamed in place. The left menu of a canvas lists only its file's
+  canvases, with a link back to every file.
+- **.anyc:** download a file as `.anyc` (an SQLite file marked as AnyFeedback, each distinct HTML stored once) from the
+  home page or the left menu, or with `export`; import one with the button, by dropping it on the home page, or with
+  `import`. Existing canvases are grouped into one file per chat on the first start.
+
 ## 1.3.0
 
 - **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot

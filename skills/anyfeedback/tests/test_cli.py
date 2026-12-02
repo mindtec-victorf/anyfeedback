@@ -292,3 +292,19 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
     r = subprocess.run([sys.executable, str(CLI), "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0
+
+
+def test_files_export_and_import(env, anyfeedback_home, tmp_path):
+    page = tmp_path / "p.html"
+    page.write_text("<p>hello</p>", encoding="utf-8")
+    c = cli(env, "create-canvas", "--title", "Customers", "--chat", "chat-f", "--label", "crm")
+    cli(env, "publish", "--canvas", c["id"], "--label", "List", "--file", str(page))
+    other = cli(env, "create-canvas", "--title", "Ideas", "--chat", "chat-f", "--file", "Explorations")
+    assert other["file_id"] != c["file_id"]
+    assert [f["title"] for f in cli(env, "files", "--q", "custom")] == ["crm"]
+    out = tmp_path / "crm.anyc"
+    saved = cli(env, "export", "--file", c["file_id"], "--out", str(out))
+    assert saved["bytes"] == out.stat().st_size > 0
+    got = cli(env, "import", "--path", str(out), "--title", "crm copy")
+    assert got["title"] == "crm copy" and got["canvases"] == 1 and got["url"].endswith("/")
+    assert len(cli(env, "files")) == 3

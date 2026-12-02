@@ -756,6 +756,8 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
     item = page.locator(f'.nav a[href="/c/{other}"]')
     expect(item).to_contain_text("Checkout flow")
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
+    expect(page.locator(".nav .back")).to_have_attribute("href", "/")
+    expect(page.locator(".nav .fh b")).to_have_text("proto")
     item.click()
     page.wait_for_url(f"**/c/{other}")
     expect(page.locator("#nav")).to_be_visible()
@@ -896,3 +898,24 @@ def test_canvas_opens_where_it_was_left_without_fitting(setup):
     page.reload()
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     assert _cam(page) == [160, 100, 1]
+
+
+def test_home_lists_files_searches_and_opens_a_canvas(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "shop"})["id"]
+    api(base, "POST", f"/api/canvas/{other}/comments", {"artboard_id": None, "text": "where is the coupon field?", "author": "Ana",
+        "anchor": {"kind": "canvas", "x": 0, "y": 0}})
+    page.goto(base + "/")
+    cards = page.locator(".card")
+    expect(cards).to_have_count(2)
+    expect(cards.first.locator(".t")).to_have_text("shop")
+    expect(cards.first.locator(".badge")).to_have_text("1")
+    proto = page.locator(".card", has_text="proto")
+    page.wait_for_function("[...document.querySelectorAll('.thumb iframe')].some(f => f.src.includes('/a/'))")
+    page.locator("#q").fill("coupon")
+    expect(cards).to_have_count(1)
+    expect(cards.first.locator(".t")).to_have_text("shop")
+    page.locator("#q").fill("")
+    expect(cards).to_have_count(2)
+    proto.click()
+    page.wait_for_url(f"**/c/{c}")

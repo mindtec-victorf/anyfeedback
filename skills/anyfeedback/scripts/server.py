@@ -1,3 +1,4 @@
+import base64
 import json
 import mimetypes
 import os
@@ -10,7 +11,7 @@ import urllib.request
 import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flow
@@ -19,6 +20,7 @@ from store import Conflict, Store, home
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 MAX_HTML = 20 * 1024 * 1024
 MAX_BODY = 22 * 1024 * 1024
+MAX_IMPORT = 270 * 1024 * 1024
 DEFAULT_PORT = 4780
 PRESENCE_TTL = 30
 AGENT_COLORS = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"]
@@ -149,10 +151,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             """Write `data` as a JSON response with status `code`."""
             self._send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
-        def _body(self) -> dict:
-            """Read and decode the JSON request body; raise OverflowError when it exceeds MAX_BODY."""
+        def _body(self, limit: int = MAX_BODY) -> dict:
+            """Read and decode the JSON request body; raise OverflowError when it exceeds `limit` bytes."""
             n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BODY:
+            if n > limit:
                 raise OverflowError
             raw = self.rfile.read(n) if n else b"{}"
             return json.loads(raw or b"{}")
@@ -207,12 +209,29 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
+            """Route GET requests: home page of files, canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
             p, qs = u.path, parse_qs(u.query)
             try:
+                if p == "/":
+                    return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
+                if p == "/api/files":
+                    return self._json(200, store.list_files(qs.get("q", [""])[0]))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)", p):
+                    return self._json(200, store.get_file(m[1]))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)/download", p):
+                    title, data = store.export_file(m[1])
+                    name = (re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", title).strip() or "file") + ".anyc"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/vnd.anyfeedback.anyc")
+                    self.send_header("Content-Disposition", f"attachment; filename=\"file.anyc\"; filename*=UTF-8''{quote(name)}")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if m := re.fullmatch(r"/c/([a-z0-9]+)", p):
                     return self._file(ASSETS / "canvas.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if p == "/bridge.js":
@@ -240,8 +259,6 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.comment(int(m[1])))
                 if p == "/api/inbox":
                     return self._inbox(qs)
-                if p == "/api/canvases":
-                    return self._json(200, store.list_canvases(qs.get("chat", [""])[0]))
                 if p == "/api/health":
                     return self._json(200, {"ok": True, "pid": os.getpid()})
                 if p == "/api/config":
@@ -258,11 +275,19 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 return
             p = urlparse(self.path).path
             try:
-                b = self._body()
+                b = self._body(MAX_IMPORT if p == "/api/files/import" else MAX_BODY)
                 if p == "/api/canvas":
-                    return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", "")))
+                    return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", ""), str(b.get("file") or "")))
                 if p == "/api/flows":
-                    return self._json(200, store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", "")))
+                    return self._json(200, store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", ""), str(b.get("file") or "")))
+                if p == "/api/files/import":
+                    try:
+                        data = base64.b64decode(str(b["data"]), validate=True)
+                    except ValueError as e:
+                        raise ValueError(f"data is not base64: {e}") from e
+                    return self._json(200, store.import_file(data, str(b.get("chat_id") or ""), str(b.get("title") or "")))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)/rename", p):
+                    return self._json(200, store.rename_file(m[1], str(b["title"])))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards", p):
                     html = b.get("html")
                     if html is not None and len(html.encode()) > MAX_HTML:

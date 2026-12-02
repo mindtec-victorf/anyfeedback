@@ -122,6 +122,18 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 - To take over a canvas that belongs to another chat, run `$RF adopt --canvas <canvas> --chat <chat-id> --label <label>`. Its pending comments move here.
 - `$RF share-url --canvas <canvas>` prints the canvas URL again.
 
+## 6. Files
+
+A file groups canvases, like a Figma file: each chat gets its own file the first time it creates a canvas, and the home page
+(`/` on the canvas server) lists the files with a preview, their open comments and questions, and a search over files,
+canvases, screens and comments. The left menu of a canvas lists only the canvases of its file.
+
+- `--file "<title or id>"` on `create-canvas` or `open` puts the canvas in that file (created when missing), to keep a
+  separate topic apart or to share one file between chats.
+- `$RF files [--q <text>]` lists the files; `$RF export --file <file id> --out <name>.anyc` saves one as `.anyc`;
+  `$RF import --path <name>.anyc [--chat <chat-id>]` loads one as a new file. People do the same from the home page
+  (download button on each file, Import .anyc or drop the file on the page).
+
 A comment with `anchor.kind == "canvas"` and no `artboard_id` was left on the empty canvas: it is about the canvas as a whole ("where is screen X?", "add a version C"). Answer it like any other comment.
 
 A comment with `anchor.kind == "edge"` and no `artboard_id` was left on an arrow of a flow canvas (the watcher line says `edge=<from>→<to>`): it is about that step of the flow, the arrow `anchor.edge` in flow.json from screen `anchor.from` to `anchor.to` ("only managers get here", "this should open a dialog"). Change the edge in flow.json or the screens it joins, then `finish` without `--publish`.

@@ -93,6 +93,10 @@ You open the link and comment:
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
 
+The home page of the server (`http://127.0.0.1:4780/`) lists the files: each chat keeps its canvases in one file, with a
+live preview, its open comments and the agent's questions, a search over files, screens and comments, and a button to
+download it as `.anyc`. Import a `.anyc` with the button or by dropping it on the page.
+
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
 When the session resumes, the SessionStart hook tells the chat its id and any comments still
 pending, so nothing is lost across `/clear` or a restart.

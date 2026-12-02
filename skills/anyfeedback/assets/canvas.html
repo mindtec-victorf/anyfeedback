@@ -429,6 +429,12 @@ html, body { overscroll-behavior: none; }
 .nav a .t { flex: 1; min-width: 0; }
 .nav a .t b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav a .t small { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .back { color: var(--muted); font-size: 11.5px; }
+.nav .fh { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.nav .fh b { flex: 1; min-width: 0; font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .fh .dl { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; flex: none; }
+.nav .fh .dl svg { width: 15px; height: 15px; }
+.nav a .n.ask { background: var(--amber); color: #1a1200; }
 .nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
 </style>
 </head>
@@ -474,7 +480,7 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -485,7 +491,7 @@ html, body { overscroll-behavior: none; }
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -2055,21 +2061,33 @@ html, body { overscroll-behavior: none; }
     render();
   });
   /**
-   * Fill the left menu with the canvases of this canvas's chat (title, a flow tag and its open comment count), marking this one.
+   * Fill the left menu with a link back to every file, the title of this canvas's file with a button to download it as .anyc, and
+   * its canvases (title, a flow tag, open comments and agent questions), marking this one.
    * @returns {Promise<void>}
    */
   const loadNav = async () => {
-    let list = [];
-    try { list = await (await fetch("/api/canvases?chat=" + encodeURIComponent(S ? S.chat_id || "" : ""))).json(); } catch (e) { return; }
+    if (!S || !S.file_id) return;
+    let f = null;
+    try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
     const nav = $("nav");
-    nav.replaceChildren(el("h2", "", L.canvases));
-    for (const c of list) {
+    const back = el("a", "back", "← " + L.allFiles);
+    back.href = "/";
+    const head = el("div", "fh");
+    const dl = el("a", "dl");
+    dl.href = `/api/files/${f.id}/download`;
+    dl.title = L.download;
+    dl.setAttribute("aria-label", L.download);
+    dl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5"/></svg>';
+    head.append(el("b", "", f.title), dl);
+    nav.replaceChildren(back, head, el("h2", "", L.canvases));
+    for (const c of f.canvases) {
       const a = el("a", c.id === ID ? "on" : "");
       a.href = "/c/" + c.id;
       const t = el("span", "t");
       t.append(el("b", "", c.title), el("small", "", [c.chat_label, c.flow ? L.flowTag : ""].filter(Boolean).join(" · ")));
       a.append(t);
-      if (c.pending) a.append(el("span", "n", String(c.pending)));
+      if (c.asking) a.append(el("span", "n ask", "?" + c.asking));
+      if (c.open) a.append(el("span", "n", String(c.open)));
       nav.append(a);
     }
   };
