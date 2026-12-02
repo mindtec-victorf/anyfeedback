@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Steady threads:** an open comment thread no longer flickers while the camera moves or live events arrive;
+  it follows its pin and pops in only when it opens.
 - **Flow folders:** `open --flow <folder> --chat <id>` opens a canvas that reads `flow.json`, its screens and
   variants from disk and follows every change live. Arrows leave the element named by `from_selector`; files
   outside the folder are refused; an invalid `flow.json` keeps the last valid flow and shows the error;

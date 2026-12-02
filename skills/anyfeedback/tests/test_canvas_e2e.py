@@ -595,3 +595,32 @@ def test_back_to_desktop_restores_the_height(browser, base):
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
     page.close()
+
+
+def test_open_thread_is_not_rebuilt_while_the_camera_moves(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Keep me steady")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".pin").first.click()
+    page.locator(".thread").wait_for()
+    page.evaluate("document.querySelector('.thread').__mark = 1")
+    page.mouse.move(800, 700)
+    for _ in range(6):
+        page.mouse.wheel(0, 40)
+        page.wait_for_timeout(50)
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.querySelectorAll('.thread').length") == 1
+    assert page.evaluate("document.querySelector('.thread').__mark") == 1
+
+
+def test_redrawn_thread_does_not_pop_again(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "No pop on refresh")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    page.locator(".pin").first.click()
+    page.locator(".thread").wait_for()
+    api(base, "POST", f"/api/canvas/{c}/status", {"text": "Working", "artboards": [a]})
+    page.wait_for_function("document.querySelector('.thread') && getComputedStyle(document.querySelector('.thread')).animationName === 'none'", timeout=5000)

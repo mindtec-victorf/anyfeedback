@@ -523,14 +523,13 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Keep the zoom label current and the open thread and composer next to their pins after every camera move.
+   * Keep the zoom label current and the composer next to its target after every camera move; the open thread follows its pin through `follow`.
    * @returns {void}
    */
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
-      if (openId != null) drawThread();
       if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
     });
   };
@@ -773,19 +772,22 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent.
+   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent. The card pops in when a comment opens and appears without animation when the same comment is redrawn.
    * @returns {void}
    */
   const drawThread = () => {
     const keep = ov.querySelector(".thread .answer textarea");
     const draft = keep ? keep.value : "";
     const hadFocus = keep && document.activeElement === keep;
+    const was = ov.querySelector(".thread");
+    const wasId = was ? was.dataset.id : null;
     ov.querySelectorAll(".thread").forEach((n) => n.remove());
     const c = S && S.comments.find((x) => x.id === openId);
     if (!c) return;
     const art = S.artboards.find((a) => a.id === c.artboard_id);
     const th = el("div", "thread");
     th.dataset.id = c.id;
+    if (wasId === String(c.id)) th.style.animation = "none";
     const hd = el("div", "th-hd");
     hd.append(el("b", "", "#" + c.number), el("span", "tg", art ? art.label : L.canvas), el("span", "st " + c.state, L[c.state] || c.state));
     const meta = el("div", "meta-line");
