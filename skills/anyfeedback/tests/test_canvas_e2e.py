@@ -749,8 +749,10 @@ def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
 
 def test_left_menu_lists_canvases_and_opens_one(setup):
     page, base, c, a = setup
-    other = api(base, "POST", "/api/canvas", {"title": "Checkout flow", "chat_id": "chat-y", "chat_label": "shop"})["id"]
+    other = api(base, "POST", "/api/canvas", {"title": "Checkout flow", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    stranger = api(base, "POST", "/api/canvas", {"title": "Someone else", "chat_id": "chat-y", "chat_label": "shop"})["id"]
     page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[href="/c/{stranger}"]')).to_have_count(0)
     item = page.locator(f'.nav a[href="/c/{other}"]')
     expect(item).to_contain_text("Checkout flow")
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)

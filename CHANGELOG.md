@@ -5,6 +5,8 @@
 - **Undo instead of dialogs:** removing a comment and arranging the screens happen at once, with a notice that
   offers Undo (or Ctrl+Z) for 5 s before the change is saved. Arranging moves only screens; comments stay on
   their elements.
+- **Canvases menu shows only this chat:** the left menu lists the canvases of the same chat, not every canvas on
+  the server.
 - **The canvas opens where you left it:** each canvas remembers its camera in the browser and opens there, at 100%
   with the first screen at the top left the first time, with no zoom-out animation; it no longer refits when
   screens arrive or the window resizes. Shift+1 still fits everything.

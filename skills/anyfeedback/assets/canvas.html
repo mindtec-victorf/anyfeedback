@@ -1349,6 +1349,7 @@ html, body { overscroll-behavior: none; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        if (!prev && !$("nav").hidden) loadNav();
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -1933,12 +1934,12 @@ html, body { overscroll-behavior: none; }
     render();
   });
   /**
-   * Fill the left menu with every canvas (title, chat, a flow tag and its open comment count), marking this one.
+   * Fill the left menu with the canvases of this canvas's chat (title, a flow tag and its open comment count), marking this one.
    * @returns {Promise<void>}
    */
   const loadNav = async () => {
     let list = [];
-    try { list = await (await fetch("/api/canvases")).json(); } catch (e) { return; }
+    try { list = await (await fetch("/api/canvases?chat=" + encodeURIComponent(S ? S.chat_id || "" : ""))).json(); } catch (e) { return; }
     const nav = $("nav");
     nav.replaceChildren(el("h2", "", L.canvases));
     for (const c of list) {
