@@ -408,10 +408,10 @@ def test_device_preset_applies_to_every_artboard(setup):
     time.sleep(0.6)
     widths = page.evaluate("[...document.querySelectorAll('.ab .frame iframe')].map(f => f.offsetWidth)")
     assert widths == [390, 390]
-    page.locator(f'.ab[data-id="{a}"] [data-default]').click()
+    page.locator(f'.ab[data-id="{a}"] [data-w="1920"]').click()
     time.sleep(0.6)
     widths = page.evaluate("[...document.querySelectorAll('.ab .frame iframe')].map(f => f.offsetWidth)")
-    assert widths == [1100, 1100]
+    assert widths == [1920, 1920]
 
 
 def test_shift_groups_targets_across_boards_into_one_comment(setup):
@@ -591,7 +591,118 @@ def test_back_to_desktop_restores_the_height(browser, base):
     page.locator('[data-dev="390"]').click()
     page.wait_for_timeout(800)
     assert h() > h0 + 300
-    page.locator('[data-dev="desktop"]').click()
+    _type_width(page, a, "1100")
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
+    page.close()
+
+
+def test_open_thread_is_not_rebuilt_while_the_camera_moves(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Keep me steady")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".pin").first.click()
+    page.locator(".thread").wait_for()
+    page.evaluate("document.querySelector('.thread').__mark = 1")
+    page.mouse.move(800, 700)
+    for _ in range(6):
+        page.mouse.wheel(0, 40)
+        page.wait_for_timeout(50)
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.querySelectorAll('.thread').length") == 1
+    assert page.evaluate("document.querySelector('.thread').__mark") == 1
+
+
+def test_redrawn_thread_does_not_pop_again(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "No pop on refresh")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    page.locator(".pin").first.click()
+    page.locator(".thread").wait_for()
+    api(base, "POST", f"/api/canvas/{c}/status", {"text": "Working", "artboards": [a]})
+    page.wait_for_function("document.querySelector('.thread') && getComputedStyle(document.querySelector('.thread')).animationName === 'none'", timeout=5000)
+
+
+def test_dragging_an_artboard_by_its_name_keeps_it_there(setup):
+    page, base, c, a = setup
+    lab = page.locator(f'.ab[data-id="{a}"] .ab-lab b').bounding_box()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 205, steps=6)
+    page.mouse.up()
+    t0 = time.time()
+    art = {}
+    while time.time() - t0 < 5:
+        art = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]
+        if art["y"]:
+            break
+        time.sleep(0.1)
+    assert art["y"] > 100
+    page.reload()
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    assert page.evaluate(f"parseFloat(document.querySelector('.ab[data-id=\"{a}\"]').style.top)") == art["y"]
+
+
+def _drag_artboard(page, a, dy):
+    lab = page.locator(f'.ab[data-id="{a}"] .ab-lab b').bounding_box()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 5 + dy, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(150)
+
+
+def test_dragging_carries_pins_and_the_open_thread(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Come along")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    page.locator(".pin").first.click()
+    page.locator(".thread").wait_for()
+    page.evaluate("Promise.all(document.querySelector('.thread').getAnimations().map((x) => x.finished))")
+    pin0, th0 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
+    _drag_artboard(page, a, 150)
+    pin1, th1 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
+    assert abs((pin1["y"] - pin0["y"]) - 150) < 3
+    assert abs((th1["y"] - th0["y"]) - 150) < 3
+
+
+def test_dragging_carries_the_open_composer(setup):
+    page, base, c, a = setup
+    page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    page.locator(".composer textarea").wait_for()
+    page.evaluate("Promise.all(document.querySelector('.composer').getAnimations().map((x) => x.finished))")
+    box0 = page.locator(".composer").bounding_box()
+    _drag_artboard(page, a, 120)
+    box1 = page.locator(".composer").bounding_box()
+    assert abs((box1["y"] - box0["y"]) - 120) < 3
+
+
+def _type_width(page, a, text):
+    page.hover(f'.ab[data-id="{a}"] .ab-lab b')
+    page.click(f'.ab[data-id="{a}"] .cw')
+    page.keyboard.type(text)
+    page.keyboard.press("Enter")
+
+
+def test_typing_a_width_changes_only_that_screen(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-w", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": "<p>b</p>"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator(f'iframe[data-artboard="{b}"]').locator("p").wait_for()
+    width = lambda x: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{x}\"]').offsetWidth")
+    _type_width(page, a, "1280")
+    page.wait_for_timeout(300)
+    assert (width(a), width(b)) == (1280, 1100)
+    assert [x["width"] for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [1280, 1100]
+    page.locator('[data-dev="1920"]').click()
+    page.wait_for_timeout(300)
+    assert (width(a), width(b)) == (1920, 1920)
+    assert page.locator('[data-dev="1920"]').evaluate("b => b.classList.contains('on')")
     page.close()

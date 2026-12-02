@@ -1,0 +1,558 @@
+(() => {
+  const CSS = ".ac-world{position:absolute;left:0;top:0;transform-origin:0 0}"
+    + ".ac-node{position:absolute;top:0}"
+    + ".ac-label{font:600 14px system-ui,sans-serif;color:var(--ac-muted,#6b7280);height:26px;margin:0 0 12px 4px;white-space:nowrap}"
+    + ".ac-handle{cursor:grab;user-select:none}"
+    + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}"
+    + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2}"
+    + ".ac-edge{fill:none;stroke:var(--ac-edge,#0d99ff);stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
+    + ".ac-edge-dot{r:calc(5px * var(--inv,1));fill:var(--ac-edge,#0d99ff);stroke:#fff;stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
+    + ".ac-edge-hit{fill:none;stroke:transparent;stroke-width:calc(18px * var(--inv,1));pointer-events:stroke;cursor:pointer}"
+    + ".ac-edge-label{position:absolute;z-index:3;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 12px system-ui,sans-serif;color:var(--ac-edge,#0d99ff);"
+    + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#0d99ff);border-radius:6px;padding:2px 8px;white-space:nowrap;cursor:pointer;"
+    + "opacity:0;pointer-events:none;transition:opacity .12s}"
+    + ".ac-edge-label.ac-show{opacity:1;pointer-events:auto}"
+    + ".ac-edge.ac-hover{stroke-width:calc(3px * var(--inv,1))}"
+    + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
+    + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
+  const SVG = "http://www.w3.org/2000/svg";
+
+  /**
+   * Add the AnyCanvas stylesheet to the document once.
+   * @returns {void}
+   */
+  const style = () => {
+    if (document.getElementById("ac-style")) return;
+    const s = document.createElement("style");
+    s.id = "ac-style";
+    s.textContent = CSS;
+    document.head.append(s);
+  };
+
+  /**
+   * Map a key and its modifiers to a camera action: Ctrl or Cmd with = + - 0 zoom in, out and to 100%,
+   * Shift+1 fits everything and Shift+0 goes to 100%.
+   * @param {{code: string, ctrl: boolean, shift: boolean}} k KeyboardEvent.code and whether Ctrl/Cmd and Shift are held
+   * @returns {("in"|"out"|"100"|"fit"|null)} action name, or null for any other key
+   */
+  const shortcut = (k) => {
+    if (k.ctrl && (k.code === "Equal" || k.code === "NumpadAdd")) return "in";
+    if (k.ctrl && (k.code === "Minus" || k.code === "NumpadSubtract")) return "out";
+    if (k.ctrl && (k.code === "Digit0" || k.code === "Numpad0")) return "100";
+    if (k.shift && !k.ctrl && k.code === "Digit1") return "fit";
+    if (k.shift && !k.ctrl && k.code === "Digit0") return "100";
+    return null;
+  };
+
+  /**
+   * Mount AnyCanvas, a stateless infinite canvas, inside `stage`, on a world element that a camera pans and
+   * zooms (scale 0.02 to 8). Without edges, nodes sit left to right, `gap` px apart. With edges, each screen goes
+   * to the column of its longest path from a start screen (edges that close a cycle do not count), columns sit
+   * 3 × `gap` apart, and screens of one column stack top to bottom in node order. A node whose `group` is another
+   * node's id is a variant of that screen and sits right of it, in its row. A node with both `x` and `y` stays there.
+   * Each edge is a blue line with right-angle, slightly rounded corners, drawn above the nodes, with a dot at its
+   * start and an arrowhead at its end. It leaves the right border of its source group, from the group's chosen
+   * variant (state "chosen") or the screen itself, and reaches the left border of its target screen at the start's
+   * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
+   * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
+   * its screen size, shows only while the edge or the label is hovered, and shows the edge's `logic`
+   * when hovered. Dragging a node by an `.ac-handle` inside it (the default label is one) moves it, emits `node-drag`
+   * with {id, x, y} at each step and `node-move` with {id, x, y} on release; the page keeps that position by passing it back as the node's `x` and `y`. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
+   * {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data and talks to no
+   * server; the page owns the nodes and the input events and calls the handle's methods.
+   * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
+   * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
+   * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
+   * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
+   * set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
+   *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
+   * @returns {Object} canvas handle
+   */
+  const mount = (stage, opts) => {
+    style();
+    const gap = opts.gap == null ? 80 : opts.gap;
+    const labelHeight = opts.labelHeight == null ? 40 : opts.labelHeight;
+    const world = stage.querySelector(":scope > .ac-world") || stage.appendChild(document.createElement("div"));
+    world.classList.add("ac-world");
+    const els = new Map();
+    const boxes = new Map();
+    const handlers = {};
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "ac-edges");
+    svg.innerHTML = '<defs><marker id="ac-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">'
+      + '<path d="M0 0L10 5L0 10z" fill="var(--ac-edge,#0d99ff)"/></marker></defs>';
+    world.prepend(svg);
+    const edgeEls = new Map();
+    const curves = new Map();
+    const ports = new Map();
+    let nodes = [], edges = [], layoutKey = "", fitTimer = 0;
+    const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
+
+    /**
+     * Call every handler registered for `event` with `data`.
+     * @param {string} event event name
+     * @param {Object} data event payload
+     * @returns {void}
+     */
+    const emit = (event, data) => { for (const fn of handlers[event] || []) fn(data); };
+
+    /**
+     * Write the camera to the world transform and the `--inv` property (1 / scale), then emit `camera`.
+     * @param {boolean} anim whether the move animates; the world carries the class `ac-anim` while it does
+     * @returns {void}
+     */
+    const apply = (anim) => {
+      world.classList.toggle("ac-anim", !!anim);
+      world.style.transform = `translate(${c.cam.x}px, ${c.cam.y}px) scale(${c.cam.s})`;
+      world.style.setProperty("--inv", String(1 / c.cam.s));
+      emit("camera", { x: c.cam.x, y: c.cam.y, s: c.cam.s });
+    };
+
+    /**
+     * Create the section of node `n` on first sight, place it at `at`, record its world box, then fill it:
+     * through `renderNode` when the canvas has one, otherwise with its label and a sandboxed iframe sized
+     * to the node that loads `srcdoc` or `src` only when they changed.
+     * @param {{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number}} n node
+     * @param {{x: number, y: number}} at world position
+     * @returns {void}
+     */
+    const draw = (n, at) => {
+      let el = els.get(n.id);
+      const isNew = !el;
+      if (isNew) {
+        el = document.createElement("section");
+        el.className = "ac-node";
+        el.dataset.id = n.id;
+        world.append(el);
+        els.set(n.id, el);
+      }
+      el.style.left = at.x + "px";
+      el.style.top = at.y + "px";
+      boxes.set(n.id, { x: at.x, y: at.y, w: n.width, h: n.height });
+      if (opts.renderNode) return opts.renderNode(n, el, isNew);
+      if (isNew) {
+        const label = document.createElement("div");
+        label.className = "ac-label ac-handle";
+        const frame = document.createElement("iframe");
+        frame.setAttribute("sandbox", "allow-scripts");
+        el.append(label, frame);
+      }
+      el.querySelector(".ac-label").textContent = n.label || "";
+      const frame = el.querySelector("iframe");
+      frame.style.width = n.width + "px";
+      frame.style.height = n.height + "px";
+      if (n.srcdoc != null && frame.srcdoc !== n.srcdoc) frame.srcdoc = n.srcdoc;
+      else if (n.src && frame.getAttribute("src") !== n.src) frame.src = n.src;
+    };
+
+    /**
+     * Compute the world position of every node. Without edges, nodes form one row, `gap` px apart. With edges,
+     * each screen takes the column of its longest path from the screens nobody points to (edges that close a
+     * cycle do not count); columns sit 3 × `gap` apart, screens of a column stack in node order with their
+     * label height and `gap` between them, and variants follow their screen to the right, `gap` px apart.
+     * A node with both `x` and `y` keeps them in every case.
+     * @returns {Map<string, {x: number, y: number}>} position by node id
+     */
+    const layout = () => {
+      const pos = new Map();
+      if (!edges.length) {
+        let x = 0;
+        for (const n of nodes) { pos.set(n.id, { x, y: 0 }); x += n.width + gap; }
+      } else {
+        const byId = new Map(nodes.map((n) => [n.id, n]));
+        const heads = nodes.filter((n) => !n.group || !byId.has(n.group));
+        const out = new Map(heads.map((n) => [n.id, []]));
+        const into = new Set();
+        for (const e of edges) if (out.has(e.from) && out.has(e.to) && e.from !== e.to) { out.get(e.from).push(e.to); into.add(e.to); }
+        const seen = new Map(), forward = [];
+        const visit = (id) => {
+          seen.set(id, 1);
+          for (const t of out.get(id)) {
+            if (seen.get(t) === 1) continue;
+            forward.push([id, t]);
+            if (!seen.has(t)) visit(t);
+          }
+          seen.set(id, 2);
+        };
+        for (const n of heads) if (!into.has(n.id) && !seen.has(n.id)) visit(n.id);
+        for (const n of heads) if (!seen.has(n.id)) visit(n.id);
+        const rank = new Map(heads.map((n) => [n.id, 0]));
+        for (let i = 0; i < heads.length; i++) for (const [f, t] of forward) rank.set(t, Math.max(rank.get(t), rank.get(f) + 1));
+        const cells = heads.map((h) => {
+          const members = nodes.filter((n) => n.group === h.id);
+          return { h, members, w: members.reduce((t, m) => t + gap + m.width, h.width), hgt: Math.max(h.height, ...members.map((m) => m.height)) };
+        });
+        const cols = [];
+        for (const cell of cells) (cols[rank.get(cell.h.id)] = cols[rank.get(cell.h.id)] || []).push(cell);
+        let x = 0;
+        for (const col of cols) {
+          if (!col) continue;
+          let y = 0;
+          for (const cell of col) {
+            pos.set(cell.h.id, { x, y });
+            let vx = x + cell.h.width + gap;
+            for (const m of cell.members) { pos.set(m.id, { x: vx, y }); vx += m.width + gap; }
+            y += cell.hgt + labelHeight + gap;
+          }
+          x += Math.max(...col.map((cell) => cell.w)) + 3 * gap;
+        }
+      }
+      for (const n of nodes) if (n.x != null && n.y != null) pos.set(n.id, { x: n.x, y: n.y });
+      return pos;
+    };
+
+    /**
+     * Return the box of the version an edge leaves from or arrives at for screen `id`: its chosen variant
+     * when it has one, otherwise the screen itself.
+     * @param {string} id screen id
+     * @returns {({x: number, y: number, w: number, h: number}|undefined)} world box
+     */
+    const lead = (id) => {
+      const chosen = nodes.find((n) => n.group === id && n.state === "chosen");
+      return boxes.get(chosen ? chosen.id : id);
+    };
+
+    /**
+     * Return the corner points of edge `e`, drawn with right angles: from the right border of its source group
+     * (or its port), at the middle height of the leading version, right to halfway between the source group and
+     * the target, then up or down, then right to the left border of the target screen at the start's height
+     * (kept 24 px inside the target's top and bottom). When the target lies left of the source group, the edge
+     * leaves the middle of the source's bottom (or its port), runs 80 px below the lower of the two screens and
+     * rises into the middle of the target's bottom.
+     * @param {{id: string, from: string, to: string}} e edge
+     * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
+     */
+    const route = (e) => {
+      const a = lead(e.from), b = lead(e.to);
+      if (!a || !b) return null;
+      const right = Math.max(...nodes.filter((n) => n.id === e.from || n.group === e.from).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
+      const port = ports.get(e.id);
+      const tb = boxes.get(e.to);
+      const at = (x, y) => (port ? { x: a.x + port.x, y: a.y + labelHeight + port.y } : { x, y });
+      if (tb.x < right) {
+        const p0 = at(a.x + a.w / 2, a.y + labelHeight + a.h), p3 = { x: b.x + b.w / 2, y: b.y + labelHeight + b.h };
+        const low = Math.max(a.y + labelHeight + a.h, p3.y) + 80;
+        return [p0, { x: p0.x, y: low }, { x: p3.x, y: low }, p3];
+      }
+      const p0 = at(right, a.y + labelHeight + a.h / 2);
+      const p3 = { x: tb.x, y: Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, p0.y)) };
+      const mx = (right + tb.x) / 2;
+      return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
+    };
+
+    /**
+     * Return the point at `t` (0 to 1) of the length of a path through the corner points `q`.
+     * @param {Array<{x: number, y: number}>} q corner points
+     * @param {number} t position along the path
+     * @returns {{x: number, y: number}} point
+     */
+    const along = (q, t) => {
+      const lens = q.slice(1).map((pt, i) => Math.hypot(pt.x - q[i].x, pt.y - q[i].y));
+      let left = t * lens.reduce((sum, l) => sum + l, 0);
+      for (let i = 0; i < lens.length; i++) {
+        if (left <= lens[i] || i === lens.length - 1) {
+          const k = lens[i] ? Math.min(1, left / lens[i]) : 0;
+          return { x: q[i].x + (q[i + 1].x - q[i].x) * k, y: q[i].y + (q[i + 1].y - q[i].y) * k };
+        }
+        left -= lens[i];
+      }
+      return q[0];
+    };
+
+    /**
+     * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px,
+     * never more than half of either segment around a corner.
+     * @param {Array<{x: number, y: number}>} q corner points
+     * @returns {string} SVG path data
+     */
+    const rounded = (q) => {
+      let d = `M${q[0].x} ${q[0].y}`;
+      for (let i = 1; i < q.length - 1; i++) {
+        const a = q[i - 1], b = q[i], c = q[i + 1];
+        const r = Math.min(12, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
+        const u = (from, to) => { const l = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / l, y: (to.y - from.y) / l }; };
+        const ua = u(b, a), uc = u(b, c);
+        d += `L${b.x + ua.x * r} ${b.y + ua.y * r}Q${b.x} ${b.y} ${b.x + uc.x * r} ${b.y + uc.y * r}`;
+      }
+      const z = q[q.length - 1];
+      return d + `L${z.x} ${z.y}`;
+    };
+
+    /**
+     * Return the position along edge `id` (0 to 1, in steps of 0.01) closest to the world point `w`.
+     * @param {string} id edge id
+     * @param {{x: number, y: number}} w world point
+     * @returns {number} position along the edge
+     */
+    const nearestT = (id, w) => {
+      const q = curves.get(id);
+      let best = 0, dist = Infinity;
+      for (let i = 0; i <= 100; i++) {
+        const pt = along(q, i / 100), d = (pt.x - w.x) ** 2 + (pt.y - w.y) ** 2;
+        if (d < dist) { dist = d; best = i / 100; }
+      }
+      return best;
+    };
+
+    /**
+     * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge. The label sits
+     * halfway along the edge and shows only while the pointer is on the edge or its label; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
+     * label emits `edge-click` or `edge-contextmenu` with {id, t, event}; the label reports t = 0.5.
+     * @returns {void}
+     */
+    const drawEdges = () => {
+      const keep = new Set(edges.map((e) => e.id));
+      for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.dot.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }
+      for (const e of edges) {
+        let g = edgeEls.get(e.id);
+        if (!g) {
+          const path = document.createElementNS(SVG, "path"), hit = document.createElementNS(SVG, "path");
+          path.setAttribute("class", "ac-edge");
+          path.setAttribute("marker-end", "url(#ac-arrow)");
+          hit.setAttribute("class", "ac-edge-hit");
+          const dot = document.createElementNS(SVG, "circle");
+          dot.setAttribute("class", "ac-edge-dot");
+          const label = document.createElement("div");
+          label.className = "ac-edge-label";
+          for (const n of [path, hit, dot, label]) n.dataset.id = e.id;
+          let hide = 0;
+          for (const n of [hit, label]) {
+            for (const [type, name] of [["click", "edge-click"], ["contextmenu", "edge-contextmenu"]]) {
+              n.addEventListener(type, (ev) => {
+                ev.stopPropagation();
+                emit(name, { id: e.id, t: n === label ? 0.5 : nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
+              });
+            }
+            n.addEventListener("mouseenter", () => { clearTimeout(hide); label.classList.add("ac-show"); path.classList.add("ac-hover"); });
+            n.addEventListener("mouseleave", () => { hide = setTimeout(() => { label.classList.remove("ac-show"); path.classList.remove("ac-hover"); }, 150); });
+          }
+          svg.append(path, dot, hit);
+          world.append(label);
+          g = { path, hit, dot, label };
+          edgeEls.set(e.id, g);
+        }
+        const q = route(e);
+        g.path.style.display = g.hit.style.display = g.dot.style.display = g.label.style.display = q ? "" : "none";
+        if (!q) { curves.delete(e.id); continue; }
+        curves.set(e.id, q);
+        const d = rounded(q);
+        g.path.setAttribute("d", d);
+        g.hit.setAttribute("d", d);
+        const mid = along(q, 0.5);
+        g.dot.setAttribute("cx", q[0].x);
+        g.dot.setAttribute("cy", q[0].y);
+        g.label.textContent = e.label || "";
+        if (e.logic) g.label.dataset.logic = e.logic; else delete g.label.dataset.logic;
+        g.label.hidden = !e.label;
+        g.label.style.left = mid.x + "px";
+        g.label.style.top = mid.y + "px";
+      }
+    };
+
+    /**
+     * Fit the camera so every node and its label is visible with 60 px side margins and 55 px top and bottom
+     * margins, never above 100%, animating the move.
+     * @returns {void}
+     */
+    const fit = () => {
+      if (!nodes.length) return;
+      const all = nodes.map((n) => boxes.get(n.id));
+      const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
+      const w = Math.max(...all.map((b) => b.x + b.w)) - x0, h = Math.max(...all.map((b) => b.y + b.h + labelHeight)) - y0;
+      const W = stage.clientWidth, H = stage.clientHeight;
+      const s = Math.min((W - 120) / w, (H - 110) / h, 1);
+      c.cam = { x: (W - w * s) / 2 - x0 * s, y: (H - h * s) / 2 - y0 * s, s };
+      apply(true);
+    };
+
+    /**
+     * Replace the nodes and edges: lay them out, draw new and changed ones, remove those that are gone, and
+     * refit 260 ms later when the layout changed, unless the person has moved the camera by then.
+     * @param {{nodes: Array<Object>, edges?: Array<Object>}} next new node and edge lists
+     * @returns {void}
+     */
+    const set = (next) => {
+      nodes = next.nodes || [];
+      edges = next.edges || [];
+      const keep = new Set(nodes.map((n) => n.id));
+      for (const [id, el] of els) if (!keep.has(id)) { el.remove(); els.delete(id); boxes.delete(id); }
+      const pos = layout();
+      for (const n of nodes) draw(n, pos.get(n.id));
+      drawEdges();
+      const key = nodes.map((n) => { const b = boxes.get(n.id); return `${n.id}:${b.x},${b.y},${b.w}x${b.h}`; }).join("|");
+      if (key !== layoutKey) {
+        layoutKey = key;
+        if (!c.userCam) { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (!c.userCam) fit(); }, 260); }
+      }
+    };
+
+    /**
+     * Move the camera by a screen delta and mark it as moved by the person, so layout changes stop refitting.
+     * @param {number} dx horizontal pixels
+     * @param {number} dy vertical pixels
+     * @returns {void}
+     */
+    const panBy = (dx, dy) => { c.userCam = true; c.cam.x += dx; c.cam.y += dy; apply(false); };
+
+    /**
+     * Zoom by `factor` keeping the viewport point (cx, cy) fixed, with the scale held between 0.02 and 8.
+     * @param {number} factor scale multiplier
+     * @param {number} cx viewport x
+     * @param {number} cy viewport y
+     * @returns {void}
+     */
+    const zoomAt = (factor, cx, cy) => {
+      const r = stage.getBoundingClientRect();
+      const mx = cx - r.left, my = cy - r.top;
+      const s = Math.max(0.02, Math.min(8, c.cam.s * factor));
+      c.cam.x = mx - (mx - c.cam.x) * (s / c.cam.s);
+      c.cam.y = my - (my - c.cam.y) * (s / c.cam.s);
+      c.cam.s = s;
+      c.userCam = true;
+      apply(false);
+    };
+
+    /**
+     * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise.
+     * @param {number} dx deltaX in pixels
+     * @param {number} dy deltaY in pixels
+     * @param {boolean} zoom whether Ctrl or Cmd was held (trackpad pinch sets it too)
+     * @param {number} cx viewport x of the pointer
+     * @param {number} cy viewport y of the pointer
+     * @returns {void}
+     */
+    const wheel = (dx, dy, zoom, cx, cy) => {
+      if (zoom) zoomAt(Math.exp(-dy * 0.0025), cx, cy);
+      else panBy(-dx, -dy);
+    };
+
+    /**
+     * Run a camera action at the stage center: "in" (x1.25), "out" (x0.8), "100" (scale 1), or "fit",
+     * which also hands the camera back to automatic fitting.
+     * @param {("in"|"out"|"100"|"fit")} what action name, as returned by AnyCanvas.shortcut
+     * @returns {void}
+     */
+    const key = (what) => {
+      const r = stage.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      if (what === "in") zoomAt(1.25, cx, cy);
+      else if (what === "out") zoomAt(0.8, cx, cy);
+      else if (what === "100") zoomAt(1 / c.cam.s, cx, cy);
+      else { c.userCam = false; fit(); }
+    };
+
+    /**
+     * Convert a point to viewport px: relative to the top-left of node `id`, or to the world origin when `id` is null.
+     * @param {(string|null)} id node id or null
+     * @param {number} x x in world px
+     * @param {number} y y in world px
+     * @returns {{x: number, y: number}} viewport point
+     */
+    const toScreen = (id, x, y) => {
+      const b = id == null ? { x: 0, y: 0 } : boxes.get(id);
+      const r = stage.getBoundingClientRect();
+      return { x: r.left + c.cam.x + (b.x + x) * c.cam.s, y: r.top + c.cam.y + (b.y + y) * c.cam.s };
+    };
+
+    /**
+     * Convert a viewport point to world px.
+     * @param {number} sx viewport x
+     * @param {number} sy viewport y
+     * @returns {{x: number, y: number}} world point
+     */
+    const toWorld = (sx, sy) => {
+      const r = stage.getBoundingClientRect();
+      return { x: (sx - r.left - c.cam.x) / c.cam.s, y: (sy - r.top - c.cam.y) / c.cam.s };
+    };
+
+    /**
+     * Return the world box of node `id`.
+     * @param {string} id node id
+     * @returns {({x: number, y: number, w: number, h: number}|undefined)} box, or undefined for an unknown id
+     */
+    const box = (id) => boxes.get(id);
+
+    /**
+     * Return the section element of node `id`.
+     * @param {string} id node id
+     * @returns {(HTMLElement|undefined)} element, or undefined for an unknown id
+     */
+    const nodeEl = (id) => els.get(id);
+
+    /**
+     * Return the world point at position `t` (0 to 1) along edge `id`.
+     * @param {string} id edge id
+     * @param {number} t position along the edge's length, 0 at the source and 1 at the target
+     * @returns {({x: number, y: number}|undefined)} world point, or undefined for an unknown or hidden edge
+     */
+    const edgePoint = (id, t) => (curves.has(id) ? along(curves.get(id), t) : undefined);
+
+    /**
+     * Make edge `id` start at a point inside its leading source version, given in px from the top-left of that
+     * version's content (below its label), or back at the right border of the source group with null.
+     * @param {string} id edge id
+     * @param {({x: number, y: number}|null)} p start point in content px, or null
+     * @returns {void}
+     */
+    const setPort = (id, p) => {
+      if (p) ports.set(id, p); else ports.delete(id);
+      drawEdges();
+    };
+
+    /**
+     * Register `fn` for `event`: "camera" fires after every camera change with {x, y, s}; "edge-click" and
+     * "edge-contextmenu" fire with {id, t, event} when an edge or its label is clicked.
+     * @param {string} event event name
+     * @param {function(Object): void} fn handler
+     * @returns {void}
+     */
+    const on = (event, fn) => { (handlers[event] = handlers[event] || []).push(fn); };
+
+    /**
+     * Start dragging a node when the pointer goes down on an `.ac-handle` inside it (not on a button, link or field). The node
+     * follows the pointer once it moves more than 3 px, emitting `node-drag` with {id, x, y} at each step, and from then on the camera stops refitting by itself; on release the node
+     * keeps its new position as its `x` and `y`, the click that ends the drag is swallowed, and `node-move` fires with {id, x, y} in world px.
+     * @param {PointerEvent} ev pointerdown event on the stage
+     * @returns {void}
+     */
+    const startDrag = (ev) => {
+      const handle = ev.button === 0 && ev.target.closest && ev.target.closest(".ac-handle");
+      if (!handle || ev.target.closest("button, a, input, textarea, select")) return;
+      const el = handle.closest(".ac-node");
+      const n = el && nodes.find((x) => x.id === el.dataset.id);
+      if (!n) return;
+      ev.preventDefault();
+      handle.setPointerCapture(ev.pointerId);
+      const b0 = boxes.get(n.id), x0 = ev.clientX, y0 = ev.clientY;
+      let moving = false;
+      const move = (e) => {
+        if (!moving && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) <= 3) return;
+        moving = true;
+        c.userCam = true;
+        n.x = Math.round(b0.x + (e.clientX - x0) / c.cam.s);
+        n.y = Math.round(b0.y + (e.clientY - y0) / c.cam.s);
+        const pos = layout();
+        for (const m of nodes) draw(m, pos.get(m.id));
+        drawEdges();
+        emit("node-drag", { id: n.id, x: n.x, y: n.y });
+      };
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        if (!moving) return;
+        addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
+        emit("node-move", { id: n.id, x: n.x, y: n.y });
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+    };
+    stage.addEventListener("pointerdown", startDrag);
+
+    Object.assign(c, { set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    set({ nodes: opts.nodes || [], edges: opts.edges || [] });
+    return c;
+  };
+
+  window.AnyCanvas = { mount, shortcut };
+})();

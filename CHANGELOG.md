@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.1.0
+
+- **Agent questions:** `ask` pins a question from the agent on an element of a screen or on an arrow; the pin
+  shows "?" and the person's answer in its thread reaches the agent like a comment (`via=agent answer=yes`).
+- **Faster canvas:** the working dither paints at the size it shows on screen, waiting pins pulse three times
+  instead of forever, and the open thread follows its pin only while something moves. On a canvas with 12
+  screens and 40 comments, idle work drops about tenfold and a live status costs a twelfth of what it did.
+- **Comments on arrows:** in comment mode, clicking an arrow of a flow pins a comment on it; the pin follows the
+  arrow and the watcher line says `kind=edge edge=<from>→<to>`.
+- **Widths:** the toolbar and each screen's label offer 1920, 1440, 768 and 390 px with clearer icons, and they
+  resize every screen; clicking the number by the wrench on a screen's label (or dragging its side) sets the width of
+  that screen alone and saves it, in flow.json for a flow folder.
+- **Choose a version on the canvas:** in a flow folder, hovering an archived version shows **Choose**; it writes
+  `chosen` into flow.json (atomically) and the arrows follow the new version.
+- **Hide archived screens:** a toolbar button hides archived versions and remembers the choice in the browser;
+  a hidden screen's chosen variant takes its place and its arrows.
+- **Snapshots with shared CSS:** `snapshot --css-dir <dir>` asks AnySnap to put the head CSS in one shared file,
+  so screens frozen into a flow folder share it (needs an AnySnap with `--css-dir`).
+- **Shared assets in flow folders:** screens are served at their path in the folder, so they can link a
+  shared stylesheet or image by relative path; changing a shared file reloads every screen.
+- **Place screens anywhere:** people drag a screen by its name and it stays where it was dropped; agents use
+  `publish --x --y` and `move`. Positions are kept in the database, or as `x` and `y` in flow.json for a
+  flow folder (written atomically). A drag over another screen keeps the pointer, and starting one stops
+  the automatic fit.
+- **Steady threads:** an open comment thread no longer flickers while the camera moves or live events arrive;
+  it follows its pin and pops in only when it opens.
+- **Flow folders:** `open --flow <folder> --chat <id>` opens a canvas that reads `flow.json`, its screens and
+  variants from disk and follows every change live. Arrows leave the element named by `from_selector`; files
+  outside the folder are refused; an invalid `flow.json` keeps the last valid flow and shows the error;
+  comments on screens that left the flow stay in the inbox and are counted on the canvas.
+- **Prototype edges:** edges are blue right-angle lines with rounded corners, above the screens, with a dot
+  at the start; they arrive level with where they start. The label shows only on hover, and
+  hovering it shows the edge's logic.
+- **Flow layout in AnyCanvas:** with edges, screens go to columns by their longest path (cycles
+  included), variants sit right of their screen, and labelled curves join them; a back edge runs below.
+  Edges report clicks with their position along the curve, and `setPort` starts one inside the source.
+- **States without a URL:** `publish`, `finish` and `snapshot` pass `--click` (repeatable) and `--wait` to
+  AnySnap, so an open menu, tab or dialog can be frozen; the skill explains the recipe.
+- **AnyCanvas:** the camera and the row of artboards live in `assets/anycanvas.js`, a stateless canvas
+  library the page mounts (`AnyCanvas.mount`). The automatic fit no longer fires after the person
+  moved the camera during its 260 ms wait.
+- **Windows:** the engine runs on native Windows; CI tests Linux and Windows.
+- **Rejected writes:** a request refused for its host, origin or content type now gets its 403 or 415
+  answer instead of a connection reset.
+
 ## 1.0.0
 
 AnyFeedback puts Figma-style comments on any screen and delivers them to the agent chat that built it.

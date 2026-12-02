@@ -46,7 +46,7 @@ button { font: inherit; }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(143,187,25,.25); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px rgba(143,187,25,.3), 0 0 18px rgba(143,187,25,.8); pointer-events: none; }
 .pin.sending { background: var(--ink); box-shadow: 0 6px 16px rgba(5,47,65,.45); }
-.pin.sending::after, .pin.recv::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; border: 2px solid var(--ink); animation: wave 1.3s ease-out infinite; }
+.pin.sending::after, .pin.recv::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; border: 2px solid var(--ink); opacity: 0; animation: wave 1.3s ease-out 3; }
 .pin.recv { background: var(--ink-2); }
 .pin.recv::after { border-color: var(--rf-2); animation-duration: .9s; }
 @keyframes wave { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
@@ -72,7 +72,8 @@ button { font: inherit; }
 .tag.gen { background: var(--rf-soft); color: var(--rf); }
 .tag.win { background: #e6f6ea; color: var(--ok); }
 .tag.arc { background: #eceef0; color: var(--muted); }
-.ab.archived { opacity: .45; filter: grayscale(.7); }
+.ab.archived { opacity: .45; filter: grayscale(.7); transition: opacity .15s, filter .15s; }
+.ab.archived.can-pick:hover { opacity: 1; filter: none; }
 .frame { position: relative; border-radius: 14px; background: #fff; box-shadow: 0 1px 3px rgba(5,47,65,.08), 0 18px 50px rgba(5,47,65,.12); transition: box-shadow .4s; }
 .frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: #fff; transition: opacity .38s ease, filter .38s ease; }
 .frame iframe.next { position: absolute; inset: 0; opacity: 0; z-index: 1; transition: none; }
@@ -165,7 +166,6 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .presets button { border: 0; background: transparent; font: 600 11px var(--mono); color: var(--muted); padding: 3px 7px; border-radius: 6px; cursor: pointer; }
 .presets button.on { background: var(--ink); color: #fff; }
 .presets button:hover { color: var(--ink); }
-.ab-lab .w { font: 600 11.5px var(--mono); color: var(--rf); }
 .grip { opacity: 0; transition: opacity .2s, background .15s; }
 .ab:hover .grip, .resizing .grip { opacity: 1; }
 .grip { position: absolute; right: -14px; top: 50%; width: 10px; height: 64px; margin-top: -32px; border-radius: 6px; background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(5,47,65,.15); cursor: ew-resize; z-index: 9; display: grid; place-items: center; }
@@ -273,21 +273,32 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .tag.gen { background: var(--accent-soft); color: var(--accent); }
 .tag.win { background: rgba(20,174,92,.14); color: var(--ok); }
 .tag.arc { background: var(--hover); color: var(--muted); }
+.ab-lab .pick { display: none; width: 18px; height: 18px; place-items: center; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0; cursor: pointer; }
+.ab.can-pick:hover .ab-lab .pick { display: inline-grid; }
+.ab-lab .pick svg { width: 12px; height: 12px; }
+.tag.arc { padding: 2px 3px; line-height: 0; }
+.tag.arc svg { width: 12px; height: 12px; }
+.ab-lab .pick:hover { background: var(--accent); color: #fff; }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 :root[data-theme="dark"] .frame { box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
 .frame iframe, .sk, .breath, .whiteout, .dither { border-radius: 0; }
 .picking .frame { box-shadow: 0 0 0 1px var(--accent); }
 .ab.working .frame { box-shadow: 0 0 0 2px var(--accent); animation: none; }
 .presets { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 1px; }
-.presets button { font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; }
+.presets button { font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; display: inline-flex; align-items: center; gap: 3px; }
+.presets button svg { width: 12px; height: 12px; }
 .presets button.on { background: var(--accent); color: #fff; }
-.ab-lab .w { font: 500 10px var(--f); color: var(--accent); }
+.presets .cw { display: inline-flex; align-items: center; gap: 3px; font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; cursor: text; }
+.presets .cw svg { width: 12px; height: 12px; }
+.presets .cw:hover .w, .presets .cw .w:focus { text-decoration: underline; color: var(--text); outline: none; }
 .grip { background: var(--panel); border-color: var(--line); border-radius: 3px; width: 6px; right: -10px; }
 .grip:hover, .resizing .grip { background: var(--accent); border-color: var(--accent); }
 .pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; background: var(--panel); color: var(--text); font: 600 11px/24px var(--f); border: 2px solid var(--panel); box-shadow: var(--shadow); transform: translate(0, -28px); }
+.canvas-pin { transform: translate(0, -28px) scale(var(--inv, 1)); transform-origin: 0 28px; z-index: 4; }
 .pin::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; z-index: -1; }
 .pin { background: #1e1e1e; color: #fff; border-color: #fff; }
 .pin.sending { background: #1e1e1e; } .pin.recv { background: #1e1e1e; }
+.pin.ask { background: var(--accent); color: #fff; font-weight: 700; }
 .pin.busy { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
 .pin.ok { background: var(--ok); box-shadow: var(--shadow); }
 .pin.held { background: var(--amber); }
@@ -365,7 +376,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin-sub.ok { background: var(--ok); } .pin-sub.held { background: var(--amber); }
 html, body { overscroll-behavior: none; }
 .world { transition: none; will-change: transform; }
-.world.anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
+.world.ac-anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
 .stage.grab, .pan-shield { cursor: grab; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
@@ -388,42 +399,45 @@ html, body { overscroll-behavior: none; }
   <button id="t-move" type="button" data-tip="Move  V" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
   <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
   <span class="sep2"></span>
-  <button type="button" data-dev="desktop" data-tip="Desktop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></button>
-  <button type="button" data-dev="768" data-tip="Tablet · 768"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M11 18h2"/></svg></button>
-  <button type="button" data-dev="390" data-tip="Phone · 390"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>
+  <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
+  <button type="button" data-dev="1440" data-icon="laptop" data-tip="Laptop · 1440"></button>
+  <button type="button" data-dev="768" data-icon="tablet" data-tip="Tablet · 768"></button>
+  <button type="button" data-dev="390" data-icon="phone" data-tip="Phone · 390"></button>
   <span class="sep2"></span>
+  <button id="t-arch" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
   <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
   <button id="t-send" type="button" hidden></button>
 </div>
-<div class="stage" id="stage"><div class="world" id="world"></div></div>
+<div class="stage" id="stage"><div class="world ac-world" id="world"></div></div>
 <div class="pan-shield" id="pan-shield"></div>
 <div class="ov" id="ov"></div>
 <div class="hint" id="hint"></div>
 <div class="log" id="log" aria-live="polite"></div>
 <div class="empty" id="empty" hidden></div>
+<script src="/anycanvas.js"></script>
 <script>
 (() => {
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived", showArch: "Show archived", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", hintEsc: "Esc exits",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", hintEsc: "Esc exits",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder arquivadas", showArch: "Mostrar arquivadas", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", hintEsc: "Esc sai",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", hintEsc: "Esc sai",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
@@ -432,6 +446,14 @@ html, body { overscroll-behavior: none; }
   const ID = location.pathname.split("/").filter(Boolean).pop();
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
+  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => drawArtboard(n.a, sec) });
+  cv.on("camera", () => onCamera());
+  cv.on("node-drag", (m) => { kick(); if (frames.has(m.id)) askPositions(m.id); });
+  cv.on("node-move", (m) => {
+    const a = S && S.artboards.find((x) => x.id === m.id);
+    if (a) Object.assign(a, { x: m.x, y: m.y });
+    fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: m.id, x: m.x, y: m.y }) }).catch(() => refresh());
+  });
   const frames = new Map();
   const pos = new Map();
   const subPos = new Map();
@@ -440,8 +462,7 @@ html, body { overscroll-behavior: none; }
   const KEY = MAC ? { com: "⌥⇧C", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
   const snapped = new Set();
   let group = [], shiftHeld = false;
-  let fitTimer = 0;
-  let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camKey = "", cam = { x: 0, y: 0, s: 1 }, userCam = false, camFrame = 0;
+  let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -475,6 +496,7 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
+  let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
 
   const author = () => getPref("anyfeedback.name", L.you);
   const viewW = new Map();
@@ -521,106 +543,63 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Fit the camera so every artboard is visible, animating when the layout changed.
+   * Make `w` the own width of artboard `id`: shown at once in this browser, then saved (into flow.json for a flow canvas,
+   * in the database otherwise); the canvas reloads its state when saving fails.
+   * @param {string} id artboard id
+   * @param {number} w width in pixels, 320 to 1920
    * @returns {void}
    */
-  const fit = () => {
-    const arts = S ? S.artboards : [];
-    if (!arts.length) return;
-    const w = arts.reduce((t, b) => t + widthOf(b), 0) + 80 * (arts.length - 1);
-    const h = Math.max(...arts.map(heightOf)) + 40;
-    const W = stage.clientWidth, H = stage.clientHeight;
-    const s = Math.min((W - 120) / w, (H - 110) / h, 1);
-    cam = { x: (W - w * s) / 2, y: (H - h * s) / 2, s };
-    applyCam(true);
+  const saveWidth = (id, w) => {
+    const own = S.artboards.find((x) => x.id === id);
+    if (own) own.width = w;
+    setWidth(id, null);
+    render();
+    fetch(`/api/canvas/${ID}/width`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, width: w }) })
+      .then((res) => { if (!res.ok) refresh(); }, () => refresh());
+  };
+
+  const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
+
+  /**
+   * Show every artboard at width `w` in this browser, and re-render.
+   * @param {number} w width in pixels
+   * @returns {void}
+   */
+  const widthAll = (w) => {
+    for (const x of S.artboards) setWidth(x.id, w === x.width ? null : w);
+    render();
   };
 
   /**
-   * Write the camera to the world transform, update the zoom label and keep the open thread and composer next to their pins.
-   * @param {boolean} [anim] animate the move, used by fit
+   * Keep the zoom label current and the composer next to its target after every camera move; the open thread follows its pin through `follow`.
    * @returns {void}
    */
-  const applyCam = (anim) => {
-    world.classList.toggle("anim", !!anim);
-    world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
-    world.style.setProperty("--inv", String(1 / cam.s));
-    $("t-zoom").textContent = Math.round(cam.s * 100) + "%";
+  const onCamera = () => {
+    $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
+    kick();
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
-      if (openId != null) drawThread();
       if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
     });
   };
 
   /**
-   * Move the camera by a screen delta; the person took control, so layout changes stop refitting.
-   * @param {number} dx horizontal pixels
-   * @param {number} dy vertical pixels
-   * @returns {void}
+   * Return the name of the arrow from screen `from` to screen `to` as "<from label> → <to label>", using the ids for screens not on the canvas.
+   * @param {string} from screen id
+   * @param {string} to screen id
+   * @returns {string} arrow name
    */
-  const panBy = (dx, dy) => { userCam = true; cam.x += dx; cam.y += dy; applyCam(false); };
+  const arrowName = (from, to) => [from, to].map((id) => (S.artboards.find((a) => a.id === id) || { label: id }).label).join(" → ");
 
   /**
-   * Zoom by `factor` keeping the screen point (cx, cy) fixed, between 2% and 800%.
-   * @param {number} factor scale multiplier
-   * @param {number} cx viewport x
-   * @param {number} cy viewport y
-   * @returns {void}
+   * Return the id of the version edges of screen `sid` leave from: its chosen variant, or the screen itself.
+   * @param {string} sid screen id
+   * @returns {string} artboard id
    */
-  const zoomAt = (factor, cx, cy) => {
-    const r = stage.getBoundingClientRect();
-    const mx = cx - r.left, my = cy - r.top;
-    const s = Math.max(0.02, Math.min(8, cam.s * factor));
-    cam.x = mx - (mx - cam.x) * (s / cam.s);
-    cam.y = my - (my - cam.y) * (s / cam.s);
-    cam.s = s;
-    userCam = true;
-    applyCam(false);
-  };
+  const leadOf = (sid) => (S.artboards.find((a) => a.group === sid && a.state === "chosen") || { id: sid }).id;
 
   /**
-   * Turn a wheel or trackpad gesture into camera movement: with Ctrl or Cmd (and trackpad pinch) it zooms at the pointer, otherwise it pans.
-   * @param {number} dx deltaX in pixels
-   * @param {number} dy deltaY in pixels
-   * @param {boolean} zoom whether Ctrl or Cmd was held
-   * @param {number} cx viewport x of the pointer
-   * @param {number} cy viewport y of the pointer
-   * @returns {void}
-   */
-  const wheelCam = (dx, dy, zoom, cx, cy) => {
-    if (zoom) zoomAt(Math.exp(-dy * 0.0025), cx, cy);
-    else panBy(-dx, -dy);
-  };
-
-  /**
-   * Run a camera shortcut: zoom in or out at the center, 100%, or fit everything.
-   * @param {string} what "in", "out", "100" or "fit"
-   * @returns {void}
-   */
-  const camKey_ = (what) => {
-    const r = stage.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    if (what === "in") zoomAt(1.25, cx, cy);
-    else if (what === "out") zoomAt(0.8, cx, cy);
-    else if (what === "100") zoomAt(1 / cam.s, cx, cy);
-    else { userCam = false; fit(); }
-  };
-
-  /**
-   * Map a keyboard event to a camera shortcut name, or null: Ctrl/Cmd with = + - 0, Shift+1 to fit, Shift+0 for 100%.
-   * @param {{code: string, ctrl: boolean, shift: boolean}} k key code and modifiers
-   * @returns {(string|null)} shortcut name
-   */
-  const camShortcut = (k) => {
-    if (k.ctrl && (k.code === "Equal" || k.code === "NumpadAdd")) return "in";
-    if (k.ctrl && (k.code === "Minus" || k.code === "NumpadSubtract")) return "out";
-    if (k.ctrl && (k.code === "Digit0" || k.code === "Numpad0")) return "100";
-    if (k.shift && !k.ctrl && k.code === "Digit1") return "fit";
-    if (k.shift && !k.ctrl && k.code === "Digit0") return "100";
-    return null;
-  };
-
-  /**
-   * Send the anchors of every comment placed on artboard `id` so the iframe answers with positions.
+   * Send the anchors of every comment placed on artboard `id`, of the agent cursors on it and of the elements its edges leave from, so the iframe answers with positions.
    * @param {string} id artboard id
    * @returns {void}
    */
@@ -630,6 +609,7 @@ html, body { overscroll-behavior: none; }
     const items = S.comments.filter((c) => c.artboard_id === id).map((c) => ({ id: c.id, anchor: c.anchor }));
     for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
     for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
+    for (const e of S.edges || []) if (e.from_selector && leadOf(e.from) === id) items.push({ id: "e:" + e.id, anchor: { selector: e.from_selector, rel: { x: 1, y: 0.5 } } });
     post(f, { type: "anchors", items });
     for (const [name, p] of agents) if (p.data.artboard === id && !p.data.selector) placeAgent(name, null);
   };
@@ -648,40 +628,64 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Create or update the section of one artboard: label, revision, tag, skeleton or iframe, working state.
+   * Fill or update the canvas section of one artboard: label, revision, tag, skeleton or iframe, working state.
    * @param {Object} a artboard from the API
-   * @param {number} x left offset in world px
+   * @param {HTMLElement} sec section the canvas created for the artboard
    * @returns {void}
    */
-  const drawArtboard = (a, x) => {
+  const drawArtboard = (a, sec) => {
     let f = frames.get(a.id);
     if (!f) {
-      const sec = el("section", "ab");
-      sec.dataset.id = a.id;
-      const lab = el("div", "ab-lab");
+      sec.classList.add("ab");
+      const lab = el("div", "ab-lab ac-handle");
       const name = el("b"), rev = el("span", "rev"), tag = el("span", "tag");
       const pre = el("span", "presets");
-      for (const w of [a.width, 768, 390]) {
-        const b = el("button", "", w === a.width ? "▭ " + w : (w === 768 ? "▯ " : "▮ ") + w);
+      for (const [w, icon] of DEVICES) {
+        const b = el("button");
+        b.innerHTML = ICON[icon];
+        b.append(String(w));
         b.type = "button";
         b.dataset.w = String(w);
-        if (w === a.width) b.dataset.default = "1";
-        b.addEventListener("click", (e) => {
-          e.stopPropagation();
-          for (const x of S.artboards) setWidth(x.id, w === a.width ? null : w);
-          render();
-        });
+        b.addEventListener("click", (e) => { e.stopPropagation(); widthAll(w); });
         pre.append(b);
       }
+      const cw = el("span", "cw");
+      cw.innerHTML = ICON.wrench;
       const wl = el("span", "w");
-      lab.append(name, rev, tag, pre, wl);
+      cw.append(wl);
+      pre.append(cw);
+      cw.addEventListener("pointerdown", (e) => e.stopPropagation());
+      cw.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (wl.isContentEditable) return;
+        wl.contentEditable = "plaintext-only";
+        wl.focus();
+        getSelection().selectAllChildren(wl);
+      });
+      wl.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); wl.blur(); }
+        if (e.key === "Escape") { wl.textContent = ""; wl.blur(); }
+      });
+      wl.addEventListener("blur", () => {
+        wl.contentEditable = "false";
+        const w = Math.round(Number(wl.textContent.trim()));
+        if (Number.isFinite(w) && w > 0) saveWidth(a.id, Math.max(320, Math.min(1920, w)));
+        else render();
+      });
+      const pick = el("button", "pick");
+      pick.type = "button";
+      pick.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id }) }).finally(() => refresh());
+      });
+      lab.append(name, rev, tag, pick, pre);
       const fr = el("div", "frame");
       fr.append(el("div", "breath"));
       const dither = el("canvas", "dither");
       dither.setAttribute("aria-hidden", "true");
       fr.append(dither);
       sec.append(lab, fr);
-      world.append(sec);
       const grip = el("div", "grip");
       grip.title = "↔";
       fr.append(grip);
@@ -691,33 +695,45 @@ html, body { overscroll-behavior: none; }
         const x0 = e.clientX, w0 = widthOf(S.artboards.find((x) => x.id === a.id));
         document.body.classList.add("resizing");
         const move = (ev) => {
-          const w = Math.round(Math.max(320, Math.min(1920, w0 + (ev.clientX - x0) / cam.s)));
+          const w = Math.round(Math.max(320, Math.min(1920, w0 + (ev.clientX - x0) / cv.cam.s)));
           setWidth(a.id, w);
           f.fr.style.width = w + "px";
-          f.wl.textContent = w + "px";
+          f.wl.textContent = String(w);
         };
-        const up = () => { grip.removeEventListener("pointermove", move); document.body.classList.remove("resizing"); render(); };
+        const up = () => {
+          grip.removeEventListener("pointermove", move);
+          document.body.classList.remove("resizing");
+          if (viewW.has(a.id)) saveWidth(a.id, viewW.get(a.id)); else render();
+        };
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, tag, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, tag, pick, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       frames.set(a.id, f);
     }
-    f.sec.style.left = x + "px";
     f.fr.style.width = widthOf(a) + "px";
-    f.wl.textContent = viewW.has(a.id) ? widthOf(a) + "px" : "";
+    if (document.activeElement !== f.wl) f.wl.textContent = String(widthOf(a));
+    f.wl.parentNode.title = L.width;
+    f.wl.setAttribute("role", "textbox");
+    f.wl.setAttribute("aria-label", L.width);
     for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
     f.pre.classList.toggle("custom", viewW.has(a.id));
     f.fr.style.height = heightOf(a) + "px";
     f.name.textContent = a.label;
-    f.rev.textContent = "v" + a.rev;
+    f.rev.textContent = a.src ? "" : "v" + a.rev;
     f.sec.classList.toggle("archived", a.state === "archived");
+    f.sec.classList.toggle("can-pick", a.state === "archived" && !!a.src);
+    f.pick.innerHTML = ICON.check;
+    f.pick.title = L.choose;
+    f.pick.setAttribute("aria-label", L.choose);
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
     const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: ["arc", L.archived] }[a.state];
     f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
-    f.tag.textContent = tags ? tags[1] : "";
+    if (a.state === "archived") f.tag.innerHTML = ICON.box;
+    else f.tag.textContent = tags ? tags[1] : "";
+    f.tag.title = a.state === "archived" ? L.archived : "";
     if (a.state === "generating") {
       if (!f.sk) {
         f.sk = el("div", "sk");
@@ -738,13 +754,13 @@ html, body { overscroll-behavior: none; }
       f.rev0 = a.rev;
       if (first) {
         f.ready = false;
-        f.iframe.src = `/a/${a.id}?r=${a.rev}`;
+        f.iframe.src = `${a.src || "/a/" + a.id}?r=${a.rev}`;
       } else {
         if (f.next) f.next.remove();
         const next = el("iframe", "next");
         next.setAttribute("sandbox", "allow-scripts");
         f.iframe.after(next);
-        next.src = `/a/${a.id}?r=${a.rev}`;
+        next.src = `${a.src || "/a/" + a.id}?r=${a.rev}`;
         f.next = next;
       }
     }
@@ -755,6 +771,7 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const drawPins = () => {
+    kick();
     for (const c of S.comments) {
       const f = frames.get(c.artboard_id);
       const p = pos.get(c.id);
@@ -770,10 +787,10 @@ html, body { overscroll-behavior: none; }
         if (!snapped.has(c.id)) { snapped.add(c.id); pin.classList.add("snap"); setTimeout(() => pin.classList.remove("snap"), 700); }
       }
       const lost = p.found === "none" || (p.found === "changed" && c.state !== "resolved");
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail" }[c.state] || "");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
-      pin.textContent = c.state === "resolved" ? "✓" : String(c.number);
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
       pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
@@ -786,7 +803,7 @@ html, body { overscroll-behavior: none; }
       }
     }
     for (const c of S.comments) {
-      if (c.artboard_id || !c.anchor || c.anchor.kind !== "canvas") continue;
+      if (c.artboard_id || !c.anchor || (c.anchor.kind !== "canvas" && c.anchor.kind !== "edge")) continue;
       let pin = canvasPins.get(c.id);
       if (!pin) {
         pin = el("button", "pin canvas-pin");
@@ -795,10 +812,11 @@ html, body { overscroll-behavior: none; }
         world.append(pin);
         canvasPins.set(c.id, pin);
       }
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail" }[c.state] || "");
+      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask" }[c.state] || "");
       pin.className = "pin canvas-pin" + st;
-      pin.textContent = c.state === "resolved" ? "✓" : String(c.number);
-      Object.assign(pin.style, { left: c.anchor.x + "px", top: c.anchor.y + "px" });
+      pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : String(c.number);
+      const at = (c.anchor.kind === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
+      Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
     }
     for (const [key, p] of subPos) {
       const [, cid, i] = key.split(":");
@@ -852,21 +870,26 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent.
+   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent. The card pops in when a comment opens and appears without animation when the same comment is redrawn.
    * @returns {void}
    */
   const drawThread = () => {
+    kick();
     const keep = ov.querySelector(".thread .answer textarea");
     const draft = keep ? keep.value : "";
     const hadFocus = keep && document.activeElement === keep;
+    const was = ov.querySelector(".thread");
+    const wasId = was ? was.dataset.id : null;
     ov.querySelectorAll(".thread").forEach((n) => n.remove());
     const c = S && S.comments.find((x) => x.id === openId);
     if (!c) return;
     const art = S.artboards.find((a) => a.id === c.artboard_id);
     const th = el("div", "thread");
     th.dataset.id = c.id;
+    if (wasId === String(c.id)) th.style.animation = "none";
     const hd = el("div", "th-hd");
-    hd.append(el("b", "", "#" + c.number), el("span", "tg", art ? art.label : L.canvas), el("span", "st " + c.state, L[c.state] || c.state));
+    const where = art ? art.label : c.anchor && c.anchor.kind === "edge" ? `${L.edge} · ${arrowName(c.anchor.from, c.anchor.to)}` : L.canvas;
+    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state));
     const meta = el("div", "meta-line");
     const a = c.anchor || {};
     meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : (a.tag || "")));
@@ -910,10 +933,11 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Keep the open conversation card next to its pin on every frame.
+   * Place the open conversation card next to its pin, and the composer of a comment on an artboard next to its target; `kick` runs it while things move.
    * @returns {void}
    */
   const follow = () => {
+    if (composer && composer.at && composer.id != null && frames.get(composer.id)) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
     const th = ov.querySelector(".thread");
     if (th && S) {
       const c = S.comments.find((x) => x.id === Number(th.dataset.id));
@@ -927,7 +951,18 @@ html, body { overscroll-behavior: none; }
       }
     }
   };
-  const loop = () => { follow(); requestAnimationFrame(loop); };
+  let followUntil = 0, followFrame = 0;
+
+  /**
+   * Run `follow` on every frame for the next 900 ms (long enough for an animated camera move), starting the frame loop if it is not running.
+   * @returns {void}
+   */
+  const kick = () => {
+    followUntil = performance.now() + 900;
+    if (followFrame) return;
+    const step = (now) => { follow(); followFrame = now < followUntil ? requestAnimationFrame(step) : 0; };
+    followFrame = requestAnimationFrame(step);
+  };
 
   const DITHER_STYLES = ["scan", "sonar", "rain"];
   let ditherStyle = "scan";
@@ -973,7 +1008,8 @@ html, body { overscroll-behavior: none; }
     };
 
     /**
-     * Paint one frame of every active dither canvas with ordered (Bayer 8x8) dithering at a quarter of its display size.
+     * Paint one frame of every active dither canvas with ordered (Bayer 8x8) dithering at a quarter of its size on screen
+     * (its layout size times the camera zoom, at most 1), at most 240 × 240 dots.
      * @param {number} now animation timestamp in ms
      * @returns {void}
      */
@@ -981,10 +1017,10 @@ html, body { overscroll-behavior: none; }
       raf = 0;
       if (now - last < 33 && !still) { raf = requestAnimationFrame(frame); return; }
       last = now;
-      const t = now / 1000;
+      const t = now / 1000, z = Math.min(1, cv.cam.s) / 4;
       for (const [cv, mode] of live) {
         if (mode !== "bar") {
-          const w = Math.max(8, Math.round(cv.clientWidth / 4)), h = Math.max(8, Math.round(cv.clientHeight / 4));
+          const w = Math.max(8, Math.min(240, Math.round(cv.clientWidth * z))), h = Math.max(8, Math.min(240, Math.round(cv.clientHeight * z)));
           if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
         }
         const W = cv.width, H = cv.height, g = cv.getContext("2d");
@@ -1036,7 +1072,22 @@ html, body { overscroll-behavior: none; }
       else if (c.state === "failed") log("#" + c.number, L.logFailed);
     }
     const revs = new Map(prev.artboards.map((a) => [a.id, a.rev]));
-    for (const a of S.artboards) if (revs.has(a.id) && revs.get(a.id) !== a.rev && a.state !== "generating") log(a.label, "v" + a.rev + " " + L.logPublished);
+    for (const a of S.artboards) if (revs.has(a.id) && revs.get(a.id) !== a.rev && a.state !== "generating") log(a.label, (a.src ? "" : "v" + a.rev + " ") + L.logPublished);
+  };
+
+  /**
+   * Return the artboards and edges to draw: all of them, or, while archived screens are hidden, every artboard but
+   * those in state "archived". A hidden screen whose chosen variant stays takes no place: the variant stands alone
+   * in its column and the edges of the screen start and end at it.
+   * @returns {{arts: Object[], edges: Object[]}} artboards and edges to draw
+   */
+  const view = () => {
+    if (!hideArchived) return { arts: S.artboards, edges: S.edges || [] };
+    const heir = new Map(S.artboards.filter((a) => a.state === "archived" && !a.group).map((a) => [a.id, leadOf(a.id)]).filter(([id, c]) => id !== c));
+    return {
+      arts: S.artboards.filter((a) => a.state !== "archived").map((a) => (heir.has(a.group) ? Object.assign({}, a, { group: null }) : a)),
+      edges: (S.edges || []).map((e) => Object.assign({}, e, { from: heir.get(e.from) || e.from, to: heir.get(e.to) || e.to })),
+    };
   };
 
   /**
@@ -1057,16 +1108,19 @@ html, body { overscroll-behavior: none; }
     $("title").className = busy ? "thinking" : "";
     $("tw").classList.toggle("busy-on", busy);
     document.body.classList.toggle("busy-logo", busy);
-    $("status-text").textContent = busy ? S.status.text : L.ready;
+    const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
+    $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
-    let x = 0;
-    for (const a of S.artboards) { drawArtboard(a, x); x += widthOf(a) + 80; }
+    const { arts, edges } = view();
+    cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges });
+    for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) frames.delete(id);
+    const ta = $("t-arch");
+    ta.hidden = !S.artboards.some((a) => a.state === "archived");
+    ta.setAttribute("aria-pressed", String(hideArchived));
+    ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
     $("empty").hidden = S.artboards.length > 0;
-    const key = S.artboards.map((a) => a.id + ":" + widthOf(a) + "x" + heightOf(a)).join("|");
-    if (key !== camKey) { camKey = key; if (!userCam) { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 260); } }
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
-    const curW = S.artboards.length ? widthOf(S.artboards[0]) : 0, baseW = S.artboards.length ? S.artboards[0].width : 0;
-    for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", b.dataset.dev === "desktop" ? curW === baseW : Number(b.dataset.dev) === curW);
+    for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
     const held = S.comments.filter((c) => c.state === "held").length;
     const ts = $("t-send");
     ts.hidden = held === 0;
@@ -1183,9 +1237,9 @@ html, body { overscroll-behavior: none; }
    * @returns {{x: number, y: number}} viewport point
    */
   const toScreen = (id, x, y) => {
-    if (id == null) { const r = stage.getBoundingClientRect(); return { x: r.left + cam.x + x * cam.s, y: r.top + cam.y + y * cam.s }; }
+    if (id == null) return cv.toScreen(null, x, y);
     const r = frames.get(id).iframe.getBoundingClientRect();
-    return { x: r.left + x * cam.s, y: r.top + y * cam.s };
+    return { x: r.left + x * cv.cam.s, y: r.top + y * cv.cam.s };
   };
 
   /**
@@ -1206,10 +1260,11 @@ html, body { overscroll-behavior: none; }
     if (many) {
       const boards = [...new Set(many.map((g) => frames.get(g.id).name.textContent))].join(", ");
       tgt.append(el("code", "", `${L.group} · ${many.length} ${L.targets}`), el("span", "", L.on + " " + boards));
-    } else if (!f) tgt.append(el("code", "", L.canvas), el("span", "", L.canvasHint));
+    } else if (t.kind === "edge") tgt.append(el("code", "", L.edge), el("span", "", t.label));
+    else if (!f) tgt.append(el("code", "", L.canvas), el("span", "", L.canvasHint));
     else tgt.append(el("code", "", t.kind === "area" ? `${L.area} · ${t.label}` : t.label || ""), el("b", "", t.name), el("span", "", L.on + " " + f.name.textContent));
     const meta = many ? { via: "group", targets: many.map((g) => ({ artboard_id: g.id, artboard_label: frames.get(g.id).name.textContent, kind: g.t.kind, anchor: g.t.anchor, label: g.t.label, name: g.t.name })) }
-      : t.meta || { via: t.kind === "area" ? "area" : t.kind === "canvas" ? "canvas" : "click" };
+      : t.meta || { via: t.kind === "area" ? "area" : t.kind === "canvas" ? "canvas" : t.kind === "edge" ? "edge" : "click" };
     const ta = el("textarea");
     ta.placeholder = L.placeholder;
     const ft = el("div", "ft");
@@ -1264,6 +1319,13 @@ html, body { overscroll-behavior: none; }
   const agents = new Map();
   const agentLayer = el("div", "agents");
   world.append(agentLayer);
+  const ICON = {
+    wrench: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+    monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="13" rx="1.5"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>',
+    laptop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10" rx="1.2"/><path d="M2 18.5h20l-1.5-3.5h-17z"/></svg>',
+    tablet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/></svg>',
+    phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 5.5h2M11.5 18.5h1"/></svg>',
+    box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>', check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' };
   const ARROW = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M1.5 1.5 L1.5 21 L7 16 L10.5 24 L14 22.5 L10.5 14.5 L18 14.5 Z" fill="currentColor" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
   /**
@@ -1547,13 +1609,14 @@ html, body { overscroll-behavior: none; }
       else openComposer(id, m);
     } else if (m.type === "wheel") {
       const r = f.iframe.getBoundingClientRect();
-      wheelCam(m.dx, m.dy, m.zoom, r.left + m.x * cam.s, r.top + m.y * cam.s);
+      cv.wheel(m.dx, m.dy, m.zoom, r.left + m.x * cv.cam.s, r.top + m.y * cv.cam.s);
     } else if (m.type === "context") {
       openCtx(id, m);
     } else if (m.type === "positions") {
       for (const it of m.items) {
         if (typeof it.id === "string" && it.id.startsWith("p:")) placeAgent(it.id.slice(2), it);
         else if (typeof it.id === "string" && it.id.startsWith("t:")) subPos.set(it.id, Object.assign({ artboard: id }, it));
+        else if (typeof it.id === "string" && it.id.startsWith("e:")) cv.setPort(it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y });
         else pos.set(it.id, it);
       }
       drawPins();
@@ -1564,7 +1627,7 @@ html, body { overscroll-behavior: none; }
       else if (m.key === "toggle" && !composer) setPick(!picking);
       else if (m.key === "shift-up") shiftUp();
       else if (m.key === "shift-down") shiftHeld = true;
-      else if (m.key === "cam") { const w = camShortcut(m); if (w) camKey_(w); }
+      else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
       else if (m.key === "space") setShield(m.on);
     }
   });
@@ -1578,13 +1641,13 @@ html, body { overscroll-behavior: none; }
     if (e.ctrlKey || e.metaKey || stage.contains(e.target) || e.target === $("pan-shield")) {
       e.preventDefault();
       const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
-      wheelCam(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
+      cv.wheel(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
     }
   }, { passive: false });
   addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
-    const w = camShortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
-    if (w && (e.ctrlKey || e.metaKey || !typing)) { e.preventDefault(); camKey_(w); return; }
+    const w = AnyCanvas.shortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+    if (w && (e.ctrlKey || e.metaKey || !typing)) { e.preventDefault(); cv.key(w); return; }
     if (e.code === "Space" && !typing && !e.repeat) { e.preventDefault(); setShield(true); }
   });
 
@@ -1607,7 +1670,7 @@ html, body { overscroll-behavior: none; }
     let lx = e.clientX, ly = e.clientY, moved = 0;
     target.setPointerCapture(e.pointerId);
     target.classList.add("grabbing");
-    const move = (ev) => { moved += Math.abs(ev.clientX - lx) + Math.abs(ev.clientY - ly); panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; };
+    const move = (ev) => { moved += Math.abs(ev.clientX - lx) + Math.abs(ev.clientY - ly); cv.panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; };
     const up = () => {
       target.removeEventListener("pointermove", move);
       target.classList.remove("grabbing");
@@ -1618,17 +1681,15 @@ html, body { overscroll-behavior: none; }
   });
   dragPan(stage);
   dragPan($("pan-shield"));
-  $("t-zoom").addEventListener("click", () => camKey_("fit"));
+  $("t-zoom").addEventListener("click", () => cv.key("fit"));
+  $("t-arch").addEventListener("click", () => { hideArchived = !hideArchived; setPref("anyfeedback.hideArchived", hideArchived ? "1" : "0"); render(); });
   $("t-com").dataset.tip = "Comment  " + KEY.com;
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
   $("t-com").addEventListener("click", () => setPick(!picking));
   $("t-move").addEventListener("click", () => setPick(false));
-  for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => {
-    const d = b.dataset.dev;
-    for (const x of S.artboards) setWidth(x.id, d === "desktop" ? null : Number(d));
-    render();
-  });
+  for (const b of document.querySelectorAll("[data-icon]")) b.innerHTML = ICON[b.dataset.icon];
+  for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => widthAll(Number(b.dataset.dev)));
   /**
    * Apply the light or dark theme to the canvas and remember the choice in this browser.
    * @param {string} t "light" or "dark"
@@ -1641,15 +1702,20 @@ html, body { overscroll-behavior: none; }
   stage.addEventListener("click", (e) => {
     closeCtx();
     if (picking && !composer && (e.target === stage || e.target === world)) {
-      const r = stage.getBoundingClientRect();
-      const x = (e.clientX - r.left - cam.x) / cam.s, y = (e.clientY - r.top - cam.y) / cam.s;
+      const { x, y } = cv.toWorld(e.clientX, e.clientY);
       openComposer(null, { kind: "canvas", anchor: { kind: "canvas", x, y }, x, y });
       return;
     }
     if (openId != null) { openId = null; drawThread(); }
   });
   stage.addEventListener("contextmenu", openStageMenu);
-  addEventListener("resize", fit);
+  cv.on("edge-click", (m) => {
+    const e = (S.edges || []).find((x) => x.id === m.id), p = cv.edgePoint(m.id, m.t);
+    if (!picking || composer || !e || !p) return;
+    const label = arrowName(e.from, e.to) + (e.label ? ` · ${e.label}` : "");
+    openComposer(null, { kind: "edge", anchor: { kind: "edge", edge: e.id, t: Math.round(m.t * 1000) / 1000, from: e.from, to: e.to, x: p.x, y: p.y }, x: p.x, y: p.y, label });
+  });
+  addEventListener("resize", () => cv.fit());
 
   (async () => {
     let cfg = {};
@@ -1670,7 +1736,6 @@ html, body { overscroll-behavior: none; }
     fetchAgents();
     setInterval(refresh, 30000);
     refresh();
-    loop();
   })();
 })();
 </script>

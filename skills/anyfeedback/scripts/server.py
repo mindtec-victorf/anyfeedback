@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import os
 import queue
 import re
@@ -9,9 +10,10 @@ import urllib.request
 import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import flow
 from store import Conflict, Store, home
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
@@ -58,6 +60,15 @@ class Hub:
             self.chat.notify_all()
 
 
+def _num(value: object) -> float | None:
+    """Return `value` as a finite number, or None when it is missing; raise ValueError when it is anything else."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        raise ValueError(f"not a number: {value!r}")
+    return value
+
+
 def _inject(html: str, artboard_id: str) -> str:
     """Return `html` with the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
@@ -74,8 +85,8 @@ class LocalServer(ThreadingHTTPServer):
         self.server_port = self.server_address[1]
 
 
-def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServer:
-    """Build (without starting) the AnyFeedback HTTP server on 127.0.0.1:`port` backed by `store`; every `tick` seconds expired claims reopen and their canvases get a live comment event."""
+def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) -> ThreadingHTTPServer:
+    """Build (without starting) the AnyFeedback HTTP server on 127.0.0.1:`port` backed by `store`; every `tick` seconds expired claims reopen and their canvases get a live comment event, and every `watch` seconds each canvas whose flow folder changed gets a live artboard event."""
     hub = Hub()
     presence: dict[str, dict[str, dict]] = {}
     plock = threading.Lock()
@@ -111,19 +122,26 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
             port = self.server.server_address[1]
             return {f"127.0.0.1:{port}", f"localhost:{port}"}
 
+        def _reject(self, code: int, error: str) -> None:
+            """Read and discard a request body of up to MAX_BODY bytes, then answer status `code` with the JSON object {"error": error}."""
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= MAX_BODY:
+                self.rfile.read(n)
+            self._json(code, {"error": error})
+
         def _guard(self, write: bool) -> bool:
             """Answer 403 for a foreign Host, 403 for a write from another Origin (including the opaque 'null'), 415 for a non-JSON write; return True when the request may proceed."""
             if self.headers.get("Host") not in self._allowed():
-                self._json(403, {"error": "bad host"})
+                self._reject(403, "bad host")
                 return False
             if not write:
                 return True
             origin = self.headers.get("Origin")
             if origin is not None and urlparse(origin).netloc not in self._allowed():
-                self._json(403, {"error": "bad origin"})
+                self._reject(403, "bad origin")
                 return False
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
-                self._json(415, {"error": "application/json required"})
+                self._reject(415, "application/json required")
                 return False
             return True
 
@@ -189,7 +207,7 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: canvas page, bridge script, artboard HTML, canvas JSON, SSE, inbox, health, config."""
+            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
@@ -199,8 +217,18 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                     return self._file(ASSETS / "canvas.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if p == "/bridge.js":
                     return self._file(ASSETS / "anyfeedback-bridge.js", "text/javascript; charset=utf-8")
+                if p == "/anycanvas.js":
+                    return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
+                                      csp="sandbox allow-scripts")
+                if m := re.fullmatch(r"/f/([a-z0-9]+)/(.+)", p):
+                    path, screen = store.flow_file(m[1], unquote(m[2]))
+                    ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                    if screen:
+                        return self._send(200, _inject(path.read_text(encoding="utf-8"), screen).encode(), "text/html; charset=utf-8",
+                                          csp="sandbox allow-scripts")
+                    return self._send(200, path.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
                                       csp="sandbox allow-scripts")
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     return self._json(200, store.get_canvas(m[1]))
@@ -231,11 +259,29 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                 b = self._body()
                 if p == "/api/canvas":
                     return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", "")))
+                if p == "/api/flows":
+                    return self._json(200, store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", "")))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards", p):
                     html = b.get("html")
                     if html is not None and len(html.encode()) > MAX_HTML:
                         return self._json(413, {"error": "artboard html larger than 20 MB"})
-                    r = store.publish(m[1], b["label"], html, b.get("artboard_id"), int(b.get("width") or 1100), int(b.get("height") or 700))
+                    r = store.publish(m[1], b["label"], html, b.get("artboard_id"), int(b.get("width") or 1100), int(b.get("height") or 700),
+                                      _num(b.get("x")), _num(b.get("y")))
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/positions", p):
+                    x, y = _num(b["x"]), _num(b["y"])
+                    if x is None or y is None:
+                        raise ValueError("x and y are required")
+                    r = store.move(m[1], str(b["artboard_id"]), x, y)
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/width", p):
+                    r = store.resize(m[1], str(b["artboard_id"]), b["width"])
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/choose", p):
+                    r = store.choose(m[1], str(b["artboard_id"]))
                     hub.emit(m[1], "artboard")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/state", p):
@@ -245,6 +291,10 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/links", p):
                     r = store.link(m[1], b["key"], [(x["artboard"], x["selector"]) for x in b["pairs"]])
                     hub.emit(m[1], "link")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/ask", p):
+                    r = store.ask(m[1], str(b["text"]), b.get("artboard_id"), b.get("selector"), b.get("edge"), _num(b.get("t")) or 0.5)
+                    hub.emit(m[1], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/comments", p):
                     meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
@@ -318,7 +368,22 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
             except Exception:
                 continue
 
+    def watcher() -> None:
+        """Compare the signature of every flow folder each `watch` seconds and send an artboard event to each canvas the first time its folder is seen and whenever its folder changed."""
+        seen: dict[str, tuple[int, int]] = {}
+        while True:
+            time.sleep(watch)
+            try:
+                for cid, folder in store.flow_canvases():
+                    sig = flow.signature(folder)
+                    if seen.get(cid) != sig:
+                        hub.emit(cid, "artboard")
+                    seen[cid] = sig
+            except Exception:
+                continue
+
     threading.Thread(target=ticker, daemon=True).start()
+    threading.Thread(target=watcher, daemon=True).start()
     return srv
 
 

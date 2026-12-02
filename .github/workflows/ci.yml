@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,8 +25,9 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - if: runner.os != 'Linux'
         run: python -m playwright install chromium
-      - run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.0.0
+      - run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.1.0
       - run: npx playwright@1.61.0 install chromium
       - run: python -m pytest skills/anyfeedback/tests hooks/tests -q
       - if: failure()
-        run: find "${RUNNER_TEMP:-/tmp}" /tmp /private/var/folders -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'
+        shell: bash
+        run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'

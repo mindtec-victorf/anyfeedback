@@ -247,3 +247,48 @@ def test_start_scans_every_screen_of_a_group_and_finish_scans_what_it_republishe
     stop.set()
     t.join()
     assert tuple(sorted([a, b])) in seen
+
+
+def test_open_flow_prints_the_canvas_url(env, anyfeedback_home, tmp_path):
+    from test_flow import write_flow
+    write_flow(tmp_path)
+    out = cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-x")
+    assert out["title"] == "Import" and out["url"].endswith("/c/" + out["id"])
+    assert cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-x")["id"] == out["id"]
+
+
+def test_publish_and_move_place_artboards(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+    f = tmp_path / "s.html"
+    f.write_text("<p>s</p>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "S", "--file", str(f), "--x", "100", "--y", "1200")
+    assert (a["x"], a["y"]) == (100, 1200)
+    assert cli(env, "move", "--canvas", c, "--artboard", a["id"], "--x", "0", "--y", "-900") == {"id": a["id"], "x": 0, "y": -900}
+
+
+def test_watch_line_names_the_arrow_of_an_edge_comment():
+    import anyfeedback
+    line = anyfeedback._line({"id": 1, "canvas_id": "c", "number": 1, "artboard_label": None, "text": "why here?",
+                              "anchor": {"kind": "edge", "edge": "list-new", "t": 0.5, "from": "list", "to": "new"}, "meta": {"via": "edge"}})
+    assert 'artboard="" kind=edge edge=list→new via=edge :: why here?' in line
+
+
+def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedback_home, tmp_path):
+    from test_flow import write_flow
+    write_flow(tmp_path)
+    c = cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-q")["id"]
+    q = cli(env, "ask", "--canvas", c, "--artboard", "list", "--selector", "a.go", "--text", "Only managers see this?")
+    assert q["author"] == "agent" and q["state"] == "asking" and q["anchor"]["selector"] == "a.go"
+    e = cli(env, "ask", "--canvas", c, "--edge", "list-new", "--t", "0.3", "--text", "Dialog or page?")
+    assert e["artboard_id"] is None and e["anchor"] == {"kind": "edge", "edge": "list-new", "t": 0.3, "from": "list", "to": "new"}
+    assert cli(env, "inbox", "--chat", "chat-q") == []
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/comments/{q['id']}/answer", method="POST",
+                                 data=json.dumps({"text": "yes, managers only", "author": "Ana"}).encode(), headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=10).read()
+    items = cli(env, "inbox", "--chat", "chat-q")
+    assert [i["id"] for i in items] == [q["id"]] and items[0]["thread"][-1] == {"author": "Ana", "text": "yes, managers only", "files": []}
+    import anyfeedback
+    assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
+    r = subprocess.run([sys.executable, str(CLI), "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode != 0

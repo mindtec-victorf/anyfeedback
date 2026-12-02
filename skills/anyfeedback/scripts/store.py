@@ -7,16 +7,18 @@ import time
 from pathlib import Path
 from typing import Callable, Literal
 
+import flow
+
 CLAIM_TTL = 900
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS canvases (
   id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, chat_label TEXT,
   status_text TEXT DEFAULT '', status_artboards TEXT DEFAULT '[]', status_until REAL DEFAULT 0,
-  next_number INTEGER DEFAULT 1, created_at REAL);
+  next_number INTEGER DEFAULT 1, created_at REAL, flow_dir TEXT);
 CREATE TABLE IF NOT EXISTS artboards (
   id TEXT PRIMARY KEY, canvas_id TEXT, label TEXT, html TEXT, state TEXT, rev INTEGER,
-  width INTEGER, height INTEGER, pos INTEGER, updated_at REAL);
+  width INTEGER, height INTEGER, pos INTEGER, updated_at REAL, x REAL, y REAL);
 CREATE TABLE IF NOT EXISTS links (canvas_id TEXT, key TEXT, artboard_id TEXT, selector TEXT);
 CREATE TABLE IF NOT EXISTS comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT, canvas_id TEXT, artboard_id TEXT, parent_id INTEGER,
@@ -56,9 +58,15 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.now = now
+        self._flows: dict[str, dict] = {}
         db = self._db()
         try:
             db.executescript(SCHEMA)
+            if "flow_dir" not in [r[1] for r in db.execute("PRAGMA table_info(canvases)")]:
+                db.execute("ALTER TABLE canvases ADD COLUMN flow_dir TEXT")
+            if "x" not in [r[1] for r in db.execute("PRAGMA table_info(artboards)")]:
+                db.execute("ALTER TABLE artboards ADD COLUMN x REAL")
+                db.execute("ALTER TABLE artboards ADD COLUMN y REAL")
             db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')")
         finally:
             db.close()
@@ -134,9 +142,52 @@ class Store:
                     (cid, title, chat_id, chat_label, self.now()))
         return {"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label}
 
+    def open_flow(self, folder: str, chat_id: str, chat_label: str) -> dict:
+        """Return the canvas bound to the flow folder `folder` (by its resolved path), creating it with the flow's title when none exists
+        and binding it to `chat_id` when it belongs to another chat; return {id, title, chat_id, chat_label, flow_dir}; raise ValueError
+        when the folder holds no valid flow.json."""
+        root = str(Path(folder).resolve())
+        fl = flow.load(root)
+        rows = self._all("SELECT id, chat_id FROM canvases WHERE flow_dir=?", (root,))
+        if rows:
+            cid = rows[0]["id"]
+            if rows[0]["chat_id"] != chat_id:
+                self.adopt(cid, chat_id, chat_label)
+        else:
+            cid = _id()
+            self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir) VALUES (?,?,?,?,?,?)",
+                        (cid, fl["title"], chat_id, chat_label, self.now(), root))
+        self._flows[cid] = fl
+        c = self._one("SELECT id, title, chat_id, chat_label, flow_dir FROM canvases WHERE id=?", (cid,))
+        return dict(c)
+
+    def _flow(self, canvas_id: str, folder: str) -> tuple[dict | None, str]:
+        """Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and "", or, when it is invalid, the last
+        valid flow read by this store (None when there is none) and the error message."""
+        try:
+            self._flows[canvas_id] = flow.load(folder)
+            return self._flows[canvas_id], ""
+        except ValueError as e:
+            return self._flows.get(canvas_id), str(e)
+
+    def flow_canvases(self) -> list[tuple[str, str]]:
+        """Return (canvas id, folder) for every canvas bound to a flow folder."""
+        return [(r["id"], r["flow_dir"]) for r in self._all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL")]
+
+    def flow_file(self, canvas_id: str, rel: str) -> tuple[Path, str | None]:
+        """Return (path, screen id) for the file `rel` inside the folder of the flow canvas `canvas_id`: the screen or variant id when
+        the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an image); raise KeyError
+        when the canvas has no folder or `rel` is not a file inside it."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if not c["flow_dir"]:
+            raise KeyError(canvas_id)
+        path = flow.resolve(c["flow_dir"], rel)
+        fl, _ = self._flow(canvas_id, c["flow_dir"])
+        return path, next((sid for sid, p in (fl or {}).get("files", {}).items() if p == path), None)
+
     def _artboard(self, aid: str) -> dict:
         """Return the artboard `aid` without its HTML."""
-        r = self._one("SELECT id, canvas_id, label, state, rev, width, height, pos FROM artboards WHERE id=?", (aid,))
+        r = self._one("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y FROM artboards WHERE id=?", (aid,))
         return dict(r)
 
     def artboard_html(self, aid: str) -> str:
@@ -152,11 +203,20 @@ class Store:
         return d
 
     def get_canvas(self, canvas_id: str) -> dict:
-        """Return the canvas with its artboards, links {key: [{artboard, selector}]}, comments (each with replies) and live status."""
+        """Return the canvas with its artboards (each with the `src` its page loads from), edges, links {key: [{artboard, selector}]},
+        comments (each with replies), live status and flow error. A canvas bound to a flow folder takes its artboards (with `group`) and
+        edges from flow.json, or from its last valid flow.json while the file is invalid, and `flow_error` names the problem; other
+        canvases have their published artboards, no edges and an empty `flow_error`."""
         self._expire_claims()
         c = dict(self._one("SELECT * FROM canvases WHERE id=?", (canvas_id,)))
-        arts = [dict(r) for r in self._all(
-            "SELECT id, canvas_id, label, state, rev, width, height, pos FROM artboards WHERE canvas_id=? ORDER BY pos", (canvas_id,))]
+        edges, flow_error = [], ""
+        if c["flow_dir"]:
+            fl, flow_error = self._flow(canvas_id, c["flow_dir"])
+            arts = [dict(s, canvas_id=canvas_id, pos=i, src=f"/f/{canvas_id}/{s['path']}") for i, s in enumerate(fl["screens"] if fl else [])]
+            edges = fl["edges"] if fl else []
+        else:
+            arts = [dict(r, src=f"/a/{r['id']}") for r in self._all(
+                "SELECT id, canvas_id, label, state, rev, width, height, pos, x, y FROM artboards WHERE canvas_id=? ORDER BY pos", (canvas_id,))]
         links: dict = {}
         for r in self._all("SELECT key, artboard_id, selector FROM links WHERE canvas_id=? ORDER BY rowid", (canvas_id,)):
             links.setdefault(r["key"], []).append({"artboard": r["artboard_id"], "selector": r["selector"]})
@@ -167,25 +227,59 @@ class Store:
         active = bool(c["status_text"]) and c["status_until"] > self.now()
         return {
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
-            "artboards": arts, "links": links, "comments": top,
+            "artboards": arts, "edges": edges, "flow_error": flow_error, "links": links, "comments": top,
             "status": {"text": c["status_text"] if active else "", "artboards": json.loads(c["status_artboards"]) if active else []},
         }
 
     def publish(self, canvas_id: str, label: str, html: str | None, artboard_id: str | None = None,
-                width: int = 1100, height: int = 700) -> dict:
-        """Create or republish an artboard; html=None marks it as generating, otherwise it becomes active and rev grows by 1."""
+                width: int = 1100, height: int = 700, x: float | None = None, y: float | None = None) -> dict:
+        """Create or republish an artboard; html=None marks it as generating, otherwise it becomes active and rev grows by 1; `x` and
+        `y` place it in the world, and when they are None a new artboard is laid out by the canvas and a republished one keeps its place."""
         self._one("SELECT id FROM canvases WHERE id=?", (canvas_id,))
         state = "generating" if html is None else "active"
         if artboard_id:
             self._one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", (artboard_id, canvas_id))
-            self._write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=?, height=?, updated_at=? WHERE id=?",
-                        (label, html, state, width, height, self.now(), artboard_id))
+            self._write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=?, height=?, updated_at=?, "
+                        "x=COALESCE(?, x), y=COALESCE(?, y) WHERE id=?",
+                        (label, html, state, width, height, self.now(), x, y, artboard_id))
             return self._artboard(artboard_id)
         aid = _id()
         pos = self._one("SELECT COUNT(*) n FROM artboards WHERE canvas_id=?", (canvas_id,))["n"]
-        self._write("INSERT INTO artboards VALUES (?,?,?,?,?,1,?,?,?,?)",
-                    (aid, canvas_id, label, html or "", state, width, height, pos, self.now()))
+        self._write("INSERT INTO artboards VALUES (?,?,?,?,?,1,?,?,?,?,?,?)",
+                    (aid, canvas_id, label, html or "", state, width, height, pos, self.now(), x, y))
         return self._artboard(aid)
+
+    def move(self, canvas_id: str, artboard_id: str, x: float, y: float) -> dict:
+        """Place artboard `artboard_id` of canvas `canvas_id` at world position (`x`, `y`) and return {id, x, y}: written into flow.json
+        for a flow canvas, kept in the database otherwise; raise KeyError when the canvas has no such artboard."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if c["flow_dir"]:
+            flow.place(c["flow_dir"], artboard_id, x, y)
+        elif self._write("UPDATE artboards SET x=?, y=? WHERE id=? AND canvas_id=?", (x, y, artboard_id, canvas_id)).rowcount != 1:
+            raise KeyError(artboard_id)
+        return {"id": artboard_id, "x": x, "y": y}
+
+    def resize(self, canvas_id: str, artboard_id: str, width: int) -> dict:
+        """Set the width in px (320 to 1920) of artboard `artboard_id` of canvas `canvas_id` and return {id, width}: written into
+        flow.json for a flow canvas, kept in the database otherwise; raise ValueError for a width outside that range and KeyError
+        when the canvas has no such artboard."""
+        if isinstance(width, bool) or not isinstance(width, int) or not 320 <= width <= 1920:
+            raise ValueError(f"width must be an integer from 320 to 1920: {width!r}")
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if c["flow_dir"]:
+            flow.resize(c["flow_dir"], artboard_id, width)
+        elif self._write("UPDATE artboards SET width=? WHERE id=? AND canvas_id=?", (width, artboard_id, canvas_id)).rowcount != 1:
+            raise KeyError(artboard_id)
+        return {"id": artboard_id, "width": width}
+
+    def choose(self, canvas_id: str, artboard_id: str) -> dict:
+        """Make version `artboard_id` the chosen one of its screen in the flow canvas `canvas_id`, written into flow.json, and return
+        {id}; raise KeyError when the canvas has no folder or the flow has no such version in a screen with variants."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if not c["flow_dir"]:
+            raise KeyError(canvas_id)
+        flow.choose(c["flow_dir"], artboard_id)
+        return {"id": artboard_id}
 
     def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating"]) -> dict:
         """Set the display state of artboard `artboard_id` and return it; raise ValueError for an unknown state."""
@@ -228,6 +322,28 @@ class Store:
         finally:
             db.close()
         return self.comment(cid)
+
+    def ask(self, canvas_id: str, text: str, artboard_id: str | None = None, selector: str | None = None,
+            edge: str | None = None, t: float = 0.5) -> dict:
+        """Pin a question from the agent on the element `selector` of artboard `artboard_id`, or at `t` (0 to 1) along the arrow `edge`
+        of a flow canvas, and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox until a person
+        answers it, which sends it to the chat with that answer; raise ValueError without a selector on an artboard or an edge, and
+        KeyError for an unknown canvas, artboard or edge."""
+        c = self.get_canvas(canvas_id)
+        if edge:
+            e = next((x for x in c["edges"] if x["id"] == edge), None)
+            if e is None:
+                raise KeyError(edge)
+            artboard_id, anchor = None, {"kind": "edge", "edge": edge, "t": min(1.0, max(0.0, float(t))), "from": e["from"], "to": e["to"]}
+        elif artboard_id and selector:
+            if not any(a["id"] == artboard_id for a in c["artboards"]):
+                raise KeyError(artboard_id)
+            anchor = {"selector": selector, "rel": {"x": 0.5, "y": 0.5}}
+        else:
+            raise ValueError("a question needs an artboard and a selector, or an edge")
+        q = self.add_comment(canvas_id, artboard_id, anchor, text, "agent", meta={"via": "agent"})
+        self._write("UPDATE comments SET state='asking' WHERE id=?", (q["id"],))
+        return self.comment(q["id"])
 
     def comment(self, comment_id: int) -> dict:
         """Return the comment `comment_id` with the chat_id of its canvas; raise KeyError when missing."""

@@ -50,6 +50,8 @@ For each line, in order. Use as few tool calls as possible: every call costs the
 3. **One call to finish:** `$RF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file> [--publish ...]`. It republishes every listed screen (the canvas crossfades to the new version), replies with the touched files, resolves and clears the status.
 4. If you cannot do it, run `$RF fail --comment <id> --reason "<why>"` and `$RF status --canvas <canvas> --text ""`.
 
+Not every comment asks for a change. A question or a conversation about something on the screen gets an answer: `$RF finish --comment <id> --text "<answer>"` with no `--publish`. When the person answers in the thread, the comment comes back with `answer=yes`; keep the conversation going the same way.
+
 The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist for anything `start`/`finish` do not cover.
 
 ## 3. Another version
@@ -61,6 +63,7 @@ The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist 
    $RF link --canvas <canvas> --key A --pair <artboard A>:.filters --pair <artboard B>:.filters
    ```
 4. A request on a shared part is done when you have edited the shared file and republished every screen that uses it.
+5. Arrange the canvas as it reads best: `publish ... --x <px> --y <px>` places a new screen, and `$RF move --canvas <canvas> --artboard <id> --x <px> --y <px>` moves one (world px; a 1440 px screen is 1440 wide, and screens sit about 80 px apart). Without a position a screen joins the row. People drag screens by their name; their positions are kept, so read them from the canvas before moving screens they placed.
 
 ## 3a. Screens of a running system (staging, review)
 
@@ -73,15 +76,45 @@ $RF publish --canvas <canvas> --label "Imports" --url http://localhost:8010/impo
 
 `--url` freezes the page with [AnySnap](https://github.com/mindtec-victorf/anysnap): it renders in a headless browser so its scripts run (icons, menus, data), then becomes one self-contained file with no scripts, stylesheets, fonts and images inlined, form values kept, height measured, and personal data (names, e-mails, ID numbers, phones, cards) replaced by fakes of the same shape. `--before` opens URLs first in the same session (a test-login route); `--state <file>` loads a saved session, such as the storageState file `anysso login <url> --json` returns. `$RF snapshot --url ... --out file.html` only writes the file, a cheap base to edit on top of. After changing the app, `finish --publish <artboard id>=<url>` freezes and republishes it (pass the same `--before`/`--state` to `finish`). Needs AnySnap: `npm i -g github:mindtec-victorf/anysnap` (otherwise it runs through `npx`; `ANYFEEDBACK_ANYSNAP` overrides the command).
 
+**A state with no URL of its own** (an open menu, a drawer tab, a dialog): add `--click "<visible text or CSS selector>"` (repeatable, in order) and `--wait "<selector of the open state>"` to `publish`, `finish` or `snapshot`. AnySnap cannot type, press keys or drag; for those states, freeze the closest state with `--click`, edit the frozen file (open the dialog, fill the input) and publish it with `--file`. Never freeze with your own Playwright script: it keeps the real personal data that AnySnap replaces.
+
 ## 3b. Parallel builds (optional)
 
 The canvas plays a short swarm animation (about one second) by itself whenever a screen is born or republished; you do not need to do anything for it.
 
 When several screens are independent (a first version of many screens, or a full rework), you may build them in parallel with one subagent per artboard, because it is faster. Each subagent can show where it is working with `$RF cursor --canvas <canvas> --agent <name> --artboard <id> --selector "<selector>" --action select|type|click --text "<doing>"` and leaves with `--leave`. Only do this for speed, never just for the show.
 
+## 3c. A flow folder (screens, arrows and variants kept in Git)
+
+`$RF open --flow <folder> --chat <chat-id>` opens (or reopens) the canvas of a folder that holds `flow.json`. The canvas reads the folder live: save a file and the screen changes on the page. Comments stay in AnyFeedback; the folder holds only the flow.
+
+```json
+{ "version": 1, "title": "Import participants",
+  "screens": [
+    { "id": "list", "label": "Imports", "file": "screens/list.html", "width": 1440, "height": 900 },
+    { "id": "new", "label": "New import", "file": "screens/new.html",
+      "variants": [{ "id": "new-b", "label": "Upload first", "file": "variants/new-b.html" }], "chosen": "new" } ],
+  "edges": [
+    { "id": "list-new", "from": "list", "to": "new", "label": "Clicked New import",
+      "logic": "managers only", "from_selector": "a[href$='/new']" } ] }
+```
+
+Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json, and a person setting a screen's width writes its `width`. Screens may link files of the folder by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): keep the app's CSS in one shared file, and editing it updates every screen at once. To freeze screens of a running app into the folder, run `$RF snapshot --url <page> --out <folder>/screens/<name>.html --css-dir <folder>/shared` for each screen: screens with the same CSS share one file there. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
+
+## 3d. Asking the people on the canvas
+
+When you need a decision about something on a screen or a step of the flow, pin the question there instead of asking in the chat:
+
+```bash
+$RF ask --canvas <canvas> --artboard <id> --selector "<css of the element>" --text "Only managers see this button?"
+$RF ask --canvas <canvas> --edge <arrow id> [--t 0.5] --text "Does this open a dialog or a new page?"
+```
+
+The pin shows a "?" until someone answers in its thread. The answer arrives like a comment, with `via=agent answer=yes` on the watcher line, your question as its `text` and the answer last in `thread`. Handle it as in section 2: change what the answer asks for, or reply with `finish --text` alone.
+
 ## 4. Choosing
 
-When the user picks a version, run `$RF mark --artboard <chosen> --state chosen` and `--state archived` on the others.
+When the user picks a version, run `$RF mark --artboard <chosen> --state chosen` and `--state archived` on the others. On a flow canvas, set the screen's `chosen` in flow.json instead; people can also hover an archived version and click **Choose**, which writes `chosen` for them.
 
 ## 5. Resume and adoption
 
@@ -90,6 +123,8 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 - `$RF share-url --canvas <canvas>` prints the canvas URL again.
 
 A comment with `anchor.kind == "canvas"` and no `artboard_id` was left on the empty canvas: it is about the canvas as a whole ("where is screen X?", "add a version C"). Answer it like any other comment.
+
+A comment with `anchor.kind == "edge"` and no `artboard_id` was left on an arrow of a flow canvas (the watcher line says `edge=<from>→<to>`): it is about that step of the flow, the arrow `anchor.edge` in flow.json from screen `anchor.from` to `anchor.to` ("only managers get here", "this should open a dialog"). Change the edge in flow.json or the screens it joins, then `finish` without `--publish`.
 
 ## Rules
 
