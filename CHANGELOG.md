@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Device presets:** a 1920 px desktop preset joins original, tablet (768) and phone (390), with clearer icons
+  in the toolbar and on each screen's label.
 - **Choose a version on the canvas:** in a flow folder, hovering an archived version shows **Choose**; it writes
   `chosen` into flow.json (atomically) and the arrows follow the new version.
 - **Hide archived screens:** a toolbar button hides archived versions and remembers the choice in the browser;
