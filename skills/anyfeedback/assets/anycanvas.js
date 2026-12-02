@@ -56,8 +56,8 @@
    * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
    * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
    * its screen size, shows only while the edge or the label is hovered, and shows the edge's `logic`
-   * when hovered. Dragging a node by an `.ac-handle` inside it (the default label is one) moves it and emits `node-move`
-   * with {id, x, y}; the page keeps that position by passing it back as the node's `x` and `y`. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
+   * when hovered. Dragging a node by an `.ac-handle` inside it (the default label is one) moves it, emits `node-drag`
+   * with {id, x, y} at each step and `node-move` with {id, x, y} on release; the page keeps that position by passing it back as the node's `x` and `y`. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
    * {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data and talks to no
    * server; the page owns the nodes and the input events and calls the handle's methods.
    * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
@@ -511,7 +511,7 @@
 
     /**
      * Start dragging a node when the pointer goes down on an `.ac-handle` inside it (not on a button, link or field). The node
-     * follows the pointer once it moves more than 3 px, and from then on the camera stops refitting by itself; on release the node
+     * follows the pointer once it moves more than 3 px, emitting `node-drag` with {id, x, y} at each step, and from then on the camera stops refitting by itself; on release the node
      * keeps its new position as its `x` and `y`, the click that ends the drag is swallowed, and `node-move` fires with {id, x, y} in world px.
      * @param {PointerEvent} ev pointerdown event on the stage
      * @returns {void}
@@ -535,6 +535,7 @@
         const pos = layout();
         for (const m of nodes) draw(m, pos.get(m.id));
         drawEdges();
+        emit("node-drag", { id: n.id, x: n.x, y: n.y });
       };
       const up = () => {
         handle.removeEventListener("pointermove", move);

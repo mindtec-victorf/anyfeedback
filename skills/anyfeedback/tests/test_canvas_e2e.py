@@ -644,3 +644,37 @@ def test_dragging_an_artboard_by_its_name_keeps_it_there(setup):
     page.reload()
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     assert page.evaluate(f"parseFloat(document.querySelector('.ab[data-id=\"{a}\"]').style.top)") == art["y"]
+
+
+def _drag_artboard(page, a, dy):
+    lab = page.locator(f'.ab[data-id="{a}"] .ab-lab b').bounding_box()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 5 + dy, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(150)
+
+
+def test_dragging_carries_pins_and_the_open_thread(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Come along")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Escape")
+    page.locator(".pin").first.click()
+    page.locator(".thread").wait_for()
+    pin0, th0 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
+    _drag_artboard(page, a, 150)
+    pin1, th1 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
+    assert abs((pin1["y"] - pin0["y"]) - 150) < 3
+    assert abs((th1["y"] - th0["y"]) - 150) < 3
+
+
+def test_dragging_carries_the_open_composer(setup):
+    page, base, c, a = setup
+    page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    page.locator(".composer textarea").wait_for()
+    box0 = page.locator(".composer").bounding_box()
+    _drag_artboard(page, a, 120)
+    box1 = page.locator(".composer").bounding_box()
+    assert abs((box1["y"] - box0["y"]) - 120) < 3

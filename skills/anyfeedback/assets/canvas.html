@@ -435,6 +435,7 @@ html, body { overscroll-behavior: none; }
   const world = $("world"), stage = $("stage"), ov = $("ov");
   const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => drawArtboard(n.a, sec) });
   cv.on("camera", () => onCamera());
+  cv.on("node-drag", (m) => { if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
     const a = S && S.artboards.find((x) => x.id === m.id);
     if (a) Object.assign(a, { x: m.x, y: m.y });
@@ -838,10 +839,11 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Keep the open conversation card next to its pin on every frame.
+   * Keep the open conversation card next to its pin, and the composer of a comment on an artboard next to its target, on every frame.
    * @returns {void}
    */
   const follow = () => {
+    if (composer && composer.at && composer.id != null && frames.get(composer.id)) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
     const th = ov.querySelector(".thread");
     if (th && S) {
       const c = S.comments.find((x) => x.id === Number(th.dataset.id));
