@@ -50,6 +50,8 @@ For each line, in order. Use as few tool calls as possible: every call costs the
 3. **One call to finish:** `$RF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file> [--publish ...]`. It republishes every listed screen (the canvas crossfades to the new version), replies with the touched files, resolves and clears the status.
 4. If you cannot do it, run `$RF fail --comment <id> --reason "<why>"` and `$RF status --canvas <canvas> --text ""`.
 
+Not every comment asks for a change. A question or a conversation about something on the screen gets an answer: `$RF finish --comment <id> --text "<answer>"` with no `--publish`. When the person answers in the thread, the comment comes back with `answer=yes`; keep the conversation going the same way.
+
 The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist for anything `start`/`finish` do not cover.
 
 ## 3. Another version
