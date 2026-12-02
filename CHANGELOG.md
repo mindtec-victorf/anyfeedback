@@ -10,6 +10,13 @@
 - **.anyc:** download a file as `.anyc` (an SQLite file marked as AnyFeedback, each distinct HTML stored once) from the
   home page or the left menu, or with `export`; import one with the button, by dropping it on the home page, or with
   `import`. Existing canvases are grouped into one file per chat on the first start.
+- **Back-end view:** a `backend` section in flow.json (nodes, numbered wires and steps) adds a Wireframes | Back-end
+  switch to the canvas. Nodes are cards tinted by kind (request, server, service, queue, worker, db, external) that
+  follow the light or dark theme; the step-by-step panel walks through the flow lighting each step. People comment
+  on nodes and wires like on screens, and dragging a node writes its position into flow.json.
+- **Agent's questions with options:** `ask` takes `--option` (repeatable) and `--suggest`, so people answer with one
+  click, and works on back-end nodes (`--node`), wires (`--wire`) or with no place at all. A panel lists every open
+  question with its options and a box for another answer; the dock shows how many are waiting.
 
 ## 1.3.0
 

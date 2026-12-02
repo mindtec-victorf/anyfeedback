@@ -101,14 +101,38 @@ When several screens are independent (a first version of many screens, or a full
 
 Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json, and a person setting a screen's width writes its `width`. Screens may link files of the folder by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): keep the app's CSS in one shared file, and editing it updates every screen at once. To freeze screens of a running app into the folder, run `$RF snapshot --url <page> --out <folder>/screens/<name>.html --css-dir <folder>/shared` for each screen: screens with the same CSS share one file there. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
 
+To explain how the back end works, add a `backend` section to the same flow.json. The canvas then shows a **Wireframes | Back-end** switch; the back-end view draws each node as a card, each wire as an arrow numbered by its step, and lists the steps on the right with a **Walk through** button that lights each step in turn:
+
+```json
+"backend": {
+  "nodes": [
+    { "id": "req", "kind": "request", "title": "POST /orders", "rows": [["body", "{items, card}"]] },
+    { "id": "api", "kind": "server", "title": "orders-api", "code": "validate(body)
+reserve(items)" },
+    { "id": "db", "kind": "db", "title": "orders", "rows": [["id", "uuid"], ["status", "text"]] } ],
+  "wires": [
+    { "id": "w1", "from": "req", "to": "api", "step": 1, "label": "HTTPS" },
+    { "id": "w2", "from": "api", "to": "db", "step": 2, "label": "INSERT" } ],
+  "steps": [
+    { "title": "The app sends the order", "text": "Items and card go to the API with the user's token." },
+    { "title": "Save the order", "text": "One INSERT, in the same transaction as the reservation." } ] }
+```
+
+`kind` is one of request, server, service, queue, worker, db or external. `rows` are short key/value pairs, `code` a few lines shown in monospace, and step N of a wire is the N-th item of `steps`. Dragging a node writes its `x` and `y` into flow.json. A comment on a node has `anchor.kind == "node"` (`node=<id>` on the watcher line) and one on a wire `anchor.kind == "wire"` (`wire=<from>→<to>`); handle them by changing the back end they talk about, or the section itself, then `finish` without `--publish`.
+
 ## 3d. Asking the people on the canvas
 
-When you need a decision about something on a screen or a step of the flow, pin the question there instead of asking in the chat:
+When you need a decision about something on a screen, a step of the flow or the back end, post the question on the canvas instead of asking in the chat:
 
 ```bash
 $RF ask --canvas <canvas> --artboard <id> --selector "<css of the element>" --text "Only managers see this button?"
 $RF ask --canvas <canvas> --edge <arrow id> [--t 0.5] --text "Does this open a dialog or a new page?"
+$RF ask --canvas <canvas> --node db --text "Keep the card token here or only at the gateway?" --option "Only at the gateway" --option "Token in orders" --suggest 1
+$RF ask --canvas <canvas> --wire w2 --text "Gateway over 8 s: cancel or leave pending?"
+$RF ask --canvas <canvas> --text "Which cloud region do we use?"
 ```
+
+Give `--option` (up to 6) whenever the decision has known answers: the person answers with one click, and `--suggest N` marks the one you recommend. A question with no place goes only to the **Agent's questions** panel, where every open question waits with its options and a box for another answer.
 
 The pin shows a "?" until someone answers in its thread. The answer arrives like a comment, with `via=agent answer=yes` on the watcher line, your question as its `text` and the answer last in `thread`. Handle it as in section 2: change what the answer asks for, or reply with `finish --text` alone.
 

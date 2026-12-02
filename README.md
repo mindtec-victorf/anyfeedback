@@ -97,6 +97,10 @@ The home page of the server (`http://127.0.0.1:4780/`) lists the files: each cha
 live preview, its open comments and the agent's questions, a search over files, screens and comments, and a button to
 download it as `.anyc`. Import a `.anyc` with the button or by dropping it on the page.
 
+A flow can also explain its back end: the **Back-end** switch shows requests, servers, queues, workers and databases
+as cards joined by numbered wires, with a step-by-step panel that walks through them. The agent posts its doubts on
+the canvas, on a screen, a node, a wire or the canvas as a whole, usually with options to answer in one click.
+
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
 When the session resumes, the SessionStart hook tells the chat its id and any comments still
 pending, so nothing is lost across `/clear` or a restart.

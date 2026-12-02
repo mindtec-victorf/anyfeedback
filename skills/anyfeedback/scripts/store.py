@@ -231,14 +231,16 @@ class Store:
         """Return the canvas with its artboards (each with the `src` its page loads from), edges, links {key: [{artboard, selector}]},
         comments (each with replies), live status and flow error. A canvas bound to a flow folder takes its artboards (with `group`) and
         edges from flow.json, or from its last valid flow.json while the file is invalid, and `flow_error` names the problem; other
-        canvases have their published artboards, no edges and an empty `flow_error`."""
+        canvases have their published artboards, no edges and an empty `flow_error`. `backend` is the back-end view of flow.json
+        ({nodes, wires, steps}), or None when the flow has none or the canvas is not a flow."""
         self._expire_claims()
         c = dict(self._one("SELECT * FROM canvases WHERE id=?", (canvas_id,)))
-        edges, flow_error = [], ""
+        edges, flow_error, backend = [], "", None
         if c["flow_dir"]:
             fl, flow_error = self._flow(canvas_id, c["flow_dir"])
             arts = [dict(s, canvas_id=canvas_id, pos=i, src=f"/f/{canvas_id}/{s['path']}") for i, s in enumerate(fl["screens"] if fl else [])]
             edges = fl["edges"] if fl else []
+            backend = fl.get("backend") if fl else None
         else:
             arts = [dict(r, src=f"/a/{r['id']}") for r in self._all(
                 "SELECT id, canvas_id, label, state, rev, width, height, pos, x, y FROM artboards WHERE canvas_id=? ORDER BY pos", (canvas_id,))]
@@ -254,7 +256,7 @@ class Store:
         return {
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
             "file_id": c["file_id"], "file_title": f[0]["title"] if f else "",
-            "artboards": arts, "edges": edges, "flow_error": flow_error, "links": links, "comments": top,
+            "artboards": arts, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
             "status": {"text": c["status_text"] if active else "", "artboards": json.loads(c["status_artboards"]) if active else []},
         }
 
@@ -278,9 +280,14 @@ class Store:
 
     def move(self, canvas_id: str, artboard_id: str, x: float, y: float) -> dict:
         """Place artboard `artboard_id` of canvas `canvas_id` at world position (`x`, `y`) and return {id, x, y}: written into flow.json
-        for a flow canvas, kept in the database otherwise; raise KeyError when the canvas has no such artboard."""
+        for a flow canvas, kept in the database otherwise; an id of the form "b:<node>" places that back-end node of the flow instead.
+        Raise KeyError when the canvas has no such artboard or node."""
         c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
-        if c["flow_dir"]:
+        if artboard_id.startswith("b:"):
+            if not c["flow_dir"]:
+                raise KeyError(artboard_id)
+            flow.place_node(c["flow_dir"], artboard_id[2:], x, y)
+        elif c["flow_dir"]:
             flow.place(c["flow_dir"], artboard_id, x, y)
         elif self._write("UPDATE artboards SET x=?, y=? WHERE id=? AND canvas_id=?", (x, y, artboard_id, canvas_id)).rowcount != 1:
             raise KeyError(artboard_id)
@@ -361,13 +368,33 @@ class Store:
         return self.comment(cid)
 
     def ask(self, canvas_id: str, text: str, artboard_id: str | None = None, selector: str | None = None,
-            edge: str | None = None, t: float = 0.5) -> dict:
-        """Pin a question from the agent on the element `selector` of artboard `artboard_id`, or at `t` (0 to 1) along the arrow `edge`
-        of a flow canvas, and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox until a person
-        answers it, which sends it to the chat with that answer; raise ValueError without a selector on an artboard or an edge, and
-        KeyError for an unknown canvas, artboard or edge."""
+            edge: str | None = None, t: float = 0.5, node: str | None = None, wire: str | None = None,
+            options: list[str] | None = None, suggest: int | None = None) -> dict:
+        """Post a question from the agent and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox
+        until a person answers it, which sends it to the chat with that answer. It is pinned on the element `selector` of artboard
+        `artboard_id`, at `t` (0 to 1) along the arrow `edge` of a flow canvas, on the back-end node `node`, at `t` along the back-end
+        wire `wire`, or, with none of these, on the canvas as a whole (anchor kind "question", listed in the questions panel only).
+        `options` (up to 6, each up to 200 characters, blank ones dropped) are answers the person can pick with one click and
+        `suggest` is the 1-based number of the option the agent recommends; both go into `meta`. Raise ValueError for a selector
+        without an artboard or the reverse, or a `suggest` outside the options, and KeyError for an unknown canvas, artboard, edge,
+        node or wire."""
         c = self.get_canvas(canvas_id)
-        if edge:
+        opts = [o.strip()[:200] for o in options or [] if o and o.strip()][:6]
+        if suggest is not None and not 1 <= suggest <= len(opts):
+            raise ValueError(f"suggest must name one of the {len(opts)} options")
+        back = c.get("backend") or {"nodes": [], "wires": []}
+        if node:
+            if not any(n["id"] == node for n in back["nodes"]):
+                raise KeyError(node)
+            artboard_id, anchor = None, {"kind": "node", "node": node}
+        elif wire:
+            w = next((x for x in back["wires"] if x["id"] == wire), None)
+            if w is None:
+                raise KeyError(wire)
+            artboard_id, anchor = None, {"kind": "wire", "wire": wire, "t": min(1.0, max(0.0, float(t))), "from": w["from"], "to": w["to"]}
+        elif not edge and not artboard_id and not selector:
+            anchor = {"kind": "question"}
+        elif edge:
             e = next((x for x in c["edges"] if x["id"] == edge), None)
             if e is None:
                 raise KeyError(edge)
@@ -378,7 +405,12 @@ class Store:
             anchor = {"selector": selector, "rel": {"x": 0.5, "y": 0.5}}
         else:
             raise ValueError("a question needs an artboard and a selector, or an edge")
-        q = self.add_comment(canvas_id, artboard_id, anchor, text, "agent", meta={"via": "agent"})
+        meta: dict = {"via": "agent"}
+        if opts:
+            meta["options"] = opts
+            if suggest is not None:
+                meta["suggest"] = suggest
+        q = self.add_comment(canvas_id, artboard_id, anchor, text, "agent", meta=meta)
         self._write("UPDATE comments SET state='asking' WHERE id=?", (q["id"],))
         return self.comment(q["id"])
 

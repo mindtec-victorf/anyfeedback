@@ -324,7 +324,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.emit(m[1], "link")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/ask", p):
-                    r = store.ask(m[1], str(b["text"]), b.get("artboard_id"), b.get("selector"), b.get("edge"), _num(b.get("t")) or 0.5)
+                    opts = b.get("options") if isinstance(b.get("options"), list) else []
+                    sug = b.get("suggest")
+                    r = store.ask(m[1], str(b["text"]), b.get("artboard_id"), b.get("selector"), b.get("edge"), _num(b.get("t")) or 0.5,
+                                  b.get("node"), b.get("wire"), [str(o) for o in opts], int(sug) if sug is not None else None)
                     hub.emit(m[1], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/comments", p):
