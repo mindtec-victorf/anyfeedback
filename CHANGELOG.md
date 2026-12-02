@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 — 2026-12-02
+## 1.2.0
 
 - **Present without comments:** the eye button in the toolbar hides every pin and area; turning comment mode on
   shows them again.
