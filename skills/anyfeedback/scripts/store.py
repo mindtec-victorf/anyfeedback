@@ -427,8 +427,8 @@ class Store:
         return self.comment(cur.lastrowid)
 
     def resolve(self, comment_id: int, answered: bool = False) -> dict:
-        """Close comment `comment_id` and return it: state "answered" when `answered` (the agent replied to a question and changed
-        nothing), "resolved" otherwise."""
+        """Close comment `comment_id` and return it, in state "answered" when `answered` is true and "resolved" otherwise; the canvas
+        shows an answered comment with its own pin."""
         self._write("UPDATE comments SET state=? WHERE id=?", ("answered" if answered else "resolved", comment_id))
         return self.comment(comment_id)
 
