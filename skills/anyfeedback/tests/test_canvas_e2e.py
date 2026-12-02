@@ -624,3 +624,23 @@ def test_redrawn_thread_does_not_pop_again(setup):
     page.locator(".thread").wait_for()
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Working", "artboards": [a]})
     page.wait_for_function("document.querySelector('.thread') && getComputedStyle(document.querySelector('.thread')).animationName === 'none'", timeout=5000)
+
+
+def test_dragging_an_artboard_by_its_name_keeps_it_there(setup):
+    page, base, c, a = setup
+    lab = page.locator(f'.ab[data-id="{a}"] .ab-lab b').bounding_box()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(lab["x"] + 5, lab["y"] + 205, steps=6)
+    page.mouse.up()
+    t0 = time.time()
+    art = {}
+    while time.time() - t0 < 5:
+        art = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]
+        if art["y"]:
+            break
+        time.sleep(0.1)
+    assert art["y"] > 100
+    page.reload()
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    assert page.evaluate(f"parseFloat(document.querySelector('.ab[data-id=\"{a}\"]').style.top)") == art["y"]

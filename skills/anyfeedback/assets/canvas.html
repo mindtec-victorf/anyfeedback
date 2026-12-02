@@ -435,6 +435,11 @@ html, body { overscroll-behavior: none; }
   const world = $("world"), stage = $("stage"), ov = $("ov");
   const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => drawArtboard(n.a, sec) });
   cv.on("camera", () => onCamera());
+  cv.on("node-move", (m) => {
+    const a = S && S.artboards.find((x) => x.id === m.id);
+    if (a) Object.assign(a, { x: m.x, y: m.y });
+    fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: m.id, x: m.x, y: m.y }) }).catch(() => refresh());
+  });
   const frames = new Map();
   const pos = new Map();
   const subPos = new Map();
@@ -580,7 +585,7 @@ html, body { overscroll-behavior: none; }
     let f = frames.get(a.id);
     if (!f) {
       sec.classList.add("ab");
-      const lab = el("div", "ab-lab");
+      const lab = el("div", "ab-lab ac-handle");
       const name = el("b"), rev = el("span", "rev"), tag = el("span", "tag");
       const pre = el("span", "presets");
       for (const w of [a.width, 768, 390]) {
@@ -983,7 +988,7 @@ html, body { overscroll-behavior: none; }
     const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
-    cv.set({ nodes: S.artboards.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), group: a.group, state: a.state, a })), edges: S.edges || [] });
+    cv.set({ nodes: S.artboards.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges: S.edges || [] });
     for (const id of [...frames.keys()]) if (!S.artboards.some((a) => a.id === id)) frames.delete(id);
     $("empty").hidden = S.artboards.length > 0;
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }

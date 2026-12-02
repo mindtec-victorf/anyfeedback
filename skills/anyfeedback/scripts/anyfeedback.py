@@ -171,6 +171,7 @@ def main(argv: list[str] | None = None) -> None:
     g = s.add_mutually_exclusive_group(required=True); g.add_argument("--file"); g.add_argument("--url", help="snapshot this page (scripts run, then frozen) and publish it")
     g.add_argument("--generating", action="store_true")
     s.add_argument("--artboard"); s.add_argument("--width", type=int, default=1100); s.add_argument("--height", type=int)
+    s.add_argument("--x", type=float, help="world x of the artboard; with --y it stays there instead of being laid out"); s.add_argument("--y", type=float)
     s.add_argument("--before", action="append", default=[], help="URL opened first in the same session, such as a test-login route")
     s.add_argument("--state", help="Playwright storageState file with a saved session (AnySSO returns one)")
     s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)"); s.add_argument("--wait", help="wait for this CSS selector before freezing")
@@ -178,6 +179,8 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--url", required=True); s.add_argument("--out", required=True); s.add_argument("--width", type=int, default=1100); s.add_argument("--wait")
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
     s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)")
+    s = sub.add_parser("move", help="place an artboard at a world position (written into flow.json for a flow canvas)")
+    s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True); s.add_argument("--x", type=float, required=True); s.add_argument("--y", type=float, required=True)
     s = sub.add_parser("link"); s.add_argument("--canvas", required=True); s.add_argument("--key", required=True); s.add_argument("--pair", action="append", required=True)
     s = sub.add_parser("mark"); s.add_argument("--artboard", required=True); s.add_argument("--state", required=True, choices=["chosen", "archived", "active"])
     s = sub.add_parser("inbox"); s.add_argument("--chat", required=True); s.add_argument("--since", type=int, default=0)
@@ -269,7 +272,9 @@ def main(argv: list[str] | None = None) -> None:
         else:
             html = None if a.generating else Path(a.file).read_text(encoding="utf-8")
         out = call("POST", f"/api/canvas/{a.canvas}/artboards",
-                   {"label": a.label, "html": html, "artboard_id": a.artboard, "width": a.width, "height": height})
+                   {"label": a.label, "html": html, "artboard_id": a.artboard, "width": a.width, "height": height, "x": a.x, "y": a.y})
+    elif a.verb == "move":
+        out = call("POST", f"/api/canvas/{a.canvas}/positions", {"artboard_id": a.artboard, "x": a.x, "y": a.y})
     elif a.verb == "link":
         pairs = [dict(zip(("artboard", "selector"), p.split(":", 1))) for p in a.pair]
         out = call("POST", f"/api/canvas/{a.canvas}/links", {"key": a.key, "pairs": pairs})

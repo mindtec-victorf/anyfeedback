@@ -240,3 +240,29 @@ def test_edges_use_right_angles(page):
           "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}]")
     corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ac\"]').getAttribute('d')")
     assert "C" not in corners and corners.count("Q") == 2
+
+
+def test_drag_by_handle_moves_the_node_and_reports_it(page):
+    page.evaluate(f"c.set({{nodes: {_n('a', 'b', w=1440, h=900)}, edges: [{{id: 'ab', from: 'a', to: 'b'}}]}}); c.fit()")
+    page.wait_for_timeout(100)
+    page.evaluate("window.moved = null; c.on('node-move', (m) => { window.moved = m; })")
+    lab = page.evaluate("(() => { const r = c.nodeEl('b').querySelector('.ac-label').getBoundingClientRect(); return {x: r.left + 20, y: r.top + 10}; })()")
+    before, end0 = page.evaluate("[c.box('b'), c.edgePoint('ab', 1)]")
+    page.mouse.move(lab["x"], lab["y"])
+    page.mouse.down()
+    page.mouse.move(lab["x"] - 100, lab["y"] + 150, steps=5)
+    page.mouse.up()
+    s = page.evaluate("c.cam.s")
+    after, end1 = page.evaluate("[c.box('b'), c.edgePoint('ab', 1)]")
+    assert abs(after["x"] - (before["x"] - 100 / s)) < 2 and abs(after["y"] - (before["y"] + 150 / s)) < 2
+    assert page.evaluate("window.moved") == {"id": "b", "x": after["x"], "y": after["y"]}
+    assert abs(end1["x"] - after["x"]) < 1 and end1 != end0
+    page.evaluate(f"c.set({{nodes: {_n('a', 'b', w=1440, h=900)}.map(n => n.id === 'b' ? Object.assign(n, window.moved) : n), edges: [{{id: 'ab', from: 'a', to: 'b'}}]}})")
+    assert page.evaluate("c.box('b')") == after
+
+
+def test_a_click_on_the_handle_does_not_move(page):
+    page.evaluate("window.moved = null; c.on('node-move', (m) => { window.moved = m; })")
+    lab = page.evaluate("(() => { const r = c.nodeEl('a').querySelector('.ac-label').getBoundingClientRect(); return {x: r.left + 5, y: r.top + 5}; })()")
+    page.mouse.click(lab["x"], lab["y"])
+    assert page.evaluate("window.moved") is None

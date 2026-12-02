@@ -61,6 +61,7 @@ The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist 
    $RF link --canvas <canvas> --key A --pair <artboard A>:.filters --pair <artboard B>:.filters
    ```
 4. A request on a shared part is done when you have edited the shared file and republished every screen that uses it.
+5. Arrange the canvas as it reads best: `publish ... --x <px> --y <px>` places a new screen, and `$RF move --canvas <canvas> --artboard <id> --x <px> --y <px>` moves one (world px; a 1440 px screen is 1440 wide, and screens sit about 80 px apart). Without a position a screen joins the row. People drag screens by their name; their positions are kept, so read them from the canvas before moving screens they placed.
 
 ## 3a. Screens of a running system (staging, review)
 
@@ -96,7 +97,7 @@ When several screens are independent (a first version of many screens, or a full
       "logic": "managers only", "from_selector": "a[href$='/new']" } ] }
 ```
 
-Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
+Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
 
 ## 4. Choosing
 

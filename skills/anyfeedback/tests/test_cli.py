@@ -255,3 +255,12 @@ def test_open_flow_prints_the_canvas_url(env, anyfeedback_home, tmp_path):
     out = cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-x")
     assert out["title"] == "Import" and out["url"].endswith("/c/" + out["id"])
     assert cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-x")["id"] == out["id"]
+
+
+def test_publish_and_move_place_artboards(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+    f = tmp_path / "s.html"
+    f.write_text("<p>s</p>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "S", "--file", str(f), "--x", "100", "--y", "1200")
+    assert (a["x"], a["y"]) == (100, 1200)
+    assert cli(env, "move", "--canvas", c, "--artboard", a["id"], "--x", "0", "--y", "-900") == {"id": a["id"], "x": 0, "y": -900}

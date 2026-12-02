@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Place screens anywhere:** people drag a screen by its name and it stays where it was dropped; agents use
+  `publish --x --y` and `move`. Positions are kept in the database, or as `x` and `y` in flow.json for a
+  flow folder (written atomically). A drag over another screen keeps the pointer, and starting one stops
+  the automatic fit.
 - **Steady threads:** an open comment thread no longer flickers while the camera moves or live events arrive;
   it follows its pin and pops in only when it opens.
 - **Flow folders:** `open --flow <folder> --chat <id>` opens a canvas that reads `flow.json`, its screens and

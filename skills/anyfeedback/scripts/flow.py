@@ -1,9 +1,12 @@
 import json
+import os
 import re
+import threading
 from pathlib import Path
 
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 MAX_HTML = 20 * 1024 * 1024
+WRITE = threading.Lock()
 
 
 def _file(root: Path, rel: object) -> Path:
@@ -41,9 +44,19 @@ def _size(value: object, default: int) -> int:
     return value
 
 
+def _coord(value: object) -> float | None:
+    """Return `value` as a world coordinate, or None when it is missing; raise ValueError when it is not a number."""
+    if value is None:
+        return None
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise ValueError(f"x and y must be numbers: {value!r}")
+    return value
+
+
 def load(folder: str | Path) -> dict:
     """Read and validate `folder`/flow.json (version 1) and return {"title", "screens", "edges", "files"}. `screens` lists every
-    screen followed by its variants as {id, label, width, height, group, state, rev}: a variant has `group` set to its screen id and
+    screen followed by its variants as {id, label, width, height, x, y, group, state, rev}: `x` and `y` are the position set in
+    flow.json, or None to let the canvas lay it out; a variant has `group` set to its screen id and
     takes the screen's size unless it sets its own; in a screen with variants, the version named by `chosen` (the screen itself when
     absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the file's modification time
     in milliseconds. `edges` lists {id, from, to, label, logic, from_selector} between screens. `files` maps every screen and variant
@@ -73,7 +86,7 @@ def load(folder: str | Path) -> dict:
         for vid, v, group in versions:
             files[vid] = _file(root, v.get("file"))
             screens.append({"id": vid, "label": str(v.get("label") or vid), "width": _size(v.get("width"), width),
-                            "height": _size(v.get("height"), height), "group": group,
+                            "height": _size(v.get("height"), height), "x": _coord(v.get("x")), "y": _coord(v.get("y")), "group": group,
                             "state": ("chosen" if vid == chosen else "archived") if variants else "active",
                             "rev": files[vid].stat().st_mtime_ns // 1_000_000})
     edges, eseen = [], set()
@@ -85,6 +98,26 @@ def load(folder: str | Path) -> dict:
         edges.append({"id": eid, "from": e["from"], "to": e["to"], "label": str(e.get("label") or ""),
                       "logic": str(e.get("logic") or ""), "from_selector": str(e.get("from_selector") or "")})
     return {"title": str(data.get("title") or root.name), "screens": screens, "edges": edges, "files": files}
+
+
+def place(folder: str | Path, version_id: str, x: float, y: float) -> None:
+    """Set the `x` and `y` of the screen or variant `version_id` in `folder`/flow.json, keeping every other field, by writing a
+    temporary file and renaming it over flow.json under a process-wide lock; raise KeyError when flow.json has no such version and
+    ValueError when flow.json cannot be read as JSON."""
+    path = Path(folder) / "flow.json"
+    with WRITE:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise ValueError(f"cannot read flow.json: {e}") from e
+        versions = [v for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])]]
+        target = next((v for v in versions if v.get("id") == version_id), None)
+        if target is None:
+            raise KeyError(version_id)
+        target["x"], target["y"] = x, y
+        tmp = path.with_name(f".flow.json.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
 
 
 def signature(folder: str | Path) -> tuple[int, int]:

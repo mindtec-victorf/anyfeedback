@@ -59,6 +59,15 @@ class Hub:
             self.chat.notify_all()
 
 
+def _num(value: object) -> float | None:
+    """Return `value` as a finite number, or None when it is missing; raise ValueError when it is anything else."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        raise ValueError(f"not a number: {value!r}")
+    return value
+
+
 def _inject(html: str, artboard_id: str) -> str:
     """Return `html` with the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
@@ -250,7 +259,15 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     html = b.get("html")
                     if html is not None and len(html.encode()) > MAX_HTML:
                         return self._json(413, {"error": "artboard html larger than 20 MB"})
-                    r = store.publish(m[1], b["label"], html, b.get("artboard_id"), int(b.get("width") or 1100), int(b.get("height") or 700))
+                    r = store.publish(m[1], b["label"], html, b.get("artboard_id"), int(b.get("width") or 1100), int(b.get("height") or 700),
+                                      _num(b.get("x")), _num(b.get("y")))
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/positions", p):
+                    x, y = _num(b["x"]), _num(b["y"])
+                    if x is None or y is None:
+                        raise ValueError("x and y are required")
+                    r = store.move(m[1], str(b["artboard_id"]), x, y)
                     hub.emit(m[1], "artboard")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/state", p):

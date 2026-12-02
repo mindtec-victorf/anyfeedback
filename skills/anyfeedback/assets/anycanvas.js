@@ -2,6 +2,7 @@
   const CSS = ".ac-world{position:absolute;left:0;top:0;transform-origin:0 0}"
     + ".ac-node{position:absolute;top:0}"
     + ".ac-label{font:600 14px system-ui,sans-serif;color:var(--ac-muted,#6b7280);height:26px;margin:0 0 12px 4px;white-space:nowrap}"
+    + ".ac-handle{cursor:grab;user-select:none}"
     + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}"
     + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2}"
     + ".ac-edge{fill:none;stroke:var(--ac-edge,#0d99ff);stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
@@ -55,7 +56,8 @@
    * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
    * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
    * its screen size, shows only while the edge or the label is hovered, and shows the edge's `logic`
-   * when hovered. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
+   * when hovered. Dragging a node by an `.ac-handle` inside it (the default label is one) moves it and emits `node-move`
+   * with {id, x, y}; the page keeps that position by passing it back as the node's `x` and `y`. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
    * {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data and talks to no
    * server; the page owns the nodes and the input events and calls the handle's methods.
    * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
@@ -132,7 +134,7 @@
       if (opts.renderNode) return opts.renderNode(n, el, isNew);
       if (isNew) {
         const label = document.createElement("div");
-        label.className = "ac-label";
+        label.className = "ac-label ac-handle";
         const frame = document.createElement("iframe");
         frame.setAttribute("sandbox", "allow-scripts");
         el.append(label, frame);
@@ -506,6 +508,45 @@
      * @returns {void}
      */
     const on = (event, fn) => { (handlers[event] = handlers[event] || []).push(fn); };
+
+    /**
+     * Start dragging a node when the pointer goes down on an `.ac-handle` inside it (not on a button, link or field). The node
+     * follows the pointer once it moves more than 3 px, and from then on the camera stops refitting by itself; on release the node
+     * keeps its new position as its `x` and `y`, the click that ends the drag is swallowed, and `node-move` fires with {id, x, y} in world px.
+     * @param {PointerEvent} ev pointerdown event on the stage
+     * @returns {void}
+     */
+    const startDrag = (ev) => {
+      const handle = ev.button === 0 && ev.target.closest && ev.target.closest(".ac-handle");
+      if (!handle || ev.target.closest("button, a, input, textarea, select")) return;
+      const el = handle.closest(".ac-node");
+      const n = el && nodes.find((x) => x.id === el.dataset.id);
+      if (!n) return;
+      ev.preventDefault();
+      handle.setPointerCapture(ev.pointerId);
+      const b0 = boxes.get(n.id), x0 = ev.clientX, y0 = ev.clientY;
+      let moving = false;
+      const move = (e) => {
+        if (!moving && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) <= 3) return;
+        moving = true;
+        c.userCam = true;
+        n.x = Math.round(b0.x + (e.clientX - x0) / c.cam.s);
+        n.y = Math.round(b0.y + (e.clientY - y0) / c.cam.s);
+        const pos = layout();
+        for (const m of nodes) draw(m, pos.get(m.id));
+        drawEdges();
+      };
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        if (!moving) return;
+        addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
+        emit("node-move", { id: n.id, x: n.x, y: n.y });
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+    };
+    stage.addEventListener("pointerdown", startDrag);
 
     Object.assign(c, { set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });

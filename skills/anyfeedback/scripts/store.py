@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS canvases (
   next_number INTEGER DEFAULT 1, created_at REAL, flow_dir TEXT);
 CREATE TABLE IF NOT EXISTS artboards (
   id TEXT PRIMARY KEY, canvas_id TEXT, label TEXT, html TEXT, state TEXT, rev INTEGER,
-  width INTEGER, height INTEGER, pos INTEGER, updated_at REAL);
+  width INTEGER, height INTEGER, pos INTEGER, updated_at REAL, x REAL, y REAL);
 CREATE TABLE IF NOT EXISTS links (canvas_id TEXT, key TEXT, artboard_id TEXT, selector TEXT);
 CREATE TABLE IF NOT EXISTS comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT, canvas_id TEXT, artboard_id TEXT, parent_id INTEGER,
@@ -64,6 +64,9 @@ class Store:
             db.executescript(SCHEMA)
             if "flow_dir" not in [r[1] for r in db.execute("PRAGMA table_info(canvases)")]:
                 db.execute("ALTER TABLE canvases ADD COLUMN flow_dir TEXT")
+            if "x" not in [r[1] for r in db.execute("PRAGMA table_info(artboards)")]:
+                db.execute("ALTER TABLE artboards ADD COLUMN x REAL")
+                db.execute("ALTER TABLE artboards ADD COLUMN y REAL")
             db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')")
         finally:
             db.close()
@@ -184,7 +187,7 @@ class Store:
 
     def _artboard(self, aid: str) -> dict:
         """Return the artboard `aid` without its HTML."""
-        r = self._one("SELECT id, canvas_id, label, state, rev, width, height, pos FROM artboards WHERE id=?", (aid,))
+        r = self._one("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y FROM artboards WHERE id=?", (aid,))
         return dict(r)
 
     def artboard_html(self, aid: str) -> str:
@@ -213,7 +216,7 @@ class Store:
             edges = fl["edges"] if fl else []
         else:
             arts = [dict(r, src=f"/a/{r['id']}") for r in self._all(
-                "SELECT id, canvas_id, label, state, rev, width, height, pos FROM artboards WHERE canvas_id=? ORDER BY pos", (canvas_id,))]
+                "SELECT id, canvas_id, label, state, rev, width, height, pos, x, y FROM artboards WHERE canvas_id=? ORDER BY pos", (canvas_id,))]
         links: dict = {}
         for r in self._all("SELECT key, artboard_id, selector FROM links WHERE canvas_id=? ORDER BY rowid", (canvas_id,)):
             links.setdefault(r["key"], []).append({"artboard": r["artboard_id"], "selector": r["selector"]})
@@ -229,20 +232,32 @@ class Store:
         }
 
     def publish(self, canvas_id: str, label: str, html: str | None, artboard_id: str | None = None,
-                width: int = 1100, height: int = 700) -> dict:
-        """Create or republish an artboard; html=None marks it as generating, otherwise it becomes active and rev grows by 1."""
+                width: int = 1100, height: int = 700, x: float | None = None, y: float | None = None) -> dict:
+        """Create or republish an artboard; html=None marks it as generating, otherwise it becomes active and rev grows by 1; `x` and
+        `y` place it in the world, and when they are None a new artboard is laid out by the canvas and a republished one keeps its place."""
         self._one("SELECT id FROM canvases WHERE id=?", (canvas_id,))
         state = "generating" if html is None else "active"
         if artboard_id:
             self._one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", (artboard_id, canvas_id))
-            self._write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=?, height=?, updated_at=? WHERE id=?",
-                        (label, html, state, width, height, self.now(), artboard_id))
+            self._write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=?, height=?, updated_at=?, "
+                        "x=COALESCE(?, x), y=COALESCE(?, y) WHERE id=?",
+                        (label, html, state, width, height, self.now(), x, y, artboard_id))
             return self._artboard(artboard_id)
         aid = _id()
         pos = self._one("SELECT COUNT(*) n FROM artboards WHERE canvas_id=?", (canvas_id,))["n"]
-        self._write("INSERT INTO artboards VALUES (?,?,?,?,?,1,?,?,?,?)",
-                    (aid, canvas_id, label, html or "", state, width, height, pos, self.now()))
+        self._write("INSERT INTO artboards VALUES (?,?,?,?,?,1,?,?,?,?,?,?)",
+                    (aid, canvas_id, label, html or "", state, width, height, pos, self.now(), x, y))
         return self._artboard(aid)
+
+    def move(self, canvas_id: str, artboard_id: str, x: float, y: float) -> dict:
+        """Place artboard `artboard_id` of canvas `canvas_id` at world position (`x`, `y`) and return {id, x, y}: written into flow.json
+        for a flow canvas, kept in the database otherwise; raise KeyError when the canvas has no such artboard."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if c["flow_dir"]:
+            flow.place(c["flow_dir"], artboard_id, x, y)
+        elif self._write("UPDATE artboards SET x=?, y=? WHERE id=? AND canvas_id=?", (x, y, artboard_id, canvas_id)).rowcount != 1:
+            raise KeyError(artboard_id)
+        return {"id": artboard_id, "x": x, "y": y}
 
     def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating"]) -> dict:
         """Set the display state of artboard `artboard_id` and return it; raise ValueError for an unknown state."""

@@ -170,3 +170,41 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     page.wait_for_function("document.getElementById('status-text').textContent.includes('⚠')", timeout=10000)
     assert page.locator('.ab[data-id="list"]').count() == 1
     page.close()
+
+
+def test_load_reads_positions(tmp_path):
+    data = write_flow(tmp_path)
+    data["screens"][0].update(x=100, y=-40)
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    f = flow.load(tmp_path)
+    assert (f["screens"][0]["x"], f["screens"][0]["y"]) == (100, -40)
+    assert (f["screens"][1]["x"], f["screens"][1]["y"]) == (None, None)
+
+
+def test_moving_a_flow_screen_writes_x_and_y_to_flow_json(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "new-b", "x": 3000, "y": 1200})
+    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    assert data["screens"][1]["variants"][0]["x"] == 3000 and data["screens"][1]["variants"][0]["y"] == 1200
+    assert data["edges"][0]["logic"] == "managers only"
+    art = [a for a in api(base, "GET", f"/api/canvas/{c}")["artboards"] if a["id"] == "new-b"][0]
+    assert (art["x"], art["y"]) == (3000, 1200)
+
+
+def test_moving_a_published_artboard_is_kept(base):
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "c1"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p/>", "x": 10, "y": 20})["id"]
+    assert [(x["x"], x["y"]) for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [(10, 20)]
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": a, "x": -500, "y": 900})
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>v2</p>", "artboard_id": a})
+    assert [(x["x"], x["y"]) for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [(-500, 900)]
+
+
+def test_moving_an_unknown_screen_is_404(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    import urllib.error
+    with pytest.raises(urllib.error.HTTPError) as e:
+        api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "ghost", "x": 1, "y": 1})
+    assert e.value.code == 404
