@@ -311,6 +311,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .area.held { border-color: var(--amber); background: rgba(255,166,41,.1); }
 .thread, .composer { width: 300px; background: var(--panel); color: var(--text); border-radius: 13px; box-shadow: var(--shadow); font-size: 12px; }
 .th-hd { padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.th-x { margin-left: 4px; width: 22px; height: 22px; flex: none; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font: 400 17px/1 var(--f); cursor: pointer; padding: 0; }
+.th-x:hover { background: var(--hover); color: var(--text); }
 .th-hd b { color: var(--text); font: 600 11px var(--f); }
 .st { font: 500 10px var(--f); padding: 2px 7px; border-radius: 4px; background: var(--hover); color: var(--muted); letter-spacing: 0; }
 .st.claimed { background: var(--accent-soft); color: var(--accent); }
@@ -384,10 +386,24 @@ html, body { overscroll-behavior: none; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
 .pan-shield.on { display: block; }
 .dock #t-zoom { width: auto; min-width: 48px; padding: 0 8px; font: 500 11px var(--f); }
+.nav-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.nav-btn:hover, .nav-btn[aria-expanded="true"] { background: var(--hover); }
+.nav-btn svg { width: 18px; height: 18px; }
+.nav { position: fixed; left: 0; top: 40px; bottom: 0; width: 248px; z-index: 56; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; font: 400 12px var(--f); color: var(--text); }
+.nav-open .stage { left: 248px; }
+.nav h2 { font: 600 11px var(--f); color: var(--muted); margin: 4px 8px 8px; }
+.nav a { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
+.nav a:hover { background: var(--hover); }
+.nav a.on { background: var(--accent-soft); color: var(--accent); }
+.nav a .t { flex: 1; min-width: 0; }
+.nav a .t b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav a .t small { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
 </style>
 </head>
 <body>
 <header class="top">
+  <button id="t-nav" class="nav-btn" type="button" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
   <div class="logo" title="AnyFeedback" aria-label="AnyFeedback"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5a12.5 12.5 0 1 1-6.3 23.3L3.5 28.5l1.8-6A12.5 12.5 0 0 1 16 3.5z" style="fill: var(--accent)"/></svg></div>
   <div class="sep"></div>
   <div class="title-wrap" id="tw">
@@ -397,8 +413,9 @@ html, body { overscroll-behavior: none; }
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
 </header>
+<nav class="nav" id="nav" hidden></nav>
 <div class="dock" id="dock" role="toolbar" aria-label="Tools">
-  <button id="t-move" type="button" data-tip="Move  V" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
+  <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
   <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
   <span class="sep2"></span>
   <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
@@ -428,7 +445,7 @@ html, body { overscroll-behavior: none; }
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", hintEsc: "Esc exits",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", close: "Close", canvases: "Canvases", flowTag: "flow", hintEsc: "Esc exits",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
@@ -439,7 +456,7 @@ html, body { overscroll-behavior: none; }
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", hintEsc: "Esc sai",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", hintEsc: "Esc sai",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
@@ -461,7 +478,7 @@ html, body { overscroll-behavior: none; }
   const subPos = new Map();
   const canvasPins = new Map();
   const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-  const KEY = MAC ? { com: "⌥⇧C", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
+  const KEY = MAC ? { com: "⌥⇧C", move: "⌥⇧V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", move: "Alt+Shift+V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
   const snapped = new Set();
   let group = [], shiftHeld = false;
   let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
@@ -891,7 +908,11 @@ html, body { overscroll-behavior: none; }
     if (wasId === String(c.id)) th.style.animation = "none";
     const hd = el("div", "th-hd");
     const where = art ? art.label : c.anchor && c.anchor.kind === "edge" ? `${L.edge} · ${arrowName(c.anchor.from, c.anchor.to)}` : L.canvas;
-    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state));
+    const x = el("button", "th-x", "×");
+    x.type = "button";
+    x.setAttribute("aria-label", L.close);
+    x.addEventListener("click", (e) => { e.stopPropagation(); openId = null; drawThread(); });
+    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state), x);
     const meta = el("div", "meta-line");
     const a = c.anchor || {};
     meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : (a.tag || "")));
@@ -1188,6 +1209,19 @@ html, body { overscroll-behavior: none; }
   const closeComposer = () => { if (composer) { composer.node.remove(); composer = null; } clearGroup(); };
 
   /**
+   * Handle Escape, one layer at a time: close the context menu; or keep the open composer's text as a held draft on its pin (an
+   * empty composer just closes); or drop the Shift group; or close the open conversation card; or leave comment mode.
+   * @returns {void}
+   */
+  const onEscape = () => {
+    if (ctx) return closeCtx();
+    if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
+    if (group.length) return closeComposer();
+    if (openId != null) { openId = null; drawThread(); return; }
+    setPick(false);
+  };
+
+  /**
    * Drop the targets gathered with Shift and their provisional marks.
    * @returns {void}
    */
@@ -1284,7 +1318,7 @@ html, body { overscroll-behavior: none; }
     placeComposer(node, sp);
     ov.append(node);
     composer = { node, id, at: { x: t.x, y: t.y } };
-    const submit = async (now) => {
+    const submit = composer.submit = async (now) => {
       const text = ta.value.trim();
       if (!text) return;
       save.disabled = send.disabled = true;
@@ -1314,7 +1348,7 @@ html, body { overscroll-behavior: none; }
     send.addEventListener("click", () => submit(true));
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(e.ctrlKey || e.metaKey); }
-      if (e.key === "Escape") closeComposer();
+      if (e.key === "Escape") { e.stopPropagation(); onEscape(); }
     });
     ta.focus();
   };
@@ -1626,8 +1660,9 @@ html, body { overscroll-behavior: none; }
     } else if (m.type === "hover-link") {
       for (const [k, g] of frames) if (k !== id) post(g, { type: "twin", key: m.key, on: m.on });
     } else if (m.type === "key") {
-      if (m.key === "Escape") { if (ctx) closeCtx(); else if (composer || group.length) closeComposer(); else setPick(false); }
+      if (m.key === "Escape") onEscape();
       else if (m.key === "toggle" && !composer) setPick(!picking);
+      else if (m.key === "move") setPick(false);
       else if (m.key === "shift-up") shiftUp();
       else if (m.key === "shift-down") shiftHeld = true;
       else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
@@ -1636,7 +1671,8 @@ html, body { overscroll-behavior: none; }
   });
 
   addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (ctx) closeCtx(); else if (composer || group.length) closeComposer(); else { setPick(false); openId = null; drawThread(); } return; }
+    if (e.key === "Escape") { onEscape(); return; }
+    if (e.altKey && e.shiftKey && e.code === "KeyV" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(false); }
     if (e.altKey && e.shiftKey && e.code === "KeyC" && !composer && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(!picking); }
   });
   addEventListener("keyup", (e) => { if (e.key === "Shift") shiftUp(); if (e.code === "Space") setShield(false); });
@@ -1692,7 +1728,42 @@ html, body { overscroll-behavior: none; }
     setPref("anyfeedback.hideArchived", hideArchived ? "1" : "0");
     render();
   });
+  /**
+   * Fill the left menu with every canvas (title, chat, a flow tag and its open comment count), marking this one.
+   * @returns {Promise<void>}
+   */
+  const loadNav = async () => {
+    let list = [];
+    try { list = await (await fetch("/api/canvases")).json(); } catch (e) { return; }
+    const nav = $("nav");
+    nav.replaceChildren(el("h2", "", L.canvases));
+    for (const c of list) {
+      const a = el("a", c.id === ID ? "on" : "");
+      a.href = "/c/" + c.id;
+      const t = el("span", "t");
+      t.append(el("b", "", c.title), el("small", "", [c.chat_label, c.flow ? L.flowTag : ""].filter(Boolean).join(" · ")));
+      a.append(t);
+      if (c.pending) a.append(el("span", "n", String(c.pending)));
+      nav.append(a);
+    }
+  };
+
+  /**
+   * Open or close the left menu of canvases, remembering the choice in this browser.
+   * @param {boolean} open whether the menu shows
+   * @returns {void}
+   */
+  const setNav = (open) => {
+    $("nav").hidden = !open;
+    document.body.classList.toggle("nav-open", open);
+    $("t-nav").setAttribute("aria-expanded", String(open));
+    setPref("anyfeedback.nav", open ? "1" : "0");
+    if (open) loadNav();
+  };
+  $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+  addEventListener("focus", () => { if (!$("nav").hidden) loadNav(); });
   $("t-com").dataset.tip = "Comment  " + KEY.com;
+  $("t-move").dataset.tip = "Move  " + KEY.move;
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
   $("t-com").addEventListener("click", () => setPick(!picking));
@@ -1730,6 +1801,9 @@ html, body { overscroll-behavior: none; }
     let cfg = {};
     try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
     L = STR[cfg.lang] || STR.en;
+    $("t-nav").title = L.canvases;
+    $("t-nav").setAttribute("aria-label", L.canvases);
+    setNav(getPref("anyfeedback.nav", "0") === "1");
     const want = new URLSearchParams(location.search).get("dither") || cfg.dither;
     ditherStyle = DITHER_STYLES.includes(want) ? want : "scan";
     window.__ditherStyle = ditherStyle;

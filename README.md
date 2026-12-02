@@ -76,17 +76,18 @@ You open the link and comment:
 | Action | How |
 | --- | --- |
 | Comment mode on/off | **Alt+Shift+C**, or the bubble in the toolbar |
+| Move mode | **Alt+Shift+V**, or the arrow in the toolbar |
 | Comment on an element | click it |
 | Comment on an area | drag a rectangle |
 | Pick the exact layer | right-click, then choose from the layer list |
 | Several places, one comment | hold **Shift** while clicking, release to write |
 | Comment on the canvas itself | click empty canvas ("where is the detail screen?") |
-| Save for later | **Enter** |
+| Save for later | **Enter**, or **Esc** (keeps what you wrote as a draft on its pin) |
 | Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on macOS) |
 | Send the saved ones | right-click the canvas or an artboard |
 | Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
-| Leave comment mode | **Esc** |
+| Close the open comment / leave comment mode | **Esc**, one at a time (or the × on the comment) |
 
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.

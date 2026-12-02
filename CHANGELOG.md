@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Canvases menu:** a button left of the logo opens a side menu with every canvas (its chat, a flow tag and its
+  open comments); the canvas steps aside while it is open.
+- **Esc, one layer at a time:** Esc keeps what you wrote as a draft on its pin (held, like Enter), then closes the open
+  comment, then leaves comment mode. The open comment also has a ×.
+- **Move mode on Alt+Shift+V**, next to comment mode on Alt+Shift+C.
 - **Resolved comments step back:** their pins are faint, never dashed, and the archive button now hides them
   together with archived screens.
 

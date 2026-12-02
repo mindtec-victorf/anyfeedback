@@ -722,3 +722,36 @@ def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
     expect(pin).to_be_hidden()
     page.locator("#t-arch").click()
     expect(pin).to_be_visible()
+
+
+def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
+    page, base, c, a = setup
+    page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    page.locator(".composer textarea").fill("draft text")
+    page.locator(".composer textarea").press("Escape")
+    expect(page.locator(".composer")).to_have_count(0)
+    expect(page.locator(".pin.held")).to_have_count(1, timeout=3000)
+    held = api(base, "GET", f"/api/canvas/{c}")["comments"][0]
+    assert held["state"] == "held" and held["text"] == "draft text"
+    page.keyboard.press("Alt+Shift+KeyV")
+    expect(page.locator("#t-move")).to_have_attribute("aria-pressed", "true")
+    page.locator(".pin.held").click()
+    page.locator(".thread").wait_for()
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".pin.held").click()
+    page.locator(".thread .th-x").click()
+    expect(page.locator(".thread")).to_have_count(0)
+
+
+def test_left_menu_lists_canvases_and_opens_one(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", "/api/canvas", {"title": "Checkout flow", "chat_id": "chat-y", "chat_label": "shop"})["id"]
+    page.locator("#t-nav").click()
+    item = page.locator(f'.nav a[href="/c/{other}"]')
+    expect(item).to_contain_text("Checkout flow")
+    expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
+    item.click()
+    page.wait_for_url(f"**/c/{other}")
+    expect(page.locator("#nav")).to_be_visible()

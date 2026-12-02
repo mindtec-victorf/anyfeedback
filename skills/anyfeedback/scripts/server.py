@@ -207,7 +207,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, SSE, inbox, health, config."""
+            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
@@ -240,6 +240,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.comment(int(m[1])))
                 if p == "/api/inbox":
                     return self._inbox(qs)
+                if p == "/api/canvases":
+                    return self._json(200, store.list_canvases())
                 if p == "/api/health":
                     return self._json(200, {"ok": True, "pid": os.getpid()})
                 if p == "/api/config":

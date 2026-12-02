@@ -396,6 +396,7 @@
     if (!typing && e.code === "Space" && !e.repeat) { e.preventDefault(); send("key", { key: "space", on: true }); }
     if (e.key === "Escape") send("key", { key: "Escape" });
     else if (!typing && e.altKey && e.shiftKey && e.code === "KeyC") { e.preventDefault(); send("key", { key: "toggle" }); }
+    else if (!typing && e.altKey && e.shiftKey && e.code === "KeyV") { e.preventDefault(); send("key", { key: "move" }); }
   }, true);
 
   addEventListener("keyup", (e) => {
