@@ -84,10 +84,10 @@ def test_flow_canvas_lists_screens_edges_and_serves_html(base, tmp_path):
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     data = api(base, "GET", f"/api/canvas/{c}")
     assert [a["id"] for a in data["artboards"]] == ["list", "new", "new-b"]
-    assert data["artboards"][2]["src"] == f"/f/{c}/new-b" and data["artboards"][2]["group"] == "new"
+    assert data["artboards"][2]["src"] == f"/f/{c}/variants/new-b.html" and data["artboards"][2]["group"] == "new"
     assert data["edges"][0]["from_selector"] == "a.go" and data["flow_error"] == ""
     import urllib.request
-    with urllib.request.urlopen(f"{base}/f/{c}/list", timeout=5) as r:
+    with urllib.request.urlopen(f"{base}/f/{c}/screens/list.html", timeout=5) as r:
         body = r.read().decode()
         assert "Next" in body and 'data-artboard="list"' in body
         assert "sandbox allow-scripts" in r.headers["Content-Security-Policy"]
@@ -98,7 +98,8 @@ def test_unknown_or_hostile_screen_is_404(base, tmp_path):
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     import urllib.error
     import urllib.request
-    for path in [f"/f/{c}/ghost", f"/f/{c}/..%2Fflow.json", f"/f/{c}/../flow.json"]:
+    (tmp_path.parent / "secret.txt").write_text("secret", encoding="utf-8")
+    for path in [f"/f/{c}/ghost", f"/f/{c}/screens/ghost.html", f"/f/{c}/..%2Fsecret.txt", f"/f/{c}/screens/..%2F..%2Fsecret.txt", f"/f/{c}/%2E%2E/secret.txt"]:
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(base + path, timeout=5)
         assert e.value.code == 404
@@ -208,3 +209,21 @@ def test_moving_an_unknown_screen_is_404(base, tmp_path):
     with pytest.raises(urllib.error.HTTPError) as e:
         api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "ghost", "x": 1, "y": 1})
     assert e.value.code == 404
+
+
+def test_flow_folder_serves_shared_assets_and_reloads_screens_when_they_change(base, tmp_path):
+    page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><a class="go">Next</a></body></html>'
+    write_flow(tmp_path, pages={"screens/list.html": page, "screens/new.html": page, "variants/new-b.html": page})
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "app.css").write_text(".go{color:red}", encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    import urllib.request
+    with urllib.request.urlopen(f"{base}/f/{c}/shared/app.css", timeout=5) as r:
+        assert r.read() == b".go{color:red}" and r.headers["Content-Type"].startswith("text/css")
+    revs0 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
+    s0 = flow.signature(tmp_path)
+    time.sleep(0.05)
+    (tmp_path / "shared" / "app.css").write_text(".go{color:blue}", encoding="utf-8")
+    assert flow.signature(tmp_path) != s0
+    revs1 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
+    assert all(b > a for a, b in zip(revs0, revs1))

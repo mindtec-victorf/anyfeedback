@@ -25,6 +25,23 @@ def _file(root: Path, rel: object) -> Path:
     return p
 
 
+def resolve(folder: str | Path, rel: str) -> Path:
+    """Return the resolved path of the file `rel` (a path relative to `folder`, with / separators) when it is a file inside
+    `folder` of at most MAX_HTML bytes; raise KeyError otherwise, including for paths that climb out of `folder`."""
+    root = Path(folder).resolve()
+    p = (root / rel).resolve()
+    if not p.is_relative_to(root) or p == root or not p.is_file() or p.stat().st_size > MAX_HTML:
+        raise KeyError(rel)
+    return p
+
+
+def _assets_mtime(root: Path) -> int:
+    """Return the newest modification time in ns of the files under `root` that are neither HTML nor flow.json (stylesheets,
+    images, fonts shared by the screens), or 0 when there are none."""
+    return max((p.stat().st_mtime_ns for p in root.rglob("*")
+                if p.is_file() and p.suffix.lower() not in (".html", ".htm") and not p.name.startswith((".flow.json", "flow.json"))), default=0)
+
+
 def _id(value: object, seen: set[str], what: str) -> str:
     """Return `value` as an id of `what` after checking it matches ID and is not in `seen`, adding it to `seen`; raise ValueError otherwise."""
     if not isinstance(value, str) or not ID.match(value):
@@ -55,11 +72,13 @@ def _coord(value: object) -> float | None:
 
 def load(folder: str | Path) -> dict:
     """Read and validate `folder`/flow.json (version 1) and return {"title", "screens", "edges", "files"}. `screens` lists every
-    screen followed by its variants as {id, label, width, height, x, y, group, state, rev}: `x` and `y` are the position set in
+    screen followed by its variants as {id, label, path, width, height, x, y, group, state, rev}: `path` is the file's path
+    inside the folder with / separators; `x` and `y` are the position set in
     flow.json, or None to let the canvas lay it out; a variant has `group` set to its screen id and
     takes the screen's size unless it sets its own; in a screen with variants, the version named by `chosen` (the screen itself when
-    absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the file's modification time
-    in milliseconds. `edges` lists {id, from, to, label, logic, from_selector} between screens. `files` maps every screen and variant
+    absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the newest modification time,
+    in milliseconds, of the screen's file and of the folder's other files (stylesheets, images), so a change to a shared asset
+    raises the rev of every screen. `edges` lists {id, from, to, label, logic, from_selector} between screens. `files` maps every screen and variant
     id to its resolved HTML path. Raise ValueError naming the problem when the file is missing or is not JSON, when an id is invalid
     or repeated, when a file lies outside the folder, is missing or is larger than 20 MB, when `chosen` names no version of its
     screen, or when an edge names a screen that does not exist."""
@@ -74,6 +93,7 @@ def load(folder: str | Path) -> dict:
         raise ValueError("flow.json version must be 1")
     seen: set[str] = set()
     screens, files, heads = [], {}, set()
+    assets = _assets_mtime(root)
     for s in data.get("screens") or []:
         sid = _id(s.get("id"), seen, "screen")
         heads.add(sid)
@@ -85,10 +105,10 @@ def load(folder: str | Path) -> dict:
             raise ValueError(f"chosen {chosen!r} is not a version of screen {sid}")
         for vid, v, group in versions:
             files[vid] = _file(root, v.get("file"))
-            screens.append({"id": vid, "label": str(v.get("label") or vid), "width": _size(v.get("width"), width),
+            screens.append({"id": vid, "label": str(v.get("label") or vid), "path": files[vid].relative_to(root).as_posix(), "width": _size(v.get("width"), width),
                             "height": _size(v.get("height"), height), "x": _coord(v.get("x")), "y": _coord(v.get("y")), "group": group,
                             "state": ("chosen" if vid == chosen else "archived") if variants else "active",
-                            "rev": files[vid].stat().st_mtime_ns // 1_000_000})
+                            "rev": max(files[vid].stat().st_mtime_ns, assets) // 1_000_000})
     edges, eseen = [], set()
     for e in data.get("edges") or []:
         eid = _id(e.get("id"), eseen, "edge")
@@ -121,10 +141,11 @@ def place(folder: str | Path, version_id: str, x: float, y: float) -> None:
 
 
 def signature(folder: str | Path) -> tuple[int, int]:
-    """Return (newest modification time in ns, file count) over flow.json and every .html file under `folder`, so any change to the flow shows as a different value; (0, 0) when the folder cannot be read."""
+    """Return (newest modification time in ns, file count) over every file under `folder`, so any change to the flow, its screens
+    or their shared assets shows as a different value; (0, 0) when the folder cannot be read."""
     root = Path(folder)
     try:
-        times = [p.stat().st_mtime_ns for p in [root / "flow.json", *root.rglob("*.html")] if p.exists()]
+        times = [p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file()]
     except OSError:
         return (0, 0)
     return (max(times, default=0), len(times))

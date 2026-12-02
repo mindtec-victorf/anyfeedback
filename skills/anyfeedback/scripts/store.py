@@ -174,16 +174,16 @@ class Store:
         """Return (canvas id, folder) for every canvas bound to a flow folder."""
         return [(r["id"], r["flow_dir"]) for r in self._all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL")]
 
-    def flow_html(self, canvas_id: str, screen_id: str) -> str:
-        """Return the HTML file of screen or variant `screen_id` of the flow canvas `canvas_id`, from its last valid flow; raise KeyError
-        when the canvas has no flow or the flow has no such screen."""
+    def flow_file(self, canvas_id: str, rel: str) -> tuple[Path, str | None]:
+        """Return (path, screen id) for the file `rel` inside the folder of the flow canvas `canvas_id`: the screen or variant id when
+        the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an image); raise KeyError
+        when the canvas has no folder or `rel` is not a file inside it."""
         c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
         if not c["flow_dir"]:
             raise KeyError(canvas_id)
+        path = flow.resolve(c["flow_dir"], rel)
         fl, _ = self._flow(canvas_id, c["flow_dir"])
-        if not fl or screen_id not in fl["files"]:
-            raise KeyError(screen_id)
-        return fl["files"][screen_id].read_text(encoding="utf-8")
+        return path, next((sid for sid, p in (fl or {}).get("files", {}).items() if p == path), None)
 
     def _artboard(self, aid: str) -> dict:
         """Return the artboard `aid` without its HTML."""
@@ -212,7 +212,7 @@ class Store:
         edges, flow_error = [], ""
         if c["flow_dir"]:
             fl, flow_error = self._flow(canvas_id, c["flow_dir"])
-            arts = [dict(s, canvas_id=canvas_id, pos=i, src=f"/f/{canvas_id}/{s['id']}") for i, s in enumerate(fl["screens"] if fl else [])]
+            arts = [dict(s, canvas_id=canvas_id, pos=i, src=f"/f/{canvas_id}/{s['path']}") for i, s in enumerate(fl["screens"] if fl else [])]
             edges = fl["edges"] if fl else []
         else:
             arts = [dict(r, src=f"/a/{r['id']}") for r in self._all(

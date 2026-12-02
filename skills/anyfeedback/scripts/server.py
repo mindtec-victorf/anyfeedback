@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import os
 import queue
 import re
@@ -9,7 +10,7 @@ import urllib.request
 import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flow
@@ -206,7 +207,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: canvas page, bridge and canvas scripts, artboard and flow screen HTML, canvas JSON, SSE, inbox, health, config."""
+            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
@@ -221,8 +222,13 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
                                       csp="sandbox allow-scripts")
-                if m := re.fullmatch(r"/f/([a-z0-9]+)/([a-z0-9][a-z0-9-]{0,62})", p):
-                    return self._send(200, _inject(store.flow_html(m[1], m[2]), m[2]).encode(), "text/html; charset=utf-8",
+                if m := re.fullmatch(r"/f/([a-z0-9]+)/(.+)", p):
+                    path, screen = store.flow_file(m[1], unquote(m[2]))
+                    ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                    if screen:
+                        return self._send(200, _inject(path.read_text(encoding="utf-8"), screen).encode(), "text/html; charset=utf-8",
+                                          csp="sandbox allow-scripts")
+                    return self._send(200, path.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
                                       csp="sandbox allow-scripts")
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     return self._json(200, store.get_canvas(m[1]))

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Shared assets in flow folders:** screens are served at their path in the folder, so they can link a
+  shared stylesheet or image by relative path; changing a shared file reloads every screen.
 - **Place screens anywhere:** people drag a screen by its name and it stays where it was dropped; agents use
   `publish --x --y` and `move`. Positions are kept in the database, or as `x` and `y` in flow.json for a
   flow folder (written atomically). A drag over another screen keeps the pointer, and starting one stops
