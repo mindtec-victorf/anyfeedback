@@ -179,6 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--url", required=True); s.add_argument("--out", required=True); s.add_argument("--width", type=int, default=1100); s.add_argument("--wait")
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
     s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)")
+    s.add_argument("--css-dir", help="write the head CSS to one shared file in this folder, linked from the page (screens of one app share it)")
     s = sub.add_parser("move", help="place an artboard at a world position (written into flow.json for a flow canvas)")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True); s.add_argument("--x", type=float, required=True); s.add_argument("--y", type=float, required=True)
     s = sub.add_parser("link"); s.add_argument("--canvas", required=True); s.add_argument("--key", required=True); s.add_argument("--pair", action="append", required=True)
@@ -263,7 +264,7 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", "/api/flows", {"dir": str(Path(a.flow).resolve()), "chat_id": a.chat, "chat_label": a.label})
         out["url"] = ensure() + "/c/" + out["id"]
     elif a.verb == "snapshot":
-        out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state, click=a.click)
+        out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state, click=a.click, css_dir=a.css_dir)
     elif a.verb == "publish":
         height = a.height or 700
         if a.url:

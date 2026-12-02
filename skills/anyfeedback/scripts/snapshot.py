@@ -18,8 +18,8 @@ def command() -> list[str]:
 
 
 def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None, max_asset_kb: int = 2048,
-             before: list[str] | None = None, state: str | None = None, click: list[str] | None = None) -> dict:
-    """Freeze `url` into one self-contained HTML file at `out` with AnySnap (scripts run, then removed; CSS, fonts and images inlined; personal data replaced by fakes of the same shape) at a viewport `width` px wide, keeping the URL of any asset above `max_asset_kb` KB, after loading the saved session `state`, visiting each `before` URL and clicking each `click` target (visible text or CSS selector) in order, then waiting for the `wait_for` selector; return AnySnap's JSON report {"file", "url", "title", "width", "height", "bytes", "replaced"}; raise SystemExit with AnySnap's message when it fails or cannot be found."""
+             before: list[str] | None = None, state: str | None = None, click: list[str] | None = None, css_dir: str | None = None) -> dict:
+    """Freeze `url` into one self-contained HTML file at `out` with AnySnap (scripts run, then removed; CSS, fonts and images inlined; personal data replaced by fakes of the same shape) at a viewport `width` px wide, keeping the URL of any asset above `max_asset_kb` KB, after loading the saved session `state`, visiting each `before` URL and clicking each `click` target (visible text or CSS selector) in order, then waiting for the `wait_for` selector; with `css_dir`, the head CSS goes to one shared file `css_dir`/<hash>.css linked from the page, so screens of one app share it; return AnySnap's JSON report {"file", "css", "url", "title", "width", "height", "bytes", "replaced"}; raise SystemExit with AnySnap's message when it fails or cannot be found."""
     args = [*command(), url, "--out", str(out), "--width", str(width), "--max-asset-kb", str(max_asset_kb), "--json"]
     for b in before or []:
         args += ["--before", b]
@@ -27,6 +27,8 @@ def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None
         args += ["--state", state]
     for c in click or []:
         args += ["--click", c]
+    if css_dir:
+        args += ["--css-dir", str(css_dir)]
     if wait_for:
         args += ["--wait", wait_for]
     Path(out).parent.mkdir(parents=True, exist_ok=True)

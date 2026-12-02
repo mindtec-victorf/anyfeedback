@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Snapshots with shared CSS:** `snapshot --css-dir <dir>` asks AnySnap to put the head CSS in one shared file,
+  so screens frozen into a flow folder share it (needs an AnySnap with `--css-dir`).
 - **Shared assets in flow folders:** screens are served at their path in the folder, so they can link a
   shared stylesheet or image by relative path; changing a shared file reloads every screen.
 - **Place screens anywhere:** people drag a screen by its name and it stays where it was dropped; agents use

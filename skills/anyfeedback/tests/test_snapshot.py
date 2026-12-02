@@ -92,3 +92,16 @@ def test_snapshot_clicks_before_freezing_and_waits_for_the_state(site, tmp_path)
     html = out.read_text(encoding="utf-8")
     assert "Archive column" in html
     assert "hidden" not in html.split('id="m"')[1].split(">")[0]
+
+
+def test_snapshot_into_a_flow_folder_shares_the_css(site, tmp_path):
+    import shutil
+    from snapshot import command
+    if "--css-dir" not in subprocess.run([*command(), "--help"], capture_output=True, text=True, shell=False).stdout:
+        pytest.skip("the installed AnySnap has no --css-dir")
+    for name in ("a", "b"):
+        subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/page.html", "--out", str(tmp_path / "screens" / f"{name}.html"),
+                        "--css-dir", str(tmp_path / "shared")], capture_output=True, text=True, check=True)
+    css = list((tmp_path / "shared").glob("*.css"))
+    assert len(css) == 1
+    assert f'href="../shared/{css[0].name}"' in (tmp_path / "screens" / "a.html").read_text(encoding="utf-8")
