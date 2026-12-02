@@ -274,7 +274,7 @@ def test_choose_button_on_an_archived_version(browser, base, tmp_path):
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.locator('.ab[data-id="new"]').wait_for()
+    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
