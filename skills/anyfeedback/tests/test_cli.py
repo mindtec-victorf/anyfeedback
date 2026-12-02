@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
+CMD = [os.environ["ANYFEEDBACK_BIN"]] if os.environ.get("ANYFEEDBACK_BIN") else [sys.executable, str(CLI)]
 
 
 def _free_port():
@@ -35,7 +36,7 @@ def env(anyfeedback_home, monkeypatch):
 
 
 def cli(env, *args):
-    r = subprocess.run([sys.executable, str(CLI), *args], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -68,7 +69,7 @@ def test_server_restart_keeps_data(env, anyfeedback_home):
 
 def test_watch_prints_line_per_comment(env, anyfeedback_home):
     c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
-    p = subprocess.Popen([sys.executable, str(CLI), "watch", "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, text=True)
     try:
         time.sleep(0.5)
         _post_comment(env, anyfeedback_home, c, "first")
@@ -89,7 +90,7 @@ def test_port_in_use_falls_back(env, anyfeedback_home):
     busy.bind(("127.0.0.1", port))
     busy.listen()
     try:
-        p = subprocess.Popen([sys.executable, str(CLI), "serve"], env=env)
+        p = subprocess.Popen([*CMD, "serve"], env=env)
         t0 = time.time()
         while not (anyfeedback_home / "server.json").exists() and time.time() - t0 < 5:
             time.sleep(0.1)
@@ -119,7 +120,7 @@ def test_watch_line_marks_truncation():
 
 
 def test_concurrent_ensure_single_server(env, anyfeedback_home):
-    procs = [subprocess.Popen([sys.executable, str(CLI), "inbox", "--chat", "x"], env=env, stdout=subprocess.PIPE, text=True) for _ in range(3)]
+    procs = [subprocess.Popen([*CMD, "inbox", "--chat", "x"], env=env, stdout=subprocess.PIPE, text=True) for _ in range(3)]
     outs = [p.communicate(timeout=20)[0] for p in procs]
     assert all(json.loads(o) == [] for o in outs)
     assert json.loads((anyfeedback_home / "server.json").read_text())["port"] == int(env["ANYFEEDBACK_PORT"])
@@ -138,7 +139,7 @@ def test_concurrent_ensure_single_server(env, anyfeedback_home):
 def test_watch_survives_non_utf8_stdout(env, anyfeedback_home):
     c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
     e2 = dict(env, PYTHONIOENCODING="ascii")
-    p = subprocess.Popen([sys.executable, str(CLI), "watch", "--chat", "chat-x"], env=e2, stdout=subprocess.PIPE)
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=e2, stdout=subprocess.PIPE)
     try:
         time.sleep(0.5)
         _post_comment(env, anyfeedback_home, c, "café 🔗")
@@ -163,7 +164,7 @@ def test_watch_line_shows_intent_area_and_latest_answer():
 
 def test_wait_returns_when_comment_arrives(env, anyfeedback_home):
     c = cli(env, "create-canvas", "--title", "T", "--chat", "codex-x", "--label", "l")["id"]
-    p = subprocess.Popen([sys.executable, str(CLI), "wait", "--chat", "codex-x", "--timeout", "20"], env=env, stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([*CMD, "wait", "--chat", "codex-x", "--timeout", "20"], env=env, stdout=subprocess.PIPE, text=True)
     time.sleep(0.8)
     assert p.poll() is None
     _post_comment(env, anyfeedback_home, c, "hi codex")
@@ -177,9 +178,9 @@ def test_wait_times_out_with_empty_list(env, anyfeedback_home):
 
 
 def test_agent_guide_is_portable(env):
-    r = subprocess.run([sys.executable, str(CLI), "agent-guide"], env=env, capture_output=True, text=True, timeout=10)
+    r = subprocess.run([*CMD, "agent-guide"], env=env, capture_output=True, text=True, timeout=10)
     assert r.returncode == 0
-    for word in ("wait --chat", "claim", "publish", "reply", "resolve", str(CLI)):
+    for word in ("wait --chat", "claim", "publish", "reply", "resolve", os.path.normpath(CMD[-1])):
         assert word in r.stdout
 
 
@@ -290,7 +291,7 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     assert [i["id"] for i in items] == [q["id"]] and items[0]["thread"][-1] == {"author": "Ana", "text": "yes, managers only", "files": []}
     import anyfeedback
     assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
-    r = subprocess.run([sys.executable, str(CLI), "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0
 
 
