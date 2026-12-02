@@ -247,3 +247,11 @@ def test_start_scans_every_screen_of_a_group_and_finish_scans_what_it_republishe
     stop.set()
     t.join()
     assert tuple(sorted([a, b])) in seen
+
+
+def test_open_flow_prints_the_canvas_url(env, anyfeedback_home, tmp_path):
+    from test_flow import write_flow
+    write_flow(tmp_path)
+    out = cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-x")
+    assert out["title"] == "Import" and out["url"].endswith("/c/" + out["id"])
+    assert cli(env, "open", "--flow", str(tmp_path), "--chat", "chat-x")["id"] == out["id"]

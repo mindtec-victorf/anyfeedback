@@ -408,7 +408,7 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -419,7 +419,7 @@ html, body { overscroll-behavior: none; }
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -536,7 +536,14 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Send the anchors of every comment placed on artboard `id` so the iframe answers with positions.
+   * Return the id of the version edges of screen `sid` leave from: its chosen variant, or the screen itself.
+   * @param {string} sid screen id
+   * @returns {string} artboard id
+   */
+  const leadOf = (sid) => (S.artboards.find((a) => a.group === sid && a.state === "chosen") || { id: sid }).id;
+
+  /**
+   * Send the anchors of every comment placed on artboard `id`, of the agent cursors on it and of the elements its edges leave from, so the iframe answers with positions.
    * @param {string} id artboard id
    * @returns {void}
    */
@@ -546,6 +553,7 @@ html, body { overscroll-behavior: none; }
     const items = S.comments.filter((c) => c.artboard_id === id).map((c) => ({ id: c.id, anchor: c.anchor }));
     for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
     for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
+    for (const e of S.edges || []) if (e.from_selector && leadOf(e.from) === id) items.push({ id: "e:" + e.id, anchor: { selector: e.from_selector, rel: { x: 1, y: 0.5 } } });
     post(f, { type: "anchors", items });
     for (const [name, p] of agents) if (p.data.artboard === id && !p.data.selector) placeAgent(name, null);
   };
@@ -651,13 +659,13 @@ html, body { overscroll-behavior: none; }
       f.rev0 = a.rev;
       if (first) {
         f.ready = false;
-        f.iframe.src = `/a/${a.id}?r=${a.rev}`;
+        f.iframe.src = `${a.src || "/a/" + a.id}?r=${a.rev}`;
       } else {
         if (f.next) f.next.remove();
         const next = el("iframe", "next");
         next.setAttribute("sandbox", "allow-scripts");
         f.iframe.after(next);
-        next.src = `/a/${a.id}?r=${a.rev}`;
+        next.src = `${a.src || "/a/" + a.id}?r=${a.rev}`;
         f.next = next;
       }
     }
@@ -970,9 +978,11 @@ html, body { overscroll-behavior: none; }
     $("title").className = busy ? "thinking" : "";
     $("tw").classList.toggle("busy-on", busy);
     document.body.classList.toggle("busy-logo", busy);
-    $("status-text").textContent = busy ? S.status.text : L.ready;
+    const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
+    $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
-    cv.set({ nodes: S.artboards.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), a })) });
+    cv.set({ nodes: S.artboards.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), group: a.group, state: a.state, a })), edges: S.edges || [] });
+    for (const id of [...frames.keys()]) if (!S.artboards.some((a) => a.id === id)) frames.delete(id);
     $("empty").hidden = S.artboards.length > 0;
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     const curW = S.artboards.length ? widthOf(S.artboards[0]) : 0, baseW = S.artboards.length ? S.artboards[0].width : 0;
@@ -1464,6 +1474,7 @@ html, body { overscroll-behavior: none; }
       for (const it of m.items) {
         if (typeof it.id === "string" && it.id.startsWith("p:")) placeAgent(it.id.slice(2), it);
         else if (typeof it.id === "string" && it.id.startsWith("t:")) subPos.set(it.id, Object.assign({ artboard: id }, it));
+        else if (typeof it.id === "string" && it.id.startsWith("e:")) cv.setPort(it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y });
         else pos.set(it.id, it);
       }
       drawPins();

@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import flow
 from store import Conflict, Store, home
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
@@ -74,8 +75,8 @@ class LocalServer(ThreadingHTTPServer):
         self.server_port = self.server_address[1]
 
 
-def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServer:
-    """Build (without starting) the AnyFeedback HTTP server on 127.0.0.1:`port` backed by `store`; every `tick` seconds expired claims reopen and their canvases get a live comment event."""
+def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) -> ThreadingHTTPServer:
+    """Build (without starting) the AnyFeedback HTTP server on 127.0.0.1:`port` backed by `store`; every `tick` seconds expired claims reopen and their canvases get a live comment event, and every `watch` seconds each canvas whose flow folder changed gets a live artboard event."""
     hub = Hub()
     presence: dict[str, dict[str, dict]] = {}
     plock = threading.Lock()
@@ -196,7 +197,7 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: canvas page, bridge script, artboard HTML, canvas JSON, SSE, inbox, health, config."""
+            """Route GET requests: canvas page, bridge and canvas scripts, artboard and flow screen HTML, canvas JSON, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
@@ -210,6 +211,9 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
+                                      csp="sandbox allow-scripts")
+                if m := re.fullmatch(r"/f/([a-z0-9]+)/([a-z0-9][a-z0-9-]{0,62})", p):
+                    return self._send(200, _inject(store.flow_html(m[1], m[2]), m[2]).encode(), "text/html; charset=utf-8",
                                       csp="sandbox allow-scripts")
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     return self._json(200, store.get_canvas(m[1]))
@@ -240,6 +244,8 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
                 b = self._body()
                 if p == "/api/canvas":
                     return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", "")))
+                if p == "/api/flows":
+                    return self._json(200, store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", "")))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards", p):
                     html = b.get("html")
                     if html is not None and len(html.encode()) > MAX_HTML:
@@ -327,7 +333,22 @@ def make_server(store: Store, port: int, tick: float = 5.0) -> ThreadingHTTPServ
             except Exception:
                 continue
 
+    def watcher() -> None:
+        """Compare the signature of every flow folder each `watch` seconds and send an artboard event to each canvas the first time its folder is seen and whenever its folder changed."""
+        seen: dict[str, tuple[int, int]] = {}
+        while True:
+            time.sleep(watch)
+            try:
+                for cid, folder in store.flow_canvases():
+                    sig = flow.signature(folder)
+                    if seen.get(cid) != sig:
+                        hub.emit(cid, "artboard")
+                    seen[cid] = sig
+            except Exception:
+                continue
+
     threading.Thread(target=ticker, daemon=True).start()
+    threading.Thread(target=watcher, daemon=True).start()
     return srv
 
 

@@ -1,0 +1,172 @@
+import json
+import time
+
+import pytest
+
+from conftest import api
+import flow
+
+PAGE = '<body style="margin:0"><a class="go" href="#" style="display:block;margin:40px;width:120px">Next</a></body>'
+
+
+def write_flow(root, data=None, pages=None):
+    (root / "screens").mkdir(parents=True, exist_ok=True)
+    (root / "variants").mkdir(exist_ok=True)
+    for rel, html in (pages or {"screens/list.html": PAGE, "screens/new.html": PAGE, "variants/new-b.html": PAGE}).items():
+        (root / rel).write_text(html, encoding="utf-8")
+    data = data or {
+        "version": 1, "title": "Import",
+        "screens": [
+            {"id": "list", "label": "List", "file": "screens/list.html", "width": 1440, "height": 900},
+            {"id": "new", "label": "New", "file": "screens/new.html", "width": 1440, "height": 900,
+             "variants": [{"id": "new-b", "label": "Upload first", "file": "variants/new-b.html"}], "chosen": "new-b"},
+        ],
+        "edges": [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go"}],
+    }
+    (root / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def test_load_reads_screens_variants_and_edges(tmp_path):
+    write_flow(tmp_path)
+    f = flow.load(tmp_path)
+    assert f["title"] == "Import"
+    assert [(s["id"], s["group"], s["state"]) for s in f["screens"]] == [("list", None, "active"), ("new", None, "archived"), ("new-b", "new", "chosen")]
+    assert f["screens"][2]["width"] == 1440
+    assert f["edges"] == [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go"}]
+    assert f["files"]["new-b"] == (tmp_path / "variants" / "new-b.html").resolve()
+
+
+@pytest.mark.parametrize("bad", ["../outside.html", "/etc/passwd", "C:/Windows/win.ini", "screens/../../x.html"])
+def test_load_refuses_files_outside_the_folder(tmp_path, bad):
+    data = write_flow(tmp_path)
+    data["screens"][0]["file"] = bad
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="outside"):
+        flow.load(tmp_path)
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda d: d["screens"].append(dict(d["screens"][0])), "duplicate"),
+    (lambda d: d["screens"][0].update(id="Bad Id"), "id"),
+    (lambda d: d["edges"][0].update(to="ghost"), "ghost"),
+    (lambda d: d.update(version=2), "version"),
+    (lambda d: d["screens"][1].update(chosen="nope"), "chosen"),
+])
+def test_load_rejects_invalid_flows(tmp_path, change, message):
+    data = write_flow(tmp_path)
+    change(data)
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        flow.load(tmp_path)
+
+
+def test_load_rejects_broken_json_and_missing_files(tmp_path):
+    write_flow(tmp_path)
+    (tmp_path / "flow.json").write_text('{"version": 1, "screens": [', encoding="utf-8")
+    with pytest.raises(ValueError):
+        flow.load(tmp_path)
+    write_flow(tmp_path)
+    (tmp_path / "screens" / "list.html").unlink()
+    with pytest.raises(ValueError, match="list.html"):
+        flow.load(tmp_path)
+
+
+def test_open_flow_reuses_the_canvas_of_the_same_folder(base, tmp_path):
+    write_flow(tmp_path)
+    a = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1", "chat_label": "x"})
+    b = api(base, "POST", "/api/flows", {"dir": str(tmp_path / "." ), "chat_id": "c1", "chat_label": "x"})
+    assert a["id"] == b["id"] and a["title"] == "Import"
+
+
+def test_flow_canvas_lists_screens_edges_and_serves_html(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    data = api(base, "GET", f"/api/canvas/{c}")
+    assert [a["id"] for a in data["artboards"]] == ["list", "new", "new-b"]
+    assert data["artboards"][2]["src"] == f"/f/{c}/new-b" and data["artboards"][2]["group"] == "new"
+    assert data["edges"][0]["from_selector"] == "a.go" and data["flow_error"] == ""
+    import urllib.request
+    with urllib.request.urlopen(f"{base}/f/{c}/list", timeout=5) as r:
+        body = r.read().decode()
+        assert "Next" in body and 'data-artboard="list"' in body
+        assert "sandbox allow-scripts" in r.headers["Content-Security-Policy"]
+
+
+def test_unknown_or_hostile_screen_is_404(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    import urllib.error
+    import urllib.request
+    for path in [f"/f/{c}/ghost", f"/f/{c}/..%2Fflow.json", f"/f/{c}/../flow.json"]:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + path, timeout=5)
+        assert e.value.code == 404
+
+
+def test_invalid_flow_json_keeps_the_last_valid_state_and_reports_the_error(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    api(base, "GET", f"/api/canvas/{c}")
+    (tmp_path / "flow.json").write_text('{"version": 1, "screens": [', encoding="utf-8")
+    data = api(base, "GET", f"/api/canvas/{c}")
+    assert [a["id"] for a in data["artboards"]] == ["list", "new", "new-b"]
+    assert data["flow_error"]
+
+
+def test_comment_on_a_deleted_screen_stays_in_the_inbox(base, tmp_path):
+    data = write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": "list", "anchor": {"selector": "a.go"}, "text": "bigger", "author": "v"})
+    data["screens"].pop(0)
+    data["edges"] = []
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    canvas = api(base, "GET", f"/api/canvas/{c}")
+    assert "list" not in [a["id"] for a in canvas["artboards"]]
+    assert [x["text"] for x in canvas["comments"]] == ["bigger"]
+    assert [x["text"] for x in api(base, "GET", "/api/inbox?chat=c1")] == ["bigger"]
+
+
+def test_changing_a_screen_file_raises_its_rev(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    rev0 = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["rev"]
+    time.sleep(0.05)
+    (tmp_path / "screens" / "list.html").write_text(PAGE + "<p>v2</p>", encoding="utf-8")
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["rev"] > rev0
+
+
+def test_signature_changes_when_any_file_changes(tmp_path):
+    write_flow(tmp_path)
+    s0 = flow.signature(tmp_path)
+    time.sleep(0.05)
+    (tmp_path / "variants" / "new-b.html").write_text(PAGE + "<p>v2</p>", encoding="utf-8")
+    assert flow.signature(tmp_path) != s0
+
+
+@pytest.fixture(scope="module")
+def browser():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        yield b
+        b.close()
+
+
+def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
+    page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
+    cx, cy = page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]")
+    assert 150 <= cx <= 170 and 40 + 40 <= cy <= 40 + 80
+    assert page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
+    time.sleep(0.05)
+    (tmp_path / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
+    page.frame_locator('iframe[data-artboard="list"]').locator("#v2").wait_for(timeout=10000)
+    (tmp_path / "flow.json").write_text("{broken", encoding="utf-8")
+    page.wait_for_function("document.getElementById('status-text').textContent.includes('⚠')", timeout=10000)
+    assert page.locator('.ab[data-id="list"]').count() == 1
+    page.close()

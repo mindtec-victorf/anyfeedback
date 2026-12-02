@@ -81,6 +81,23 @@ The canvas plays a short swarm animation (about one second) by itself whenever a
 
 When several screens are independent (a first version of many screens, or a full rework), you may build them in parallel with one subagent per artboard, because it is faster. Each subagent can show where it is working with `$RF cursor --canvas <canvas> --agent <name> --artboard <id> --selector "<selector>" --action select|type|click --text "<doing>"` and leaves with `--leave`. Only do this for speed, never just for the show.
 
+## 3c. A flow folder (screens, arrows and variants kept in Git)
+
+`$RF open --flow <folder> --chat <chat-id>` opens (or reopens) the canvas of a folder that holds `flow.json`. The canvas reads the folder live: save a file and the screen changes on the page. Comments stay in AnyFeedback; the folder holds only the flow.
+
+```json
+{ "version": 1, "title": "Import participants",
+  "screens": [
+    { "id": "list", "label": "Imports", "file": "screens/list.html", "width": 1440, "height": 900 },
+    { "id": "new", "label": "New import", "file": "screens/new.html",
+      "variants": [{ "id": "new-b", "label": "Upload first", "file": "variants/new-b.html" }], "chosen": "new" } ],
+  "edges": [
+    { "id": "list-new", "from": "list", "to": "new", "label": "Clicked New import",
+      "logic": "managers only", "from_selector": "a[href$='/new']" } ] }
+```
+
+Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
+
 ## 4. Choosing
 
 When the user picks a version, run `$RF mark --artboard <chosen> --state chosen` and `--state archived` on the others.

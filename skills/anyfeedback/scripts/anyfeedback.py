@@ -165,6 +165,8 @@ def main(argv: list[str] | None = None) -> None:
     sub = ap.add_subparsers(dest="verb", required=True)
     s = sub.add_parser("serve"); s.add_argument("--port", type=int)
     s = sub.add_parser("create-canvas"); s.add_argument("--title", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
+    s = sub.add_parser("open", help="open the canvas of a flow folder (flow.json, screens and variants read from disk, live)")
+    s.add_argument("--flow", required=True, help="folder holding flow.json"); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
     s = sub.add_parser("publish"); s.add_argument("--canvas", required=True); s.add_argument("--label", required=True)
     g = s.add_mutually_exclusive_group(required=True); g.add_argument("--file"); g.add_argument("--url", help="snapshot this page (scripts run, then frozen) and publish it")
     g.add_argument("--generating", action="store_true")
@@ -253,6 +255,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.verb == "create-canvas":
         out = call("POST", "/api/canvas", {"title": a.title, "chat_id": a.chat, "chat_label": a.label})
+        out["url"] = ensure() + "/c/" + out["id"]
+    elif a.verb == "open":
+        out = call("POST", "/api/flows", {"dir": str(Path(a.flow).resolve()), "chat_id": a.chat, "chat_label": a.label})
         out["url"] = ensure() + "/c/" + out["id"]
     elif a.verb == "snapshot":
         out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state, click=a.click)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Flow folders:** `open --flow <folder> --chat <id>` opens a canvas that reads `flow.json`, its screens and
+  variants from disk and follows every change live. Arrows leave the element named by `from_selector`; files
+  outside the folder are refused; an invalid `flow.json` keeps the last valid flow and shows the error;
+  comments on screens that left the flow stay in the inbox and are counted on the canvas.
 - **Prototype edges:** edges are blue right-angle lines with rounded corners, above the screens, with a dot
   at the start; they arrive level with where they start. The label shows only on hover, and
   hovering it shows the edge's logic.
