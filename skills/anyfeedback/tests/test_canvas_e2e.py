@@ -819,7 +819,7 @@ def test_timeline_shows_only_comments_newer_than_its_mark(setup):
     expect(page.locator(".pin:visible")).to_have_count(2)
 
 
-def test_trash_in_the_thread_removes_the_comment_and_its_replies(setup):
+def test_trash_removes_the_comment_after_5s_unless_undone(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "remove me")
     m = _inbox(base)[0]
@@ -828,8 +828,30 @@ def test_trash_in_the_thread_removes_the_comment_and_its_replies(setup):
     page.keyboard.press("Escape")
     expect(page.locator(".thread")).to_have_count(0)
     page.locator(".pin").click()
-    page.once("dialog", lambda d: d.accept())
     page.locator(".thread .th-del").click()
     expect(page.locator(".pin")).to_have_count(0, timeout=3000)
     expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".undo button").click()
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.wait_for_timeout(5500)
+    assert len(api(base, "GET", f"/api/canvas/{c}")["comments"]) == 1
+    page.locator(".pin").click()
+    page.locator(".thread .th-del").click()
+    expect(page.locator(".undo")).to_be_visible()
+    assert len(api(base, "GET", f"/api/canvas/{c}")["comments"]) == 1
+    expect(page.locator(".undo")).to_have_count(0, timeout=7000)
+    expect(page.locator(".pin")).to_have_count(0)
     assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []
+
+
+def test_arrange_can_be_undone_before_it_is_saved(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": a, "x": 900, "y": 700})
+    page.wait_for_timeout(500)
+    page.locator("#t-arrange").click()
+    expect(page.locator(".undo")).to_contain_text("Screens arranged")
+    page.keyboard.press("Control+KeyZ")
+    expect(page.locator(".undo")).to_have_count(0)
+    page.wait_for_timeout(5500)
+    b = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]
+    assert (b["x"], b["y"]) == (900, 700)
