@@ -785,3 +785,51 @@ def test_an_answered_question_gets_its_own_pin(setup):
     expect(pin).to_have_count(1, timeout=3000)
     assert pin.text_content() == "💬" and pin.evaluate("p => getComputedStyle(p).opacity") == "1"
     expect(page.locator("#t-arch")).to_be_hidden()
+
+
+def test_eye_hides_every_comment_until_comment_mode(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "one")
+    pin = page.locator(".pin")
+    expect(pin).to_have_count(1, timeout=3000)
+    page.keyboard.press("Alt+Shift+KeyV")
+    page.locator("#t-pins").click()
+    expect(pin).to_be_hidden()
+    expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Alt+Shift+KeyC")
+    expect(pin).to_be_visible()
+
+
+def test_timeline_shows_only_comments_newer_than_its_mark(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "old")
+    expect(page.locator(".pin")).to_have_count(1, timeout=3000)
+    page.wait_for_timeout(2000)
+    page.keyboard.press("Escape")
+    page.keyboard.press("Alt+Shift+KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click()
+    page.locator(".composer textarea").fill("new")
+    page.locator(".composer textarea").press("Control+Enter")
+    expect(page.locator(".pin")).to_have_count(2, timeout=3000)
+    page.keyboard.press("Escape")
+    page.locator("#t-age").fill("50")
+    expect(page.locator(".pin:visible")).to_have_count(1)
+    expect(page.locator("#t-age-l")).to_contain_text("· 1")
+    page.locator("#t-age").fill("0")
+    expect(page.locator(".pin:visible")).to_have_count(2)
+
+
+def test_trash_in_the_thread_removes_the_comment_and_its_replies(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "remove me")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/answer", {"text": "more", "author": "Ana"})
+    page.keyboard.press("Alt+Shift+KeyV")
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.locator(".pin").click()
+    page.once("dialog", lambda d: d.accept())
+    page.locator(".thread .th-del").click()
+    expect(page.locator(".pin")).to_have_count(0, timeout=3000)
+    expect(page.locator(".thread")).to_have_count(0)
+    assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []

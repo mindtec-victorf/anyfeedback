@@ -330,7 +330,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
                     hub.emit(r["canvas_id"], "comment")
                     return self._json(200, r)
-                if m := re.fullmatch(r"/api/comments/(\d+)/(claim|reply|resolve|fail)", p):
+                if m := re.fullmatch(r"/api/comments/(\d+)/(claim|reply|resolve|fail|delete)", p):
                     cid, verb = int(m[1]), m[2]
                     if verb == "claim":
                         r = store.claim(cid, b.get("chat_id", ""))
@@ -338,6 +338,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                         r = store.reply(cid, str(b["text"]), list(b.get("files") or []))
                     elif verb == "resolve":
                         r = store.resolve(cid, answered=bool(b.get("answered")))
+                    elif verb == "delete":
+                        r = store.delete(cid)
                     else:
                         r = store.fail(cid, str(b.get("reason", "")))
                     hub.emit(r["canvas_id"], "comment")

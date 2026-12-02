@@ -432,6 +432,15 @@ class Store:
         self._write("UPDATE comments SET state=? WHERE id=?", ("answered" if answered else "resolved", comment_id))
         return self.comment(comment_id)
 
+    def delete(self, comment_id: int) -> dict:
+        """Delete the top-level comment `comment_id` with all its replies and return {"id", "canvas_id"}; raise KeyError when there is
+        no such comment and ValueError when `comment_id` is a reply."""
+        c = self.comment(comment_id)
+        if c["parent_id"] is not None:
+            raise ValueError(f"comment {comment_id} is a reply; delete comment {c['parent_id']}")
+        self._write("DELETE FROM comments WHERE id=? OR parent_id=?", (comment_id, comment_id))
+        return {"id": comment_id, "canvas_id": c["canvas_id"]}
+
     def fail(self, comment_id: int, reason: str) -> dict:
         """Mark comment `comment_id` as failed with `reason` and return it."""
         self._write("UPDATE comments SET state='failed', reason=? WHERE id=?", (reason, comment_id))

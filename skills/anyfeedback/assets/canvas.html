@@ -313,8 +313,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .area.held { border-color: var(--amber); background: rgba(255,166,41,.1); }
 .thread, .composer { width: 300px; background: var(--panel); color: var(--text); border-radius: 13px; box-shadow: var(--shadow); font-size: 12px; }
 .th-hd { padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
-.th-x { margin-left: 4px; width: 22px; height: 22px; flex: none; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font: 400 17px/1 var(--f); cursor: pointer; padding: 0; }
-.th-x:hover { background: var(--hover); color: var(--text); }
+.th-x, .th-del { margin-left: 4px; width: 22px; height: 22px; flex: none; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font: 400 17px/1 var(--f); cursor: pointer; padding: 0; }
+.th-x:hover, .th-del:hover { background: var(--hover); color: var(--text); }
 .th-hd b { color: var(--text); font: 600 11px var(--f); }
 .st { font: 500 10px var(--f); padding: 2px 7px; border-radius: 4px; background: var(--hover); color: var(--muted); letter-spacing: 0; }
 .st.claimed { background: var(--accent-soft); color: var(--accent); }
@@ -380,6 +380,14 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin-sub.ok { background: var(--ok); } .pin-sub.held { background: var(--amber); }
 .pin.ok:not(.burst), .pin-sub.ok, .area.ok { opacity: .4; }
 .hide-arch .pin.ok:not(.burst), .hide-arch .pin-sub.ok, .hide-arch .area.ok { display: none; }
+.hide-pins .pin, .hide-pins .pin-sub, .hide-pins .area, .pin.aged, .pin-sub.aged, .area.aged { display: none; }
+.dock .tl { display: flex; align-items: center; gap: 6px; padding: 0 6px; font: 400 11px var(--f); color: var(--muted); white-space: nowrap; }
+.dock .tl[hidden] { display: none; }
+.dock .tl input { width: 96px; accent-color: var(--accent); cursor: pointer; }
+.dock .tl span { min-width: 52px; }
+.th-del { display: grid; place-items: center; }
+.th-del svg { width: 14px; height: 14px; }
+.th-del:hover { color: #dc2626 !important; }
 html, body { overscroll-behavior: none; }
 .world { transition: none; will-change: transform; }
 .world.ac-anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
@@ -426,6 +434,8 @@ html, body { overscroll-behavior: none; }
   <button type="button" data-dev="390" data-icon="phone" data-tip="Phone · 390"></button>
   <span class="sep2"></span>
   <button id="t-arch" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
+  <button id="t-pins" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  <label class="tl" id="tl" hidden><input id="t-age" type="range" min="0" max="100" value="0"><span id="t-age-l"></span></label>
   <button id="t-arrange" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></button>
   <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
@@ -443,7 +453,7 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hidePins: "Hide comments", showPins: "Show comments", age: "Show comments by age", ageAll: "all", ageUpTo: "last {t}", remove: "Remove comment", removeAsk: "Remove this comment and its replies?", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -454,7 +464,7 @@ html, body { overscroll-behavior: none; }
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hidePins: "Esconder comentários", showPins: "Mostrar comentários", age: "Mostrar comentários pela idade", ageAll: "todos", ageUpTo: "últimos {t}", remove: "Remover comentário", removeAsk: "Remover este comentário e as respostas?", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -519,6 +529,14 @@ html, body { overscroll-behavior: none; }
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
+  let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
+  let since = null;
+  /**
+   * Tell whether comment `c` passes the age filter of the timeline: every comment when the timeline is at its start, otherwise only those created at or after `since`.
+   * @param {{created_at: number}} c comment with its creation time in seconds
+   * @returns {boolean} whether its pin shows
+   */
+  const shown = (c) => since == null || c.created_at >= since;
 
   const author = () => getPref("anyfeedback.name", L.you);
   const viewW = new Map();
@@ -832,6 +850,12 @@ html, body { overscroll-behavior: none; }
    */
   const drawPins = () => {
     kick();
+    const ids = new Set(S.comments.map((c) => c.id));
+    for (const f of frames.values()) {
+      for (const [k, n] of f.pins) if (!ids.has(typeof k === "string" ? Number(k.split(":")[1]) : k)) { n.remove(); f.pins.delete(k); }
+      for (const [k, n] of f.areas) if (!ids.has(k)) { n.remove(); f.areas.delete(k); }
+    }
+    for (const [k, n] of canvasPins) if (!ids.has(k)) { n.remove(); canvasPins.delete(k); }
     for (const c of S.comments) {
       const f = frames.get(c.artboard_id);
       const p = pos.get(c.id);
@@ -851,14 +875,14 @@ html, body { overscroll-behavior: none; }
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
       pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
-      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "");
+      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "") + (shown(c) ? "" : " aged");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
       pin.style.top = p.y + "px";
       if (p.kind === "area") {
         let box = f.areas.get(c.id);
         if (!box) { box = el("div", "area"); f.fr.append(box); f.areas.set(c.id, box); }
-        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "");
+        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (shown(c) ? "" : " aged");
         Object.assign(box.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
       }
     }
@@ -873,7 +897,7 @@ html, body { overscroll-behavior: none; }
         canvasPins.set(c.id, pin);
       }
       const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
-      pin.className = "pin canvas-pin" + st;
+      pin.className = "pin canvas-pin" + st + (shown(c) ? "" : " aged");
       pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
       const at = (c.anchor.kind === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
       Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
@@ -892,7 +916,7 @@ html, body { overscroll-behavior: none; }
         f.pins.set(key, sub);
       }
       sub.textContent = `${c.number}.${Number(i) + 1}`;
-      sub.className = "pin-sub" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "");
+      sub.className = "pin-sub" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (shown(c) ? "" : " aged");
       Object.assign(sub.style, { left: p.x + "px", top: p.y + "px" });
     }
   };
@@ -953,7 +977,18 @@ html, body { overscroll-behavior: none; }
     x.type = "button";
     x.setAttribute("aria-label", L.close);
     x.addEventListener("click", (e) => { e.stopPropagation(); openId = null; drawThread(); });
-    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state), x);
+    const del = el("button", "th-del");
+    del.type = "button";
+    del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+    del.title = L.remove;
+    del.setAttribute("aria-label", L.remove);
+    del.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!confirm(L.removeAsk)) return;
+      const r = await fetch(`/api/comments/${c.id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+      if (r && r.ok) { S.comments = S.comments.filter((x) => x.id !== c.id); openId = null; drawPins(); drawThread(); refresh(); }
+    });
+    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state), del, x);
     const meta = el("div", "meta-line");
     const a = c.anchor || {};
     meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : (a.tag || "")));
@@ -1218,6 +1253,14 @@ html, body { overscroll-behavior: none; }
     document.body.classList.toggle("hide-arch", hideArchived);
     ta.setAttribute("aria-pressed", String(hideArchived));
     ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
+    const tp = $("t-pins");
+    tp.hidden = S.comments.length === 0;
+    document.body.classList.toggle("hide-pins", hidePins);
+    tp.setAttribute("aria-pressed", String(hidePins));
+    tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
+    tp.setAttribute("aria-label", tp.dataset.tip);
+    $("tl").hidden = hidePins || S.comments.length < 2;
+    ageLabel();
     $("empty").hidden = S.artboards.length > 0;
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
@@ -1251,7 +1294,7 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Turn comment mode on or off in the toolbar and in every artboard.
+   * Turn comment mode on or off in the toolbar and in every artboard; turning it on shows the comments again when they were hidden.
    * @param {boolean} on new mode
    * @returns {void}
    */
@@ -1263,6 +1306,7 @@ html, body { overscroll-behavior: none; }
     document.body.classList.toggle("picking", on);
     $("hint").classList.toggle("on", on);
     for (const f of frames.values()) post(f, { type: "pick", on });
+    if (on && hidePins) { hidePins = false; setPref("anyfeedback.hidePins", "0"); if (S) render(); }
     if (on) { openId = null; drawThread(); }
     else { closeCtx(); clearGroup(); }
   };
@@ -1796,6 +1840,31 @@ html, body { overscroll-behavior: none; }
   dragPan(stage);
   dragPan($("pan-shield"));
   $("t-zoom").addEventListener("click", () => cv.key("fit"));
+  /**
+   * Write the timeline label: "all" at its start, otherwise how far back it reaches and how many comments it shows.
+   * @returns {void}
+   */
+  const ageLabel = () => {
+    if (since == null) { $("t-age-l").textContent = L.ageAll; return; }
+    const s = Math.max(0, Date.now() / 1000 - since);
+    const t = s < 3600 ? Math.max(1, Math.round(s / 60)) + " min" : s < 172800 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d";
+    $("t-age-l").textContent = L.ageUpTo.replace("{t}", t) + " · " + S.comments.filter(shown).length;
+  };
+  $("t-age").addEventListener("input", () => {
+    const v = Number($("t-age").value), times = S.comments.map((c) => c.created_at);
+    const old = Math.min(...times), now = Date.now() / 1000;
+    since = v === 0 || !times.length ? null : old + (now - old) * v / 100;
+    const open = S.comments.find((c) => c.id === openId);
+    if (open && !shown(open)) { openId = null; drawThread(); }
+    ageLabel();
+    drawPins();
+  });
+  $("t-pins").addEventListener("click", () => {
+    hidePins = !hidePins;
+    if (hidePins) { openId = null; drawThread(); }
+    setPref("anyfeedback.hidePins", hidePins ? "1" : "0");
+    render();
+  });
   $("t-arch").addEventListener("click", () => {
     hideArchived = !hideArchived;
     const open = S.comments.find((c) => c.id === openId);
@@ -1886,6 +1955,8 @@ html, body { overscroll-behavior: none; }
     L = STR[cfg.lang] || STR.en;
     $("t-nav").title = L.canvases;
     $("t-arrange").dataset.tip = L.arrange;
+    $("t-age").title = L.age;
+    $("t-age").setAttribute("aria-label", L.age);
     $("t-arrange").setAttribute("aria-label", L.arrange);
     $("t-nav").setAttribute("aria-label", L.canvases);
     setNav(getPref("anyfeedback.nav", "0") === "1");

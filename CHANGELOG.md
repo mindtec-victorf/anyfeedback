@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Present without comments:** the eye button in the toolbar hides every pin and area; turning comment mode on
+  shows them again.
+- **Comment timeline:** a slider next to the eye shows only the comments created after its mark, with how far back
+  it reaches and how many comments it shows; at its start it shows all of them.
+- **Remove a comment:** the trash button in the open comment deletes it with its replies, after a confirmation.
 - **Answers stand out:** `finish --answer` closes a question as answered; its pin is a purple speech bubble that
   stays in full colour, and the thread says Answered. The open thread no longer covers the toolbar.
 - **Screens never overlap:** a screen that grows or is resized pushes its neighbours right or down instead of covering
