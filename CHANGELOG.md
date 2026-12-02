@@ -5,7 +5,8 @@
 - **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot
   per comment on a log scale. Two handles bound the window of comments shown (drag the band between them to slide
   it); hovering a dot highlights its pin. Done, Esc or a click outside brings the tools back and keeps the window;
-  the eye stays lit while a filter applies, and turning the comments back on with it shows all of them. It replaces
+  the eye stays lit while a filter applies, and turning the comments back on with it shows all of them. Each canvas
+  remembers its window in the browser for the next visit. It replaces
   the slider of 1.2.0.
 - **Undo instead of dialogs:** removing a comment and arranging the screens happen at once, with a notice that
   offers Undo (or Ctrl+Z) for 5 s before the change is saved. Arranging moves only screens; comments stay on

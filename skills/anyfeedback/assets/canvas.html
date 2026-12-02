@@ -562,7 +562,24 @@ html, body { overscroll-behavior: none; }
   cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
-  let range = { lo: null, hi: null };
+  /**
+   * Return the time window of the ruler last left on this canvas in this browser, or the whole span when there is none or it is unreadable.
+   * @returns {{lo: (number|null), hi: (number|null)}} window bounds in seconds, null for an open end
+   */
+  const savedRange = () => {
+    let r = null;
+    try { r = JSON.parse(getPref("anyfeedback.range." + ID, "null")); } catch (e) { r = null; }
+    const ok = (v) => v === null || Number.isFinite(v);
+    return r && ok(r.lo) && ok(r.hi) ? { lo: r.lo, hi: r.hi } : { lo: null, hi: null };
+  };
+  let range = savedRange();
+  /**
+   * Set the time window of the ruler and remember it for this canvas in this browser.
+   * @param {(number|null)} lo earliest creation time shown in seconds, null for any
+   * @param {(number|null)} hi latest creation time shown in seconds, null for up to now
+   * @returns {void}
+   */
+  const setRange = (lo, hi) => { range = { lo, hi }; setPref("anyfeedback.range." + ID, JSON.stringify(range)); };
   /**
    * Tell whether comment `c` falls inside the time window of the ruler: created at or after `range.lo` (any time when null) and at
    * or before `range.hi` (up to now, new comments included, when null).
@@ -1944,7 +1961,7 @@ html, body { overscroll-behavior: none; }
     all.type = "button";
     all.innerHTML = $("t-pins").querySelector("svg").outerHTML;
     all.dataset.tip = L.showAll;
-    all.addEventListener("click", () => { range = { lo: null, hi: null }; hidePins = false; render(); });
+    all.addEventListener("click", () => { setRange(null, null); hidePins = false; render(); });
     const tr = el("div", "track");
     const shade = (l, w) => { const d = el("div", "shade"); Object.assign(d.style, { left: l * 100 + "%", width: w * 100 + "%" }); return d; };
     tr.append(shade(0, lo), shade(hi, 1 - hi), el("div", "base"));
@@ -1979,7 +1996,7 @@ html, body { overscroll-behavior: none; }
       const slide = x0 > lo + 0.03 && x0 < hi - 0.03 && !e.target.classList.contains("hand");
       const k = Math.abs(x0 - lo) <= Math.abs(x0 - hi) ? "lo" : "hi";
       const put = (l, h) => {
-        range = { lo: l <= 0.001 ? null : now - AGE(l), hi: h >= 0.999 ? null : now - AGE(h) };
+        setRange(l <= 0.001 ? null : now - AGE(l), h >= 0.999 ? null : now - AGE(h));
         const open = S.comments.find((c) => c.id === openId);
         if (open && !shown(open)) { openId = null; drawThread(); }
         drawPins();
@@ -2025,7 +2042,7 @@ html, body { overscroll-behavior: none; }
   addEventListener("pointerdown", (e) => { if ($("dock").classList.contains("rul") && !e.target.closest("#dock")) setRuler(false); }, true);
   $("t-pins").addEventListener("click", () => {
     hidePins = !hidePins;
-    if (!hidePins) range = { lo: null, hi: null };
+    if (!hidePins) setRange(null, null);
     if (hidePins) { openId = null; drawThread(); }
     setPref("anyfeedback.hidePins", hidePins ? "1" : "0");
     render();
