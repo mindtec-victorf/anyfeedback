@@ -199,3 +199,16 @@ def test_back_edge_runs_below_from_bottom_to_bottom(page):
     assert (p0["x"], p0["y"]) == (b["x"] + 200, b["y"] + 40 + 300)
     assert (p1["x"], p1["y"]) == (a["x"] + 200, a["y"] + 40 + 300)
     assert mid["y"] > p0["y"]
+
+
+def test_edge_shows_logic_on_hover_and_a_start_dot(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b', label: 'go', logic: 'managers only'}]")
+    assert page.evaluate("document.querySelector('.ac-edge-label[data-id=\"ab\"]').dataset.logic") == "managers only"
+    p0 = page.evaluate("c.edgePoint('ab', 0)")
+    assert page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]") == [p0["x"], p0["y"]]
+
+
+def test_edge_from_a_port_arrives_level_with_it(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b'}]")
+    p0, p1 = page.evaluate("c.setPort('ab', {x: 100, y: 60}); [c.edgePoint('ab', 0), c.edgePoint('ab', 1)]")
+    assert p1["y"] == p0["y"]

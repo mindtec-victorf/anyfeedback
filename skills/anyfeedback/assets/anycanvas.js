@@ -3,11 +3,14 @@
     + ".ac-node{position:absolute;top:0}"
     + ".ac-label{font:600 14px system-ui,sans-serif;color:var(--ac-muted,#6b7280);height:26px;margin:0 0 12px 4px;white-space:nowrap}"
     + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}"
-    + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}"
-    + ".ac-edge{fill:none;stroke:var(--ac-edge,#8a94a6);stroke-width:2;pointer-events:none}"
-    + ".ac-edge-hit{fill:none;stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}"
-    + ".ac-edge-label{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 13px system-ui,sans-serif;color:var(--ac-ink,#1f2937);"
-    + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#8a94a6);border-radius:8px;padding:3px 8px;white-space:nowrap;cursor:pointer}";
+    + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2}"
+    + ".ac-edge{fill:none;stroke:var(--ac-edge,#0d99ff);stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
+    + ".ac-edge-dot{r:calc(5px * var(--inv,1));fill:var(--ac-edge,#0d99ff);stroke:#fff;stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
+    + ".ac-edge-hit{fill:none;stroke:transparent;stroke-width:calc(18px * var(--inv,1));pointer-events:stroke;cursor:pointer}"
+    + ".ac-edge-label{position:absolute;z-index:3;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 12px system-ui,sans-serif;color:var(--ac-edge,#0d99ff);"
+    + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#0d99ff);border-radius:6px;padding:2px 8px;white-space:nowrap;cursor:pointer}"
+    + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
+    + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
   const SVG = "http://www.w3.org/2000/svg";
 
   /**
@@ -44,7 +47,7 @@
    * columns sit 3 × `gap` apart to leave room for edge labels, and screens of one column stack top to bottom
    * in node order. A node with `group` set to another node's id is
    * a variant: it sits right of that screen, in its row. A node with both `x` and `y` stays there. Each edge is
-   * a labelled curve from the right border of its source group to the left border of its target screen, leaving
+   * a blue prototype curve drawn above the nodes, with a dot at its start, an arrowhead and a label chip (its `logic` shows on hover), from the right border of its source group to the left border of its target screen at the start's height, leaving
    * from the group's chosen variant (state "chosen") or from the screen itself; an edge whose target lies left
    * of its start runs below instead, from the bottom of the source to the bottom of the target. Edge labels keep
    * their screen size at any zoom. `setPort` moves an edge's start to a point inside the source. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`,
@@ -56,7 +59,7 @@
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
    * set, fit, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string}>, edges?: Array<{id: string, from: string, to: string, label?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
    * @returns {Object} canvas handle
    */
@@ -71,8 +74,8 @@
     const handlers = {};
     const svg = document.createElementNS(SVG, "svg");
     svg.setAttribute("class", "ac-edges");
-    svg.innerHTML = '<defs><marker id="ac-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">'
-      + '<path d="M0 0L10 5L0 10z" fill="var(--ac-edge,#8a94a6)"/></marker></defs>';
+    svg.innerHTML = '<defs><marker id="ac-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">'
+      + '<path d="M0 0L10 5L0 10z" fill="var(--ac-edge,#0d99ff)"/></marker></defs>';
     world.prepend(svg);
     const edgeEls = new Map();
     const curves = new Map();
@@ -206,7 +209,8 @@
 
     /**
      * Return the four control points of edge `e`: from the right border of its source group (or its port),
-     * at the middle height of the leading version, to the middle of the left border of its target screen; when
+     * at the middle height of the leading version, to the left border of its target screen at the start's height
+     * (kept 24 px inside the target's top and bottom); when
      * the target lies left of that start, from the middle of the source's bottom (or its port) to the middle of
      * the target's bottom, bending below both.
      * @param {{id: string, from: string, to: string}} e edge
@@ -224,7 +228,8 @@
         const dy = Math.max(160, Math.abs(p3.x - p0.x) / 4);
         return [p0, { x: p0.x, y: Math.max(p0.y, p3.y) + dy }, { x: p3.x, y: Math.max(p0.y, p3.y) + dy }, p3];
       }
-      const p0 = at(right, a.y + labelHeight + a.h / 2), p3 = { x: tb.x, y: b.y + labelHeight + b.h / 2 };
+      const p0 = at(right, a.y + labelHeight + a.h / 2);
+      const p3 = { x: tb.x, y: Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, p0.y)) };
       const dx = Math.max(80, Math.abs(p3.x - p0.x) / 2);
       return [p0, { x: p0.x + dx, y: p0.y }, { x: p3.x - dx, y: p3.y }, p3];
     };
@@ -257,13 +262,14 @@
     };
 
     /**
-     * Create, update or remove the curve, arrowhead, hit area and label of every edge, and emit `edge-click`
+     * Create, update or remove the curve, start dot, arrowhead, hit area and label of every edge (the label shows
+     * the edge's `logic` on hover), and emit `edge-click`
      * or `edge-contextmenu` with {id, t, event} when one is clicked; the label reports t = 0.5.
      * @returns {void}
      */
     const drawEdges = () => {
       const keep = new Set(edges.map((e) => e.id));
-      for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }
+      for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.dot.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }
       for (const e of edges) {
         let g = edgeEls.get(e.id);
         if (!g) {
@@ -271,29 +277,34 @@
           path.setAttribute("class", "ac-edge");
           path.setAttribute("marker-end", "url(#ac-arrow)");
           hit.setAttribute("class", "ac-edge-hit");
+          const dot = document.createElementNS(SVG, "circle");
+          dot.setAttribute("class", "ac-edge-dot");
           const label = document.createElement("div");
           label.className = "ac-edge-label";
-          for (const n of [path, hit, label]) n.dataset.id = e.id;
+          for (const n of [path, hit, dot, label]) n.dataset.id = e.id;
           for (const [type, name] of [["click", "edge-click"], ["contextmenu", "edge-contextmenu"]]) {
             for (const n of [hit, label]) n.addEventListener(type, (ev) => {
               ev.stopPropagation();
               emit(name, { id: e.id, t: n === label ? 0.5 : nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
             });
           }
-          svg.append(path, hit);
+          svg.append(path, dot, hit);
           world.append(label);
-          g = { path, hit, label };
+          g = { path, hit, dot, label };
           edgeEls.set(e.id, g);
         }
         const q = controls(e);
-        g.path.style.display = g.hit.style.display = g.label.style.display = q ? "" : "none";
+        g.path.style.display = g.hit.style.display = g.dot.style.display = g.label.style.display = q ? "" : "none";
         if (!q) { curves.delete(e.id); continue; }
         curves.set(e.id, q);
         const d = `M${q[0].x} ${q[0].y}C${q[1].x} ${q[1].y} ${q[2].x} ${q[2].y} ${q[3].x} ${q[3].y}`;
         g.path.setAttribute("d", d);
         g.hit.setAttribute("d", d);
         const mid = bez(q, 0.5);
+        g.dot.setAttribute("cx", q[0].x);
+        g.dot.setAttribute("cy", q[0].y);
         g.label.textContent = e.label || "";
+        if (e.logic) g.label.dataset.logic = e.logic; else delete g.label.dataset.logic;
         g.label.hidden = !e.label;
         g.label.style.left = mid.x + "px";
         g.label.style.top = mid.y + "px";
