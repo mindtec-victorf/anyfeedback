@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **Prototype edges:** edges look like Figma prototype connectors (blue, above the screens, a dot at the
-  start, a label chip that shows the edge's logic on hover) and arrive level with where they start.
+- **Prototype edges:** edges are blue right-angle lines with rounded corners, above the screens, with a dot
+  at the start; they arrive level with where they start. The label shows on hover or from 75% zoom, and
+  hovering it shows the edge's logic.
 - **Flow layout in AnyCanvas:** with edges, screens go to columns by their longest path (cycles
   included), variants sit right of their screen, and labelled curves join them; a back edge runs below.
   Edges report clicks with their position along the curve, and `setPort` starts one inside the source.

@@ -212,3 +212,31 @@ def test_edge_from_a_port_arrives_level_with_it(page):
     _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b'}]")
     p0, p1 = page.evaluate("c.setPort('ab', {x: 100, y: 60}); [c.edgePoint('ab', 0), c.edgePoint('ab', 1)]")
     assert p1["y"] == p0["y"]
+
+
+def _label_opacity(page):
+    return page.evaluate("getComputedStyle(document.querySelector('.ac-edge-label[data-id=\"ab\"]')).opacity")
+
+
+def test_edge_label_shows_on_hover_or_at_high_zoom(page):
+    _flow(page, _n("a", "b", w=1440, h=900), "[{id: 'ab', from: 'a', to: 'b', label: 'go'}]")
+    page.evaluate("c.fit()")
+    page.wait_for_timeout(200)
+    assert _label_opacity(page) == "0"
+    s = page.evaluate("const p = c.edgePoint('ab', 0.25); c.toScreen(null, p.x, p.y)")
+    page.mouse.move(s["x"], s["y"])
+    page.wait_for_timeout(200)
+    assert _label_opacity(page) == "1"
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(400)
+    assert _label_opacity(page) == "0"
+    page.evaluate("c.key('100')")
+    page.wait_for_timeout(200)
+    assert _label_opacity(page) == "1"
+
+
+def test_edges_use_right_angles(page):
+    _flow(page, "[{id: 'a', width: 400, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300}]",
+          "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}]")
+    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ac\"]').getAttribute('d')")
+    assert "C" not in corners and corners.count("Q") == 2

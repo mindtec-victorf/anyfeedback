@@ -8,7 +8,10 @@
     + ".ac-edge-dot{r:calc(5px * var(--inv,1));fill:var(--ac-edge,#0d99ff);stroke:#fff;stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
     + ".ac-edge-hit{fill:none;stroke:transparent;stroke-width:calc(18px * var(--inv,1));pointer-events:stroke;cursor:pointer}"
     + ".ac-edge-label{position:absolute;z-index:3;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 12px system-ui,sans-serif;color:var(--ac-edge,#0d99ff);"
-    + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#0d99ff);border-radius:6px;padding:2px 8px;white-space:nowrap;cursor:pointer}"
+    + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#0d99ff);border-radius:6px;padding:2px 8px;white-space:nowrap;cursor:pointer;"
+    + "opacity:0;pointer-events:none;transition:opacity .12s}"
+    + ".ac-zoomed .ac-edge-label,.ac-edge-label.ac-show{opacity:1;pointer-events:auto}"
+    + ".ac-edge.ac-hover{stroke-width:calc(3px * var(--inv,1))}"
     + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
     + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
   const SVG = "http://www.w3.org/2000/svg";
@@ -47,11 +50,13 @@
    * columns sit 3 × `gap` apart to leave room for edge labels, and screens of one column stack top to bottom
    * in node order. A node with `group` set to another node's id is
    * a variant: it sits right of that screen, in its row. A node with both `x` and `y` stays there. Each edge is
-   * a blue prototype curve drawn above the nodes, with a dot at its start, an arrowhead and a label chip (its `logic` shows on hover), from the right border of its source group to the left border of its target screen at the start's height, leaving
+   * a blue prototype line with right-angle, slightly rounded corners, drawn above the nodes, with a dot at its start and an
+   * arrowhead, from the right border of its source group to the left border of its target screen at the start's height. Its
+   * label chip shows only on hover or at a scale of 0.75 or more, and hovering the label shows its `logic`. The edge leaves
    * from the group's chosen variant (state "chosen") or from the screen itself; an edge whose target lies left
-   * of its start runs below instead, from the bottom of the source to the bottom of the target. Edge labels keep
+   * of its start runs below both screens instead, from the bottom of the source to the bottom of the target. Edge labels keep
    * their screen size at any zoom. `setPort` moves an edge's start to a point inside the source. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`,
-   * both with {id, t, event}, `t` being the position along the curve from 0 to 1. The canvas keeps no data
+   * both with {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data
    * and talks to no server; the page owns the nodes and the input events and calls the handle's methods.
    * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
@@ -92,7 +97,8 @@
     const emit = (event, data) => { for (const fn of handlers[event] || []) fn(data); };
 
     /**
-     * Write the camera to the world transform and the `--inv` property (1 / scale), then emit `camera`.
+     * Write the camera to the world transform and the `--inv` property (1 / scale), mark the world `ac-zoomed`
+     * while the scale is at least 0.75, then emit `camera`.
      * @param {boolean} anim whether the move animates; the world carries the class `ac-anim` while it does
      * @returns {void}
      */
@@ -100,6 +106,7 @@
       world.classList.toggle("ac-anim", !!anim);
       world.style.transform = `translate(${c.cam.x}px, ${c.cam.y}px) scale(${c.cam.s})`;
       world.style.setProperty("--inv", String(1 / c.cam.s));
+      world.classList.toggle("ac-zoomed", c.cam.s >= 0.75);
       emit("camera", { x: c.cam.x, y: c.cam.y, s: c.cam.s });
     };
 
@@ -208,15 +215,16 @@
     };
 
     /**
-     * Return the four control points of edge `e`: from the right border of its source group (or its port),
-     * at the middle height of the leading version, to the left border of its target screen at the start's height
-     * (kept 24 px inside the target's top and bottom); when
-     * the target lies left of that start, from the middle of the source's bottom (or its port) to the middle of
-     * the target's bottom, bending below both.
+     * Return the corner points of edge `e`, drawn with right angles: from the right border of its source group
+     * (or its port), at the middle height of the leading version, right to halfway between the source group and
+     * the target, then up or down, then right to the left border of the target screen at the start's height
+     * (kept 24 px inside the target's top and bottom). When the target lies left of the source group, the edge
+     * leaves the middle of the source's bottom (or its port), runs 80 px below the lower of the two screens and
+     * rises into the middle of the target's bottom.
      * @param {{id: string, from: string, to: string}} e edge
-     * @returns {(Array<{x: number, y: number}>|null)} start, two controls and end, or null when an end is missing
+     * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
      */
-    const controls = (e) => {
+    const route = (e) => {
       const a = lead(e.from), b = lead(e.to);
       if (!a || !b) return null;
       const right = Math.max(...nodes.filter((n) => n.id === e.from || n.group === e.from).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
@@ -225,46 +233,74 @@
       const at = (x, y) => (port ? { x: a.x + port.x, y: a.y + labelHeight + port.y } : { x, y });
       if (tb.x < right) {
         const p0 = at(a.x + a.w / 2, a.y + labelHeight + a.h), p3 = { x: b.x + b.w / 2, y: b.y + labelHeight + b.h };
-        const dy = Math.max(160, Math.abs(p3.x - p0.x) / 4);
-        return [p0, { x: p0.x, y: Math.max(p0.y, p3.y) + dy }, { x: p3.x, y: Math.max(p0.y, p3.y) + dy }, p3];
+        const low = Math.max(a.y + labelHeight + a.h, p3.y) + 80;
+        return [p0, { x: p0.x, y: low }, { x: p3.x, y: low }, p3];
       }
       const p0 = at(right, a.y + labelHeight + a.h / 2);
       const p3 = { x: tb.x, y: Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, p0.y)) };
-      const dx = Math.max(80, Math.abs(p3.x - p0.x) / 2);
-      return [p0, { x: p0.x + dx, y: p0.y }, { x: p3.x - dx, y: p3.y }, p3];
+      const mx = (right + tb.x) / 2;
+      return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
     };
 
     /**
-     * Return the point at `t` (0 to 1) of a cubic curve.
-     * @param {Array<{x: number, y: number}>} q start, two controls and end
-     * @param {number} t position along the curve
+     * Return the point at `t` (0 to 1) of the length of a path through the corner points `q`.
+     * @param {Array<{x: number, y: number}>} q corner points
+     * @param {number} t position along the path
      * @returns {{x: number, y: number}} point
      */
-    const bez = (q, t) => {
-      const u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
-      return { x: a * q[0].x + b * q[1].x + d * q[2].x + e * q[3].x, y: a * q[0].y + b * q[1].y + d * q[2].y + e * q[3].y };
+    const along = (q, t) => {
+      const lens = q.slice(1).map((pt, i) => Math.hypot(pt.x - q[i].x, pt.y - q[i].y));
+      let left = t * lens.reduce((sum, l) => sum + l, 0);
+      for (let i = 0; i < lens.length; i++) {
+        if (left <= lens[i] || i === lens.length - 1) {
+          const k = lens[i] ? Math.min(1, left / lens[i]) : 0;
+          return { x: q[i].x + (q[i + 1].x - q[i].x) * k, y: q[i].y + (q[i + 1].y - q[i].y) * k };
+        }
+        left -= lens[i];
+      }
+      return q[0];
+    };
+
+    /**
+     * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px,
+     * never more than half of either segment around a corner.
+     * @param {Array<{x: number, y: number}>} q corner points
+     * @returns {string} SVG path data
+     */
+    const rounded = (q) => {
+      let d = `M${q[0].x} ${q[0].y}`;
+      for (let i = 1; i < q.length - 1; i++) {
+        const a = q[i - 1], b = q[i], c = q[i + 1];
+        const r = Math.min(12, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
+        const u = (from, to) => { const l = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / l, y: (to.y - from.y) / l }; };
+        const ua = u(b, a), uc = u(b, c);
+        d += `L${b.x + ua.x * r} ${b.y + ua.y * r}Q${b.x} ${b.y} ${b.x + uc.x * r} ${b.y + uc.y * r}`;
+      }
+      const z = q[q.length - 1];
+      return d + `L${z.x} ${z.y}`;
     };
 
     /**
      * Return the position along edge `id` (0 to 1, in steps of 0.01) closest to the world point `w`.
      * @param {string} id edge id
      * @param {{x: number, y: number}} w world point
-     * @returns {number} position along the curve
+     * @returns {number} position along the edge
      */
     const nearestT = (id, w) => {
       const q = curves.get(id);
       let best = 0, dist = Infinity;
       for (let i = 0; i <= 100; i++) {
-        const p = bez(q, i / 100), d = (p.x - w.x) ** 2 + (p.y - w.y) ** 2;
+        const pt = along(q, i / 100), d = (pt.x - w.x) ** 2 + (pt.y - w.y) ** 2;
         if (d < dist) { dist = d; best = i / 100; }
       }
       return best;
     };
 
     /**
-     * Create, update or remove the curve, start dot, arrowhead, hit area and label of every edge (the label shows
-     * the edge's `logic` on hover), and emit `edge-click`
-     * or `edge-contextmenu` with {id, t, event} when one is clicked; the label reports t = 0.5.
+     * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge. The label sits
+     * halfway along the edge and shows only while the pointer is on the edge or its label, or while the scale is
+     * at least 0.75; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
+     * label emits `edge-click` or `edge-contextmenu` with {id, t, event}; the label reports t = 0.5.
      * @returns {void}
      */
     const drawEdges = () => {
@@ -282,25 +318,30 @@
           const label = document.createElement("div");
           label.className = "ac-edge-label";
           for (const n of [path, hit, dot, label]) n.dataset.id = e.id;
-          for (const [type, name] of [["click", "edge-click"], ["contextmenu", "edge-contextmenu"]]) {
-            for (const n of [hit, label]) n.addEventListener(type, (ev) => {
-              ev.stopPropagation();
-              emit(name, { id: e.id, t: n === label ? 0.5 : nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
-            });
+          let hide = 0;
+          for (const n of [hit, label]) {
+            for (const [type, name] of [["click", "edge-click"], ["contextmenu", "edge-contextmenu"]]) {
+              n.addEventListener(type, (ev) => {
+                ev.stopPropagation();
+                emit(name, { id: e.id, t: n === label ? 0.5 : nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
+              });
+            }
+            n.addEventListener("mouseenter", () => { clearTimeout(hide); label.classList.add("ac-show"); path.classList.add("ac-hover"); });
+            n.addEventListener("mouseleave", () => { hide = setTimeout(() => { label.classList.remove("ac-show"); path.classList.remove("ac-hover"); }, 150); });
           }
           svg.append(path, dot, hit);
           world.append(label);
           g = { path, hit, dot, label };
           edgeEls.set(e.id, g);
         }
-        const q = controls(e);
+        const q = route(e);
         g.path.style.display = g.hit.style.display = g.dot.style.display = g.label.style.display = q ? "" : "none";
         if (!q) { curves.delete(e.id); continue; }
         curves.set(e.id, q);
-        const d = `M${q[0].x} ${q[0].y}C${q[1].x} ${q[1].y} ${q[2].x} ${q[2].y} ${q[3].x} ${q[3].y}`;
+        const d = rounded(q);
         g.path.setAttribute("d", d);
         g.hit.setAttribute("d", d);
-        const mid = bez(q, 0.5);
+        const mid = along(q, 0.5);
         g.dot.setAttribute("cx", q[0].x);
         g.dot.setAttribute("cy", q[0].y);
         g.label.textContent = e.label || "";
@@ -443,10 +484,10 @@
     /**
      * Return the world point at position `t` (0 to 1) along edge `id`.
      * @param {string} id edge id
-     * @param {number} t position along the curve, 0 at the source and 1 at the target
+     * @param {number} t position along the edge's length, 0 at the source and 1 at the target
      * @returns {({x: number, y: number}|undefined)} world point, or undefined for an unknown or hidden edge
      */
-    const edgePoint = (id, t) => (curves.has(id) ? bez(curves.get(id), t) : undefined);
+    const edgePoint = (id, t) => (curves.has(id) ? along(curves.get(id), t) : undefined);
 
     /**
      * Make edge `id` start at a point inside its leading source version, given in px from the top-left of that
