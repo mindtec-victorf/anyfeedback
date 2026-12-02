@@ -2,6 +2,7 @@ import json
 import os
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -120,7 +121,7 @@ def load(folder: str | Path) -> dict:
     return {"title": str(data.get("title") or root.name), "screens": screens, "edges": edges, "files": files}
 
 
-def _rewrite(folder: str | Path, version_id: str, change) -> None:
+def _rewrite(folder: str | Path, version_id: str, change: Callable[[dict, dict], None]) -> None:
     """Apply `change(screen, version)` to the screen holding version `version_id` (the screen itself or one of its variants) and
     to that version in `folder`/flow.json, keeping every other field, by writing a temporary file and renaming it over flow.json
     under a process-wide lock; raise KeyError when flow.json has no such version and ValueError when it cannot be read as JSON."""
