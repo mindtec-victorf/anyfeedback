@@ -577,6 +577,41 @@ html, body { overscroll-behavior: none; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
+  const LAZY_FROM = 6, LAZY_MARGIN = 0.3;
+  let lazyTimer = 0;
+
+  /**
+   * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens, otherwise when its
+   * box on screen reaches into the stage grown by LAZY_MARGIN (30%) of the stage size on every side.
+   * @param {string} id artboard id
+   * @returns {boolean} whether its page stays loaded
+   */
+  const nearView = (id) => {
+    const b = cv.box(id);
+    if (!S || S.artboards.length <= LAZY_FROM || !b) return true;
+    const r = stage.getBoundingClientRect(), mx = r.width * LAZY_MARGIN, my = r.height * LAZY_MARGIN;
+    const p = cv.toScreen(null, b.x, b.y), q = cv.toScreen(null, b.x + b.w, b.y + b.h);
+    return p.x < r.right + mx && q.x > r.left - mx && p.y < r.bottom + my && q.y > r.top - my;
+  };
+
+  /**
+   * Unload the pages of artboards that moved away from the view (their frame, label, pins and size stay) and reload, through a
+   * render, the ones that came near it again.
+   * @returns {void}
+   */
+  const lazyCheck = () => {
+    let reload = false;
+    for (const [id, f] of frames) {
+      const near = nearView(id);
+      if (f.iframe && !near) {
+        f.iframe.remove();
+        if (f.next) f.next.remove();
+        Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0 });
+      } else if (!f.iframe && near && !f.sk) reload = true;
+    }
+    if (reload) render();
+  };
+
   const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
 
   /**
@@ -596,6 +631,8 @@ html, body { overscroll-behavior: none; }
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
     kick();
+    clearTimeout(lazyTimer);
+    lazyTimer = setTimeout(lazyCheck, 150);
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
       if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
@@ -762,6 +799,7 @@ html, body { overscroll-behavior: none; }
       return;
     }
     if (f.sk) { f.sk.remove(); f.sk = null; }
+    if (!f.iframe && !nearView(a.id)) return;
     if (!f.iframe) {
       f.iframe = el("iframe");
       f.iframe.setAttribute("sandbox", "allow-scripts");
@@ -1011,52 +1049,86 @@ html, body { overscroll-behavior: none; }
         const dx = (u - 0.5) * 1.5, dy = v - 0.42, d = Math.sqrt(dx * dx + dy * dy);
         let s = 0;
         for (let k = 0; k < 3; k++) {
-          const r = ((t * 0.42 + k / 3) % 1) * 1.15;
+          const r = ((t * 0.5 + k / 3) % 1) * 1.15;
           s += Math.exp(-((d - r) ** 2) * 340) * (1 - r / 1.15);
         }
         return s * 1.1;
       }
       if (mode === "rain") {
-        const col = Math.floor(u * 70), sp = 0.18 + 0.42 * hash(col + 1), head = ((t * sp + hash(col * 7.13)) % 1) * 1.5 - 0.25;
+        const col = Math.floor(u * 70), sp = 0.25 * (1 + Math.floor(hash(col + 1) * 2.7)), head = ((t * sp + hash(col * 7.13)) % 1) * 1.5 - 0.25;
         return v <= head ? Math.exp(-(head - v) * 7) * (0.55 + 0.45 * hash(col * 3.7)) : 0;
       }
       if (mode === "scan") {
-        const band = ((t * 0.32) % 1.3) - 0.15;
+        const band = ((t * 0.325) % 1.3) - 0.15;
         const d = v - band;
-        return Math.exp(-d * d * 260) * 0.8 * (0.75 + 0.25 * Math.sin(u * 18 + t * 4));
+        return Math.exp(-d * d * 260) * 0.8 * (0.75 + 0.25 * Math.sin(u * 18 + t * Math.PI));
       }
-      if (mode === "build") return 0.12 + 0.3 * (0.5 + 0.5 * Math.sin((u + v) * 9 - t * 2.6)) + 0.14 * (0.5 + 0.5 * Math.sin(u * 31 - v * 17 + t * 4));
+      if (mode === "build") return 0.12 + 0.3 * (0.5 + 0.5 * Math.sin((u + v) * 9 - t * Math.PI)) + 0.14 * (0.5 + 0.5 * Math.sin(u * 31 - v * 17 + t * Math.PI * 1.5));
       const p = (t * 0.9) % 1.4 - 0.2;
       return Math.exp(-((u - p) ** 2) * 40) + 0.18;
     };
 
+    const FPS = 20, LOOP = 4, FRAMES = FPS * LOOP;
+    const sprites = new Map();
+
     /**
-     * Paint one frame of every active dither canvas with ordered (Bayer 8x8) dithering at a quarter of its size on screen
-     * (its layout size times the camera zoom, at most 1), at most 240 × 240 dots.
+     * Return a W × H canvas with the ordered (Bayer 8x8) dithering of `mode` at time `t`.
+     * @param {number} W width in dots
+     * @param {number} H height in dots
+     * @param {string} mode effect mode
+     * @param {number} t time in seconds
+     * @param {HTMLCanvasElement} [into] canvas to paint into instead of a new one
+     * @returns {HTMLCanvasElement} the painted canvas
+     */
+    const paint = (W, H, mode, t, into) => {
+      const c = into || document.createElement("canvas");
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      const g = c.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer);
+      const on = mode === "build" ? INK : GREEN, soft = mode === "build" ? PALE : 0;
+      for (let y = 0; y < H; y++) {
+        const v = y / H, row = (y & 7) << 3;
+        for (let x = 0; x < W; x++) {
+          const b = field(mode, x / W, v, t), th = BAYER[row | (x & 7)];
+          px[y * W + x] = b > th ? on : (soft && b > th * 0.55 ? soft : 0);
+        }
+      }
+      g.putImageData(img, 0, 0);
+      return c;
+    };
+
+    /**
+     * Return frame `i` of the 4-second loop of `mode` (240 × 150 dots, or 120 × 240 for a portrait screen), painting it the first
+     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens.
+     * @param {string} mode effect mode
+     * @param {boolean} portrait whether the screen is taller than wide
+     * @param {number} i frame index, 0 to FRAMES - 1
+     * @returns {HTMLCanvasElement} the frame
+     */
+    const sprite = (mode, portrait, i) => {
+      const key = mode + (portrait ? ":p" : ":l");
+      if (!sprites.has(key)) sprites.set(key, []);
+      const frames = sprites.get(key);
+      return frames[i] || (frames[i] = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS));
+    };
+
+    /**
+     * Show the current frame on every active dither canvas, 20 times a second: screens copy the shared frame of their effect, and
+     * the status bar paints its own small strip.
      * @param {number} now animation timestamp in ms
      * @returns {void}
      */
     const frame = (now) => {
       raf = 0;
-      if (now - last < 33 && !still) { raf = requestAnimationFrame(frame); return; }
+      if (now - last < 1000 / FPS && !still) { raf = requestAnimationFrame(frame); return; }
       last = now;
-      const t = now / 1000, z = Math.min(1, cv.cam.s) / 4;
-      for (const [cv, mode] of live) {
-        if (mode !== "bar") {
-          const w = Math.max(8, Math.min(240, Math.round(cv.clientWidth * z))), h = Math.max(8, Math.min(240, Math.round(cv.clientHeight * z)));
-          if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-        }
-        const W = cv.width, H = cv.height, g = cv.getContext("2d");
-        const img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer);
-        const on = mode === "build" ? INK : GREEN, soft = mode === "build" ? PALE : 0;
-        for (let y = 0; y < H; y++) {
-          const v = y / H, row = (y & 7) << 3;
-          for (let x = 0; x < W; x++) {
-            const b = field(mode, x / W, v, t), th = BAYER[row | (x & 7)];
-            px[y * W + x] = b > th ? on : (soft && b > th * 0.55 ? soft : 0);
-          }
-        }
-        g.putImageData(img, 0, 0);
+      const i = Math.floor(now / 1000 * FPS) % FRAMES;
+      for (const [el, mode] of live) {
+        if (mode === "bar") { paint(el.width, el.height, mode, now / 1000, el); continue; }
+        const src = sprite(mode, el.clientHeight > el.clientWidth, i);
+        if (el.width !== src.width || el.height !== src.height) { el.width = src.width; el.height = src.height; }
+        const g = el.getContext("2d");
+        g.clearRect(0, 0, el.width, el.height);
+        g.drawImage(src, 0, 0);
       }
       if (live.size && !still) raf = requestAnimationFrame(frame);
     };

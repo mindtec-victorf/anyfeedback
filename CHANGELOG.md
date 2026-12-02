@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Cheaper working effect:** each frame of the dither is computed once, in a 4-second loop, and shared by every
+  screen being edited (about 12 times less script with 12 screens at work).
+- **Pages load near the view:** on a canvas of more than 6 screens, a screen far from the view (beyond 30% of the
+  screen size around it) unloads its page and loads it again when it comes near; its frame, size and pins stay.
 - **Canvases menu:** a button left of the logo opens a side menu with every canvas (its chat, a flow tag and its
   open comments); the canvas steps aside while it is open.
 - **Esc, one layer at a time:** Esc keeps what you wrote as a draft on its pin (held, like Enter), then closes the open
