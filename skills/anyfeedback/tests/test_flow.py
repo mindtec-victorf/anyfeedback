@@ -245,3 +245,40 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     page.locator('.ab[data-id="new"]').wait_for()
     page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
     page.close()
+
+
+def test_choose_sets_the_chosen_version_and_keeps_the_rest(tmp_path):
+    data = write_flow(tmp_path)
+    flow.choose(tmp_path, "new")
+    after = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    assert after["screens"][1]["chosen"] == "new" and after["edges"] == data["edges"]
+    assert [s["state"] for s in flow.load(tmp_path)["screens"]] == ["active", "chosen", "archived"]
+    with pytest.raises(KeyError):
+        flow.choose(tmp_path, "list")
+    with pytest.raises(KeyError):
+        flow.choose(tmp_path, "nope")
+
+
+def test_choose_through_the_api(base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/choose", {"artboard_id": "new"})
+    states = {a["id"]: a["state"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]}
+    assert states == {"list": "active", "new": "chosen", "new-b": "archived"}
+    with pytest.raises(Exception, match="404"):
+        api(base, "POST", f"/api/canvas/{c}/choose", {"artboard_id": "list"})
+
+
+def test_choose_button_on_an_archived_version(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="new"]').wait_for()
+    assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
+    page.hover('.ab[data-id="new"] .ab-lab b')
+    page.click('.ab[data-id="new"] .pick')
+    page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')", timeout=10000)
+    assert page.evaluate("document.querySelector('.ab[data-id=\"new-b\"]').classList.contains('archived')")
+    assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
+    page.close()

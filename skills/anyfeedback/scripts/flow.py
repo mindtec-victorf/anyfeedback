@@ -120,24 +120,41 @@ def load(folder: str | Path) -> dict:
     return {"title": str(data.get("title") or root.name), "screens": screens, "edges": edges, "files": files}
 
 
-def place(folder: str | Path, version_id: str, x: float, y: float) -> None:
-    """Set the `x` and `y` of the screen or variant `version_id` in `folder`/flow.json, keeping every other field, by writing a
-    temporary file and renaming it over flow.json under a process-wide lock; raise KeyError when flow.json has no such version and
-    ValueError when flow.json cannot be read as JSON."""
+def _rewrite(folder: str | Path, version_id: str, change) -> None:
+    """Apply `change(screen, version)` to the screen holding version `version_id` (the screen itself or one of its variants) and
+    to that version in `folder`/flow.json, keeping every other field, by writing a temporary file and renaming it over flow.json
+    under a process-wide lock; raise KeyError when flow.json has no such version and ValueError when it cannot be read as JSON."""
     path = Path(folder) / "flow.json"
     with WRITE:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
             raise ValueError(f"cannot read flow.json: {e}") from e
-        versions = [v for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])]]
-        target = next((v for v in versions if v.get("id") == version_id), None)
-        if target is None:
+        found = next(((s, v) for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])] if v.get("id") == version_id), None)
+        if found is None:
             raise KeyError(version_id)
-        target["x"], target["y"] = x, y
+        change(*found)
         tmp = path.with_name(f".flow.json.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
+
+
+def place(folder: str | Path, version_id: str, x: float, y: float) -> None:
+    """Set the `x` and `y` of the screen or variant `version_id` in `folder`/flow.json, keeping every other field, by writing a
+    temporary file and renaming it over flow.json under a process-wide lock; raise KeyError when flow.json has no such version and
+    ValueError when flow.json cannot be read as JSON."""
+    _rewrite(folder, version_id, lambda s, v: v.update(x=x, y=y))
+
+
+def choose(folder: str | Path, version_id: str) -> None:
+    """Make `version_id` the chosen version of its screen in `folder`/flow.json by setting the screen's `chosen`, keeping every
+    other field, with the same atomic write as `place`; raise KeyError when flow.json has no such version or its screen has no
+    variants, and ValueError when flow.json cannot be read as JSON."""
+    def change(screen: dict, version: dict) -> None:
+        if not screen.get("variants"):
+            raise KeyError(version_id)
+        screen["chosen"] = version_id
+    _rewrite(folder, version_id, change)
 
 
 def signature(folder: str | Path) -> tuple[int, int]:

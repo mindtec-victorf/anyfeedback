@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Choose a version on the canvas:** in a flow folder, hovering an archived version shows **Choose**; it writes
+  `chosen` into flow.json (atomically) and the arrows follow the new version.
+- **Hide archived screens:** a toolbar button hides archived versions and remembers the choice in the browser;
+  a hidden screen's chosen variant takes its place and its arrows.
 - **Snapshots with shared CSS:** `snapshot --css-dir <dir>` asks AnySnap to put the head CSS in one shared file,
   so screens frozen into a flow folder share it (needs an AnySnap with `--css-dir`).
 - **Shared assets in flow folders:** screens are served at their path in the folder, so they can link a

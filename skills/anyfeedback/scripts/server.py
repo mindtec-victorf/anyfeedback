@@ -276,6 +276,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.move(m[1], str(b["artboard_id"]), x, y)
                     hub.emit(m[1], "artboard")
                     return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/choose", p):
+                    r = store.choose(m[1], str(b["artboard_id"]))
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/state", p):
                     r = store.set_artboard_state(m[1], b["state"])
                     hub.emit(r["canvas_id"], "artboard")

@@ -72,7 +72,8 @@ button { font: inherit; }
 .tag.gen { background: var(--rf-soft); color: var(--rf); }
 .tag.win { background: #e6f6ea; color: var(--ok); }
 .tag.arc { background: #eceef0; color: var(--muted); }
-.ab.archived { opacity: .45; filter: grayscale(.7); }
+.ab.archived { opacity: .45; filter: grayscale(.7); transition: opacity .15s, filter .15s; }
+.ab.archived.can-pick:hover { opacity: 1; filter: none; }
 .frame { position: relative; border-radius: 14px; background: #fff; box-shadow: 0 1px 3px rgba(5,47,65,.08), 0 18px 50px rgba(5,47,65,.12); transition: box-shadow .4s; }
 .frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: #fff; transition: opacity .38s ease, filter .38s ease; }
 .frame iframe.next { position: absolute; inset: 0; opacity: 0; z-index: 1; transition: none; }
@@ -273,6 +274,9 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .tag.gen { background: var(--accent-soft); color: var(--accent); }
 .tag.win { background: rgba(20,174,92,.14); color: var(--ok); }
 .tag.arc { background: var(--hover); color: var(--muted); }
+.ab-lab .pick { display: none; font: 500 10px var(--f); border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0 6px; cursor: pointer; }
+.ab.can-pick:hover .ab-lab .pick { display: inline-block; }
+.ab-lab .pick:hover { background: var(--accent); color: #fff; }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 :root[data-theme="dark"] .frame { box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
 .frame iframe, .sk, .breath, .whiteout, .dither { border-radius: 0; }
@@ -409,7 +413,7 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived", showArch: "Show archived", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hideArch: "Hide archived", showArch: "Show archived", choose: "Choose", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -420,7 +424,7 @@ html, body { overscroll-behavior: none; }
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder arquivadas", showArch: "Mostrar arquivadas", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hideArch: "Esconder arquivadas", showArch: "Mostrar arquivadas", choose: "Escolher", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -604,7 +608,13 @@ html, body { overscroll-behavior: none; }
         pre.append(b);
       }
       const wl = el("span", "w");
-      lab.append(name, rev, tag, pre, wl);
+      const pick = el("button", "pick");
+      pick.type = "button";
+      pick.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id }) }).finally(() => refresh());
+      });
+      lab.append(name, rev, tag, pick, pre, wl);
       const fr = el("div", "frame");
       fr.append(el("div", "breath"));
       const dither = el("canvas", "dither");
@@ -629,7 +639,7 @@ html, body { overscroll-behavior: none; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, tag, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, tag, pick, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       frames.set(a.id, f);
     }
     f.fr.style.width = widthOf(a) + "px";
@@ -640,6 +650,8 @@ html, body { overscroll-behavior: none; }
     f.name.textContent = a.label;
     f.rev.textContent = "v" + a.rev;
     f.sec.classList.toggle("archived", a.state === "archived");
+    f.sec.classList.toggle("can-pick", a.state === "archived" && !!a.src);
+    f.pick.textContent = L.choose;
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);

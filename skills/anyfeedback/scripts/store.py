@@ -259,6 +259,15 @@ class Store:
             raise KeyError(artboard_id)
         return {"id": artboard_id, "x": x, "y": y}
 
+    def choose(self, canvas_id: str, artboard_id: str) -> dict:
+        """Make version `artboard_id` the chosen one of its screen in the flow canvas `canvas_id`, written into flow.json, and return
+        {id}; raise KeyError when the canvas has no folder or the flow has no such version in a screen with variants."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if not c["flow_dir"]:
+            raise KeyError(canvas_id)
+        flow.choose(c["flow_dir"], artboard_id)
+        return {"id": artboard_id}
+
     def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating"]) -> dict:
         """Set the display state of artboard `artboard_id` and return it; raise ValueError for an unknown state."""
         if state not in ("active", "chosen", "archived", "generating"):

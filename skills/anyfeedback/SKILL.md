@@ -101,7 +101,7 @@ Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the fo
 
 ## 4. Choosing
 
-When the user picks a version, run `$RF mark --artboard <chosen> --state chosen` and `--state archived` on the others.
+When the user picks a version, run `$RF mark --artboard <chosen> --state chosen` and `--state archived` on the others. On a flow canvas, set the screen's `chosen` in flow.json instead; people can also hover an archived version and click **Choose**, which writes `chosen` for them.
 
 ## 5. Resume and adoption
 
