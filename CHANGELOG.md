@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Comments with every message:** a UserPromptSubmit hook brings the comments that reached no agent yet into the context
+  of each message the person sends, so an agent gets them without a watcher running. It never starts a server.
 - **Release for development:** a button in the canvas top bar tells the agent the screens are approved (the chosen
   version of each, or every screen not archived), after 5 s with Undo. The agent gets it as `kind=release` and builds them
   in the real project; the button then shows waiting, in development and developed.

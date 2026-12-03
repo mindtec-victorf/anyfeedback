@@ -32,6 +32,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    ```
    Write out the value of `RF` in the Monitor command, because Monitor runs in its own shell.
    When Monitor reports the watch expired, arm it again.
+   Without the watcher, nothing is lost: each time the person sends you a message, the comments that reached no agent yet come with it in the context, as `AnyFeedback: N new comment(s) from the canvas` followed by the same lines. Handle them before the message. The watcher only adds that comments wake you while the person says nothing.
 
 ## 2. Handle each comment
 

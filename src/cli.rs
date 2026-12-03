@@ -87,6 +87,7 @@ pub enum Verb {
     Wait { #[arg(long)] chat: String, #[arg(long, default_value_t = 600)] timeout: u64 },
     AgentGuide,
     HookSessionStart,
+    HookUserPrompt,
 }
 
 /// Print `msg` prefixed with "anyfeedback: " to stderr and end the process with status 1.
@@ -317,6 +318,26 @@ fn hook_session_start() -> Option<Value> {
     Some(json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": lines.join("\n")}}))
 }
 
+/// Return the UserPromptSubmit hook output for the hook input on stdin: the comments of that session's chat that reached no
+/// agent yet, one watcher line each (see `line`), which this call marks as received; or nothing when the input has no session
+/// id, no AnyFeedback server is running (none is started) or no such comment waits. It never fails.
+fn hook_user_prompt() -> Option<Value> {
+    let mut input = String::new();
+    let _ = std::io::stdin().read_to_string(&mut input);
+    let sid = serde_json::from_str::<Value>(&input).ok()?["session_id"].as_str()?.to_string();
+    if sid.is_empty() { return None; }
+    let port = live()?;
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(3)).try_proxy_from_env(false).build();
+    let items: Value = agent.get(&format!("http://127.0.0.1:{port}/api/inbox?chat={}&mark=1", enc(&sid))).call().ok()?.into_json().ok()?;
+    let fresh: Vec<String> = items.as_array()?.iter().filter(|i| i["delivered_at"].is_null()).map(line).collect();
+    if fresh.is_empty() { return None; }
+    let ctx = format!("AnyFeedback: {} new comment(s) from the canvas for this chat. Handle them with the anyfeedback skill (start, then finish each one):
+{}",
+                      fresh.len(), fresh.join("
+"));
+    Some(json!({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}))
+}
+
 /// Run one AnyFeedback verb and print its JSON result on one line; `serve` runs the server until the process ends and `watch`
 /// prints one line per comment forever.
 pub fn run(cli: Cli) {
@@ -333,6 +354,10 @@ pub fn run(cli: Cli) {
         }
         Verb::HookSessionStart => {
             if let Some(v) = hook_session_start() { println!("{v}"); }
+            return;
+        }
+        Verb::HookUserPrompt => {
+            if let Some(v) = hook_user_prompt() { println!("{v}"); }
             return;
         }
         Verb::Wait { chat, timeout } => wait(&chat, timeout),
