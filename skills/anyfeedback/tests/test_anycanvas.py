@@ -238,8 +238,36 @@ def test_edge_label_shows_only_on_hover(page):
 def test_edges_use_right_angles(page):
     _flow(page, "[{id: 'a', width: 400, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300}]",
           "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}]")
-    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ac\"]').getAttribute('d')")
+    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ab\"]').getAttribute('d')")
     assert "C" not in corners and corners.count("Q") == 2
+
+
+def _crosses(q, box):
+    l, t, r, b = box["x"], box["y"], box["x"] + box["w"], box["y"] + 40 + box["h"]
+    for p, s in zip(q, q[1:]):
+        if min(p["x"], s["x"]) < r and max(p["x"], s["x"]) > l and min(p["y"], s["y"]) < b and max(p["y"], s["y"]) > t:
+            return True
+    return False
+
+
+def _path(page, edge):
+    return page.evaluate("[...Array(201).keys()].map(i => c.edgePoint('%s', i / 200))" % edge)
+
+
+def test_edge_goes_around_a_screen_in_its_way(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}, {id: 'ac', from: 'a', to: 'c'}]")
+    a, b, c = page.evaluate("['a', 'b', 'c'].map(i => c.box(i))")
+    q = _path(page, "ac")
+    assert not _crosses(q, b)
+    assert abs(q[0]["x"] - (a["x"] + a["w"])) < 1 and abs(q[-1]["x"] - c["x"]) < 1
+    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ac\"]').getAttribute('d')")
+    assert "C" not in corners
+
+
+def test_back_edge_goes_around_the_screens_between(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}, {id: 'ca', from: 'c', to: 'a'}]")
+    b = page.evaluate("c.box('b')")
+    assert not _crosses(_path(page, "ca"), b)
 
 
 def test_drag_by_handle_moves_the_node_and_reports_it(page):
@@ -278,3 +306,9 @@ def test_nodes_never_overlap_and_a_grown_node_pushes_its_neighbour(page):
     for i, p in enumerate(boxes):
         for q in boxes[i + 1:]:
             assert not (p["x"] < q["x"] + q["w"] and p["x"] + p["w"] > q["x"] and p["y"] < q["y"] + q["h"] + 38 and p["y"] + p["h"] + 38 > q["y"]), boxes
+
+
+def test_touchpad_pinch_zooms_by_the_pinch_scale(page):
+    s0 = page.evaluate("c.cam.s")
+    s1 = page.evaluate("for (let i = 0; i < 10; i++) c.wheel(0, -100 * Math.log(1.5) / 10, true, 800, 450); c.cam.s")
+    assert abs(s1 / s0 - 1.5) < 0.01

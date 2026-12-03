@@ -416,6 +416,7 @@ html, body { overscroll-behavior: none; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
 .pan-shield.on { display: block; }
+.stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: auto; min-width: 48px; padding: 0 8px; font: 500 11px var(--f); }
 .nav-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .nav-btn:hover, .nav-btn[aria-expanded="true"] { background: var(--hover); }
@@ -2187,6 +2188,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       else openComposer(id, m);
     } else if (m.type === "wheel") {
       const r = f.iframe.getBoundingClientRect();
+      wheeling();
       cv.wheel(m.dx, m.dy, m.zoom, r.left + m.x * cv.cam.s, r.top + m.y * cv.cam.s);
     } else if (m.type === "context") {
       openCtx(id, m);
@@ -2221,9 +2223,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (e.ctrlKey || e.metaKey || stage.contains(e.target) || e.target === $("pan-shield")) {
       e.preventDefault();
       const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+      wheeling();
       cv.wheel(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
     }
   }, { passive: false });
+
+  let wheelTimer = 0;
+
+  /**
+   * Let the wheel reach the canvas instead of the screens for 300 ms after each wheel step, so a zoom or pan gesture keeps going
+   * over screens that reload or are still loading under the pointer.
+   * @returns {void}
+   */
+  const wheeling = () => {
+    stage.classList.add("wheeling");
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => stage.classList.remove("wheeling"), 300);
+  };
   addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
     const w = AnyCanvas.shortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });

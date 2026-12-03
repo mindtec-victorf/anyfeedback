@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Zoom:** Ctrl+wheel keeps zooming over screens that reload under the pointer, and a touchpad pinch zooms by the scale of
+  the gesture, in the browser and in the desktop app.
+- **Pins stick to content:** a comment dropped on empty space or on the page background sticks to the closest element with
+  content (text, image, control) instead of the whole page container, so it follows that element when the layout changes.
+- **Arrows go around screens:** an arrow that would cross a screen, and every arrow going back, is routed around the screens
+  with right angles, each in its own lane so arrows never share a line.
 - **Desktop app:** `app/` is AnyFeedback as a Tauri app. It opens the home page in its own window, reuses the running
   server or serves one itself, and keeps a tray icon that shows a red dot and the count of the agents' questions waiting
   for a person. Closing the window keeps it in the tray; the tray menu turns starting with the system on or off.
