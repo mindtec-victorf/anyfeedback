@@ -234,7 +234,7 @@
     };
 
     /**
-     * Return the corner points of edge `e`, drawn with right angles: from the right border of its source group
+     * Return the plain corner points of edge `e`, drawn with right angles: from the right border of its source group
      * (or its port), at the middle height of the leading version, right to halfway between the source group and
      * the target, then up or down, then right to the left border of the target screen at the start's height
      * (kept 24 px inside the target's top and bottom). When the target lies left of the source group, the edge
@@ -243,7 +243,7 @@
      * @param {{id: string, from: string, to: string}} e edge
      * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
      */
-    const route = (e) => {
+    const direct = (e) => {
       const a = lead(e.from), b = lead(e.to);
       if (!a || !b) return null;
       const right = Math.max(...nodes.filter((n) => n.id === e.from || n.group === e.from).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
@@ -259,6 +259,122 @@
       const p3 = { x: tb.x, y: Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, p0.y)) };
       const mx = (right + tb.x) / 2;
       return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
+    };
+
+    const GAP = 48, LANE = 40, BEND = 240;
+    let lane = 0;
+
+    /**
+     * Return the world boxes of every screen, each grown by `pad` on every side and taller by the label: the areas edges keep
+     * out of.
+     * @param {number} pad world px added around each screen
+     * @returns {Array<{l: number, t: number, r: number, b: number}>} obstacles
+     */
+    const obstacles = (pad) => [...boxes.values()].map((x) => ({ l: x.x - pad, t: x.y - pad, r: x.x + x.w + pad, b: x.y + labelHeight + x.h + pad }));
+
+    /**
+     * Tell whether the horizontal or vertical segment from `p` to `q` passes through the inside of an obstacle (touching its
+     * border does not count).
+     * @param {{x: number, y: number}} p segment start
+     * @param {{x: number, y: number}} q segment end
+     * @param {Array<{l: number, t: number, r: number, b: number}>} obs obstacles
+     * @returns {boolean} whether it crosses one
+     */
+    const crosses = (p, q, obs) => {
+      const l = Math.min(p.x, q.x), r = Math.max(p.x, q.x), t = Math.min(p.y, q.y), b = Math.max(p.y, q.y);
+      return obs.some((o) => l < o.r && r > o.l && t < o.b && b > o.t);
+    };
+
+    /**
+     * Return the shortest path with right angles from `s` to `z` that stays out of the obstacles, each bend costing BEND world
+     * px, as corner points; it moves along the grid made of the obstacle borders and the two points' own lines. Returns null
+     * when no such path exists.
+     * @param {{x: number, y: number}} s start, outside every obstacle
+     * @param {{x: number, y: number}} z end, outside every obstacle
+     * @param {Array<{l: number, t: number, r: number, b: number}>} obs obstacles
+     * @returns {(Array<{x: number, y: number}>|null)} corner points from `s` to `z`
+     */
+    const avoid = (s, z, obs) => {
+      const xs = [...new Set([s.x, z.x, ...obs.flatMap((o) => [o.l, o.r])])].sort((m, n) => m - n);
+      const ys = [...new Set([s.y, z.y, ...obs.flatMap((o) => [o.t, o.b])])].sort((m, n) => m - n);
+      const W = xs.length, H = ys.length, key = (i, j, d) => (j * W + i) * 4 + d;
+      const inside = (x, y) => obs.some((o) => x > o.l && x < o.r && y > o.t && y < o.b);
+      const si = xs.indexOf(s.x), sj = ys.indexOf(s.y), zi = xs.indexOf(z.x), zj = ys.indexOf(z.y);
+      const cost = new Map(), from = new Map(), heap = [];
+      const push = (c, k) => {
+        heap.push([c, k]);
+        for (let i = heap.length - 1; i > 0;) { const u = (i - 1) >> 1; if (heap[u][0] <= heap[i][0]) break; [heap[u], heap[i]] = [heap[i], heap[u]]; i = u; }
+      };
+      const pop = () => {
+        const top = heap[0], last = heap.pop();
+        if (heap.length) {
+          heap[0] = last;
+          for (let i = 0; ;) {
+            const a = 2 * i + 1, b = a + 1;
+            let m = i;
+            if (a < heap.length && heap[a][0] < heap[m][0]) m = a;
+            if (b < heap.length && heap[b][0] < heap[m][0]) m = b;
+            if (m === i) break;
+            [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+          }
+        }
+        return top;
+      };
+      const STEP = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let d = 0; d < 4; d++) { cost.set(key(si, sj, d), 0); push(0, key(si, sj, d)); }
+      while (heap.length) {
+        const [c, k] = pop();
+        if (c > cost.get(k)) continue;
+        const d = k % 4, cell = (k - d) / 4, i = cell % W, j = (cell - i) / W;
+        if (i === zi && j === zj) {
+          const pts = [];
+          for (let at = k; at !== undefined; at = from.get(at)) { const cc = (at - (at % 4)) / 4; pts.unshift({ x: xs[cc % W], y: ys[(cc - (cc % W)) / W] }); }
+          return pts.filter((p, n) => n === 0 || n === pts.length - 1 || !((pts[n - 1].x === p.x && pts[n + 1].x === p.x) || (pts[n - 1].y === p.y && pts[n + 1].y === p.y)));
+        }
+        for (let nd = 0; nd < 4; nd++) {
+          const ni = i + STEP[nd][0], nj = j + STEP[nd][1];
+          if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+          const mx = (xs[i] + xs[ni]) / 2, my = (ys[j] + ys[nj]) / 2;
+          if (inside(mx, my) || inside(xs[ni], ys[nj])) continue;
+          const nk = key(ni, nj, nd), nc = c + Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j]) + (nd === d ? 0 : BEND);
+          if (nc < (cost.get(nk) ?? Infinity)) { cost.set(nk, nc); from.set(nk, k); push(nc, nk); }
+        }
+      }
+      return null;
+    };
+
+    /**
+     * Return the corner points of edge `e`: its plain route (see `direct`) when it runs forward and crosses no screen other than
+     * its two ends, else a route that leaves the source the same way, goes around every screen (see `avoid`) and enters the
+     * target the same way; the plain route when no way around exists. Each edge routed around takes the next lane of the
+     * current drawing: the first keeps GAP away from the screens and each next one LANE further, so they never share a line.
+     * @param {{id: string, from: string, to: string}} e edge
+     * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
+     */
+    const route = (e) => {
+      const q = direct(e);
+      if (!q) return q;
+      const ends = new Set(nodes.filter((n) => [e.from, e.to].includes(n.id) || [e.from, e.to].includes(n.group)).map((n) => n.id));
+      const others = [...boxes.entries()].filter(([id]) => !ends.has(id)).map(([, x]) => ({ l: x.x - GAP, t: x.y - GAP, r: x.x + x.w + GAP, b: x.y + labelHeight + x.h + GAP }));
+      const back = q[1].x === q[0].x && q[1].y > q[0].y;
+      if (!back && !q.slice(1).some((p, i) => crosses(q[i], p, others))) return q;
+      const all = obstacles(GAP + LANE * lane++);
+      const out = (p, toward) => {
+        const dx = Math.sign(toward.x - p.x), dy = Math.sign(toward.y - p.y);
+        let x = p.x, y = p.y;
+        for (let pass = 0; pass < 8; pass++) for (const o of all) {
+          if (dx && y > o.t && y < o.b && x >= o.l && x < o.r && dx > 0) x = Math.max(x, o.r);
+          if (dx && y > o.t && y < o.b && x > o.l && x <= o.r && dx < 0) x = Math.min(x, o.l);
+          if (dy && x > o.l && x < o.r && y >= o.t && y < o.b && dy > 0) y = Math.max(y, o.b);
+          if (dy && x > o.l && x < o.r && y > o.t && y <= o.b && dy < 0) y = Math.min(y, o.t);
+        }
+        return { x, y };
+      };
+      const s = out(q[0], q[1]), z = out(q[q.length - 1], q[q.length - 2]);
+      const mid = avoid(s, z, all);
+      if (!mid) return q;
+      const pts = [q[0], ...mid, q[q.length - 1]];
+      return pts.filter((p, n) => n === 0 || p.x !== pts[n - 1].x || p.y !== pts[n - 1].y);
     };
 
     /**
@@ -322,6 +438,7 @@
      * @returns {void}
      */
     const drawEdges = () => {
+      lane = 0;
       const keep = new Set(edges.map((e) => e.id));
       for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.dot.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }
       for (const e of edges) {
@@ -441,7 +558,9 @@
     };
 
     /**
-     * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise.
+     * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise. A zoom step
+     * under 50 px is a touchpad pinch, which the browser reports as 100 times the log of its scale, so the camera follows the
+     * fingers exactly; a larger step is a mouse wheel notch and zooms by 0.25% per px.
      * @param {number} dx deltaX in pixels
      * @param {number} dy deltaY in pixels
      * @param {boolean} zoom whether Ctrl or Cmd was held (trackpad pinch sets it too)
@@ -450,7 +569,7 @@
      * @returns {void}
      */
     const wheel = (dx, dy, zoom, cx, cy) => {
-      if (zoom) zoomAt(Math.exp(-dy * 0.0025), cx, cy);
+      if (zoom) zoomAt(Math.exp(-dy * (Math.abs(dy) < 50 ? 0.01 : 0.0025)), cx, cy);
       else panBy(-dx, -dy);
     };
 

@@ -206,6 +206,43 @@
   };
 
   /**
+   * Tell whether `el` is content a pin can stick to: a media or form element, an element with text of its own, or one with no
+   * visible child element. Elements inside an svg count as the svg.
+   * @param {Element} el element
+   * @returns {boolean} whether it is content
+   */
+  const isContent = (el) => {
+    if (/^(IMG|SVG|svg|INPUT|BUTTON|SELECT|TEXTAREA|VIDEO|CANVAS|IFRAME)$/.test(el.tagName)) return true;
+    for (const n of el.childNodes) if (n.nodeType === 3 && n.nodeValue.trim()) return true;
+    for (const c of el.children) { const r = c.getBoundingClientRect(); if (r.width && r.height) return false; }
+    return true;
+  };
+
+  /**
+   * Return the element a pin at the pointer sticks to: the element under the pointer when it is content (see `isContent`),
+   * else the content element inside it (or inside the body, for a click on the page background) closest to the pointer, the
+   * smaller one on a tie; null over the overlay or a page with no visible element.
+   * @param {MouseEvent} e pointer event
+   * @returns {(Element|null)} element the pin sticks to
+   */
+  const pinTarget = (e) => {
+    const el = e.target;
+    if (!el || el === host || el.nodeType !== 1) return null;
+    const root = el === document.documentElement || el === document.body ? document.body : el;
+    if (root !== document.body && isContent(root)) return root;
+    let best = root === document.body ? null : root, bestD = Infinity, bestA = Infinity;
+    for (const c of root.querySelectorAll("*")) {
+      if (c === host || (c.ownerSVGElement && c.tagName !== "svg") || !isContent(c)) continue;
+      const r = c.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right), dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+      const d = dx * dx + dy * dy, a = r.width * r.height;
+      if (d < bestD || (d === bestD && a < bestA)) { best = c; bestD = d; bestA = a; }
+    }
+    return best;
+  };
+
+  /**
    * Show or hide a box around an element and, when given, the technical tip next to it.
    * @param {HTMLElement} box overlay box
    * @param {(Element|null)} el element to frame
@@ -275,7 +312,7 @@
         return;
       }
     }
-    frame(hoverBox, picking ? t : null, true);
+    frame(hoverBox, picking ? pinTarget(e) : null, true);
     const key = drawLinks(t);
     if (key !== lastKey) {
       if (lastKey) send("hover-link", { key: lastKey, on: false });
@@ -288,7 +325,7 @@
     if (!picking || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    down = { x: e.clientX, y: e.clientY, t: targetOf(e) };
+    down = { x: e.clientX, y: e.clientY, t: pinTarget(e) };
     dragging = false;
   }, true);
 

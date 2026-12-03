@@ -42,6 +42,17 @@ button { font: inherit; }
 .chip.recv .d { background: var(--rf-2); animation: dotp .7s ease-in-out infinite; }
 .chip.wait small, .chip.recv small { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
 .chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
+.release { display: flex; align-items: center; gap: 7px; margin-right: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 99px; padding: 6px 14px; font: 600 13px var(--f); white-space: nowrap; cursor: pointer; }
+.release:hover { filter: brightness(1.08); }
+.release.sent, .release.busy { background: transparent; color: var(--text); border-color: var(--line); }
+.release.busy::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: dotp .9s ease-in-out infinite; }
+.release.done { background: transparent; color: var(--ok); border-color: var(--ok); }
+.release { position: relative; }
+.release.stamp { animation: stamp .62s cubic-bezier(.2,1.5,.35,1); }
+.release.stamp::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--accent); animation: stampring .7s ease-out forwards; pointer-events: none; }
+@keyframes stamp { 0% { transform: scale(1.45) rotate(-9deg); opacity: .4; } 45% { transform: scale(.9) rotate(-2deg); opacity: 1; } 70% { transform: scale(1.05) rotate(1deg); } 100% { transform: none; } }
+@keyframes stampring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.55, 2.1); opacity: 0; } }
+.shot { position: fixed; left: 0; top: 0; z-index: 90; border: 2px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; transform-origin: 0 0; }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(143,187,25,.25); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px rgba(143,187,25,.3), 0 0 18px rgba(143,187,25,.8); pointer-events: none; }
@@ -80,6 +91,12 @@ button { font: inherit; }
 .frame iframe.next.in { opacity: 1; }
 .whiteout { position: absolute; inset: 0; border-radius: 14px; background: #fff; z-index: 4; pointer-events: none; opacity: 0; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
+@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: 0; padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ab.dev .frame::before { background: conic-gradient(from var(--ang), transparent 0deg, var(--accent) 80deg, #8fd0ff 120deg, transparent 200deg, transparent 360deg); animation: orbit 1.6s linear infinite, blinkb 1.3s ease-in-out infinite; }
+.ab.shipped .frame::before { background: var(--ok); }
+@keyframes orbit { to { --ang: 360deg; } }
+@keyframes blinkb { 50% { opacity: .5; } }
 .ab.working .frame { box-shadow: 0 0 0 3px var(--rf), 0 0 0 10px rgba(114,150,20,.15), 0 18px 50px rgba(114,150,20,.25); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { box-shadow: 0 0 0 3px var(--rf-2), 0 0 0 14px rgba(143,187,25,.16), 0 18px 50px rgba(114,150,20,.25); } }
 .breath { position: absolute; inset: 0; border-radius: 14px; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
@@ -393,8 +410,17 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .track .base { position: absolute; left: 0; right: 0; top: 19px; height: 1px; background: var(--line); }
 .track .tick { position: absolute; top: 15px; width: 1px; height: 9px; background: var(--line); }
 .track .tl { position: absolute; top: 23px; font: 400 9px var(--f); color: var(--muted); transform: translateX(-50%); white-space: nowrap; pointer-events: none; }
-.track .dot { position: absolute; top: 15px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--accent); transition: background .12s, transform .12s; }
+.track .dot { position: absolute; top: 15px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--k); transition: background .12s, transform .12s; }
+.k-comment { --k: var(--accent); }
+.k-reply { --k: var(--ok); }
+.k-question { --k: var(--amber); }
 .track .dot.out { background: var(--line); }
+.ruler .kinds { display: flex; gap: 2px; flex: none; }
+.dock .ruler .kind { display: inline-flex; width: auto; height: 26px; align-items: center; gap: 5px; padding: 0 7px; font: 500 11px var(--f); color: var(--muted); background: transparent; white-space: nowrap; }
+.dock .ruler .kind:hover { background: var(--hover); }
+.dock .ruler .kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
+.dock .ruler .kind[aria-pressed="true"] { color: var(--text); background: transparent; }
+.dock .ruler .kind[aria-pressed="false"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--k); }
 .track .dot:hover { transform: scale(1.5); }
 .track .shade { position: absolute; top: 4px; bottom: 4px; background: repeating-linear-gradient(135deg, rgba(128,128,128,.12) 0 4px, transparent 4px 8px); border-radius: 4px; pointer-events: none; }
 .track .hand { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
@@ -416,6 +442,7 @@ html, body { overscroll-behavior: none; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
 .pan-shield.on { display: block; }
+.stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: auto; min-width: 48px; padding: 0 8px; font: 500 11px var(--f); }
 .nav-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .nav-btn:hover, .nav-btn[aria-expanded="true"] { background: var(--hover); }
@@ -429,6 +456,63 @@ html, body { overscroll-behavior: none; }
 .nav a .t { flex: 1; min-width: 0; }
 .nav a .t b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav a .t small { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .back { color: var(--muted); font-size: 11.5px; }
+.nav .fh { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.nav .fh b { flex: 1; min-width: 0; font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .fh .dl { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; flex: none; }
+.nav .fh .dl svg { width: 15px; height: 15px; }
+.nav a .n.ask { background: var(--amber); color: #1a1200; }
+.dock .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); margin-right: 4px; }
+.dock .seg button { width: auto; height: 28px; padding: 0 10px; font: 500 11px var(--f); }
+.dock .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dock #t-q b:not(:empty) { position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--amber); color: #1a1200; font: 700 9px/14px var(--f); padding: 0 3px; }
+body.be .dock [data-dev], body.be #t-arch { display: none; }
+body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
+.bn { width: 260px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--k); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.06); overflow: hidden; font: 400 12px var(--f); color: var(--text); transition: box-shadow .2s; }
+.bn-hd { height: 37px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.bn-hd b { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn-k { flex: none; font: 600 10px var(--f); color: var(--k); background: color-mix(in srgb, var(--k) 12%, transparent); border-radius: 4px; padding: 2px 6px; }
+.bn-b { padding: 7px 12px; overflow: hidden; box-sizing: border-box; }
+.bn-r { display: flex; justify-content: space-between; gap: 10px; height: 22px; align-items: center; }
+.bn-r span { color: var(--muted); white-space: nowrap; }
+.bn-r code { font: 11px ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn-c { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--hover); font: 11px/16px ui-monospace, monospace; white-space: pre; overflow: hidden; }
+.bn.hot { box-shadow: 0 0 0 3px var(--accent), 0 8px 24px rgba(13,153,255,.25); }
+.ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
+:root[data-theme="dark"] body.be .stage { background: #0b1b2b; background-image: radial-gradient(rgba(125,190,255,.16) 1px, transparent 1px); background-size: 22px 22px; }
+:root[data-theme="dark"] .bn { background: #102538; border-color: #22415f; border-top-color: var(--k); color: #e3efff; box-shadow: none; }
+:root[data-theme="dark"] .bn-hd { border-color: #22415f; }
+:root[data-theme="dark"] .bn-c { background: #0b1b2b; color: #9fd0ff; }
+.bp { position: fixed; top: 40px; right: 0; bottom: 0; width: 300px; z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
+.bp-open .stage { right: 300px; }
+.bp-tabs { display: flex; align-items: center; gap: 2px; padding: 8px; border-bottom: 1px solid var(--line); }
+.bp-tabs button { border: 0; background: transparent; color: var(--muted); font: 500 12px var(--f); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.bp-tabs button.on { color: var(--text); background: var(--hover); }
+.bp-tabs button b { margin-left: 5px; background: var(--amber); color: #1a1200; border-radius: 7px; font: 700 9px/14px var(--f); padding: 0 4px; display: inline-block; }
+.bp-tabs .x { margin-left: auto; font-size: 16px; line-height: 1; padding: 4px 8px; }
+.bp-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.bp-walk { align-self: flex-start; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 6px 12px; font: 500 12px var(--f); cursor: pointer; }
+.bp-walk.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bp-step { display: flex; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; }
+.bp-step:hover { background: var(--hover); }
+.bp-step.on { background: var(--accent-soft); }
+.bp-step i { flex: none; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font: 700 10px/20px var(--f); font-style: normal; text-align: center; }
+.bp-step b { display: block; font-weight: 600; margin-bottom: 2px; }
+.bp-step p { margin: 0; color: var(--muted); line-height: 1.45; }
+.bp-q { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.bp-q.asking { border-color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
+.bp-q .w { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
+.bp-q .tx { line-height: 1.45; white-space: pre-wrap; }
+.bp-q .got { color: var(--muted); }
+.bp-q textarea, .thread .opts + .answer textarea { width: 100%; box-sizing: border-box; }
+.bp-q textarea { resize: none; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: 400 12px var(--f); padding: 6px 8px; }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.thread .opts { padding: 0 14px 8px; }
+.opts button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 14px; padding: 5px 11px; font: 500 12px var(--f); cursor: pointer; }
+.opts button:hover { border-color: var(--accent); color: var(--accent); }
+.opts button.sug { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.opts button small { margin-left: 6px; font-size: 10px; opacity: .8; }
+.bp-empty { color: var(--muted); padding: 16px 6px; text-align: center; }
 .nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
 </style>
 </head>
@@ -442,10 +526,12 @@ html, body { overscroll-behavior: none; }
     <div class="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z" fill="#0d99ff"/></svg><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
   </div>
   <div class="roster" id="roster"></div>
+  <button id="t-release" class="release" type="button" hidden></button>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
 </header>
 <nav class="nav" id="nav" hidden></nav>
 <div class="dock" id="dock" role="toolbar" aria-label="Tools">
+  <div class="seg" id="t-mode" role="group" hidden><button type="button" data-m="wire"></button><button type="button" data-m="backend"></button></div>
   <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
   <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
   <span class="sep2"></span>
@@ -456,6 +542,7 @@ html, body { overscroll-behavior: none; }
   <span class="sep2"></span>
   <button id="t-arch" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
   <button id="t-pins" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="caret"></span></button>
+  <button id="t-q" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/></svg><b></b></button>
   <button id="t-arrange" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></button>
   <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
@@ -464,6 +551,7 @@ html, body { overscroll-behavior: none; }
 </div>
 <div class="stage" id="stage"><div class="world ac-world" id="world"></div></div>
 <div class="pan-shield" id="pan-shield"></div>
+<aside class="bp" id="bp" hidden></aside>
 <div class="ov" id="ov"></div>
 <div class="hint" id="hint"></div>
 <div class="log" id="log" aria-live="polite"></div>
@@ -474,7 +562,7 @@ html, body { overscroll-behavior: none; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -482,10 +570,15 @@ html, body { overscroll-behavior: none; }
           hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
-          waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
+          waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…",
+          wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
+          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", otherAnswer: "Another answer… (Enter sends)",
+          k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
+          release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
+          relNotice: "Released for development", relText: "Released for development: {list}" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -493,17 +586,22 @@ html, body { overscroll-behavior: none; }
           hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
-          waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
+          waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…",
+          wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
+          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", otherAnswer: "Outra resposta… (Enter envia)",
+          k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
+          release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
+          relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}" },
   };
   let L = STR.en;
   const ID = location.pathname.split("/").filter(Boolean).pop();
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
-  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => drawArtboard(n.a, sec) });
+  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
-    const a = S && S.artboards.find((x) => x.id === m.id);
+    const a = S && (S.artboards.find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
     fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: m.id, x: m.x, y: m.y }) }).catch(() => refresh());
   });
@@ -563,30 +661,68 @@ html, body { overscroll-behavior: none; }
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
   /**
-   * Return the time window of the ruler last left on this canvas in this browser, or the whole span when there is none or it is unreadable.
-   * @returns {{lo: (number|null), hi: (number|null)}} window bounds in seconds, null for an open end
+   * Return the time window of the ruler last left on this canvas in this browser, as ages before now so it keeps meaning the same
+   * span ("the last 10 min") later, or the whole span when there is none or it is unreadable.
+   * @returns {{old: (number|null), young: (number|null)}} oldest and youngest age shown in seconds, null for an open end
    */
   const savedRange = () => {
     let r = null;
-    try { r = JSON.parse(getPref("anyfeedback.range." + ID, "null")); } catch (e) { r = null; }
+    try { r = JSON.parse(getPref("anyfeedback.window." + ID, "null")); } catch (e) { r = null; }
     const ok = (v) => v === null || Number.isFinite(v);
-    return r && ok(r.lo) && ok(r.hi) ? { lo: r.lo, hi: r.hi } : { lo: null, hi: null };
+    return r && ok(r.old) && ok(r.young) ? { old: r.old, young: r.young } : { old: null, young: null };
   };
   let range = savedRange();
   /**
    * Set the time window of the ruler and remember it for this canvas in this browser.
-   * @param {(number|null)} lo earliest creation time shown in seconds, null for any
-   * @param {(number|null)} hi latest creation time shown in seconds, null for up to now
+   * @param {(number|null)} old oldest age shown in seconds, null for any
+   * @param {(number|null)} young youngest age shown in seconds, null for up to now
    * @returns {void}
    */
-  const setRange = (lo, hi) => { range = { lo, hi }; setPref("anyfeedback.range." + ID, JSON.stringify(range)); };
+  const setRange = (old, young) => { range = { old, young }; setPref("anyfeedback.window." + ID, JSON.stringify(range)); };
+  const KINDS = ["comment", "reply", "question"];
   /**
-   * Tell whether comment `c` falls inside the time window of the ruler: created at or after `range.lo` (any time when null) and at
-   * or before `range.hi` (up to now, new comments included, when null).
-   * @param {{created_at: number}} c comment with its creation time in seconds
+   * Return the kinds of item the ruler shows, as left in this browser: every kind when none was chosen or it is unreadable.
+   * @returns {Set<string>} kinds among "comment", "reply" and "question"
+   */
+  const savedKinds = () => {
+    let k = null;
+    try { k = JSON.parse(getPref("anyfeedback.kinds", "null")); } catch (e) { k = null; }
+    return new Set(Array.isArray(k) ? k.filter((x) => KINDS.includes(x)) : KINDS);
+  };
+  let kinds = savedKinds();
+  /**
+   * Show or hide the items of kind `k` and remember the choice in this browser.
+   * @param {string} k "comment", "reply" or "question"
+   * @returns {void}
+   */
+  const toggleKind = (k) => {
+    if (kinds.has(k)) kinds.delete(k); else kinds.add(k);
+    setPref("anyfeedback.kinds", JSON.stringify([...kinds]));
+  };
+  /**
+   * List the items of thread `c` on the time ruler: the thread itself, a "question" when the agent asked it and a "comment"
+   * otherwise, then each reply as a "reply".
+   * @param {{author: string, created_at: number, replies: Array}} c top-level comment
+   * @returns {Array<{kind: string, at: number}>} items with their creation time in seconds
+   */
+  const items = (c) => [{ kind: c.author === "agent" ? "question" : "comment", at: c.created_at }, ...(c.replies || []).map((r) => ({ kind: "reply", at: r.created_at }))];
+  /**
+   * Tell whether creation time `at` falls inside the time window: at most `range.old` seconds ago (any age when null) and at least
+   * `range.young` seconds ago (up to now when null).
+   * @param {number} at creation time in seconds
+   * @returns {boolean} whether it is inside
+   */
+  const inWindow = (at) => {
+    const age = Date.now() / 1000 - at;
+    return (range.old == null || age <= range.old) && (range.young == null || age >= range.young);
+  };
+  /**
+   * Tell whether the pin of thread `c` shows: one of its items is of a kind shown and inside the time window.
+   * @param {{author: string, created_at: number, replies: Array}} c top-level comment
    * @returns {boolean} whether its pin shows
    */
-  const shown = (c) => (range.lo == null || c.created_at >= range.lo) && (range.hi == null || c.created_at <= range.hi);
+  const shown = (c) => items(c).some((i) => kinds.has(i.kind) && inWindow(i.at));
+  setInterval(() => { if (range.old != null || range.young != null) drawPins(); }, 30000);
   let undoable = null;
 
   const author = () => getPref("anyfeedback.name", L.you);
@@ -649,12 +785,12 @@ html, body { overscroll-behavior: none; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
-  const LAZY_FROM = 6, LAZY_MARGIN = 0.3;
+  const LAZY_FROM = 24, LAZY_MARGIN = 1;
   let lazyTimer = 0;
 
   /**
    * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens, otherwise when its
-   * box on screen reaches into the stage grown by LAZY_MARGIN (30%) of the stage size on every side.
+   * box on screen reaches into the stage grown by LAZY_MARGIN (one stage size) on every side.
    * @param {string} id artboard id
    * @returns {boolean} whether its page stays loaded
    */
@@ -856,6 +992,9 @@ html, body { overscroll-behavior: none; }
     f.pick.setAttribute("aria-label", L.choose);
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
+    const rel = releaseOf(a.id);
+    f.sec.classList.toggle("dev", rel === "dev");
+    f.sec.classList.toggle("shipped", rel === "done");
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
     const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: ["arc", L.archived] }[a.state];
     f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
@@ -938,7 +1077,8 @@ html, body { overscroll-behavior: none; }
       }
     }
     for (const c of S.comments) {
-      if (c.artboard_id || !c.anchor || (c.anchor.kind !== "canvas" && c.anchor.kind !== "edge")) continue;
+      const k = c.anchor && c.anchor.kind;
+      if (c.artboard_id || !["canvas", "edge", "node", "wire"].includes(k)) continue;
       let pin = canvasPins.get(c.id);
       if (!pin) {
         pin = el("button", "pin canvas-pin");
@@ -950,8 +1090,13 @@ html, body { overscroll-behavior: none; }
       const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
       pin.className = "pin canvas-pin" + st + (shown(c) ? "" : " aged");
       pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
-      const at = (c.anchor.kind === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
-      Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
+      const here = k === "node" || k === "wire" ? mode === "backend" : k === "canvas" ? (c.anchor.mode || "wire") === mode : mode === "wire";
+      let at = null;
+      if (here && k === "node") { const b = cv.box("b:" + c.anchor.node); at = b && { x: b.x + b.w - 6, y: b.y + 6 }; }
+      else if (here && k === "wire") at = cv.edgePoint("w:" + c.anchor.wire, c.anchor.t);
+      else if (here) at = (k === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
+      pin.style.display = at ? "" : "none";
+      if (at) Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
     }
     for (const [key, p] of subPos) {
       const [, cid, i] = key.split(":");
@@ -1023,7 +1168,7 @@ html, body { overscroll-behavior: none; }
     th.dataset.id = c.id;
     if (wasId === String(c.id)) th.style.animation = "none";
     const hd = el("div", "th-hd");
-    const where = art ? art.label : c.anchor && c.anchor.kind === "edge" ? `${L.edge} · ${arrowName(c.anchor.from, c.anchor.to)}` : L.canvas;
+    const where = whereOf(c);
     const x = el("button", "th-x", "×");
     x.type = "button";
     x.setAttribute("aria-label", L.close);
@@ -1051,6 +1196,7 @@ html, body { overscroll-behavior: none; }
     const last = replies[replies.length - 1];
     if (c.state === "claimed" && (!last || last.author !== "agent")) msgs.append(msg("agent", null, []));
     th.append(hd, meta, msgs);
+    if (c.state === "asking" && c.meta && c.meta.options && c.meta.options.length) th.append(optionsOf(c));
     if (c.state !== "held") {
       if (c.state === "open") {
         const w = el("div", "waitline");
@@ -1275,6 +1421,250 @@ html, body { overscroll-behavior: none; }
     };
   };
 
+  let mode = getPref("anyfeedback.mode." + ID, "wire"), walkTimer = 0, hotStep = 0, panelTab = "steps", panelOpen = getPref("anyfeedback.panel", "1") === "1";
+  const drafts = new Map();
+  const KIND_COLOR = { request: "#0d99ff", server: "#8b5cf6", service: "#14ae5c", queue: "#f59e0b", worker: "#f24822", db: "#0e9384", external: "#8c8c8c" };
+
+  /**
+   * Return the title of back-end node `id`, or the id itself when the node is gone.
+   * @param {string} id node id
+   * @returns {string} title
+   */
+  const nodeName = (id) => ((S.backend && S.backend.nodes.find((n) => n.id === id)) || { title: id }).title;
+
+  /**
+   * Return the height in px of the body of back-end node `b` (below its 40 px header): 22 px per row plus the code lines, at least 36.
+   * @param {{rows: Array, code: string}} b node
+   * @returns {number} height in px
+   */
+  const nodeHeight = (b) => Math.max(36, 14 + b.rows.length * 22 + (b.code ? 18 + b.code.split("\n").length * 16 : 0));
+
+  /**
+   * Fill the canvas section of back-end node `b` with its kind, title, rows and code, tinted by its kind; the header drags the
+   * node, and in comment mode a click opens the composer for a comment on the node.
+   * @param {{id: string, kind: string, title: string, rows: Array<Array<string>>, code: string}} b node
+   * @param {HTMLElement} sec section the canvas created for the node
+   * @returns {void}
+   */
+  const drawNode = (b, sec) => {
+    sec.className = "ac-node bn" + (sec.classList.contains("hot") ? " hot" : "");
+    sec.style.setProperty("--k", KIND_COLOR[b.kind] || KIND_COLOR.service);
+    const hd = el("div", "bn-hd ac-handle");
+    hd.append(el("span", "bn-k", L["k_" + b.kind] || b.kind), el("b", "", b.title));
+    const body = el("div", "bn-b");
+    body.style.height = nodeHeight(b) + "px";
+    for (const [k, v] of b.rows) { const r = el("div", "bn-r"); r.append(el("span", "", k), el("code", "", v)); body.append(r); }
+    if (b.code) body.append(el("pre", "bn-c", b.code));
+    sec.replaceChildren(hd, body);
+    sec.onclick = (e) => {
+      if (!picking || composer) return;
+      e.stopPropagation();
+      const bx = cv.box("b:" + b.id), x = bx.x + bx.w / 2, y = bx.y + 20;
+      openComposer(null, { kind: "node", anchor: { kind: "node", node: b.id, x, y }, x, y, label: b.title });
+    };
+  };
+
+  /**
+   * Return the nodes and edges of the back-end view: each node as a 260 px card with id "b:<node>", each wire as an edge with
+   * id "w:<wire>" labelled with its step number and label.
+   * @returns {{nodes: Object[], edges: Object[]}} canvas nodes and edges
+   */
+  const backView = () => ({
+    nodes: S.backend.nodes.map((b) => ({ id: "b:" + b.id, width: 260, height: nodeHeight(b), x: b.x, y: b.y, b })),
+    edges: S.backend.wires.map((w) => ({ id: "w:" + w.id, from: "b:" + w.from, to: "b:" + w.to, label: [w.step, w.label].filter((v) => v != null && v !== "").join(" · ") })),
+  });
+
+  /**
+   * Switch between the wireframes and the back-end view (back-end only when the flow has one), remember the choice for this
+   * canvas, stop a running walk-through and fit the camera to the new view.
+   * @param {("wire"|"backend")} m view
+   * @returns {void}
+   */
+  const setMode = (m) => {
+    mode = m === "backend" && S && S.backend ? "backend" : "wire";
+    setPref("anyfeedback.mode." + ID, mode);
+    walk(false);
+    if (mode === "backend") panelTab = "steps";
+    render();
+    cv.fit();
+  };
+
+  /**
+   * Highlight step `i` of the back-end view: its wires, the nodes they join and its item in the panel; 0 clears the highlight.
+   * @param {number} i step number from 1, or 0
+   * @returns {void}
+   */
+  const lightStep = (i) => {
+    hotStep = i;
+    for (const n of document.querySelectorAll(".hot")) n.classList.remove("hot");
+    if (!i || mode !== "backend" || !S.backend) return;
+    for (const w of S.backend.wires.filter((x) => x.step === i)) {
+      for (const n of document.querySelectorAll(`.ac-edge[data-id="w:${CSS.escape(w.id)}"]`)) n.classList.add("hot");
+      for (const id of [w.from, w.to]) { const n = cv.nodeEl("b:" + id); if (n) n.classList.add("hot"); }
+    }
+    const it = document.querySelector(`.bp-step[data-i="${i}"]`);
+    if (it) it.classList.add("hot", "on");
+  };
+
+  /**
+   * Start or stop walking through the steps of the back-end view, one every 2.2 s, starting over after the last.
+   * @param {boolean} on start when true
+   * @returns {void}
+   */
+  const walk = (on) => {
+    clearInterval(walkTimer);
+    walkTimer = 0;
+    const n = on && S && S.backend ? S.backend.steps.length : 0;
+    if (!n) { lightStep(0); if (S) drawPanel(); return; }
+    let i = 0;
+    const next = () => { i = (i % n) + 1; lightStep(i); drawPanel(); };
+    walkTimer = setInterval(next, 2200);
+    next();
+  };
+
+  /**
+   * Return the agent's questions of this canvas that are not closed, those waiting for an answer first.
+   * @returns {Object[]} comments
+   */
+  const questions = () => S.comments.filter((c) => c.meta && c.meta.via === "agent" && c.state !== "resolved")
+    .sort((a, b) => (a.state === "asking" ? 0 : 1) - (b.state === "asking" ? 0 : 1) || b.id - a.id);
+
+  /**
+   * Return where comment `c` sits, for its card and the questions panel: a screen, an arrow, a back-end node or wire, or the canvas.
+   * @param {Object} c comment
+   * @returns {string} place name
+   */
+  const whereOf = (c) => {
+    const a = c.anchor || {};
+    if (a.kind === "node") return `${L.node} · ${nodeName(a.node)}`;
+    if (a.kind === "wire") return `${L.wire} · ${nodeName(a.from)} → ${nodeName(a.to)}`;
+    if (a.kind === "edge") return `${L.edge} · ${arrowName(a.from, a.to)}`;
+    if (a.kind === "question") return L.general;
+    const art = S.artboards.find((x) => x.id === c.artboard_id);
+    return art ? art.label : L.canvas;
+  };
+
+  /**
+   * Send `text` as the person's answer to the agent's question `c` and reload the state.
+   * @param {Object} c comment
+   * @param {string} text answer
+   * @returns {Promise<boolean>} true when the server took it
+   */
+  const answerWith = async (c, text) => {
+    const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author() }) });
+    if (r.ok) { drafts.delete(c.id); log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
+    return r.ok;
+  };
+
+  /**
+   * Build the buttons of the answers the agent offered for question `c`, the recommended one marked; a click sends it as the answer.
+   * @param {Object} c comment with meta.options and optional meta.suggest
+   * @returns {HTMLElement} the buttons
+   */
+  const optionsOf = (c) => {
+    const box = el("div", "opts");
+    c.meta.options.forEach((o, i) => {
+      const sug = c.meta.suggest === i + 1;
+      const b = el("button", sug ? "sug" : "", o);
+      b.type = "button";
+      if (sug) b.append(el("small", "", L.suggested));
+      b.addEventListener("click", (e) => { e.stopPropagation(); b.disabled = true; answerWith(c, o).then((ok) => { b.disabled = ok; }); });
+      box.append(b);
+    });
+    return box;
+  };
+
+  /**
+   * Draw the right panel: the step-by-step list of the back-end view (with the walk-through button) and the agent's questions,
+   * each with its place, its offered answers and a box for another answer; the dock button shows how many questions wait. The
+   * panel shows while it is open and there is something to show, and keeps a half-typed answer and its focus across redraws.
+   * @returns {void}
+   */
+  const drawPanel = () => {
+    const p = $("bp"), tq = $("t-q");
+    const qs = questions(), waiting = qs.filter((c) => c.state === "asking").length;
+    const steps = mode === "backend" && S.backend ? S.backend.steps : [];
+    tq.hidden = !qs.length && !steps.length;
+    tq.querySelector("b").textContent = waiting ? String(waiting) : "";
+    tq.dataset.tip = L.questions;
+    tq.setAttribute("aria-label", L.questions);
+    tq.setAttribute("aria-pressed", String(panelOpen && !tq.hidden));
+    const show = panelOpen && !tq.hidden;
+    p.hidden = !show;
+    document.body.classList.toggle("bp-open", show);
+    if (!show) return;
+    if (!steps.length) panelTab = "q";
+    const focus = document.activeElement && document.activeElement.closest("#bp textarea") ? Number(document.activeElement.dataset.id) : null;
+    const tabs = el("div", "bp-tabs");
+    const tab = (key, text, n) => {
+      const b = el("button", panelTab === key ? "on" : "", text);
+      b.type = "button";
+      if (n) b.append(el("b", "", String(n)));
+      b.addEventListener("click", () => { panelTab = key; drawPanel(); });
+      tabs.append(b);
+    };
+    if (steps.length) tab("steps", L.steps, 0);
+    tab("q", L.questions, waiting);
+    const x = el("button", "x", "×");
+    x.type = "button";
+    x.setAttribute("aria-label", L.close);
+    x.addEventListener("click", () => { panelOpen = false; setPref("anyfeedback.panel", "0"); drawPanel(); });
+    tabs.append(x);
+    const body = el("div", "bp-body");
+    if (panelTab === "steps") {
+      const w = el("button", "bp-walk" + (walkTimer ? " on" : ""), walkTimer ? "■ " + L.stop : "▶ " + L.walk);
+      w.type = "button";
+      w.addEventListener("click", () => walk(!walkTimer));
+      body.append(w);
+      steps.forEach((st, i) => {
+        const it = el("div", "bp-step" + (hotStep === i + 1 ? " on" : ""));
+        it.dataset.i = String(i + 1);
+        const t = el("div");
+        t.append(el("b", "", st.title), el("p", "", st.text));
+        it.append(el("i", "", String(i + 1)), t);
+        it.addEventListener("click", () => { walk(false); lightStep(hotStep === i + 1 ? 0 : i + 1); drawPanel(); });
+        body.append(it);
+      });
+    } else if (!qs.length) body.append(el("div", "bp-empty", L.noQuestions));
+    for (const c of panelTab === "q" ? qs : []) {
+      const q = el("div", "bp-q " + c.state);
+      q.dataset.id = c.id;
+      const w = el("div", "w");
+      w.append(el("span", "", whereOf(c)), el("span", "", L[c.state] || c.state));
+      if (c.anchor && c.anchor.kind !== "question") w.addEventListener("click", () => {
+        const k = c.anchor.kind;
+        if ((k === "node" || k === "wire") !== (mode === "backend")) setMode(k === "node" || k === "wire" ? "backend" : "wire");
+        openId = c.id;
+        drawThread();
+      });
+      q.append(w, el("div", "tx", c.text));
+      const last = (c.replies || []).filter((r) => r.author !== "agent").pop();
+      if (c.state !== "asking") { if (last) q.append(el("div", "got", "↳ " + last.text)); }
+      else {
+        if (c.meta.options && c.meta.options.length) q.append(optionsOf(c));
+        const ta = el("textarea");
+        ta.rows = 1;
+        ta.dataset.id = c.id;
+        ta.placeholder = L.otherAnswer;
+        ta.value = drafts.get(c.id) || "";
+        ta.addEventListener("input", () => drafts.set(c.id, ta.value));
+        ta.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.shiftKey) return;
+          e.preventDefault();
+          if (ta.value.trim()) answerWith(c, ta.value.trim());
+        });
+        q.append(ta);
+      }
+      body.append(q);
+    }
+    const top = p.querySelector(".bp-body") ? p.querySelector(".bp-body").scrollTop : 0;
+    p.replaceChildren(tabs, body);
+    body.scrollTop = top;
+    if (focus != null) { const t = p.querySelector(`textarea[data-id="${focus}"]`); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
+  };
+  $("t-mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); });
+  $("t-q").addEventListener("click", () => { panelOpen = !panelOpen; setPref("anyfeedback.panel", panelOpen ? "1" : "0"); drawPanel(); });
+
   /**
    * Render the whole canvas from the latest API state.
    * @returns {void}
@@ -1296,8 +1686,14 @@ html, body { overscroll-behavior: none; }
     const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && c.state !== "answered" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
-    const { arts, edges } = view();
-    cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges });
+    if (mode === "backend" && !S.backend) mode = "wire";
+    document.body.classList.toggle("be", mode === "backend");
+    $("t-mode").hidden = !S.backend;
+    for (const b of $("t-mode").children) { b.textContent = L[b.dataset.m === "wire" ? "wireframes" : "backend"]; b.setAttribute("aria-pressed", String(b.dataset.m === mode)); }
+    const { arts: all, edges } = view();
+    const arts = mode === "backend" ? [] : all;
+    if (mode === "backend") cv.set(backView());
+    else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges });
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) frames.delete(id);
     const ta = $("t-arch");
     ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");
@@ -1310,17 +1706,77 @@ html, body { overscroll-behavior: none; }
     tp.setAttribute("aria-pressed", String(hidePins));
     tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
     tp.setAttribute("aria-label", tp.dataset.tip);
-    tp.setAttribute("aria-pressed", String(hidePins || range.lo != null || range.hi != null));
+    tp.setAttribute("aria-pressed", String(hidePins || range.old != null || range.young != null || kinds.size < KINDS.length));
     if ($("dock").classList.contains("rul")) drawRuler();
-    $("empty").hidden = S.artboards.length > 0;
+    $("empty").hidden = S.artboards.length > 0 || mode === "backend";
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
     const held = S.comments.filter((c) => c.state === "held").length;
     const ts = $("t-send");
     ts.hidden = held === 0;
     ts.replaceChildren(document.createTextNode(L.sendN + " "), el("b", "", String(held)), document.createTextNode(" ↗"));
+    drawRelease();
     drawPins();
     drawThread();
+    drawPanel();
+    if (hotStep) lightStep(hotStep);
+  };
+
+  /**
+   * Return where screen `id` stands in development: "dev" from the moment it is released until the agent finishes, "done" once
+   * the agent finished, or null when it was never released, the release failed, or a person commented on it after its latest
+   * release.
+   * @param {string} id artboard id
+   * @returns {("dev"|"done"|null)} development state of the screen
+   */
+  const releaseOf = (id) => {
+    const r = S.comments.filter((c) => c.anchor && c.anchor.kind === "release" && (c.anchor.artboards || []).includes(id)).pop();
+    if (!r || r.state === "failed") return null;
+    if (r.number && S.comments.some((c) => c.artboard_id === id && c.number > r.number && !(c.meta && c.meta.via === "agent"))) return null;
+    return r.state === "resolved" || r.state === "answered" ? "done" : "dev";
+  };
+
+  /**
+   * Return the screens a release hands over: the chosen version of each screen that has one and every other screen that is
+   * neither archived nor still generating.
+   * @returns {Array<{id: string, label: string}>} released screens in canvas order
+   */
+  const releasedScreens = () => {
+    const live = S.artboards.filter((a) => a.state !== "archived" && a.state !== "generating");
+    const chosen = new Set(live.filter((a) => a.state === "chosen").map((a) => a.group || a.id));
+    return live.filter((a) => a.state === "chosen" || !chosen.has(a.group || a.id)).map((a) => ({ id: a.id, label: a.label }));
+  };
+
+  /**
+   * Show the release button in the top bar while the canvas has screens: "Release for development" before any release, then
+   * the state of the latest release (sent and waiting, in development while the agent works on it, developed once it is
+   * resolved or answered), each click releasing again.
+   * @returns {void}
+   */
+  const drawRelease = () => {
+    const b = $("t-release");
+    b.hidden = !S.artboards.length;
+    const last = S.comments.filter((c) => c.anchor && c.anchor.kind === "release").pop();
+    const st = !last ? "" : last.state === "claimed" ? "busy" : last.state === "resolved" || last.state === "answered" ? "done" : "sent";
+    b.className = "release" + (st ? " " + st : "");
+    b.textContent = { "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st];
+    b.title = last ? L.relAgain : "";
+  };
+
+  /**
+   * Release the canvas for development: after 5 s with Undo, send the agent of this chat a comment anchored as a release that
+   * names the released screens (see `releasedScreens`) by label and id.
+   * @returns {void}
+   */
+  const releaseForDev = () => {
+    const screens = releasedScreens();
+    if (!screens.length) return;
+    const text = L.relText.replace("{list}", screens.map((s) => `${s.label} (${s.id})`).join(", "));
+    const anchor = { kind: "release", artboards: screens.map((s) => s.id) };
+    celebrate(screens.map((s) => s.id));
+    later(L.relNotice, (d) => { if (!d.comments.some((c) => c.id === -1)) d.comments.push({ id: -1, anchor, state: "open", replies: [] }); },
+      () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ artboard_id: null, anchor, text, author: author(), held: false, meta: { via: "release" } }) }));
   };
 
   /**
@@ -1513,11 +1969,11 @@ html, body { overscroll-behavior: none; }
     if (many) {
       const boards = [...new Set(many.map((g) => frames.get(g.id).name.textContent))].join(", ");
       tgt.append(el("code", "", `${L.group} · ${many.length} ${L.targets}`), el("span", "", L.on + " " + boards));
-    } else if (t.kind === "edge") tgt.append(el("code", "", L.edge), el("span", "", t.label));
+    } else if (t.kind === "edge" || t.kind === "node" || t.kind === "wire") tgt.append(el("code", "", L[t.kind]), el("span", "", t.label));
     else if (!f) tgt.append(el("code", "", L.canvas), el("span", "", L.canvasHint));
     else tgt.append(el("code", "", t.kind === "area" ? `${L.area} · ${t.label}` : t.label || ""), el("b", "", t.name), el("span", "", L.on + " " + f.name.textContent));
     const meta = many ? { via: "group", targets: many.map((g) => ({ artboard_id: g.id, artboard_label: frames.get(g.id).name.textContent, kind: g.t.kind, anchor: g.t.anchor, label: g.t.label, name: g.t.name })) }
-      : t.meta || { via: t.kind === "area" ? "area" : t.kind === "canvas" ? "canvas" : t.kind === "edge" ? "edge" : "click" };
+      : t.meta || { via: ["area", "canvas", "edge", "node", "wire"].includes(t.kind) ? t.kind : "click" };
     const ta = el("textarea");
     ta.placeholder = L.placeholder;
     const ft = el("div", "ft");
@@ -1709,6 +2165,42 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
+   * Play the release animation unless the system asks for reduced motion: the release button lands like a stamp, and an outline
+   * of each released screen on view (up to 8) flies in an arc into the chat chip, one after another, the chip pulsing when the
+   * last one arrives.
+   * @param {string[]} ids released artboard ids
+   * @returns {void}
+   */
+  const celebrate = (ids) => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const b = $("t-release");
+    b.classList.remove("stamp"); void b.offsetWidth; b.classList.add("stamp");
+    setTimeout(() => b.classList.remove("stamp"), 800);
+    const chip = document.querySelector(".chip").getBoundingClientRect();
+    const tx = chip.left + 14, ty = chip.top + chip.height / 2;
+    const boxes = ids.map((id) => frames.get(id) && frames.get(id).sec && frames.get(id).sec.getBoundingClientRect())
+      .filter((r) => r && r.width > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight).slice(0, 8);
+    boxes.forEach((r, i) => {
+      const s = el("div", "shot");
+      Object.assign(s.style, { width: r.width + "px", height: r.height + "px" });
+      document.body.append(s);
+      const k = 16 / Math.max(r.width, r.height), mx = (r.left + tx) / 2, my = Math.min(r.top, ty) - 140;
+      const a = s.animate([
+        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 0 },
+        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 1, offset: 0.12 },
+        { transform: `translate(${mx}px, ${my}px) scale(${Math.min(1, k * 6)}) rotate(-6deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${tx - 8}px, ${ty - 8}px) scale(${k})`, opacity: 0.2 },
+      ], { duration: 900, delay: 220 + i * 90, easing: "cubic-bezier(.55,0,.25,1)", fill: "backwards" });
+      a.onfinish = () => {
+        s.remove();
+        if (i !== boxes.length - 1) return;
+        const c = document.querySelector(".chip");
+        c.classList.remove("hit"); void c.offsetWidth; c.classList.add("hit");
+      };
+    });
+  };
+
+  /**
    * Deliver held comments to the agent: all of them, or only those of artboard `artboardId`.
    * @param {(string|null)} artboardId artboard to release, or null for the whole canvas
    * @returns {Promise<void>} resolves after the server answered
@@ -1862,6 +2354,7 @@ html, body { overscroll-behavior: none; }
       else openComposer(id, m);
     } else if (m.type === "wheel") {
       const r = f.iframe.getBoundingClientRect();
+      wheeling();
       cv.wheel(m.dx, m.dy, m.zoom, r.left + m.x * cv.cam.s, r.top + m.y * cv.cam.s);
     } else if (m.type === "context") {
       openCtx(id, m);
@@ -1896,9 +2389,23 @@ html, body { overscroll-behavior: none; }
     if (e.ctrlKey || e.metaKey || stage.contains(e.target) || e.target === $("pan-shield")) {
       e.preventDefault();
       const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+      wheeling();
       cv.wheel(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
     }
   }, { passive: false });
+
+  let wheelTimer = 0;
+
+  /**
+   * Let the wheel reach the canvas instead of the screens for 300 ms after each wheel step, so a zoom or pan gesture keeps going
+   * over screens that reload or are still loading under the pointer.
+   * @returns {void}
+   */
+  const wheeling = () => {
+    stage.classList.add("wheeling");
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => stage.classList.remove("wheeling"), 300);
+  };
   addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
     const w = AnyCanvas.shortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
@@ -1946,8 +2453,9 @@ html, body { overscroll-behavior: none; }
 
   /**
    * Fill the time ruler that replaces the toolbar: a log scale from the oldest comment (left) to now (right) with a dot per
-   * comment, two handles that bound the window of comments shown (drag a handle, or the band between them to slide the
-   * window), the count shown, and Done. Hovering a dot highlights its pin.
+   * item of each kind shown (comments blue, replies green, the agent's questions amber), two handles that bound the window
+   * of items shown as ages before now (drag a handle, or the band between them to slide the window), a toggle per kind,
+   * the count of threads shown, and Done. Hovering a dot highlights its pin.
    * @returns {void}
    */
   const drawRuler = () => {
@@ -1955,13 +2463,13 @@ html, body { overscroll-behavior: none; }
     const span = Math.max(3600, ...S.comments.map((c) => now - c.created_at)) * 1.08;
     const X = (sec) => 1 - Math.log1p(Math.max(0, sec) / 60) / Math.log1p(span / 60);
     const AGE = (x) => Math.expm1((1 - x) * Math.log1p(span / 60)) * 60;
-    const lo = range.lo == null ? 0 : X(now - range.lo), hi = range.hi == null ? 1 : X(now - range.hi);
+    const lo = range.old == null ? 0 : X(range.old), hi = range.young == null ? 1 : X(range.young);
     const r = $("ruler");
     const all = el("button");
     all.type = "button";
     all.innerHTML = $("t-pins").querySelector("svg").outerHTML;
     all.dataset.tip = L.showAll;
-    all.addEventListener("click", () => { setRange(null, null); hidePins = false; render(); });
+    all.addEventListener("click", () => { setRange(null, null); kinds = new Set(KINDS); setPref("anyfeedback.kinds", JSON.stringify(KINDS)); hidePins = false; render(); drawRuler(); });
     const tr = el("div", "track");
     const shade = (l, w) => { const d = el("div", "shade"); Object.assign(d.style, { left: l * 100 + "%", width: w * 100 + "%" }); return d; };
     tr.append(shade(0, lo), shade(hi, 1 - hi), el("div", "base"));
@@ -1973,13 +2481,16 @@ html, body { overscroll-behavior: none; }
       tr.append(t, l);
     }
     for (const c of S.comments) {
-      const d = el("div", "dot" + (shown(c) ? "" : " out"));
-      d.style.left = X(now - c.created_at) * 100 + "%";
-      d.title = `#${c.number} · ${ago(now - c.created_at)}`;
       const pinOf = () => canvasPins.get(c.id) || (frames.get(c.artboard_id) || { pins: new Map() }).pins.get(c.id);
-      d.addEventListener("pointerenter", () => { const p = pinOf(); if (p) p.classList.add("hl"); });
-      d.addEventListener("pointerleave", () => { const p = pinOf(); if (p) p.classList.remove("hl"); });
-      tr.append(d);
+      for (const i of items(c)) {
+        if (!kinds.has(i.kind)) continue;
+        const d = el("div", "dot k-" + i.kind + (inWindow(i.at) ? "" : " out"));
+        d.style.left = X(now - i.at) * 100 + "%";
+        d.title = `#${c.number} · ${ago(now - i.at)}`;
+        d.addEventListener("pointerenter", () => { const p = pinOf(); if (p) p.classList.add("hl"); });
+        d.addEventListener("pointerleave", () => { const p = pinOf(); if (p) p.classList.remove("hl"); });
+        tr.append(d);
+      }
     }
     for (const [k, x] of [["lo", lo], ["hi", hi]]) {
       const h = el("div", "hand");
@@ -1996,7 +2507,7 @@ html, body { overscroll-behavior: none; }
       const slide = x0 > lo + 0.03 && x0 < hi - 0.03 && !e.target.classList.contains("hand");
       const k = Math.abs(x0 - lo) <= Math.abs(x0 - hi) ? "lo" : "hi";
       const put = (l, h) => {
-        setRange(l <= 0.001 ? null : now - AGE(l), h >= 0.999 ? null : now - AGE(h));
+        setRange(l <= 0.001 ? null : AGE(l), h >= 0.999 ? null : AGE(h));
         const open = S.comments.find((c) => c.id === openId);
         if (open && !shown(open)) { openId = null; drawThread(); }
         drawPins();
@@ -2017,6 +2528,20 @@ html, body { overscroll-behavior: none; }
     const n = S.comments.filter(shown).length;
     const count = el("span", "count");
     count.append(el("b", "", String(n)), document.createTextNode(` ${L.ofN} ${S.comments.length}`));
+    const kb = el("div", "kinds");
+    for (const [k, label] of [["comment", L.kComment], ["reply", L.kReply], ["question", L.kQuestion]]) {
+      const b = el("button", "kind k-" + k, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(kinds.has(k)));
+      b.addEventListener("click", () => {
+        toggleKind(k);
+        const open = S.comments.find((c) => c.id === openId);
+        if (open && !shown(open)) { openId = null; drawThread(); }
+        render();
+        drawRuler();
+      });
+      kb.append(b);
+    }
     const done = el("button", "done", L.done);
     done.type = "button";
     done.addEventListener("click", () => setRuler(false));
@@ -2026,7 +2551,7 @@ html, body { overscroll-behavior: none; }
       r.querySelector(".count").replaceWith(count);
       return;
     }
-    r.replaceChildren(all, el("span", "sep2"), tr, count, el("span", "esc", "esc"), done);
+    r.replaceChildren(all, el("span", "sep2"), tr, kb, count, el("span", "esc", "esc"), done);
   };
 
   /**
@@ -2055,21 +2580,33 @@ html, body { overscroll-behavior: none; }
     render();
   });
   /**
-   * Fill the left menu with the canvases of this canvas's chat (title, a flow tag and its open comment count), marking this one.
+   * Fill the left menu with a link back to every file, the title of this canvas's file with a button to download it as .anyc, and
+   * its canvases (title, a flow tag, open comments and agent questions), marking this one.
    * @returns {Promise<void>}
    */
   const loadNav = async () => {
-    let list = [];
-    try { list = await (await fetch("/api/canvases?chat=" + encodeURIComponent(S ? S.chat_id || "" : ""))).json(); } catch (e) { return; }
+    if (!S || !S.file_id) return;
+    let f = null;
+    try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
     const nav = $("nav");
-    nav.replaceChildren(el("h2", "", L.canvases));
-    for (const c of list) {
+    const back = el("a", "back", "← " + L.allFiles);
+    back.href = "/";
+    const head = el("div", "fh");
+    const dl = el("a", "dl");
+    dl.href = `/api/files/${f.id}/download`;
+    dl.title = L.download;
+    dl.setAttribute("aria-label", L.download);
+    dl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5"/></svg>';
+    head.append(el("b", "", f.title), dl);
+    nav.replaceChildren(back, head, el("h2", "", L.canvases));
+    for (const c of f.canvases) {
       const a = el("a", c.id === ID ? "on" : "");
       a.href = "/c/" + c.id;
       const t = el("span", "t");
       t.append(el("b", "", c.title), el("small", "", [c.chat_label, c.flow ? L.flowTag : ""].filter(Boolean).join(" · ")));
       a.append(t);
-      if (c.pending) a.append(el("span", "n", String(c.pending)));
+      if (c.asking) a.append(el("span", "n ask", "?" + c.asking));
+      if (c.open) a.append(el("span", "n", String(c.open)));
       nav.append(a);
     }
   };
@@ -2087,8 +2624,9 @@ html, body { overscroll-behavior: none; }
     if (open) loadNav();
   };
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+  $("t-release").addEventListener("click", releaseForDev);
   $("t-arrange").addEventListener("click", () => {
-    later(L.arranged, (d) => { for (const a of d.artboards) { a.x = null; a.y = null; } },
+    later(L.arranged, (d) => { for (const a of [...d.artboards, ...(d.backend ? d.backend.nodes : [])]) { a.x = null; a.y = null; } },
       () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
     cv.fit();
   });
@@ -2114,13 +2652,20 @@ html, body { overscroll-behavior: none; }
     closeCtx();
     if (picking && !composer && (e.target === stage || e.target === world)) {
       const { x, y } = cv.toWorld(e.clientX, e.clientY);
-      openComposer(null, { kind: "canvas", anchor: { kind: "canvas", x, y }, x, y });
+      openComposer(null, { kind: "canvas", anchor: Object.assign({ kind: "canvas", x, y }, mode === "backend" ? { mode } : {}), x, y });
       return;
     }
     if (openId != null) { openId = null; drawThread(); }
   });
   stage.addEventListener("contextmenu", openStageMenu);
   cv.on("edge-click", (m) => {
+    if (m.id.startsWith("w:")) {
+      const w = S.backend && S.backend.wires.find((x) => "w:" + x.id === m.id), p = cv.edgePoint(m.id, m.t);
+      if (!picking || composer || !w || !p) return;
+      const label = `${nodeName(w.from)} → ${nodeName(w.to)}` + (w.label ? ` · ${w.label}` : "");
+      openComposer(null, { kind: "wire", anchor: { kind: "wire", wire: w.id, t: Math.round(m.t * 1000) / 1000, from: w.from, to: w.to, x: p.x, y: p.y }, x: p.x, y: p.y, label });
+      return;
+    }
     const e = (S.edges || []).find((x) => x.id === m.id), p = cv.edgePoint(m.id, m.t);
     if (!picking || composer || !e || !p) return;
     const label = arrowName(e.from, e.to) + (e.label ? ` · ${e.label}` : "");

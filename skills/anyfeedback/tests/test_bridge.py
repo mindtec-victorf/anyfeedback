@@ -179,3 +179,22 @@ def test_area_follows_contained_elements_on_reflow(browser, base):
     assert abs(it["x"] - (na["x"] - 6)) < 4 and abs(it["y"] - (na["y"] - 6)) < 4
     assert abs(it["h"] - (nb["bottom"] - na["top"] + 12)) < 6
     assert abs(it["w"] - (na["width"] + 12)) < 6
+
+def test_click_in_empty_space_sticks_to_the_nearest_element(browser, base):
+    html = ('<body style="margin:0"><main id="root" style="padding:80px;height:600px">'
+            '<div style="padding:40px"><h2 style="margin:0">Title</h2><button id="save" style="margin-left:300px">Save</button></div>'
+            '</main></body>')
+    page, f, a = _open(browser, base, html)
+    page.evaluate("send({type: 'pick', on: true})")
+    box = f.locator("#save").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 30)
+    m = _wait(page, "picked")
+    assert m["anchor"]["selector"] == "#save"
+    assert m["anchor"]["rel"]["y"] > 1
+
+
+def test_click_on_page_background_sticks_to_the_nearest_element(browser, base):
+    page, f, a = _open(browser, base, '<body style="margin:0;height:600px"><p id="note" style="margin:200px 0 0 40px">Hi</p></body>')
+    page.evaluate("send({type: 'pick', on: true})")
+    page.mouse.click(600, 500)
+    assert _wait(page, "picked")["anchor"]["selector"] == "#note"

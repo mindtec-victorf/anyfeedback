@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+- **Time ruler by kind:** the ruler shows comments (blue), replies (green) and the agent's questions (amber) as separate
+  dots, with a toggle per kind; a pin shows when one of its items is of a kind shown and inside the window. The window is
+  kept as ages before now, so "the last 10 min" stays the last 10 min, and pins age out of it as time passes.
+- **Navigation without reloads:** screens stay loaded on a canvas of up to 24 screens, and on a bigger one within a stage
+  around the view, so panning back and forth never reloads them. The bridge, the canvas scripts and a flow's shared files
+  carry an ETag and come back as an empty 304 when unchanged.
+- **Screens cached by revision:** a screen addressed with its revision (`?r=`) is served as immutable, so reopening a
+  canvas loads its screens from the browser cache instead of downloading them again (18 MB down to 0.7 MB on a 15-screen
+  canvas).
+- **Comments with every message:** a UserPromptSubmit hook brings the comments that reached no agent yet into the context
+  of each message the person sends, so an agent gets them without a watcher running. It never starts a server.
+- **Release for development:** a button in the canvas top bar tells the agent the screens are approved (the chosen
+  version of each, or every screen not archived), after 5 s with Undo. The agent gets it as `kind=release` and builds them
+  in the real project; the button then shows waiting, in development and developed. Clicking it stamps the button and
+  flies an outline of each screen into the agent's chip. Released screens get a blue border that runs around them while
+  the agent works and turns solid green when it finishes, after it republishes each screen with a snap of the built page; a
+  new comment from a person removes the border. The border is square and keeps its thickness at any zoom.
+- **Zoom:** Ctrl+wheel keeps zooming over screens that reload under the pointer, and a touchpad pinch zooms by the scale of
+  the gesture, in the browser and in the desktop app.
+- **Pins stick to content:** a comment dropped on empty space or on the page background sticks to the closest element with
+  content (text, image, control) instead of the whole page container, so it follows that element when the layout changes.
+- **Arrows go around screens:** an arrow that would cross a screen, and every arrow going back, is routed around the screens
+  with right angles, each in its own lane so arrows never share a line.
+- **Desktop app:** `app/` is AnyFeedback as a Tauri app. It opens the home page in its own window, reuses the running
+  server or serves one itself, and keeps a tray icon that shows a red dot and the count of the agents' questions waiting
+  for a person. Closing the window keeps it in the tray; the tray menu turns starting with the system on or off.
+- **Native binary in the plugin:** `install.ps1` (Windows) and `install.sh` (macOS, Linux) download the release
+  binary, check it against `SHA256SUMS` and install it to `~/.anyfeedback/bin`. The SessionStart hook and the skill use
+  it when it is there and fall back to the Python CLI when it is not.
+- **Files and home page:** canvases live in files, like Figma files. Each chat gets its own file, and `--file` on
+  `create-canvas` or `open` picks or creates another. The server's home page lists the files with a live preview of
+  the first screen, open comments, the agent's questions and how long ago they changed, with a search over files,
+  canvases, screens and comments; titles are renamed in place. The left menu of a canvas lists only its file's
+  canvases, with a link back to every file.
+- **.anyc:** download a file as `.anyc` (an SQLite file marked as AnyFeedback, each distinct HTML stored once) from the
+  home page or the left menu, or with `export`; import one with the button, by dropping it on the home page, or with
+  `import`. Existing canvases are grouped into one file per chat on the first start.
+- **Back-end view:** a `backend` section in flow.json (nodes, numbered wires and steps) adds a Wireframes | Back-end
+  switch to the canvas. Nodes are cards tinted by kind (request, server, service, queue, worker, db, external) that
+  follow the light or dark theme; the step-by-step panel walks through the flow lighting each step. People comment
+  on nodes and wires like on screens, and dragging a node writes its position into flow.json.
+- **Agent's questions with options:** `ask` takes `--option` (repeatable) and `--suggest`, so people answer with one
+  click, and works on back-end nodes (`--node`), wires (`--wire`) or with no place at all. A panel lists every open
+  question with its options and a box for another answer; the dock shows how many are waiting.
+
 ## 1.3.0
 
 - **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot

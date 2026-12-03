@@ -8,8 +8,11 @@ description: Use when the user wants people to comment directly on screens and h
 Everything goes through one CLI. Set it once per session:
 
 ```bash
-RF="python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py"
+RF="$HOME/.anyfeedback/bin/anyfeedback"
+[ -x "$RF" ] || [ -x "$RF.exe" ] || RF="python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py"
 ```
+
+`RF` is the native `anyfeedback` binary when it is installed (`install.ps1` on Windows, `install.sh` on macOS and Linux, from the plugin folder), and the Python CLI otherwise; both take the same verbs and share the same state.
 
 Every verb prints one JSON line. The local server starts by itself on first use and keeps its state in `~/.anyfeedback/` (`ANYFEEDBACK_HOME` overrides). Set `ANYFEEDBACK_LANG=pt-BR` for the canvas text in Portuguese.
 
@@ -25,22 +28,25 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    ```
 3. Give the user the `url` from `create-canvas` and tell them how to comment: **Alt+Shift+C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **Alt+Shift+V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py watch --chat <chat-id>
+   <value of $RF> watch --chat <chat-id>
    ```
+   Write out the value of `RF` in the Monitor command, because Monitor runs in its own shell.
    When Monitor reports the watch expired, arm it again.
+   Without the watcher, nothing is lost: each time the person sends you a message, the comments that reached no agent yet come with it in the context, as `AnyFeedback: N new comment(s) from the canvas` followed by the same lines. Handle them before the message. The watcher only adds that comments wake you while the person says nothing.
 
 ## 2. Handle each comment
 
 A watcher line looks like:
 
 ```
-ANYFEEDBACK comment=<id> canvas=<canvas> n=<n> artboard="<label>" kind=<point|area> [via=<click|area|context-menu>] [layer=<tag.class>] [answer=yes] :: <latest human message>
+ANYFEEDBACK comment=<id> canvas=<canvas> n=<n> artboard="<label>" kind=<point|area|release> [via=<click|area|context-menu|release>] [layer=<tag.class>] [answer=yes] :: <latest human message>
 ```
 
 How to read the fields:
 - **`kind=area`:** the person dragged a rectangle. `anchor.base` is the element that fills most of it, and `anchor.box` holds the corners as proportions of that element (`x0, y0, x1, y1`). Treat the whole region as the target.
 - **`via=context-menu`:** the person opened the layer menu and chose that exact layer (`layer=` says which one). The choice was intentional: change that element as a whole, not a child or a neighbour.
 - **`answer=yes`:** the person replied in the thread of an older comment. Read the whole `thread` before acting: your earlier replies and their answers.
+- **`kind=release`:** the person pressed **Release for development** on the canvas: the screens in `anchor.artboards` (named with their ids in the text) are approved. Build them in the real project, not in the canvas. Run `start` on it while you build: the button reads "In development" and each released screen gets a blue border running around it. When it is built, freeze each released screen from the running app over its artboard (`$RF publish --canvas <canvas> --artboard <id> --url <page of the running app>`), so the canvas shows what was really built, then `finish` it with a summary, without `--publish`. The borders turn green; a new comment on a screen takes its border off. If the project or the scope is unclear, reply on it and ask before building.
 - **Several lines at once:** the person batched comments and sent them together. Handle them in order.
 
 For each line, in order. Use as few tool calls as possible: every call costs the person seconds of waiting.
@@ -101,14 +107,38 @@ When several screens are independent (a first version of many screens, or a full
 
 Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json, and a person setting a screen's width writes its `width`. Screens may link files of the folder by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): keep the app's CSS in one shared file, and editing it updates every screen at once. To freeze screens of a running app into the folder, run `$RF snapshot --url <page> --out <folder>/screens/<name>.html --css-dir <folder>/shared` for each screen: screens with the same CSS share one file there. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
 
+To explain how the back end works, add a `backend` section to the same flow.json. The canvas then shows a **Wireframes | Back-end** switch; the back-end view draws each node as a card, each wire as an arrow numbered by its step, and lists the steps on the right with a **Walk through** button that lights each step in turn:
+
+```json
+"backend": {
+  "nodes": [
+    { "id": "req", "kind": "request", "title": "POST /orders", "rows": [["body", "{items, card}"]] },
+    { "id": "api", "kind": "server", "title": "orders-api", "code": "validate(body)
+reserve(items)" },
+    { "id": "db", "kind": "db", "title": "orders", "rows": [["id", "uuid"], ["status", "text"]] } ],
+  "wires": [
+    { "id": "w1", "from": "req", "to": "api", "step": 1, "label": "HTTPS" },
+    { "id": "w2", "from": "api", "to": "db", "step": 2, "label": "INSERT" } ],
+  "steps": [
+    { "title": "The app sends the order", "text": "Items and card go to the API with the user's token." },
+    { "title": "Save the order", "text": "One INSERT, in the same transaction as the reservation." } ] }
+```
+
+`kind` is one of request, server, service, queue, worker, db or external. `rows` are short key/value pairs, `code` a few lines shown in monospace, and step N of a wire is the N-th item of `steps`. Dragging a node writes its `x` and `y` into flow.json. A comment on a node has `anchor.kind == "node"` (`node=<id>` on the watcher line) and one on a wire `anchor.kind == "wire"` (`wire=<from>→<to>`); handle them by changing the back end they talk about, or the section itself, then `finish` without `--publish`.
+
 ## 3d. Asking the people on the canvas
 
-When you need a decision about something on a screen or a step of the flow, pin the question there instead of asking in the chat:
+When you need a decision about something on a screen, a step of the flow or the back end, post the question on the canvas instead of asking in the chat:
 
 ```bash
 $RF ask --canvas <canvas> --artboard <id> --selector "<css of the element>" --text "Only managers see this button?"
 $RF ask --canvas <canvas> --edge <arrow id> [--t 0.5] --text "Does this open a dialog or a new page?"
+$RF ask --canvas <canvas> --node db --text "Keep the card token here or only at the gateway?" --option "Only at the gateway" --option "Token in orders" --suggest 1
+$RF ask --canvas <canvas> --wire w2 --text "Gateway over 8 s: cancel or leave pending?"
+$RF ask --canvas <canvas> --text "Which cloud region do we use?"
 ```
+
+Give `--option` (up to 6) whenever the decision has known answers: the person answers with one click, and `--suggest N` marks the one you recommend. A question with no place goes only to the **Agent's questions** panel, where every open question waits with its options and a box for another answer.
 
 The pin shows a "?" until someone answers in its thread. The answer arrives like a comment, with `via=agent answer=yes` on the watcher line, your question as its `text` and the answer last in `thread`. Handle it as in section 2: change what the answer asks for, or reply with `finish --text` alone.
 
@@ -121,6 +151,18 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 - If the session context has `AnyFeedback: N pending comment(s) on canvas ...`, run `$RF inbox --chat <chat-id>` and handle those comments before anything else, then arm the watcher again.
 - To take over a canvas that belongs to another chat, run `$RF adopt --canvas <canvas> --chat <chat-id> --label <label>`. Its pending comments move here.
 - `$RF share-url --canvas <canvas>` prints the canvas URL again.
+
+## 6. Files
+
+A file groups canvases, like a Figma file: each chat gets its own file the first time it creates a canvas, and the home page
+(`/` on the canvas server) lists the files with a preview, their open comments and questions, and a search over files,
+canvases, screens and comments. The left menu of a canvas lists only the canvases of its file.
+
+- `--file "<title or id>"` on `create-canvas` or `open` puts the canvas in that file (created when missing), to keep a
+  separate topic apart or to share one file between chats.
+- `$RF files [--q <text>]` lists the files; `$RF export --file <file id> --out <name>.anyc` saves one as `.anyc`;
+  `$RF import --path <name>.anyc [--chat <chat-id>]` loads one as a new file. People do the same from the home page
+  (download button on each file, Import .anyc or drop the file on the page).
 
 A comment with `anchor.kind == "canvas"` and no `artboard_id` was left on the empty canvas: it is about the canvas as a whole ("where is screen X?", "add a version C"). Answer it like any other comment.
 
@@ -139,6 +181,6 @@ The engine is the CLI; nothing in it is specific to Claude Code. For another age
 
 1. Print the portable guide and add it to the instructions file that agent reads (`AGENTS.md` for Codex and Cursor):
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py agent-guide >> AGENTS.md
+   $RF agent-guide >> AGENTS.md
    ```
-2. That agent picks its own chat id (for example `codex-customers`) and loops on `anyfeedback.py wait --chat <id>`, a blocking call that returns as soon as comments arrive. It needs no background watcher and no SessionStart hook.
+2. That agent picks its own chat id (for example `codex-customers`) and loops on `wait --chat <id>` (the guide names the full command), a blocking call that returns as soon as comments arrive. It needs no background watcher and no SessionStart hook.

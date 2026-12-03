@@ -11,7 +11,9 @@ sys.path.insert(0, str(ROOT / "skills" / "anyfeedback" / "scripts"))
 
 def run(tmp_path, stdin):
     env = dict(os.environ, ANYFEEDBACK_HOME=str(tmp_path))
-    return subprocess.run([sys.executable, str(HOOK)], input=stdin, env=env, capture_output=True, text=True, timeout=10)
+    bin_ = os.environ.get("ANYFEEDBACK_BIN")
+    cmd = [bin_, "hook-session-start"] if bin_ else [sys.executable, str(HOOK)]
+    return subprocess.run(cmd, input=stdin, env=env, capture_output=True, text=True, timeout=10)
 
 
 def test_always_prints_chat_id(tmp_path):

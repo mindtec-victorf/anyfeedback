@@ -196,3 +196,30 @@ def test_presence_post_get_and_leave(base):
     assert all(p["color"].startswith("#") for p in got)
     _post(base, f"/api/canvas/{c}/presence", {"agent": "Ada", "leave": True})
     assert [p["agent"] for p in json.loads(_get(base, f"/api/canvas/{c}/presence"))] == ["Linus"]
+
+
+def test_screen_revisions_are_cached_and_the_rest_is_not(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "l"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
+    rev = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["rev"]
+    cache = lambda path: urllib.request.urlopen(base + path, timeout=5).headers["Cache-Control"]
+    assert cache(f"/a/{a}?r={rev}") == "private, max-age=31536000, immutable"
+    assert cache(f"/a/{a}") == "no-store"
+    assert cache(f"/api/canvas/{c}") == "no-store"
+    assert cache(f"/c/{c}") == "no-cache"
+
+
+def test_static_files_come_back_as_304_when_unchanged(base):
+    r = urllib.request.urlopen(base + "/bridge.js", timeout=5)
+    tag = r.headers["ETag"]
+    assert r.headers["Cache-Control"] == "no-cache" and tag
+    req = urllib.request.Request(base + "/bridge.js", headers={"If-None-Match": tag})
+    try:
+        urllib.request.urlopen(req, timeout=5)
+        status = 200
+    except urllib.error.HTTPError as e:
+        status, body = e.code, e.read()
+    assert status == 304 and body == b""
+    req = urllib.request.Request(base + "/bridge.js", headers={"If-None-Match": '"other"'})
+    assert urllib.request.urlopen(req, timeout=5).status == 200

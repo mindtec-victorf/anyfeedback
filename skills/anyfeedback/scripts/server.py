@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -10,7 +12,7 @@ import urllib.request
 import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flow
@@ -19,6 +21,7 @@ from store import Conflict, Store, home
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 MAX_HTML = 20 * 1024 * 1024
 MAX_BODY = 22 * 1024 * 1024
+MAX_IMPORT = 270 * 1024 * 1024
 DEFAULT_PORT = 4780
 PRESENCE_TTL = 30
 AGENT_COLORS = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"]
@@ -106,12 +109,24 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
         def log_message(self, fmt: str, *args: object) -> None:
             """Discard per-request logging."""
 
-        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None) -> None:
-            """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`."""
+        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False) -> None:
+            """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`;
+            `keep` lets the browser keep it for a year (`private, max-age=31536000, immutable`); `tag` makes it `no-cache` with an
+            ETag of the SHA-256 of `body`, answered with an empty 304 when the request's If-None-Match names it; otherwise it is
+            `no-store`."""
+            etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"' if tag else ""
+            if etag and self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                return
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", "private, max-age=31536000, immutable" if keep else "no-cache" if etag else "no-store")
+            if etag:
+                self.send_header("ETag", etag)
             if csp:
                 self.send_header("Content-Security-Policy", csp)
             self.end_headers()
@@ -149,19 +164,19 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             """Write `data` as a JSON response with status `code`."""
             self._send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
-        def _body(self) -> dict:
-            """Read and decode the JSON request body; raise OverflowError when it exceeds MAX_BODY."""
+        def _body(self, limit: int = MAX_BODY) -> dict:
+            """Read and decode the JSON request body; raise OverflowError when it exceeds `limit` bytes."""
             n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BODY:
+            if n > limit:
                 raise OverflowError
             raw = self.rfile.read(n) if n else b"{}"
             return json.loads(raw or b"{}")
 
         def _file(self, path: Path, ctype: str, csp: str | None = None) -> None:
-            """Serve a static asset with an optional Content-Security-Policy, or 404 when it does not exist."""
+            """Serve a static asset, revalidated by ETag (see `_send`), with an optional Content-Security-Policy, or 404 when it does not exist."""
             if not path.exists():
                 return self._json(404, {"error": "not found"})
-            self._send(200, path.read_bytes(), ctype, csp=csp)
+            self._send(200, path.read_bytes(), ctype, csp=csp, tag=True)
 
         def _sse(self, canvas_id: str) -> None:
             """Stream live events of `canvas_id` as Server-Sent Events, with a ping comment every 15 s."""
@@ -207,12 +222,29 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
+            """Route GET requests: home page of files, canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
             p, qs = u.path, parse_qs(u.query)
             try:
+                if p == "/":
+                    return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
+                if p == "/api/files":
+                    return self._json(200, store.list_files(qs.get("q", [""])[0]))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)", p):
+                    return self._json(200, store.get_file(m[1]))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)/download", p):
+                    title, data = store.export_file(m[1])
+                    name = (re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", title).strip() or "file") + ".anyc"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/vnd.anyfeedback.anyc")
+                    self.send_header("Content-Disposition", f"attachment; filename=\"file.anyc\"; filename*=UTF-8''{quote(name)}")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if m := re.fullmatch(r"/c/([a-z0-9]+)", p):
                     return self._file(ASSETS / "canvas.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if p == "/bridge.js":
@@ -221,15 +253,15 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
-                                      csp="sandbox allow-scripts")
+                                      csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                 if m := re.fullmatch(r"/f/([a-z0-9]+)/(.+)", p):
                     path, screen = store.flow_file(m[1], unquote(m[2]))
                     ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
                     if screen:
                         return self._send(200, _inject(path.read_text(encoding="utf-8"), screen).encode(), "text/html; charset=utf-8",
-                                          csp="sandbox allow-scripts")
+                                          csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                     return self._send(200, path.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
-                                      csp="sandbox allow-scripts")
+                                      csp="sandbox allow-scripts", tag=True)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     return self._json(200, store.get_canvas(m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
@@ -240,8 +272,6 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.comment(int(m[1])))
                 if p == "/api/inbox":
                     return self._inbox(qs)
-                if p == "/api/canvases":
-                    return self._json(200, store.list_canvases(qs.get("chat", [""])[0]))
                 if p == "/api/health":
                     return self._json(200, {"ok": True, "pid": os.getpid()})
                 if p == "/api/config":
@@ -258,11 +288,19 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 return
             p = urlparse(self.path).path
             try:
-                b = self._body()
+                b = self._body(MAX_IMPORT if p == "/api/files/import" else MAX_BODY)
                 if p == "/api/canvas":
-                    return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", "")))
+                    return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", ""), str(b.get("file") or "")))
                 if p == "/api/flows":
-                    return self._json(200, store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", "")))
+                    return self._json(200, store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", ""), str(b.get("file") or "")))
+                if p == "/api/files/import":
+                    try:
+                        data = base64.b64decode(str(b["data"]), validate=True)
+                    except ValueError as e:
+                        raise ValueError(f"data is not base64: {e}") from e
+                    return self._json(200, store.import_file(data, str(b.get("chat_id") or ""), str(b.get("title") or "")))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)/rename", p):
+                    return self._json(200, store.rename_file(m[1], str(b["title"])))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards", p):
                     html = b.get("html")
                     if html is not None and len(html.encode()) > MAX_HTML:
@@ -299,7 +337,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.emit(m[1], "link")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/ask", p):
-                    r = store.ask(m[1], str(b["text"]), b.get("artboard_id"), b.get("selector"), b.get("edge"), _num(b.get("t")) or 0.5)
+                    opts = b.get("options") if isinstance(b.get("options"), list) else []
+                    sug = b.get("suggest")
+                    r = store.ask(m[1], str(b["text"]), b.get("artboard_id"), b.get("selector"), b.get("edge"), _num(b.get("t")) or 0.5,
+                                  b.get("node"), b.get("wire"), [str(o) for o in opts], int(sug) if sug is not None else None)
                     hub.emit(m[1], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/comments", p):

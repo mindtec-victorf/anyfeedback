@@ -1,0 +1,38 @@
+[package]
+name = "anyfeedback"
+version = "2.0.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Figma-style comments on any screen, delivered to the agent chat that built it"
+license-file = "LICENSE"
+repository = "https://github.com/mindtec-victorf/anyfeedback"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "anyfeedback"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.32", features = ["bundled", "serialize"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "fs", "io-util", "macros", "time", "sync"] }
+futures-util = { version = "0.3", default-features = false }
+async-stream = "0.3"
+rust-embed = "8"
+mime_guess = "2"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+percent-encoding = "2"
+regex = "1"
+ureq = { version = "2", default-features = false, features = ["json"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

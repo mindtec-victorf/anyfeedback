@@ -58,6 +58,18 @@ git clone https://github.com/mindtec-victorf/anyfeedback
 claude --plugin-dir ./anyfeedback
 ```
 
+The plugin runs on Python 3 as it is. For the native binary (faster start, no Python), run the installer from the
+plugin folder once; it checks the download against the release's `SHA256SUMS` and installs to `~/.anyfeedback/bin`.
+The hook and the skill use it from then on.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+```bash
+sh install.sh
+```
+
 For `publish --url`, also install AnySnap:
 `npm i -g playwright && npx playwright install chromium && npm i -g github:mindtec-victorf/anysnap`.
 
@@ -92,6 +104,14 @@ You open the link and comment:
 
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
+
+The home page of the server (`http://127.0.0.1:4780/`) lists the files: each chat keeps its canvases in one file, with a
+live preview, its open comments and the agent's questions, a search over files, screens and comments, and a button to
+download it as `.anyc`. Import a `.anyc` with the button or by dropping it on the page.
+
+A flow can also explain its back end: the **Back-end** switch shows requests, servers, queues, workers and databases
+as cards joined by numbered wires, with a step-by-step panel that walks through them. The agent posts its doubts on
+the canvas, on a screen, a node, a wire or the canvas as a whole, usually with options to answer in one click.
 
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
 When the session resumes, the SessionStart hook tells the chat its id and any comments still

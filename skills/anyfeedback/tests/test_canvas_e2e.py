@@ -756,6 +756,8 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
     item = page.locator(f'.nav a[href="/c/{other}"]')
     expect(item).to_contain_text("Checkout flow")
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
+    expect(page.locator(".nav .back")).to_have_attribute("href", "/")
+    expect(page.locator(".nav .fh b")).to_have_text("proto")
     item.click()
     page.wait_for_url(f"**/c/{other}")
     expect(page.locator("#nav")).to_be_visible()
@@ -763,17 +765,17 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
 
 def test_pages_far_from_the_view_unload_and_come_back(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Many", "chat_id": "chat-lazy", "chat_label": "p"})["id"]
-    for i in range(8):
+    for i in range(25):
         api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<p id='p'>screen {i}</p>", "width": 1440, "height": 900})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    expect(page.locator(".ab")).to_have_count(8, timeout=10000)
-    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 8", timeout=5000)
+    expect(page.locator(".ab")).to_have_count(25, timeout=10000)
+    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 25", timeout=5000)
     page.keyboard.press("Shift+Digit1")
-    expect(page.locator(".ab iframe")).to_have_count(8, timeout=10000)
+    expect(page.locator(".ab iframe")).to_have_count(25, timeout=10000)
     page.keyboard.press("Shift+Digit0")
-    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 8", timeout=5000)
-    assert page.locator(".ab").count() == 8
+    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 25", timeout=5000)
+    assert page.locator(".ab").count() == 25
     page.close()
 
 
@@ -847,6 +849,37 @@ def test_time_ruler_on_right_click_shows_a_window_of_comments(setup, anyfeedback
     expect(page.locator(".canvas-pin:visible")).to_have_count(3)
 
 
+def test_time_ruler_filters_kinds_and_keeps_its_window_as_ages(setup):
+    page, base, c, a = setup
+    post = lambda text, author, x: api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": text, "author": author,
+        "anchor": {"kind": "canvas", "x": x, "y": -60}})
+    note = post("note", "Ana", 100)
+    post("which colour?", "agent", 200)
+    api(base, "POST", f"/api/comments/{note['id']}/reply", {"text": "done", "files": []})
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(2)
+    page.locator("#t-pins").click(button="right")
+    for kind in ("comment", "reply", "question"):
+        expect(page.locator(f".track .dot.k-{kind}")).to_have_count(1)
+    page.locator(".ruler .kind.k-reply").click()
+    expect(page.locator(".track .dot.k-reply")).to_have_count(0)
+    page.locator(".ruler .kind.k-comment").click()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
+    expect(page.locator(".ruler .kind.k-comment")).to_have_attribute("aria-pressed", "false")
+    page.locator(".ruler .kind.k-reply").click()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
+    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: null}}))")
+    page.evaluate("localStorage.setItem('anyfeedback.kinds', JSON.stringify(['comment', 'question']))")
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": "new", "author": "Ana", "anchor": {"kind": "canvas", "x": 300, "y": -60}})
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
+    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: 300}}))")
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    expect(page.locator(".canvas-pin:visible")).to_have_count(0)
+
+
 def test_trash_removes_the_comment_after_5s_unless_undone(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "remove me")
@@ -896,3 +929,56 @@ def test_canvas_opens_where_it_was_left_without_fitting(setup):
     page.reload()
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     assert _cam(page) == [160, 100, 1]
+
+
+def test_home_lists_files_searches_and_opens_a_canvas(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "shop"})["id"]
+    api(base, "POST", f"/api/canvas/{other}/comments", {"artboard_id": None, "text": "where is the coupon field?", "author": "Ana",
+        "anchor": {"kind": "canvas", "x": 0, "y": 0}})
+    page.goto(base + "/")
+    cards = page.locator(".card")
+    expect(cards).to_have_count(2)
+    expect(cards.first.locator(".t")).to_have_text("shop")
+    expect(cards.first.locator(".badge")).to_have_text("1")
+    proto = page.locator(".card", has_text="proto")
+    page.wait_for_function("[...document.querySelectorAll('.thumb iframe')].some(f => f.src.includes('/a/'))")
+    page.locator("#q").fill("coupon")
+    expect(cards).to_have_count(1)
+    expect(cards.first.locator(".t")).to_have_text("shop")
+    page.locator("#q").fill("")
+    expect(cards).to_have_count(2)
+    proto.click()
+    page.wait_for_url(f"**/c/{c}")
+
+
+def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup):
+    page, base, c, a = setup
+    b = page.locator("#t-release")
+    expect(b).to_have_text("Release for development")
+    b.click()
+    expect(b).to_have_text("Released · waiting for the agent")
+    assert _inbox(base, timeout=1) == []
+    m = _inbox(base, timeout=8)[0]
+    assert m["anchor"] == {"kind": "release", "artboards": [a]}
+    assert m["artboard_id"] is None and m["meta"]["via"] == "release"
+    assert m["text"] == f"Released for development: Version A ({a})"
+    ab = page.locator(f'.ab:has(iframe[data-artboard="{a}"])')
+    expect(ab).to_have_class(__import__("re").compile(r"(^| )dev( |$)"))
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    expect(b).to_have_text("In development", timeout=4000)
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": False})
+    expect(b).to_have_text("Developed ✓", timeout=4000)
+    expect(ab).to_have_class(__import__("re").compile(r"(^| )shipped( |$)"))
+    expect(page.locator(".pin")).to_have_count(0)
+    _comment_on_button(page, a, "one more thing")
+    expect(ab).not_to_have_class(__import__("re").compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
+
+
+def test_release_can_be_undone_within_5_seconds(setup):
+    page, base, c, a = setup
+    page.locator("#t-release").click()
+    page.locator(".undo button").click()
+    expect(page.locator("#t-release")).to_have_text("Release for development")
+    page.wait_for_timeout(5500)
+    assert _inbox(base, timeout=0.5) == []

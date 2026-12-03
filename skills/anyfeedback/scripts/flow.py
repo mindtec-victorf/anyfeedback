@@ -8,6 +8,7 @@ from pathlib import Path
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 MAX_HTML = 20 * 1024 * 1024
 WRITE = threading.Lock()
+KINDS = ("request", "server", "service", "queue", "worker", "db", "external")
 
 
 def _file(root: Path, rel: object) -> Path:
@@ -71,8 +72,50 @@ def _coord(value: object) -> float | None:
     return value
 
 
+def _text(value: object, limit: int) -> str:
+    """Return `value` as text of at most `limit` characters, "" when it is missing."""
+    return str(value if value is not None else "")[:limit]
+
+
+def _backend(data: object) -> dict | None:
+    """Validate the `backend` section of flow.json and return it as {"nodes", "wires", "steps"}, or None when the section is absent.
+    `nodes` lists {id, kind, title, rows, code, x, y}: `kind` is one of KINDS ("service" when missing), `rows` a list of
+    [key, value] text pairs, `code` a short text shown in monospace, and `x`/`y` the position or None. `wires` lists
+    {id, from, to, step, label} between nodes, `step` being the number (1 or more) of the step the wire belongs to, or None.
+    `steps` lists {title, text}, step N being the N-th item. Raise ValueError naming the problem when the section is not an
+    object, an id is invalid or repeated, a kind is unknown, a row is not a pair, a step is not a positive integer or a wire
+    names a node that does not exist."""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise ValueError("backend must be an object")
+    nodes, seen = [], set()
+    for n in data.get("nodes") or []:
+        nid = _id(n.get("id"), seen, "backend node")
+        kind = n.get("kind") or "service"
+        if kind not in KINDS:
+            raise ValueError(f"backend node {nid} kind must be one of {', '.join(KINDS)}: {kind!r}")
+        rows = n.get("rows") or []
+        if not isinstance(rows, list) or not all(isinstance(r, list) and len(r) == 2 for r in rows):
+            raise ValueError(f"backend node {nid} rows must be [key, value] pairs")
+        nodes.append({"id": nid, "kind": kind, "title": _text(n.get("title") or nid, 120), "rows": [[_text(k, 80), _text(v, 200)] for k, v in rows[:40]],
+                      "code": _text(n.get("code"), 2000), "x": _coord(n.get("x")), "y": _coord(n.get("y"))})
+    wires, wseen = [], set()
+    for w in data.get("wires") or []:
+        wid = _id(w.get("id"), wseen, "backend wire")
+        for end in ("from", "to"):
+            if w.get(end) not in seen:
+                raise ValueError(f"backend wire {wid} points to a node that does not exist: {w.get(end)!r}")
+        step = w.get("step")
+        if step is not None and (not isinstance(step, int) or isinstance(step, bool) or step < 1):
+            raise ValueError(f"backend wire {wid} step must be a positive integer: {step!r}")
+        wires.append({"id": wid, "from": w["from"], "to": w["to"], "step": step, "label": _text(w.get("label"), 120)})
+    steps = [{"title": _text(st.get("title"), 120), "text": _text(st.get("text"), 2000)} for st in data.get("steps") or [] if isinstance(st, dict)]
+    return {"nodes": nodes, "wires": wires, "steps": steps}
+
+
 def load(folder: str | Path) -> dict:
-    """Read and validate `folder`/flow.json (version 1) and return {"title", "screens", "edges", "files"}. `screens` lists every
+    """Read and validate `folder`/flow.json (version 1) and return {"title", "screens", "edges", "files", "backend"}. `screens` lists every
     screen followed by its variants as {id, label, path, width, height, x, y, group, state, rev}: `path` is the file's path
     inside the folder with / separators; `x` and `y` are the position set in
     flow.json, or None to let the canvas lay it out; a variant has `group` set to its screen id and
@@ -80,7 +123,8 @@ def load(folder: str | Path) -> dict:
     absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the newest modification time,
     in milliseconds, of the screen's file and of the folder's other files (stylesheets, images), so a change to a shared asset
     raises the rev of every screen. `edges` lists {id, from, to, label, logic, from_selector} between screens. `files` maps every screen and variant
-    id to its resolved HTML path. Raise ValueError naming the problem when the file is missing or is not JSON, when an id is invalid
+    id to its resolved HTML path. `backend` is the optional back-end view (nodes, wires and steps) described by `_backend`, or
+    None. Raise ValueError naming the problem when the file is missing or is not JSON, when an id is invalid
     or repeated, when a file lies outside the folder, is missing or is larger than 20 MB, when `chosen` names no version of its
     screen, or when an edge names a screen that does not exist."""
     root = Path(folder).resolve()
@@ -118,44 +162,58 @@ def load(folder: str | Path) -> dict:
                 raise ValueError(f"edge {eid} points to a screen that does not exist: {e.get(end)!r}")
         edges.append({"id": eid, "from": e["from"], "to": e["to"], "label": str(e.get("label") or ""),
                       "logic": str(e.get("logic") or ""), "from_selector": str(e.get("from_selector") or "")})
-    return {"title": str(data.get("title") or root.name), "screens": screens, "edges": edges, "files": files}
+    return {"title": str(data.get("title") or root.name), "screens": screens, "edges": edges, "files": files, "backend": _backend(data.get("backend"))}
+
+
+def _edit(folder: str | Path, change: Callable[[dict], None]) -> None:
+    """Apply `change(data)` to the parsed `folder`/flow.json and write it back, keeping every other field, by writing a temporary
+    file and renaming it over flow.json under a process-wide lock; raise ValueError when flow.json cannot be read as JSON and let
+    the KeyError of `change` through, writing nothing."""
+    path = Path(folder) / "flow.json"
+    with WRITE:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise ValueError(f"cannot read flow.json: {e}") from e
+        change(data)
+        tmp = path.with_name(f".flow.json.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
 
 
 def _rewrite(folder: str | Path, version_id: str, change: Callable[[dict, dict], None]) -> None:
     """Apply `change(screen, version)` to the screen holding version `version_id` (the screen itself or one of its variants) and
-    to that version in `folder`/flow.json, keeping every other field, by writing a temporary file and renaming it over flow.json
-    under a process-wide lock; raise KeyError when flow.json has no such version and ValueError when it cannot be read as JSON."""
-    path = Path(folder) / "flow.json"
-    with WRITE:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as e:
-            raise ValueError(f"cannot read flow.json: {e}") from e
+    to that version in `folder`/flow.json, with the atomic write of `_edit`; raise KeyError when flow.json has no such version
+    and ValueError when it cannot be read as JSON."""
+    def apply(data: dict) -> None:
         found = next(((s, v) for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])] if v.get("id") == version_id), None)
         if found is None:
             raise KeyError(version_id)
         change(*found)
-        tmp = path.with_name(f".flow.json.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
+    _edit(folder, apply)
 
 
 def unplace(folder: str | Path) -> None:
-    """Remove `x` and `y` from every screen and variant in `folder`/flow.json, so the canvas lays them all out again, keeping every
-    other field, with the same atomic write as `place`; raise ValueError when flow.json cannot be read as JSON."""
-    path = Path(folder) / "flow.json"
-    with WRITE:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as e:
-            raise ValueError(f"cannot read flow.json: {e}") from e
-        for s in data.get("screens") or []:
-            for v in [s, *(s.get("variants") or [])]:
-                v.pop("x", None)
-                v.pop("y", None)
-        tmp = path.with_name(f".flow.json.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
+    """Remove `x` and `y` from every screen, variant and back-end node in `folder`/flow.json, so the canvas lays them all out
+    again, keeping every other field, with the atomic write of `_edit`; raise ValueError when flow.json cannot be read as JSON."""
+    def apply(data: dict) -> None:
+        backend = data.get("backend") if isinstance(data.get("backend"), dict) else {}
+        for v in [v for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])]] + list(backend.get("nodes") or []):
+            v.pop("x", None)
+            v.pop("y", None)
+    _edit(folder, apply)
+
+
+def place_node(folder: str | Path, node_id: str, x: float, y: float) -> None:
+    """Set the `x` and `y` of the back-end node `node_id` in `folder`/flow.json, keeping every other field, with the atomic write
+    of `_edit`; raise KeyError when flow.json has no such node and ValueError when it cannot be read as JSON."""
+    def apply(data: dict) -> None:
+        backend = data.get("backend") if isinstance(data.get("backend"), dict) else {}
+        n = next((n for n in backend.get("nodes") or [] if n.get("id") == node_id), None)
+        if n is None:
+            raise KeyError(node_id)
+        n.update(x=x, y=y)
+    _edit(folder, apply)
 
 
 def place(folder: str | Path, version_id: str, x: float, y: float) -> None:

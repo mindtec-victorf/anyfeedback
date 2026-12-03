@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Callable, Literal
 
+import anyc
 import flow
 
 CLAIM_TTL = 900
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS comments (
   number INTEGER, anchor TEXT, text TEXT, author TEXT, files TEXT DEFAULT '[]',
   state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
 CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
+CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, created_at REAL);
 """
 
 
@@ -67,6 +69,12 @@ class Store:
             if "x" not in [r[1] for r in db.execute("PRAGMA table_info(artboards)")]:
                 db.execute("ALTER TABLE artboards ADD COLUMN x REAL")
                 db.execute("ALTER TABLE artboards ADD COLUMN y REAL")
+            if "file_id" not in [r[1] for r in db.execute("PRAGMA table_info(canvases)")]:
+                db.execute("ALTER TABLE canvases ADD COLUMN file_id TEXT")
+            for r in db.execute("SELECT chat_id, MAX(chat_label) label, MIN(created_at) at FROM canvases WHERE file_id IS NULL GROUP BY chat_id").fetchall():
+                fid = _id()
+                db.execute("INSERT INTO files VALUES (?,?,?,?)", (fid, r[1] or r[0] or "Untitled", r[0], r[2] or self.now()))
+                db.execute("UPDATE canvases SET file_id=? WHERE file_id IS NULL AND chat_id IS ?", (fid, r[0]))
             db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')")
         finally:
             db.close()
@@ -135,30 +143,47 @@ class Store:
         """Apply expire_claims, discarding the list of changed canvases."""
         self.expire_claims()
 
-    def create_canvas(self, title: str, chat_id: str, chat_label: str) -> dict:
-        """Create a canvas bound to the chat `chat_id` and return {id, title, chat_id, chat_label}."""
-        cid = _id()
-        self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at) VALUES (?,?,?,?,?)",
-                    (cid, title, chat_id, chat_label, self.now()))
-        return {"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label}
+    def file_for(self, chat_id: str, name: str = "", title: str = "") -> str:
+        """Return the id of the file a new canvas of `chat_id` goes into: with `name`, the file whose id is `name` or whose title is
+        `name` (case ignored), created with that title when there is none; without it, the oldest file of the chat, created with
+        `title` (or "Untitled") when the chat has none."""
+        if name:
+            rows = self._all("SELECT id FROM files WHERE id=? OR lower(title)=lower(?) ORDER BY created_at LIMIT 1", (name, name))
+            title = name
+        else:
+            rows = self._all("SELECT id FROM files WHERE chat_id=? ORDER BY created_at LIMIT 1", (chat_id,))
+        if rows:
+            return rows[0]["id"]
+        fid = _id()
+        self._write("INSERT INTO files VALUES (?,?,?,?)", (fid, title or "Untitled", chat_id, self.now()))
+        return fid
 
-    def open_flow(self, folder: str, chat_id: str, chat_label: str) -> dict:
-        """Return the canvas bound to the flow folder `folder` (by its resolved path), creating it with the flow's title when none exists
-        and binding it to `chat_id` when it belongs to another chat; return {id, title, chat_id, chat_label, flow_dir}; raise ValueError
-        when the folder holds no valid flow.json."""
+    def create_canvas(self, title: str, chat_id: str, chat_label: str, file: str = "") -> dict:
+        """Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, chat_label or title)` and return
+        {id, title, chat_id, chat_label, file_id}."""
+        cid, fid = _id(), self.file_for(chat_id, file, chat_label or title)
+        self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, file_id) VALUES (?,?,?,?,?,?)",
+                    (cid, title, chat_id, chat_label, self.now(), fid))
+        return {"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label, "file_id": fid}
+
+    def open_flow(self, folder: str, chat_id: str, chat_label: str, file: str = "") -> dict:
+        """Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), creating it with the
+        flow's title in the file chosen by `file_for(chat_id, file, chat_label or title)` when none exists and binding it to `chat_id`
+        when it belongs to another chat; return {id, title, chat_id, chat_label, flow_dir, file_id}; raise ValueError when the folder
+        holds no valid flow.json."""
         root = str(Path(folder).resolve())
         fl = flow.load(root)
-        rows = self._all("SELECT id, chat_id FROM canvases WHERE flow_dir=?", (root,))
+        rows = self._all("SELECT id, chat_id FROM canvases WHERE flow_dir=? ORDER BY created_at", (root,))
         if rows:
             cid = rows[0]["id"]
             if rows[0]["chat_id"] != chat_id:
                 self.adopt(cid, chat_id, chat_label)
         else:
             cid = _id()
-            self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir) VALUES (?,?,?,?,?,?)",
-                        (cid, fl["title"], chat_id, chat_label, self.now(), root))
+            self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir, file_id) VALUES (?,?,?,?,?,?,?)",
+                        (cid, fl["title"], chat_id, chat_label, self.now(), root, self.file_for(chat_id, file, chat_label or fl["title"])))
         self._flows[cid] = fl
-        c = self._one("SELECT id, title, chat_id, chat_label, flow_dir FROM canvases WHERE id=?", (cid,))
+        c = self._one("SELECT id, title, chat_id, chat_label, flow_dir, file_id FROM canvases WHERE id=?", (cid,))
         return dict(c)
 
     def _flow(self, canvas_id: str, folder: str) -> tuple[dict | None, str]:
@@ -206,14 +231,16 @@ class Store:
         """Return the canvas with its artboards (each with the `src` its page loads from), edges, links {key: [{artboard, selector}]},
         comments (each with replies), live status and flow error. A canvas bound to a flow folder takes its artboards (with `group`) and
         edges from flow.json, or from its last valid flow.json while the file is invalid, and `flow_error` names the problem; other
-        canvases have their published artboards, no edges and an empty `flow_error`."""
+        canvases have their published artboards, no edges and an empty `flow_error`. `backend` is the back-end view of flow.json
+        ({nodes, wires, steps}), or None when the flow has none or the canvas is not a flow."""
         self._expire_claims()
         c = dict(self._one("SELECT * FROM canvases WHERE id=?", (canvas_id,)))
-        edges, flow_error = [], ""
+        edges, flow_error, backend = [], "", None
         if c["flow_dir"]:
             fl, flow_error = self._flow(canvas_id, c["flow_dir"])
             arts = [dict(s, canvas_id=canvas_id, pos=i, src=f"/f/{canvas_id}/{s['path']}") for i, s in enumerate(fl["screens"] if fl else [])]
             edges = fl["edges"] if fl else []
+            backend = fl.get("backend") if fl else None
         else:
             arts = [dict(r, src=f"/a/{r['id']}") for r in self._all(
                 "SELECT id, canvas_id, label, state, rev, width, height, pos, x, y FROM artboards WHERE canvas_id=? ORDER BY pos", (canvas_id,))]
@@ -225,9 +252,11 @@ class Store:
         for t in top:
             t["replies"] = [r for r in rows if r["parent_id"] == t["id"]]
         active = bool(c["status_text"]) and c["status_until"] > self.now()
+        f = self._all("SELECT title FROM files WHERE id=?", (c["file_id"],))
         return {
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
-            "artboards": arts, "edges": edges, "flow_error": flow_error, "links": links, "comments": top,
+            "file_id": c["file_id"], "file_title": f[0]["title"] if f else "",
+            "artboards": arts, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
             "status": {"text": c["status_text"] if active else "", "artboards": json.loads(c["status_artboards"]) if active else []},
         }
 
@@ -251,9 +280,14 @@ class Store:
 
     def move(self, canvas_id: str, artboard_id: str, x: float, y: float) -> dict:
         """Place artboard `artboard_id` of canvas `canvas_id` at world position (`x`, `y`) and return {id, x, y}: written into flow.json
-        for a flow canvas, kept in the database otherwise; raise KeyError when the canvas has no such artboard."""
+        for a flow canvas, kept in the database otherwise; an id of the form "b:<node>" places that back-end node of the flow instead.
+        Raise KeyError when the canvas has no such artboard or node."""
         c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
-        if c["flow_dir"]:
+        if artboard_id.startswith("b:"):
+            if not c["flow_dir"]:
+                raise KeyError(artboard_id)
+            flow.place_node(c["flow_dir"], artboard_id[2:], x, y)
+        elif c["flow_dir"]:
             flow.place(c["flow_dir"], artboard_id, x, y)
         elif self._write("UPDATE artboards SET x=?, y=? WHERE id=? AND canvas_id=?", (x, y, artboard_id, canvas_id)).rowcount != 1:
             raise KeyError(artboard_id)
@@ -334,13 +368,33 @@ class Store:
         return self.comment(cid)
 
     def ask(self, canvas_id: str, text: str, artboard_id: str | None = None, selector: str | None = None,
-            edge: str | None = None, t: float = 0.5) -> dict:
-        """Pin a question from the agent on the element `selector` of artboard `artboard_id`, or at `t` (0 to 1) along the arrow `edge`
-        of a flow canvas, and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox until a person
-        answers it, which sends it to the chat with that answer; raise ValueError without a selector on an artboard or an edge, and
-        KeyError for an unknown canvas, artboard or edge."""
+            edge: str | None = None, t: float = 0.5, node: str | None = None, wire: str | None = None,
+            options: list[str] | None = None, suggest: int | None = None) -> dict:
+        """Post a question from the agent and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox
+        until a person answers it, which sends it to the chat with that answer. It is pinned on the element `selector` of artboard
+        `artboard_id`, at `t` (0 to 1) along the arrow `edge` of a flow canvas, on the back-end node `node`, at `t` along the back-end
+        wire `wire`, or, with none of these, on the canvas as a whole (anchor kind "question", listed in the questions panel only).
+        `options` (up to 6, each up to 200 characters, blank ones dropped) are answers the person can pick with one click and
+        `suggest` is the 1-based number of the option the agent recommends; both go into `meta`. Raise ValueError for a selector
+        without an artboard or the reverse, or a `suggest` outside the options, and KeyError for an unknown canvas, artboard, edge,
+        node or wire."""
         c = self.get_canvas(canvas_id)
-        if edge:
+        opts = [o.strip()[:200] for o in options or [] if o and o.strip()][:6]
+        if suggest is not None and not 1 <= suggest <= len(opts):
+            raise ValueError(f"suggest must name one of the {len(opts)} options")
+        back = c.get("backend") or {"nodes": [], "wires": []}
+        if node:
+            if not any(n["id"] == node for n in back["nodes"]):
+                raise KeyError(node)
+            artboard_id, anchor = None, {"kind": "node", "node": node}
+        elif wire:
+            w = next((x for x in back["wires"] if x["id"] == wire), None)
+            if w is None:
+                raise KeyError(wire)
+            artboard_id, anchor = None, {"kind": "wire", "wire": wire, "t": min(1.0, max(0.0, float(t))), "from": w["from"], "to": w["to"]}
+        elif not edge and not artboard_id and not selector:
+            anchor = {"kind": "question"}
+        elif edge:
             e = next((x for x in c["edges"] if x["id"] == edge), None)
             if e is None:
                 raise KeyError(edge)
@@ -351,7 +405,12 @@ class Store:
             anchor = {"selector": selector, "rel": {"x": 0.5, "y": 0.5}}
         else:
             raise ValueError("a question needs an artboard and a selector, or an edge")
-        q = self.add_comment(canvas_id, artboard_id, anchor, text, "agent", meta={"via": "agent"})
+        meta: dict = {"via": "agent"}
+        if opts:
+            meta["options"] = opts
+            if suggest is not None:
+                meta["suggest"] = suggest
+        q = self.add_comment(canvas_id, artboard_id, anchor, text, "agent", meta=meta)
         self._write("UPDATE comments SET state='asking' WHERE id=?", (q["id"],))
         return self.comment(q["id"])
 
@@ -459,14 +518,132 @@ class Store:
         self._reopen("canvas_id=? AND state IN ('open', 'claimed')", (canvas_id,))
         return {"id": canvas_id, "chat_id": chat_id, "chat_label": chat_label}
 
-    def list_canvases(self, chat_id: str) -> list[dict]:
-        """Return the canvases bound to `chat_id`, oldest first, as {id, title, chat_label, flow, pending}: `flow` is true for a canvas
-        bound to a flow folder and `pending` counts its open top-level comments."""
+    def _cover(self, canvas_id: str, flow_dir: str | None) -> dict | None:
+        """Return {src, width, height} of the first screen of canvas `canvas_id` (the first of its flow folder, or its first published
+        artboard), or None when it has none that can be shown."""
+        if flow_dir:
+            try:
+                fl = flow.load(flow_dir)
+            except ValueError:
+                return None
+            s = next(iter(fl["screens"]), None)
+            return {"src": f"/f/{canvas_id}/{s['path']}", "width": s["width"], "height": s["height"]} if s else None
+        rows = self._all("SELECT id, width, height FROM artboards WHERE canvas_id=? AND state!='generating' ORDER BY pos LIMIT 1", (canvas_id,))
+        return {"src": f"/a/{rows[0]['id']}", "width": rows[0]["width"], "height": rows[0]["height"]} if rows else None
+
+    def list_files(self, q: str = "") -> list[dict]:
+        """Return the files, most recently changed first, as {id, title, chat_id, chat_label, canvases, first_canvas, open, asking,
+        updated_at, cover}: `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a person,
+        `updated_at` is the latest change to the file, its screens or its comments, and `cover` is the first screen of its first canvas
+        ({src, width, height}, or None). With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
+        (case ignored) are returned."""
         self._expire_claims()
+        where, args = "", ()
+        if q.strip():
+            like = "%" + q.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            e = "ESCAPE '\\'"
+            where = (f"WHERE lower(f.title) LIKE ? {e} OR EXISTS (SELECT 1 FROM canvases v WHERE v.file_id=f.id AND (lower(v.title) LIKE ? {e} "
+                     f"OR EXISTS (SELECT 1 FROM artboards a WHERE a.canvas_id=v.id AND lower(a.label) LIKE ? {e}) "
+                     f"OR EXISTS (SELECT 1 FROM comments c WHERE c.canvas_id=v.id AND lower(c.text) LIKE ? {e})))")
+            args = (like,) * 4
         rows = self._all(
-            "SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id "
-            "AND c.parent_id IS NULL AND c.state='open') pending FROM canvases v WHERE v.chat_id=? ORDER BY v.created_at", (chat_id,))
-        return [dict(r, flow=bool(r["flow"])) for r in rows]
+            "SELECT f.id, f.title, f.chat_id, "
+            "(SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1) chat_label, "
+            "(SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id) canvases, "
+            "(SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, "
+            "(SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='asking') asking, "
+            "MAX(f.created_at, COALESCE((SELECT MAX(v.created_at) FROM canvases v WHERE v.file_id=f.id), 0), "
+            "COALESCE((SELECT MAX(a.updated_at) FROM artboards a JOIN canvases v ON v.id=a.canvas_id WHERE v.file_id=f.id), 0), "
+            "COALESCE((SELECT MAX(c.created_at) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id), 0)) updated_at "
+            f"FROM files f {where} ORDER BY updated_at DESC", args)
+        out = []
+        for r in rows:
+            first = self._all("SELECT id, flow_dir FROM canvases WHERE file_id=? ORDER BY created_at LIMIT 1", (r["id"],))
+            d = dict(r)
+            d["first_canvas"] = first[0]["id"] if first else None
+            d["cover"] = self._cover(first[0]["id"], first[0]["flow_dir"]) if first else None
+            out.append(d)
+        return out
+
+    def get_file(self, file_id: str) -> dict:
+        """Return the file `file_id` as {id, title, chat_id, canvases}, each canvas as {id, title, chat_label, flow, open, asking} in the
+        order they were created; raise KeyError for an unknown file."""
+        self._expire_claims()
+        f = dict(self._one("SELECT id, title, chat_id FROM files WHERE id=?", (file_id,)))
+        rows = self._all(
+            "SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, "
+            "(SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, "
+            "(SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking "
+            "FROM canvases v WHERE v.file_id=? ORDER BY v.created_at", (file_id,))
+        f["canvases"] = [dict(r, flow=bool(r["flow"])) for r in rows]
+        return f
+
+    def rename_file(self, file_id: str, title: str) -> dict:
+        """Set the title of file `file_id` to `title` (stripped, at most 200 characters) and return {id, title}; raise ValueError for an
+        empty title and KeyError for an unknown file."""
+        title = title.strip()[:200]
+        if not title:
+            raise ValueError("title is empty")
+        if self._write("UPDATE files SET title=? WHERE id=?", (title, file_id)).rowcount != 1:
+            raise KeyError(file_id)
+        return {"id": file_id, "title": title}
+
+    def export_file(self, file_id: str) -> tuple[str, bytes]:
+        """Return (title, bytes) of file `file_id` packed as .anyc (see anyc.pack): its canvases, their artboards with HTML, links and
+        comments with replies; a canvas bound to a flow folder carries the folder path and not its screens; raise KeyError for an
+        unknown file."""
+        f = self._one("SELECT id, title FROM files WHERE id=?", (file_id,))
+        canvases = [dict(r) for r in self._all("SELECT id, title, chat_label, created_at, flow_dir, next_number FROM canvases WHERE file_id=? ORDER BY created_at", (file_id,))]
+        ids = tuple(c["id"] for c in canvases)
+        q = ",".join("?" * len(ids)) or "''"
+        artboards = [dict(r) for r in self._all(f"SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, html FROM artboards WHERE canvas_id IN ({q})", ids)]
+        links = [dict(r) for r in self._all(f"SELECT canvas_id, key, artboard_id, selector FROM links WHERE canvas_id IN ({q}) ORDER BY rowid", ids)]
+        comments = [dict(r) for r in self._all("SELECT id, canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, meta "
+                                               f"FROM comments WHERE canvas_id IN ({q}) ORDER BY id", ids)]
+        meta = {"title": f["title"], "exported_at": str(self.now()), "app": "anyfeedback"}
+        return f["title"], anyc.pack(meta, canvases, artboards, links, comments)
+
+    def import_file(self, data: bytes, chat_id: str = "", title: str = "") -> dict:
+        """Load the .anyc bytes `data` (see anyc.unpack) as a new file with new canvas, artboard and comment ids, bound to `chat_id`
+        ("" for none), titled `title` or the title stored in the file, and return {id, title, canvases}; comments claimed when the file
+        was saved come back open; raise ValueError when `data` is not a valid .anyc file."""
+        d = anyc.unpack(data)
+        fid = _id()
+        title = (title or d["meta"].get("title") or "Imported").strip()[:200]
+        cmap = {c["id"]: _id() for c in d["canvases"]}
+        amap = {a["id"]: _id() for a in d["artboards"]}
+        mmap: dict[int, int] = {}
+        db = self._db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO files VALUES (?,?,?,?)", (fid, title, chat_id, self.now()))
+            for c in d["canvases"]:
+                db.execute("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir, next_number, file_id) VALUES (?,?,?,?,?,?,?,?)",
+                           (cmap[c["id"]], c["title"], chat_id, c["chat_label"] or "", c["created_at"] or self.now(), c["flow_dir"], c["next_number"] or 1, fid))
+            for a in d["artboards"]:
+                if a["canvas_id"] in cmap:
+                    db.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                               (amap[a["id"]], cmap[a["canvas_id"]], a["label"], a["html"], a["state"], a["rev"] or 1, a["width"], a["height"], a["pos"],
+                                a["updated_at"] or self.now(), a["x"], a["y"]))
+            for k in d["links"]:
+                if k["canvas_id"] in cmap:
+                    db.execute("INSERT INTO links VALUES (?,?,?,?)", (cmap[k["canvas_id"]], k["key"], amap.get(k["artboard_id"], k["artboard_id"]), k["selector"]))
+            for c in d["comments"]:
+                if c["canvas_id"] not in cmap or (c["parent_id"] is not None and c["parent_id"] not in mmap):
+                    continue
+                cur = db.execute("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, seq, meta) "
+                                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 (cmap[c["canvas_id"]], amap.get(c["artboard_id"], c["artboard_id"]), mmap.get(c["parent_id"]), c["number"], c["anchor"] or "{}",
+                                  c["text"], c["author"], c["files"] or "[]", "open" if c["state"] == "claimed" else c["state"], c["reason"],
+                                  c["created_at"] or self.now(), _next_seq(db) if c["parent_id"] is None else 0, c["meta"] or "{}"))
+                mmap[c["id"]] = cur.lastrowid
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
+        finally:
+            db.close()
+        return {"id": fid, "title": title, "canvases": len(cmap)}
 
     def canvases_for_chat(self, chat_id: str) -> list[dict]:
         """Return [{id, title, pending}] for every canvas bound to `chat_id`, pending being its open comment count."""
