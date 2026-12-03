@@ -110,13 +110,15 @@ def test_pick_uses_nearest_named_ancestor(browser, base):
 TABLE = '<body style="margin:0"><div data-rf="Table"><table style="width:400px;height:200px;margin:40px;border-collapse:collapse"><tr><td>a</td><td class="target">b</td></tr><tr><td>c</td><td>d</td></tr></table></div></body>'
 
 
-def test_alt_shift_c_forwarded_plain_c_ignored(browser, base):
-    page, f, a = _open(browser, base, TABLE)
+def test_letter_keys_forwarded_unless_typing(browser, base):
+    page, f, a = _open(browser, base, TABLE + '<input id="t">')
     f.locator("td.target").click()
-    page.keyboard.press("c")
     page.keyboard.press("Alt+Shift+KeyC")
     m = _wait(page, "key")
-    assert m["key"] == "toggle"
+    assert m["key"] == "combo" and m["code"] == "KeyC" and m["alt"] and m["shift"] and not m["ctrl"]
+    f.locator("#t").click()
+    page.keyboard.press("KeyC")
+    page.wait_for_timeout(300)
     assert len(page.evaluate("window.__m.filter(m => m.type === 'key')")) == 1
 
 
@@ -198,3 +200,12 @@ def test_click_on_page_background_sticks_to_the_nearest_element(browser, base):
     page.evaluate("send({type: 'pick', on: true})")
     page.mouse.click(600, 500)
     assert _wait(page, "picked")["anchor"]["selector"] == "#note"
+
+
+def test_interacting_with_the_page_tells_the_canvas_once(browser, base):
+    page, f, a = _open(browser, base, TABLE)
+    f.locator("td.target").click()
+    f.locator("td.target").click()
+    _wait(page, "touched")
+    page.wait_for_timeout(400)
+    assert len(page.evaluate("window.__m.filter(m => m.type === 'touched')")) == 1

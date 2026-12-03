@@ -89,7 +89,9 @@ button { font: inherit; }
 .frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: #fff; transition: opacity .38s ease, filter .38s ease; }
 .frame iframe.next { position: absolute; inset: 0; opacity: 0; z-index: 1; transition: none; }
 .frame iframe.next.in { opacity: 1; }
-.whiteout { position: absolute; inset: 0; border-radius: 14px; background: #fff; z-index: 4; pointer-events: none; opacity: 0; }
+.frame img.still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; pointer-events: none; user-select: none; }
+.frame.stilled img.still, .zooming .frame img.still { display: block; }
+.zooming .frame.has-still iframe, .zooming .frame.has-still .pin, .zooming .frame.has-still .pin-sub, .zooming .frame.has-still .area { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: 0; padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
@@ -99,9 +101,6 @@ button { font: inherit; }
 @keyframes blinkb { 50% { opacity: .5; } }
 .ab.working .frame { box-shadow: 0 0 0 3px var(--rf), 0 0 0 10px rgba(114,150,20,.15), 0 18px 50px rgba(114,150,20,.25); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { box-shadow: 0 0 0 3px var(--rf-2), 0 0 0 14px rgba(143,187,25,.16), 0 18px 50px rgba(114,150,20,.25); } }
-.breath { position: absolute; inset: 0; border-radius: 14px; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
-.ab.working .breath { animation: breath 2.8s ease-in-out infinite; }
-@keyframes breath { 0%, 100% { opacity: 0; } 50% { opacity: .5; } }
 .dither { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; pointer-events: none; image-rendering: pixelated; opacity: 0; transition: opacity .35s; z-index: 6; }
 .dither.on { opacity: 1; }
 #status-dither { width: 72px; height: 10px; image-rendering: pixelated; border-radius: 2px; display: none; flex: none; }
@@ -192,6 +191,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .composer .err { color: var(--red); font-size: 12.5px; padding: 6px 16px 0; }
 
 .ctx { position: absolute; width: 340px; background: rgba(5,47,65,.97); backdrop-filter: blur(10px); color: #e9f3f5; border-radius: 14px; box-shadow: 0 30px 70px rgba(5,47,65,.45), 0 0 0 1px rgba(143,187,25,.28), inset 0 1px 0 rgba(255,255,255,.06); pointer-events: auto; padding: 6px; font: 500 13px var(--f); transform-origin: var(--ox, 0) var(--oy, 0); animation: ctxIn .26s cubic-bezier(.2,1.25,.35,1) both; }
+.ctx .rebind { padding: 10px 12px; }
 .ctx > * { animation: itemIn .28s cubic-bezier(.2,.9,.3,1) both; }
 .ctx.closing { animation: ctxOut .14s ease-in forwards; pointer-events: none; }
 @keyframes ctxIn { from { opacity: 0; transform: scale(.88) translateY(-6px); filter: blur(4px); } }
@@ -298,7 +298,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .ab-lab .pick:hover { background: var(--accent); color: #fff; }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 :root[data-theme="dark"] .frame { box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
-.frame iframe, .sk, .breath, .whiteout, .dither { border-radius: 0; }
+.frame iframe, .sk, .dither { border-radius: 0; }
 .picking .frame { box-shadow: 0 0 0 1px var(--accent); }
 .ab.working .frame { box-shadow: 0 0 0 2px var(--accent); animation: none; }
 .presets { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 1px; }
@@ -533,7 +533,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="dock" id="dock" role="toolbar" aria-label="Tools">
   <div class="seg" id="t-mode" role="group" hidden><button type="button" data-m="wire"></button><button type="button" data-m="backend"></button></div>
   <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
-  <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
+  <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
   <span class="sep2"></span>
   <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
   <button type="button" data-dev="1440" data-icon="laptop" data-tip="Laptop · 1440"></button>
@@ -567,7 +567,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", rebind: "Press the new shortcut · Esc keeps the current one",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…",
@@ -583,7 +583,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", rebind: "Pressione o novo atalho · Esc mantém o atual",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…",
@@ -610,7 +610,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const subPos = new Map();
   const canvasPins = new Map();
   const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-  const KEY = MAC ? { com: "⌥⇧C", move: "⌥⇧V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", move: "Alt+Shift+V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
+  const KEY = MAC ? { com: "C", move: "V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "C", move: "V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
   const snapped = new Set();
   let group = [], shiftHeld = false;
   let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
@@ -647,6 +647,79 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
+
+  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" } };
+  const binds = (() => { try { return Object.assign({}, BINDS, JSON.parse(getPref("anyfeedback.keys", "{}"))); } catch (e) { return Object.assign({}, BINDS); } })();
+
+  /**
+   * Return the label of shortcut `k` for this system: its modifiers (⌘ ⌥ ⇧ on macOS, Ctrl+ Alt+ Shift+ elsewhere) and then the
+   * key, C for KeyC and 1 for Digit1.
+   * @param {{code: string, ctrl?: boolean, alt?: boolean, shift?: boolean}} k shortcut
+   * @returns {string} label
+   */
+  const comboLabel = (k) => (k.ctrl ? (MAC ? "⌘" : "Ctrl+") : "") + (k.alt ? (MAC ? "⌥" : "Alt+") : "") + (k.shift ? (MAC ? "⇧" : "Shift+") : "") + k.code.replace(/^(Key|Digit)/, "");
+
+  /**
+   * Tell whether a key press is shortcut `k`: same key and exactly the same modifiers. Takes a keyboard event or a key message
+   * from a screen ({code, ctrl, alt, shift}); Cmd counts as Ctrl.
+   * @param {Object} e keyboard event or key message
+   * @param {{code: string, ctrl?: boolean, alt?: boolean, shift?: boolean}} k shortcut
+   * @returns {boolean} whether they match
+   */
+  const isCombo = (e, k) => e.code === k.code && !!(e.altKey || e.alt) === !!k.alt && !!(e.shiftKey || e.shift) === !!k.shift && !!(e.ctrlKey || e.metaKey || e.ctrl) === !!k.ctrl;
+
+  /**
+   * Run the comment or move shortcut when the key press `e` is one of them: the comment shortcut toggles comment mode (not while
+   * a comment is being written), the move shortcut leaves it.
+   * @param {Object} e keyboard event or key message from a screen
+   * @returns {boolean} whether it was a shortcut
+   */
+  const onCombo = (e) => {
+    if (isCombo(e, binds.move)) { setPick(false); return true; }
+    if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
+    return false;
+  };
+
+  /**
+   * Show the current shortcuts in the toolbar tips and wherever KEY is read.
+   * @returns {void}
+   */
+  const labelKeys = () => {
+    KEY.com = comboLabel(binds.com);
+    KEY.move = comboLabel(binds.move);
+    $("t-com").dataset.tip = `${L.tipComment}  ${KEY.com}`;
+    $("t-move").dataset.tip = `${L.tipMove}  ${KEY.move}`;
+  };
+
+  /**
+   * Let the person change shortcut `name` ("com" or "move") from its toolbar button `btn`: a menu asks for the new key, the next
+   * letter or digit pressed, with any modifiers, becomes the shortcut and is kept in this browser; Escape, or closing the menu,
+   * keeps the old one.
+   * @param {string} name shortcut name
+   * @param {HTMLElement} btn toolbar button
+   * @returns {void}
+   */
+  const rebind = (name, btn) => {
+    closeCtx();
+    const menu = el("div", "ctx");
+    menu.append(el("div", "rebind", L.rebind));
+    const r = btn.getBoundingClientRect();
+    showMenu(menu, r.left, r.top);
+    const grab = (e) => {
+      if (ctx !== menu) { removeEventListener("keydown", grab, true); return; }
+      if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      removeEventListener("keydown", grab, true);
+      if (e.key !== "Escape" && /^(Key[A-Z]|Digit\d)$/.test(e.code)) {
+        binds[name] = { code: e.code, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
+        setPref("anyfeedback.keys", JSON.stringify(binds));
+        labelKeys();
+      }
+      closeCtx();
+    };
+    addEventListener("keydown", grab, true);
+  };
   /**
    * Return the camera last left on this canvas in this browser, or 100% with the first screen at the top left when there is none or it is unreadable.
    * @returns {{x: number, y: number, s: number}} camera
@@ -786,7 +859,76 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   const LAZY_FROM = 24, LAZY_MARGIN = 1;
-  let lazyTimer = 0;
+  let lazyTimer = 0, zoomS = 0, zoomEnd = 0;
+
+  /**
+   * Keep `blob`, a picture of frame `f` as the window showed it, as that frame's still: an image laid over the frame while the
+   * camera zooms (the live page is hidden then, so it is not redrawn at every step) and while the page is unloaded away from the
+   * view. `box` places the picture over the part of the frame it shows, in fractions of the frame (x, y, w, h).
+   * @param {Object} f frame record
+   * @param {Blob} blob picture
+   * @param {{x: number, y: number, w: number, h: number}} box part of the frame it covers
+   * @returns {void}
+   */
+  const setStill = (f, blob, box) => {
+    if (!f.still) { f.still = el("img", "still"); f.still.alt = ""; f.still.decoding = "async"; f.fr.append(f.still); }
+    else URL.revokeObjectURL(f.still.src);
+    f.still.src = URL.createObjectURL(blob);
+    Object.assign(f.still.style, { left: box.x * 100 + "%", top: box.y * 100 + "%", width: box.w * 100 + "%", height: box.h * 100 + "%" });
+    f.fr.classList.add("has-still");
+  };
+
+  const NATIVE = window.chrome && window.chrome.webview;
+  let capTimer = 0, capSeq = 0, capCam = "";
+
+  /**
+   * In the desktop app, ask it for a picture of the window as it is drawn now; the answer becomes the stills of the screens in
+   * view (see `takeCapture`). Does nothing in a browser, while the camera zooms, while a menu, thread or composer is open, or while
+   * activity lines are on screen (it tries again 2 s later).
+   * @returns {void}
+   */
+  const captureView = () => {
+    if (!NATIVE || stage.classList.contains("zooming") || composer || ctx || openId) return;
+    if ($("log").children.length) { scheduleCapture(2000); return; }
+    capCam = `${cv.cam.x},${cv.cam.y},${cv.cam.s}`;
+    NATIVE.postMessage(JSON.stringify({ anyfeedback: "capture", id: ++capSeq }));
+  };
+
+  /**
+   * Ask for a picture of the window `ms` milliseconds from now, replacing a request still waiting.
+   * @param {number} ms delay
+   * @returns {void}
+   */
+  const scheduleCapture = (ms) => { if (NATIVE) { clearTimeout(capTimer); capTimer = setTimeout(captureView, ms); } };
+
+  /**
+   * Cut the picture of the window `m` (base64 JPEG in `m.data`, answer to request `m.id`) into the stills of the loaded screens
+   * in view, each the part of the screen visible between the top bar, the side panel and the dock, at the resolution the window
+   * showed it. Drops an answer that is not to the latest request, or that arrives after the camera moved or while it zooms.
+   * @param {Object} m answer of the desktop app
+   * @returns {Promise<void>}
+   */
+  const takeCapture = async (m) => {
+    if (!m || m.anyfeedback !== "capture" || m.id !== capSeq || !m.data) return;
+    if (stage.classList.contains("zooming") || capCam !== `${cv.cam.x},${cv.cam.y},${cv.cam.s}`) return;
+    const bmp = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + m.data)).blob());
+    const k = bmp.width / innerWidth, nav = $("nav");
+    const safe = { l: nav.hidden ? 0 : nav.getBoundingClientRect().right, t: document.querySelector(".top").getBoundingClientRect().bottom, r: innerWidth, b: $("dock").getBoundingClientRect().top - 8 };
+    for (const f of frames.values()) {
+      if (!f.iframe || !f.ready || f.next) continue;
+      const r = f.fr.getBoundingClientRect();
+      const x0 = Math.max(r.left, safe.l), y0 = Math.max(r.top, safe.t), x1 = Math.min(r.right, safe.r), y1 = Math.min(r.bottom, safe.b);
+      if (x1 - x0 < 8 || y1 - y0 < 8) continue;
+      const c = document.createElement("canvas");
+      c.width = Math.round((x1 - x0) * k);
+      c.height = Math.round((y1 - y0) * k);
+      c.getContext("2d").drawImage(bmp, x0 * k, y0 * k, c.width, c.height, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.9));
+      if (blob) setStill(f, blob, { x: (x0 - r.left) / r.width, y: (y0 - r.top) / r.height, w: (x1 - x0) / r.width, h: (y1 - y0) / r.height });
+    }
+    bmp.close();
+  };
+  if (NATIVE) NATIVE.addEventListener("message", (e) => { takeCapture(e.data); });
 
   /**
    * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens, otherwise when its
@@ -812,6 +954,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const [id, f] of frames) {
       const near = nearView(id);
       if (f.iframe && !near) {
+        if (f.still) f.fr.classList.add("stilled");
         f.iframe.remove();
         if (f.next) f.next.remove();
         Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0 });
@@ -838,6 +981,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
+    if (cv.cam.s !== zoomS) {
+      zoomS = cv.cam.s;
+      stage.classList.add("zooming");
+      clearTimeout(zoomEnd);
+      zoomEnd = setTimeout(() => stage.classList.remove("zooming"), 220);
+    }
+    scheduleCapture(450);
     kick();
     clearTimeout(lazyTimer);
     lazyTimer = setTimeout(lazyCheck, 150);
@@ -945,7 +1095,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       });
       lab.append(name, rev, tag, pick, pre);
       const fr = el("div", "frame");
-      fr.append(el("div", "breath"));
       const dither = el("canvas", "dither");
       dither.setAttribute("aria-hidden", "true");
       fr.append(dither);
@@ -1333,7 +1482,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
     /**
      * Return frame `i` of the 4-second loop of `mode` (240 × 150 dots, or 120 × 240 for a portrait screen), painting it the first
-     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens.
+     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens. Every mode but "build"
+     * also breathes: a white veil under the dots rises to half opacity and back once per loop, the sign that the screen is being
+     * worked on.
      * @param {string} mode effect mode
      * @param {boolean} portrait whether the screen is taller than wide
      * @param {number} i frame index, 0 to FRAMES - 1
@@ -1343,7 +1494,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const key = mode + (portrait ? ":p" : ":l");
       if (!sprites.has(key)) sprites.set(key, []);
       const frames = sprites.get(key);
-      return frames[i] || (frames[i] = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS));
+      if (frames[i]) return frames[i];
+      const c = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS);
+      if (mode !== "build") {
+        const g = c.getContext("2d");
+        g.globalCompositeOperation = "destination-over";
+        g.fillStyle = `rgba(255,255,255,${(0.25 - 0.25 * Math.cos(2 * Math.PI * i / FRAMES)).toFixed(3)})`;
+        g.fillRect(0, 0, c.width, c.height);
+      }
+      return (frames[i] = c);
     };
 
     /**
@@ -2120,6 +2279,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
+   * Halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
    * @param {string} id artboard id
    * @param {Object} m ready message from the new frame
    * @returns {void}
@@ -2136,11 +2296,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     post(f, { type: "pick", on: picking });
     sendLinks(id);
     askPositions(id);
-    const white = el("div", "whiteout");
-    f.fr.append(white);
-    white.animate([{ opacity: 0 }, { opacity: 0.35, offset: 0.45 }, { opacity: 0 }], { duration: 700, easing: "ease-in-out", fill: "forwards" });
-    const fade = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" });
-    fade.onfinish = () => { old.remove(); white.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); };
+    old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
+    const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });
+    fade.onfinish = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); scheduleCapture(300); };
   };
 
   /**
@@ -2341,10 +2499,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
     if (m.type === "ready") {
       f.ready = true;
+      f.fr.classList.remove("stilled");
+      scheduleCapture(700);
       if (m.height && m.height !== f.h) { f.h = m.height; render(); }
       post(f, { type: "pick", on: picking });
       sendLinks(id);
       askPositions(id);
+    } else if (m.type === "touched") {
+      scheduleCapture(500);
     } else if (m.type === "resized") {
       if (m.height && m.height !== f.h) { f.h = m.height; f.fr.style.height = heightOf(S.artboards.find((x) => x.id === id)) + "px"; }
       askPositions(id);
@@ -2370,8 +2532,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       for (const [k, g] of frames) if (k !== id) post(g, { type: "twin", key: m.key, on: m.on });
     } else if (m.type === "key") {
       if (m.key === "Escape") onEscape();
-      else if (m.key === "toggle" && !composer) setPick(!picking);
-      else if (m.key === "move") setPick(false);
+      else if (m.key === "combo") onCombo(m);
       else if (m.key === "shift-up") shiftUp();
       else if (m.key === "shift-down") shiftHeld = true;
       else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
@@ -2381,8 +2542,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") { onEscape(); return; }
-    if (e.altKey && e.shiftKey && e.code === "KeyV" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(false); }
-    if (e.altKey && e.shiftKey && e.code === "KeyC" && !composer && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(!picking); }
+    if (!e.repeat && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && onCombo(e)) e.preventDefault();
   });
   addEventListener("keyup", (e) => { if (e.key === "Shift") shiftUp(); if (e.code === "Space") setShield(false); });
   addEventListener("wheel", (e) => {
@@ -2631,8 +2791,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cv.fit();
   });
   addEventListener("focus", () => { if (!$("nav").hidden) loadNav(); });
-  $("t-com").dataset.tip = "Comment  " + KEY.com;
-  $("t-move").dataset.tip = "Move  " + KEY.move;
+  labelKeys();
+  $("t-com").addEventListener("contextmenu", (e) => { e.preventDefault(); rebind("com", e.currentTarget); });
+  $("t-move").addEventListener("contextmenu", (e) => { e.preventDefault(); rebind("move", e.currentTarget); });
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
   $("t-com").addEventListener("click", () => setPick(!picking));

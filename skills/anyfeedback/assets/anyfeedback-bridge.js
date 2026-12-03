@@ -416,10 +416,20 @@
     }
   });
 
-  addEventListener("scroll", () => drawLinks(null), true);
+  addEventListener("scroll", () => { drawLinks(null); touched(); }, true);
+  let touchTimer = 0;
+
+  /**
+   * Tell the canvas, at most every 250 ms, that the person changed what this page shows (click, key, scroll, typing, resize), so
+   * the desktop app takes a new picture of it.
+   * @returns {void}
+   */
+  const touched = () => { if (!touchTimer) touchTimer = setTimeout(() => { touchTimer = 0; send("touched"); }, 250); };
+  for (const t of ["pointerup", "keyup", "input", "change"]) addEventListener(t, touched, true);
   let resizeTimer = null;
   addEventListener("resize", () => {
     clearTimeout(resizeTimer);
+    touched();
     resizeTimer = setTimeout(() => send("resized", { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) }), 60);
   });
 
@@ -432,8 +442,7 @@
     if (cam) { e.preventDefault(); send("key", { key: "cam", code: e.code, ctrl, shift: e.shiftKey }); return; }
     if (!typing && e.code === "Space" && !e.repeat) { e.preventDefault(); send("key", { key: "space", on: true }); }
     if (e.key === "Escape") send("key", { key: "Escape" });
-    else if (!typing && e.altKey && e.shiftKey && e.code === "KeyC") { e.preventDefault(); send("key", { key: "toggle" }); }
-    else if (!typing && e.altKey && e.shiftKey && e.code === "KeyV") { e.preventDefault(); send("key", { key: "move" }); }
+    else if (!typing && !e.repeat && /^(Key[A-Z]|Digit\d)$/.test(e.code)) send("key", { key: "combo", code: e.code, ctrl, alt: e.altKey, shift: e.shiftKey });
   }, true);
 
   addEventListener("keyup", (e) => {

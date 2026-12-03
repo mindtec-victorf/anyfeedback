@@ -87,7 +87,7 @@ You open the link and comment:
 
 | Action | How |
 | --- | --- |
-| Comment mode on/off | **Alt+Shift+C**, or the bubble in the toolbar |
+| Comment mode on/off | **C**, or the bubble in the toolbar (right-click the button to change the key) |
 | Comment on an element | click it |
 | Comment on an area | drag a rectangle |
 | Pick the exact layer | right-click, then choose from the layer list |
@@ -99,7 +99,7 @@ You open the link and comment:
 | Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
 | Close the open comment | **Esc**, or the × on the comment (comment mode stays on) |
-| Leave comment mode | **Alt+Shift+V**, or the arrow in the toolbar |
+| Leave comment mode | **V**, or the arrow in the toolbar (right-click the button to change the key) |
 | Arrange every screen again | the grid button in the toolbar |
 
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Smooth zoom in the desktop app:** each time the camera stops, and after the person clicks, types, scrolls or resizes in a
+  screen, the app takes a picture of the window as drawn (the real pixels, at the resolution shown) and keeps the part of each
+  screen in view as its still. While the camera zooms, the canvas shows the stills instead of redrawing the live pages at
+  every step (7 heavy screens: 27 to about 135 fps on an integrated GPU); the live pages come back when it stops, and a screen
+  unloaded away from the view shows its still. In a browser the live pages stay as they are.
+- **Shortcuts you choose:** C turns comment mode on and V goes back to moving, outside text fields; right-click the comment
+  or move button in the toolbar and press another key, with any modifiers, to change it. The choice is kept in the browser.
+- **Lighter live status:** the white breath of a screen being worked on is painted inside the dither frames, and a
+  republished screen passes through white by dimming the old revision, so neither adds a layer over the screen (panning
+  with 3 screens at work: about 62 to 94 fps).
 - **Time ruler by kind:** the ruler shows comments (blue), replies (green) and the agent's questions (amber) as separate
   dots, with a toggle per kind; a pin shows when one of its items is of a kind shown and inside the window. The window is
   kept as ages before now, so "the last 10 min" stays the last 10 min, and pins age out of it as time passes.

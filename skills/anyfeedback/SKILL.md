@@ -26,7 +26,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    $RF create-canvas --title "Customers · prototype" --chat <chat-id> --label <short-topic>
    $RF publish --canvas <canvas> --label "Version A · Table" --file screens/a.html
    ```
-3. Give the user the `url` from `create-canvas` and tell them how to comment: **Alt+Shift+C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **Alt+Shift+V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
+3. Give the user the `url` from `create-canvas` and tell them how to comment: **C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
    ```bash
    <value of $RF> watch --chat <chat-id>
    ```

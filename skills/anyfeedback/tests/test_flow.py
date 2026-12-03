@@ -307,7 +307,7 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, tmp_
     page.goto(f"{base}/c/{c}")
     page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     box = page.locator(".ac-edge-dot").bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2 + 60, box["y"] + box["height"] / 2)
     page.locator(".composer textarea").fill("managers only?")

@@ -1,3 +1,4 @@
+import re
 import time
 
 import pytest
@@ -40,7 +41,7 @@ def setup(browser, base):
 
 
 def _comment_on_button(page, a, text):
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     box = page.locator(".composer textarea")
     box.wait_for()
@@ -115,7 +116,7 @@ def test_pin_follows_tall_page(browser, base):
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="end"]')
     btn.wait_for()
     time.sleep(1.5)
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     btn.click()
     box = page.locator(".composer textarea")
     box.fill("here")
@@ -130,7 +131,7 @@ def test_pin_follows_tall_page(browser, base):
 def test_composer_keeps_text_on_error(setup):
     page, base, c, a = setup
     page.route("**/comments", lambda route: route.fulfill(status=500, body='{"error":"x"}'))
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     box = page.locator(".composer textarea")
     box.fill("keeps it")
@@ -151,7 +152,7 @@ def _inbox(base, n=1, timeout=4):
 
 def test_context_menu_parent_layer_is_intentional(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click(button="right")
     menu = page.locator(".ctx")
     expect(menu).to_be_visible()
@@ -168,7 +169,7 @@ def test_context_menu_parent_layer_is_intentional(setup):
 
 def test_batch_mode_holds_until_send(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     box = page.locator(".composer textarea")
     box.fill("saved")
@@ -201,7 +202,7 @@ def test_answer_in_thread_reopens(setup):
 
 def test_area_comment_draws_box(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator("html.rf-pick").wait_for()
     fb = page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").bounding_box()
     page.mouse.move(fb["x"] + 10, fb["y"] + 5)
@@ -218,7 +219,7 @@ def test_area_comment_draws_box(setup):
 
 def _held(page, a, text, target='[data-testid="export"]'):
     if not page.evaluate("document.body.classList.contains('picking')"):
-        page.keyboard.press("Alt+Shift+KeyC")
+        page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(target).click()
     box = page.locator(".composer textarea")
     box.fill(text)
@@ -257,7 +258,7 @@ def test_artboard_menu_sends_only_that_board(setup):
 
 def test_resize_preset_keeps_area_proportional(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator("html.rf-pick").wait_for()
     fb = page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").bounding_box()
     page.mouse.move(fb["x"] + 5, fb["y"] + 5)
@@ -354,15 +355,69 @@ def test_agent_cursors_glide_to_elements(setup):
     expect(cur).to_have_count(0, timeout=3000)
 
 
+FAKE_APP = """if (window.top === window) {
+    const heard = [];
+    window.chrome = window.chrome || {};
+    window.chrome.webview = { addEventListener: (t, f) => heard.push(f), postMessage: (s) => {
+        const m = JSON.parse(s), c = document.createElement('canvas');
+        c.width = innerWidth; c.height = innerHeight;
+        const g = c.getContext('2d'); g.fillStyle = '#c00'; g.fillRect(0, 0, c.width, c.height);
+        window.__captures = (window.__captures || 0) + 1;
+        const data = c.toDataURL('image/jpeg').split(',')[1];
+        setTimeout(() => heard.forEach((f) => f({ data: { anyfeedback: 'capture', id: m.id, data } })), 30);
+    } };
+}"""
+
+
+def test_zoom_in_the_app_shows_the_captured_still_of_each_screen(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "App", "chat_id": "chat-app", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.add_init_script(FAKE_APP)
+    page.goto(f"{base}/c/{c}")
+    still = page.locator(f'.ab[data-id="{a}"] .frame.has-still img.still')
+    expect(still).to_have_count(1, timeout=8000)
+    page.wait_for_function(f"""document.querySelector('.ab[data-id="{a}"] img.still').naturalWidth > 0""")
+    assert not still.is_visible()
+    frame = page.locator(f'iframe[data-artboard="{a}"]')
+    page.mouse.move(800, 450)
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, -120)
+    page.keyboard.up("Control")
+    expect(page.locator("#stage.zooming")).to_have_count(1, timeout=1000)
+    assert still.is_visible()
+    assert frame.evaluate("f => getComputedStyle(f).visibility") == "hidden"
+    expect(page.locator("#stage.zooming")).to_have_count(0, timeout=2000)
+    assert not still.is_visible()
+    assert frame.evaluate("f => getComputedStyle(f).visibility") == "visible"
+    n = page.evaluate("window.__captures || 0")
+    page.wait_for_function(f"window.__captures > {n}", timeout=3000)
+    page.close()
+
+
+def test_zoom_in_a_browser_keeps_the_live_screens(setup):
+    page, base, c, a = setup
+    page.mouse.move(800, 450)
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, -120)
+    page.keyboard.up("Control")
+    expect(page.locator("#stage.zooming")).to_have_count(1, timeout=1000)
+    assert page.locator("img.still").count() == 0
+    assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => getComputedStyle(f).visibility") == "visible"
+
+
 def test_working_screen_breathes_white_under_scan(setup):
     page, base, c, a = setup
-    breath = page.locator(f'.ab[data-id="{a}"] .breath')
-    expect(breath).to_have_count(1)
-    assert page.evaluate(f"""getComputedStyle(document.querySelector('.ab[data-id="{a}"] .breath')).animationName""") == "none"
+    expect(page.locator(f'.ab[data-id="{a}"] .breath')).to_have_count(0)
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
-    expect(page.locator(f'.ab.working[data-id="{a}"]')).to_have_count(1, timeout=2000)
-    assert page.evaluate(f"""getComputedStyle(document.querySelector('.ab[data-id="{a}"] .breath')).animationName""") == "breath"
+    expect(page.locator(f'.ab.working[data-id="{a}"] canvas.dither.on')).to_have_count(1, timeout=2000)
     assert page.evaluate("window.__ditherStyle") == "scan"
+    veil = page.evaluate(f"""new Promise((ok) => {{
+        const cv = document.querySelector('.ab[data-id="{a}"] canvas.dither'), seen = [];
+        const tick = setInterval(() => {{ const d = cv.getContext('2d').getImageData(0, 7, 1, 1).data; seen.push(d[3]); }}, 100);
+        setTimeout(() => {{ clearInterval(tick); ok(seen); }}, 4200);
+    }})""")
+    assert max(veil) > 90 and min(veil) < 30
 
 
 def test_roster_lists_agents_and_camera_settles_once(setup):
@@ -382,17 +437,18 @@ def test_roster_lists_agents_and_camera_settles_once(setup):
 def test_republish_passes_through_white(setup):
     page, base, c, a = setup
     page.evaluate("""window.__white = 0; setInterval(() => {
-        const w = document.querySelector('.ab .frame .whiteout'); if (w) window.__white = Math.max(window.__white, parseFloat(getComputedStyle(w).opacity)); }, 10);""")
+        const fs = document.querySelectorAll('.ab .frame iframe');
+        if (fs.length === 2) window.__white = Math.max(window.__white, (1 - parseFloat(getComputedStyle(fs[0]).opacity)) * (1 - parseFloat(getComputedStyle(fs[1]).opacity))); }, 10);""")
     api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">Blank<")})
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Blank", timeout=4000)
     time.sleep(0.8)
     assert 0.2 < page.evaluate("window.__white") < 0.5
-    assert page.locator(".ab .frame .whiteout").count() == 0
+    assert page.locator(".ab .frame iframe").count() == 1
 
 
 def test_comment_cursor_is_the_pin_everywhere(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     time.sleep(0.3)
     stage_cursor = page.evaluate("getComputedStyle(document.querySelector('.stage')).cursor")
     assert stage_cursor.startswith("url(")
@@ -419,7 +475,7 @@ def test_shift_groups_targets_across_boards_into_one_comment(setup):
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
     fb = page.frame_locator(f'iframe[data-artboard="{b}"]')
     fb.locator('[data-testid="export"]').wait_for()
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.keyboard.down("Shift")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     fb.locator(".filters").click()
@@ -448,7 +504,7 @@ def test_shift_groups_targets_across_boards_into_one_comment(setup):
 
 def test_shift_with_one_target_is_a_plain_comment(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.keyboard.down("Shift")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.keyboard.up("Shift")
@@ -466,7 +522,7 @@ def test_shift_with_one_target_is_a_plain_comment(setup):
 
 def test_escape_drops_the_pending_group(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.keyboard.down("Shift")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     expect(page.locator(".pick-mark")).to_have_count(1)
@@ -547,9 +603,9 @@ def _background_point(page):
 def test_shortcuts_use_the_names_of_the_platform(setup):
     page, base, c, a = setup
     mac = page.evaluate("/Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)")
-    com, send, save = ("⌥⇧C", "⌘↵", "↵") if mac else ("Alt+Shift+C", "Ctrl+Enter", "Enter")
+    com, send, save = ("C", "⌘↵", "↵") if mac else ("C", "Ctrl+Enter", "Enter")
     assert com in page.locator("#t-com").get_attribute("data-tip")
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").wait_for()
     keys = page.locator(".composer kbd").all_inner_texts()
@@ -558,10 +614,28 @@ def test_shortcuts_use_the_names_of_the_platform(setup):
         assert not any(g in "".join(keys) for g in "⌥⇧⌃⌘↵")
 
 
+def test_shortcuts_change_from_the_toolbar_and_stay(setup):
+    page, base, c, a = setup
+    page.locator("#t-com").click(button="right")
+    expect(page.locator(".ctx .rebind")).to_be_visible()
+    page.keyboard.press("Alt+KeyK")
+    expect(page.locator(".ctx")).to_have_count(0, timeout=1000)
+    assert "Alt+K" in page.locator("#t-com").get_attribute("data-tip")
+    page.keyboard.press("KeyC")
+    assert page.locator("#t-com").get_attribute("aria-pressed") == "false"
+    page.keyboard.press("Alt+KeyK")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("KeyV")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "false")
+    page.reload()
+    expect(page.locator("#t-com")).to_have_attribute("data-tip", re.compile(r"Alt\+K"))
+    page.evaluate("localStorage.removeItem('anyfeedback.keys')")
+
+
 def test_comment_on_the_canvas_itself_reaches_the_agent(setup):
     page, base, c, a = setup
     page.wait_for_timeout(1500)
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     x, y = _background_point(page)
     page.mouse.click(x, y)
     box = page.locator(".composer textarea")
@@ -672,7 +746,7 @@ def test_dragging_carries_pins_and_the_open_thread(setup):
 
 def test_dragging_carries_the_open_composer(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").wait_for()
     page.evaluate("Promise.all(document.querySelector('.composer').getAnimations().map((x) => x.finished))")
@@ -726,7 +800,7 @@ def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
 
 def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
     page, base, c, a = setup
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").fill("draft text")
     page.locator(".composer textarea").press("Escape")
@@ -736,7 +810,7 @@ def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
     expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
     held = api(base, "GET", f"/api/canvas/{c}")["comments"][0]
     assert held["state"] == "held" and held["text"] == "draft text"
-    page.keyboard.press("Alt+Shift+KeyV")
+    page.keyboard.press("KeyV")
     expect(page.locator("#t-move")).to_have_attribute("aria-pressed", "true")
     page.locator(".pin.held").click()
     page.locator(".thread").wait_for()
@@ -788,7 +862,8 @@ def test_an_answered_question_gets_its_own_pin(setup):
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": True})
     pin = page.locator(".pin.ans")
     expect(pin).to_have_count(1, timeout=3000)
-    assert pin.text_content() == "💬" and pin.evaluate("p => getComputedStyle(p).opacity") == "1"
+    assert pin.text_content() == "💬"
+    expect(pin).to_have_css("opacity", "1")
     expect(page.locator("#t-arch")).to_be_hidden()
 
 
@@ -797,11 +872,11 @@ def test_eye_hides_every_comment_until_comment_mode(setup):
     _comment_on_button(page, a, "one")
     pin = page.locator(".pin")
     expect(pin).to_have_count(1, timeout=3000)
-    page.keyboard.press("Alt+Shift+KeyV")
+    page.keyboard.press("KeyV")
     page.locator("#t-pins").click()
     expect(pin).to_be_hidden()
     expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     expect(pin).to_be_visible()
 
 
@@ -885,7 +960,7 @@ def test_trash_removes_the_comment_after_5s_unless_undone(setup):
     _comment_on_button(page, a, "remove me")
     m = _inbox(base)[0]
     api(base, "POST", f"/api/comments/{m['id']}/answer", {"text": "more", "author": "Ana"})
-    page.keyboard.press("Alt+Shift+KeyV")
+    page.keyboard.press("KeyV")
     page.keyboard.press("Escape")
     expect(page.locator(".thread")).to_have_count(0)
     page.locator(".pin").click()

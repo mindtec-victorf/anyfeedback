@@ -32,7 +32,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .setup(move |app| {
             let url = format!("http://127.0.0.1:{port}/").parse()?;
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("AnyFeedback")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(800.0, 560.0)
@@ -51,6 +51,8 @@ fn main() {
                     local
                 })
                 .build()?;
+            #[cfg(windows)]
+            capture(&win);
             tray(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
@@ -64,6 +66,46 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("anyfeedback app");
+}
+
+/// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
+/// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
+/// fails), taken through the DevTools protocol of the webview without a debugging port. Other web messages are left to Tauri.
+#[cfg(windows)]
+fn capture(win: &tauri::WebviewWindow) {
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
+    use windows::core::{HSTRING, PWSTR};
+    let _ = win.with_webview(|wv| unsafe {
+        let Ok(core) = wv.controller().CoreWebView2() else { return };
+        let me = core.clone();
+        let mut token = 0;
+        let _ = core.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut raw = PWSTR::null();
+                if args.TryGetWebMessageAsString(&mut raw).is_err() {
+                    return Ok(());
+                }
+                let msg: serde_json::Value = serde_json::from_str(&webview2_com::take_pwstr(raw)).unwrap_or_default();
+                if msg["anyfeedback"] != "capture" {
+                    return Ok(());
+                }
+                let id = msg["id"].clone();
+                let back = me.clone();
+                me.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Page.captureScreenshot"),
+                    &HSTRING::from(r#"{"format":"jpeg","quality":92}"#),
+                    &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, result| {
+                        let data = if hr.is_ok() { serde_json::from_str::<serde_json::Value>(&result).ok().and_then(|r| r["data"].as_str().map(str::to_string)) } else { None };
+                        let reply = serde_json::json!({"anyfeedback": "capture", "id": id, "data": data}).to_string();
+                        let _ = back.PostWebMessageAsJson(&HSTRING::from(reply));
+                        Ok(())
+                    })),
+                )
+            })),
+            &mut token,
+        );
+    });
 }
 
 /// Returns the port of the server recorded in `server.json` of the state directory when it answers with the recorded pid.
