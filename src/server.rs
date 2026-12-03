@@ -58,6 +58,15 @@ fn send(code: u16, body: impl Into<Body>, ctype: &str, csp: Option<&str>) -> Res
     r.body(body.into()).unwrap()
 }
 
+/// Return the screen page `r` with `Cache-Control: private, max-age=31536000, immutable` when the query `q` names its revision
+/// (`r=`), so the browser keeps each revision of a screen and a new revision gets a new URL; unchanged (`no-store`) otherwise.
+fn by_revision(mut r: Resp, q: &str) -> Resp {
+    if !param(q, "r").is_empty() {
+        r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+    }
+    r
+}
+
 /// Build a JSON response with status `code`.
 fn js(code: u16, v: &Value) -> Resp {
     send(code, v.to_string(), "application/json; charset=utf-8", None)
@@ -177,14 +186,14 @@ impl App {
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if let Some(m) = route("art", path) {
-            return Ok(send(200, inject(&self.store.artboard_html(m[0])?, m[0]), "text/html; charset=utf-8", Some("sandbox allow-scripts")));
+            return Ok(by_revision(send(200, inject(&self.store.artboard_html(m[0])?, m[0]), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
         }
         if let Some(m) = route("flowfile", path) {
             let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();
             let (p, screen) = self.store.flow_file(m[0], &rel)?;
             if let Some(sid) = screen {
                 let html = std::fs::read_to_string(&p)?;
-                return Ok(send(200, inject(&html, &sid), "text/html; charset=utf-8", Some("sandbox allow-scripts")));
+                return Ok(by_revision(send(200, inject(&html, &sid), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
             }
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime };

@@ -108,12 +108,13 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
         def log_message(self, fmt: str, *args: object) -> None:
             """Discard per-request logging."""
 
-        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None) -> None:
-            """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`."""
+        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False) -> None:
+            """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`;
+            `keep` lets the browser keep it for a year (`private, max-age=31536000, immutable`), otherwise it is `no-store`."""
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", "private, max-age=31536000, immutable" if keep else "no-store")
             if csp:
                 self.send_header("Content-Security-Policy", csp)
             self.end_headers()
@@ -240,13 +241,13 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
-                                      csp="sandbox allow-scripts")
+                                      csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                 if m := re.fullmatch(r"/f/([a-z0-9]+)/(.+)", p):
                     path, screen = store.flow_file(m[1], unquote(m[2]))
                     ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
                     if screen:
                         return self._send(200, _inject(path.read_text(encoding="utf-8"), screen).encode(), "text/html; charset=utf-8",
-                                          csp="sandbox allow-scripts")
+                                          csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                     return self._send(200, path.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
                                       csp="sandbox allow-scripts")
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):

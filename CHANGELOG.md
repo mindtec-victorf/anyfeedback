@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Screens cached by revision:** a screen addressed with its revision (`?r=`) is served as immutable, so reopening a
+  canvas loads its screens from the browser cache instead of downloading them again (18 MB down to 0.7 MB on a 15-screen
+  canvas).
 - **Comments with every message:** a UserPromptSubmit hook brings the comments that reached no agent yet into the context
   of each message the person sends, so an agent gets them without a watcher running. It never starts a server.
 - **Release for development:** a button in the canvas top bar tells the agent the screens are approved (the chosen
