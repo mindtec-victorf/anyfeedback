@@ -13,8 +13,8 @@ static WAITING: AtomicUsize = AtomicUsize::new(0);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
-/// started with `--hidden`, as the system does at login; the webview passes Ctrl+wheel and touchpad pinch to the page, which
-/// turns them into canvas zoom) and adds a tray icon that counts the agents' questions waiting for a
+/// started with `--hidden`, as the system does at login; Ctrl+wheel, touchpad pinch and Ctrl+plus, minus or zero never zoom
+/// the page itself, on any page or frame, and only the canvas turns them into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started.
@@ -37,6 +37,10 @@ fn main() {
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
                 .zoom_hotkeys_enabled(true)
+                .initialization_script_for_all_frames(
+                    "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
+                     addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);",
+                )
                 .on_navigation(move |u| {
                     let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(port);
                     if !local {
