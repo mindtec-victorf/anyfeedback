@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Navigation without reloads:** screens stay loaded on a canvas of up to 24 screens, and on a bigger one within a stage
+  around the view, so panning back and forth never reloads them. The bridge, the canvas scripts and a flow's shared files
+  carry an ETag and come back as an empty 304 when unchanged.
 - **Screens cached by revision:** a screen addressed with its revision (`?r=`) is served as immutable, so reopening a
   canvas loads its screens from the browser cache instead of downloading them again (18 MB down to 0.7 MB on a 15-screen
   canvas).
@@ -12,7 +15,7 @@
   in the real project; the button then shows waiting, in development and developed. Clicking it stamps the button and
   flies an outline of each screen into the agent's chip. Released screens get a blue border that runs around them while
   the agent works and turns solid green when it finishes, after it republishes each screen with a snap of the built page; a
-  new comment from a person removes the border.
+  new comment from a person removes the border. The border is square and keeps its thickness at any zoom.
 - **Zoom:** Ctrl+wheel keeps zooming over screens that reload under the pointer, and a touchpad pinch zooms by the scale of
   the gesture, in the browser and in the desktop app.
 - **Pins stick to content:** a comment dropped on empty space or on the page background sticks to the closest element with

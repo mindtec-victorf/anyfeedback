@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -108,13 +109,24 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
         def log_message(self, fmt: str, *args: object) -> None:
             """Discard per-request logging."""
 
-        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False) -> None:
             """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`;
-            `keep` lets the browser keep it for a year (`private, max-age=31536000, immutable`), otherwise it is `no-store`."""
+            `keep` lets the browser keep it for a year (`private, max-age=31536000, immutable`); `tag` makes it `no-cache` with an
+            ETag of the SHA-256 of `body`, answered with an empty 304 when the request's If-None-Match names it; otherwise it is
+            `no-store`."""
+            etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"' if tag else ""
+            if etag and self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                return
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "private, max-age=31536000, immutable" if keep else "no-store")
+            self.send_header("Cache-Control", "private, max-age=31536000, immutable" if keep else "no-cache" if etag else "no-store")
+            if etag:
+                self.send_header("ETag", etag)
             if csp:
                 self.send_header("Content-Security-Policy", csp)
             self.end_headers()
@@ -161,10 +173,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             return json.loads(raw or b"{}")
 
         def _file(self, path: Path, ctype: str, csp: str | None = None) -> None:
-            """Serve a static asset with an optional Content-Security-Policy, or 404 when it does not exist."""
+            """Serve a static asset, revalidated by ETag (see `_send`), with an optional Content-Security-Policy, or 404 when it does not exist."""
             if not path.exists():
                 return self._json(404, {"error": "not found"})
-            self._send(200, path.read_bytes(), ctype, csp=csp)
+            self._send(200, path.read_bytes(), ctype, csp=csp, tag=True)
 
         def _sse(self, canvas_id: str) -> None:
             """Stream live events of `canvas_id` as Server-Sent Events, with a ping comment every 15 s."""
@@ -249,7 +261,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                         return self._send(200, _inject(path.read_text(encoding="utf-8"), screen).encode(), "text/html; charset=utf-8",
                                           csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                     return self._send(200, path.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
-                                      csp="sandbox allow-scripts")
+                                      csp="sandbox allow-scripts", tag=True)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     return self._json(200, store.get_canvas(m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):

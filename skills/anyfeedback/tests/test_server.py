@@ -207,4 +207,19 @@ def test_screen_revisions_are_cached_and_the_rest_is_not(base):
     assert cache(f"/a/{a}?r={rev}") == "private, max-age=31536000, immutable"
     assert cache(f"/a/{a}") == "no-store"
     assert cache(f"/api/canvas/{c}") == "no-store"
-    assert cache(f"/c/{c}") == "no-store"
+    assert cache(f"/c/{c}") == "no-cache"
+
+
+def test_static_files_come_back_as_304_when_unchanged(base):
+    r = urllib.request.urlopen(base + "/bridge.js", timeout=5)
+    tag = r.headers["ETag"]
+    assert r.headers["Cache-Control"] == "no-cache" and tag
+    req = urllib.request.Request(base + "/bridge.js", headers={"If-None-Match": tag})
+    try:
+        urllib.request.urlopen(req, timeout=5)
+        status = 200
+    except urllib.error.HTTPError as e:
+        status, body = e.code, e.read()
+    assert status == 304 and body == b""
+    req = urllib.request.Request(base + "/bridge.js", headers={"If-None-Match": '"other"'})
+    assert urllib.request.urlopen(req, timeout=5).status == 200

@@ -8,6 +8,7 @@ use base64::Engine;
 use regex::Regex;
 use rust_embed::RustEmbed;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -67,6 +68,28 @@ fn by_revision(mut r: Resp, q: &str) -> Resp {
     r
 }
 
+/// Build a 200 response of `data` that the browser keeps and asks again with If-None-Match: `Cache-Control: no-cache` and an ETag
+/// made of the SHA-256 of `data`, so an unchanged file comes back as an empty 304 and keeps its parsed copy.
+fn reusable(data: Vec<u8>, ctype: &str, csp: Option<&str>) -> Resp {
+    let tag = format!("\"{}\"", &format!("{:x}", Sha256::digest(&data))[..16]);
+    let mut r = send(200, data, ctype, csp);
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r.headers_mut().insert(header::ETAG, HeaderValue::from_str(&tag).unwrap());
+    r
+}
+
+/// Return `r` as an empty 304 Not Modified when its ETag matches the request's If-None-Match `seen`, unchanged otherwise.
+fn unchanged(r: Resp, seen: Option<&HeaderValue>) -> Resp {
+    match (r.headers().get(header::ETAG), seen) {
+        (Some(t), Some(s)) if t == s => {
+            let mut n = Response::builder().status(304).body(Body::empty()).unwrap();
+            for k in [header::ETAG, header::CACHE_CONTROL] { if let Some(v) = r.headers().get(&k) { n.headers_mut().insert(k, v.clone()); } }
+            n
+        }
+        _ => r,
+    }
+}
+
 /// Build a JSON response with status `code`.
 fn js(code: u16, v: &Value) -> Resp {
     send(code, v.to_string(), "application/json; charset=utf-8", None)
@@ -78,10 +101,11 @@ fn fail(e: Error) -> Resp {
     js(code, &json!({"error": e.to_string()}))
 }
 
-/// Serve the embedded asset `name` with content type `ctype` and the optional Content-Security-Policy `csp`, or 404.
+/// Serve the embedded asset `name` as a revalidated file (see `reusable`) with content type `ctype` and the optional
+/// Content-Security-Policy `csp`, or 404.
 fn asset(name: &str, ctype: &str, csp: Option<&str>) -> Resp {
     match Assets::get(name) {
-        Some(f) => send(200, f.data.into_owned(), ctype, csp),
+        Some(f) => reusable(f.data.into_owned(), ctype, csp),
         None => js(404, &json!({"error": "not found"})),
     }
 }
@@ -197,7 +221,7 @@ impl App {
             }
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime };
-            return Ok(send(200, std::fs::read(&p)?, &ctype, Some("sandbox allow-scripts")));
+            return Ok(reusable(std::fs::read(&p)?, &ctype, Some("sandbox allow-scripts")));
         }
         if let Some(m) = route("canvas", path) { return Ok(js(200, &self.store.get_canvas(m[0])?)); }
         if let Some(m) = route("cv", path) {
@@ -354,7 +378,9 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
         if m[1] == "events" { return events(app, m[0].to_string()).await; }
     }
     let a = app.clone();
-    tokio::task::spawn_blocking(move || a.get(&path, &q).unwrap_or_else(fail)).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())))
+    let seen = parts.headers.get(header::IF_NONE_MATCH).cloned();
+    let r = tokio::task::spawn_blocking(move || a.get(&path, &q).unwrap_or_else(fail)).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
+    unchanged(r, seen.as_ref())
 }
 
 /// Stream the live events of canvas `canvas_id` as Server-Sent Events ("event: <name>" with data {"canvas": id}), starting with
