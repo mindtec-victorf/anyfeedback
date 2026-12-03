@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Desktop app:** `app/` is AnyFeedback as a Tauri app. It opens the home page in its own window, reuses the running
+  server or serves one itself, and keeps a tray icon that shows a red dot and the count of the agents' questions waiting
+  for a person. Closing the window keeps it in the tray; the tray menu turns starting with the system on or off.
 - **Native binary in the plugin:** `install.ps1` (Windows) and `install.sh` (macOS, Linux) download the release
   binary, check it against `SHA256SUMS` and install it to `~/.anyfeedback/bin`. The SessionStart hook and the skill use
   it when it is there and fall back to the Python CLI when it is not.

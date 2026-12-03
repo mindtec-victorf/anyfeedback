@@ -1,0 +1,266 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+static WAITING: AtomicUsize = AtomicUsize::new(0);
+
+/// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
+/// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
+/// started with `--hidden`, as the system does at login) and adds a tray icon that counts the agents' questions waiting for a
+/// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
+/// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
+/// reached or started.
+fn main() {
+    let port = match serve() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("anyfeedback: the server did not start: {e}");
+            std::process::exit(1);
+        }
+    };
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .setup(move |app| {
+            let url = format!("http://127.0.0.1:{port}/").parse()?;
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title("AnyFeedback")
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(800.0, 560.0)
+                .visible(!std::env::args().any(|a| a == "--hidden"))
+                .on_navigation(move |u| {
+                    let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(port);
+                    if !local {
+                        open_browser(u.as_str());
+                    }
+                    local
+                })
+                .build()?;
+            tray(app.handle())?;
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch(handle));
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("anyfeedback app");
+}
+
+/// Returns the port of the server recorded in `server.json` of the state directory when it answers with the recorded pid.
+fn live() -> Option<u16> {
+    let text = std::fs::read_to_string(anyfeedback::home().join("server.json")).ok()?;
+    let r: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let port = r["port"].as_u64()? as u16;
+    (anyfeedback::server::health(port)? == r["pid"].as_u64()?).then_some(port)
+}
+
+/// Returns the port of a running AnyFeedback server: the recorded one when it answers, else one started on a background thread
+/// of this process (see `anyfeedback::server::run`). Holds `server.lock` of the state directory while it decides, as the CLI
+/// does, so only one server starts. Fails with the reason when the server does not listen within 15 seconds.
+fn serve() -> Result<u16, String> {
+    let dir = anyfeedback::home();
+    let lock = std::fs::File::create(dir.join("server.lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    if let Some(p) = live() {
+        return Ok(p);
+    }
+    let (tx, rx) = mpsc::channel::<Result<u16, String>>();
+    let ready = tx.clone();
+    std::thread::spawn(move || {
+        let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => return drop(tx.send(Err(e.to_string()))),
+        };
+        let r = rt.block_on(anyfeedback::server::run(None, move |p| drop(ready.send(Ok(p)))));
+        let _ = tx.send(r.map_err(|e| e.to_string()));
+    });
+    rx.recv_timeout(Duration::from_secs(15)).map_err(|e| e.to_string())?
+}
+
+/// Opens `url` in the default browser of the system, ignoring a failure to start it.
+fn open_browser(url: &str) {
+    #[cfg(windows)]
+    let cmd = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(target_os = "macos")]
+    let cmd = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let cmd = std::process::Command::new("xdg-open").arg(url).spawn();
+    let _ = cmd;
+}
+
+/// Shows the window: restores it when minimized, makes it visible and gives it the focus. When it was hidden and questions
+/// wait, it opens the home page first, where each file shows how many questions wait in it.
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if !w.is_visible().unwrap_or(true) && WAITING.load(Ordering::Relaxed) > 0 {
+            let _ = w.eval("location.href = '/'");
+        }
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Returns how many agents' questions wait for a person across every file of the database in the state directory, or 0 when it
+/// cannot be read.
+fn waiting() -> usize {
+    let db = anyfeedback::home().join("anyfeedback.db");
+    if !db.exists() {
+        return 0;
+    }
+    anyfeedback::store::Store::open(&db)
+        .and_then(|s| s.list_files(""))
+        .ok()
+        .and_then(|v| v.as_array().map(|a| a.iter().map(|f| f["asking"].as_u64().unwrap_or(0) as usize).sum()))
+        .unwrap_or(0)
+}
+
+/// Counts the agents' questions waiting for a person every 5 seconds, keeps the count in `WAITING` and mirrors it on the tray:
+/// the tooltip says how many wait, and the icon carries a red dot while at least one does.
+fn watch(app: AppHandle) {
+    let icon = tray_icon();
+    let (base, w, h) = (icon.rgba().to_vec(), icon.width(), icon.height());
+    let marked = dotted(&base, w, h);
+    let mut shown = usize::MAX;
+    loop {
+        let n = waiting();
+        WAITING.store(n, Ordering::Relaxed);
+        if n != shown {
+            if let Some(t) = app.tray_by_id("main") {
+                let rgba = if n > 0 { marked.clone() } else { base.clone() };
+                let _ = t.set_icon(Some(Image::new_owned(rgba, w, h)));
+                let _ = t.set_tooltip(Some(tooltip(n)));
+            }
+            shown = n;
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+}
+
+/// Returns true when `ANYFEEDBACK_LANG` starts with `pt`.
+fn portuguese() -> bool {
+    std::env::var("ANYFEEDBACK_LANG").unwrap_or_default().to_lowercase().starts_with("pt")
+}
+
+/// Returns the tray tooltip for `n` waiting questions: `AnyFeedback` alone at zero, else `AnyFeedback — <n> question(s) waiting
+/// for you`, in Portuguese when `ANYFEEDBACK_LANG` starts with `pt`.
+fn tooltip(n: usize) -> String {
+    if n == 0 {
+        return "AnyFeedback".into();
+    }
+    match (portuguese(), n) {
+        (true, 1) => "AnyFeedback — 1 pergunta esperando você".into(),
+        (true, _) => format!("AnyFeedback — {n} perguntas esperando você"),
+        (false, 1) => "AnyFeedback — 1 question waiting for you".into(),
+        (false, _) => format!("AnyFeedback — {n} questions waiting for you"),
+    }
+}
+
+/// Returns a copy of a `w`×`h` RGBA image with an opaque red dot in its top-right corner, ringed in white so it reads on dark
+/// and light taskbars.
+fn dotted(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let r = w as f32 * 0.22;
+    let (cx, cy) = (w as f32 - r - 1.0, r + 1.0);
+    for y in 0..h {
+        for x in 0..w {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            let px = if d <= r * 0.78 { [239, 68, 68, 255] } else if d <= r { [255, 255, 255, 255] } else { continue };
+            let i = ((y * w + x) * 4) as usize;
+            out[i..i + 4].copy_from_slice(&px);
+        }
+    }
+    out
+}
+
+/// Returns the tray menu labels (open, start with the system, quit) in Portuguese when `ANYFEEDBACK_LANG` starts with `pt`, else
+/// in English.
+fn labels() -> [&'static str; 3] {
+    if portuguese() {
+        ["Abrir o AnyFeedback", "Iniciar com o sistema", "Sair"]
+    } else {
+        ["Open AnyFeedback", "Start with the system", "Quit"]
+    }
+}
+
+/// Returns the tray icon as an `Image`: the AnyFeedback speech bubble, 64×64 RGBA, embedded at compile time from `icons/tray.png`.
+fn tray_icon() -> Image<'static> {
+    tauri::include_image!("icons/tray.png")
+}
+
+/// Adds the tray icon: a left click opens the window; its menu opens the window, turns starting at login on or off (the check
+/// mark follows the system setting) and quits the app.
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let [open_l, auto_l, quit_l] = labels();
+    let open = MenuItem::with_id(app, "open", open_l, true, None::<&str>)?;
+    let at_login = app.autolaunch().is_enabled().unwrap_or(false);
+    let auto = CheckMenuItem::with_id(app, "autostart", auto_l, true, at_login, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit_l, true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &auto, &PredefinedMenuItem::separator(app)?, &quit])?;
+    TrayIconBuilder::with_id("main")
+        .tooltip("AnyFeedback")
+        .icon(tray_icon())
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, ev| match ev.id().as_ref() {
+            "open" => show(app),
+            "autostart" => {
+                let l = app.autolaunch();
+                let on = l.is_enabled().unwrap_or(false);
+                let _ = if on { l.disable() } else { l.enable() };
+                let _ = auto.set_checked(l.is_enabled().unwrap_or(!on));
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|t, ev| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                show(t.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dotted, tooltip, waiting};
+
+    #[test]
+    fn dot_sits_in_the_top_right_corner() {
+        let (w, h) = (32u32, 32u32);
+        let out = dotted(&vec![0u8; (w * h * 4) as usize], w, h);
+        let px = |x: u32, y: u32| out[((y * w + x) * 4) as usize..][..4].to_vec();
+        assert_eq!(px(w - 8, 8), vec![239, 68, 68, 255]);
+        assert_eq!(px(2, h - 2), vec![0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn tooltip_and_count_follow_the_questions() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-app-{}", std::process::id()));
+        std::env::set_var("ANYFEEDBACK_HOME", &dir);
+        std::env::remove_var("ANYFEEDBACK_LANG");
+        assert_eq!(waiting(), 0);
+        let st = anyfeedback::store::Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let c = st.create_canvas("Customers", "s1", "proto", "").unwrap()["id"].as_str().unwrap().to_string();
+        st.ask(&c, "Which region?", None, None, None, 0.5, None, None, &[], None).unwrap();
+        st.ask(&c, "Cancel after 8 s?", None, None, None, 0.5, None, None, &[], None).unwrap();
+        assert_eq!(waiting(), 2);
+        assert_eq!(tooltip(0), "AnyFeedback");
+        assert_eq!(tooltip(1), "AnyFeedback — 1 question waiting for you");
+        assert_eq!(tooltip(waiting()), "AnyFeedback — 2 questions waiting for you");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

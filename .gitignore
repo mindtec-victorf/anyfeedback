@@ -3,3 +3,4 @@ __pycache__/
 node_modules/
 docs/media/make/out/
 /target/
+/app/target/
