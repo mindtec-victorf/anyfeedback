@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Native binary in the plugin:** `install.ps1` (Windows) and `install.sh` (macOS, Linux) download the release
+  binary, check it against `SHA256SUMS` and install it to `~/.anyfeedback/bin`. The SessionStart hook and the skill use
+  it when it is there and fall back to the Python CLI when it is not.
 - **Files and home page:** canvases live in files, like Figma files. Each chat gets its own file, and `--file` on
   `create-canvas` or `open` picks or creates another. The server's home page lists the files with a live preview of
   the first screen, open comments, the agent's questions and how long ago they changed, with a search over files,

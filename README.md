@@ -58,6 +58,18 @@ git clone https://github.com/mindtec-victorf/anyfeedback
 claude --plugin-dir ./anyfeedback
 ```
 
+The plugin runs on Python 3 as it is. For the native binary (faster start, no Python), run the installer from the
+plugin folder once; it checks the download against the release's `SHA256SUMS` and installs to `~/.anyfeedback/bin`.
+The hook and the skill use it from then on.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+```bash
+sh install.sh
+```
+
 For `publish --url`, also install AnySnap:
 `npm i -g playwright && npx playwright install chromium && npm i -g github:mindtec-victorf/anysnap`.
 

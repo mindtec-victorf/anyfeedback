@@ -8,8 +8,11 @@ description: Use when the user wants people to comment directly on screens and h
 Everything goes through one CLI. Set it once per session:
 
 ```bash
-RF="python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py"
+RF="$HOME/.anyfeedback/bin/anyfeedback"
+[ -x "$RF" ] || [ -x "$RF.exe" ] || RF="python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py"
 ```
+
+`RF` is the native `anyfeedback` binary when it is installed (`install.ps1` on Windows, `install.sh` on macOS and Linux, from the plugin folder), and the Python CLI otherwise; both take the same verbs and share the same state.
 
 Every verb prints one JSON line. The local server starts by itself on first use and keeps its state in `~/.anyfeedback/` (`ANYFEEDBACK_HOME` overrides). Set `ANYFEEDBACK_LANG=pt-BR` for the canvas text in Portuguese.
 
@@ -25,8 +28,9 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    ```
 3. Give the user the `url` from `create-canvas` and tell them how to comment: **Alt+Shift+C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **Alt+Shift+V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py watch --chat <chat-id>
+   <value of $RF> watch --chat <chat-id>
    ```
+   Write out the value of `RF` in the Monitor command, because Monitor runs in its own shell.
    When Monitor reports the watch expired, arm it again.
 
 ## 2. Handle each comment
@@ -175,6 +179,6 @@ The engine is the CLI; nothing in it is specific to Claude Code. For another age
 
 1. Print the portable guide and add it to the instructions file that agent reads (`AGENTS.md` for Codex and Cursor):
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py agent-guide >> AGENTS.md
+   $RF agent-guide >> AGENTS.md
    ```
-2. That agent picks its own chat id (for example `codex-customers`) and loops on `anyfeedback.py wait --chat <id>`, a blocking call that returns as soon as comments arrive. It needs no background watcher and no SessionStart hook.
+2. That agent picks its own chat id (for example `codex-customers`) and loops on `wait --chat <id>` (the guide names the full command), a blocking call that returns as soon as comments arrive. It needs no background watcher and no SessionStart hook.
