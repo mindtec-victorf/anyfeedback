@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Release for development:** a button in the canvas top bar tells the agent the screens are approved (the chosen
+  version of each, or every screen not archived), after 5 s with Undo. The agent gets it as `kind=release` and builds them
+  in the real project; the button then shows waiting, in development and developed.
 - **Zoom:** Ctrl+wheel keeps zooming over screens that reload under the pointer, and a touchpad pinch zooms by the scale of
   the gesture, in the browser and in the desktop app.
 - **Pins stick to content:** a comment dropped on empty space or on the page background sticks to the closest element with

@@ -42,6 +42,11 @@ button { font: inherit; }
 .chip.recv .d { background: var(--rf-2); animation: dotp .7s ease-in-out infinite; }
 .chip.wait small, .chip.recv small { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
 .chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
+.release { display: flex; align-items: center; gap: 7px; margin-right: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 99px; padding: 6px 14px; font: 600 13px var(--f); white-space: nowrap; cursor: pointer; }
+.release:hover { filter: brightness(1.08); }
+.release.sent, .release.busy { background: transparent; color: var(--text); border-color: var(--line); }
+.release.busy::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: dotp .9s ease-in-out infinite; }
+.release.done { background: transparent; color: var(--ok); border-color: var(--ok); }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(143,187,25,.25); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px rgba(143,187,25,.3), 0 0 18px rgba(143,187,25,.8); pointer-events: none; }
@@ -500,6 +505,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     <div class="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z" fill="#0d99ff"/></svg><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
   </div>
   <div class="roster" id="roster"></div>
+  <button id="t-release" class="release" type="button" hidden></button>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
 </header>
 <nav class="nav" id="nav" hidden></nav>
@@ -546,7 +552,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
           node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", otherAnswer: "Another answer… (Enter sends)",
-          k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External" },
+          k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
+          release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
+          relNotice: "Released for development", relText: "Released for development: {list}" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
@@ -560,7 +568,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
           node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", otherAnswer: "Outra resposta… (Enter envia)",
-          k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo" },
+          k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
+          release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
+          relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}" },
   };
   let L = STR.en;
   const ID = location.pathname.split("/").filter(Boolean).pop();
@@ -1643,10 +1653,53 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const ts = $("t-send");
     ts.hidden = held === 0;
     ts.replaceChildren(document.createTextNode(L.sendN + " "), el("b", "", String(held)), document.createTextNode(" ↗"));
+    drawRelease();
     drawPins();
     drawThread();
     drawPanel();
     if (hotStep) lightStep(hotStep);
+  };
+
+  /**
+   * Return the screens a release hands over: the chosen version of each screen that has one and every other screen that is
+   * neither archived nor still generating.
+   * @returns {Array<{id: string, label: string}>} released screens in canvas order
+   */
+  const releasedScreens = () => {
+    const live = S.artboards.filter((a) => a.state !== "archived" && a.state !== "generating");
+    const chosen = new Set(live.filter((a) => a.state === "chosen").map((a) => a.group || a.id));
+    return live.filter((a) => a.state === "chosen" || !chosen.has(a.group || a.id)).map((a) => ({ id: a.id, label: a.label }));
+  };
+
+  /**
+   * Show the release button in the top bar while the canvas has screens: "Release for development" before any release, then
+   * the state of the latest release (sent and waiting, in development while the agent works on it, developed once it is
+   * resolved or answered), each click releasing again.
+   * @returns {void}
+   */
+  const drawRelease = () => {
+    const b = $("t-release");
+    b.hidden = !S.artboards.length;
+    const last = S.comments.filter((c) => c.anchor && c.anchor.kind === "release").pop();
+    const st = !last ? "" : last.state === "claimed" ? "busy" : last.state === "resolved" || last.state === "answered" ? "done" : "sent";
+    b.className = "release" + (st ? " " + st : "");
+    b.textContent = { "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st];
+    b.title = last ? L.relAgain : "";
+  };
+
+  /**
+   * Release the canvas for development: after 5 s with Undo, send the agent of this chat a comment anchored as a release that
+   * names the released screens (see `releasedScreens`) by label and id.
+   * @returns {void}
+   */
+  const releaseForDev = () => {
+    const screens = releasedScreens();
+    if (!screens.length) return;
+    const text = L.relText.replace("{list}", screens.map((s) => `${s.label} (${s.id})`).join(", "));
+    const anchor = { kind: "release", artboards: screens.map((s) => s.id) };
+    later(L.relNotice, (d) => { if (!d.comments.some((c) => c.id === -1)) d.comments.push({ id: -1, anchor, state: "open", replies: [] }); },
+      () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ artboard_id: null, anchor, text, author: author(), held: false, meta: { via: "release" } }) }));
   };
 
   /**
@@ -2440,6 +2493,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (open) loadNav();
   };
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+  $("t-release").addEventListener("click", releaseForDev);
   $("t-arrange").addEventListener("click", () => {
     later(L.arranged, (d) => { for (const a of [...d.artboards, ...(d.backend ? d.backend.nodes : [])]) { a.x = null; a.y = null; } },
       () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));

@@ -919,3 +919,30 @@ def test_home_lists_files_searches_and_opens_a_canvas(setup):
     expect(cards).to_have_count(2)
     proto.click()
     page.wait_for_url(f"**/c/{c}")
+
+
+def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup):
+    page, base, c, a = setup
+    b = page.locator("#t-release")
+    expect(b).to_have_text("Release for development")
+    b.click()
+    expect(b).to_have_text("Released · waiting for the agent")
+    assert _inbox(base, timeout=1) == []
+    m = _inbox(base, timeout=8)[0]
+    assert m["anchor"] == {"kind": "release", "artboards": [a]}
+    assert m["artboard_id"] is None and m["meta"]["via"] == "release"
+    assert m["text"] == f"Released for development: Version A ({a})"
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    expect(b).to_have_text("In development", timeout=4000)
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": False})
+    expect(b).to_have_text("Developed ✓", timeout=4000)
+    expect(page.locator(".pin")).to_have_count(0)
+
+
+def test_release_can_be_undone_within_5_seconds(setup):
+    page, base, c, a = setup
+    page.locator("#t-release").click()
+    page.locator(".undo button").click()
+    expect(page.locator("#t-release")).to_have_text("Release for development")
+    page.wait_for_timeout(5500)
+    assert _inbox(base, timeout=0.5) == []
