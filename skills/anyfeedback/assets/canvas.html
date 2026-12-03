@@ -416,10 +416,11 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .k-question { --k: var(--amber); }
 .track .dot.out { background: var(--line); }
 .ruler .kinds { display: flex; gap: 2px; flex: none; }
-.ruler .kind { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; font: 500 11px var(--f); color: var(--muted); background: none; border: 0; cursor: pointer; white-space: nowrap; }
-.ruler .kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
-.ruler .kind[aria-pressed="true"] { color: var(--text); }
-.ruler .kind[aria-pressed="false"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--k); }
+.dock .ruler .kind { display: inline-flex; width: auto; height: 26px; align-items: center; gap: 5px; padding: 0 7px; font: 500 11px var(--f); color: var(--muted); background: transparent; white-space: nowrap; }
+.dock .ruler .kind:hover { background: var(--hover); }
+.dock .ruler .kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
+.dock .ruler .kind[aria-pressed="true"] { color: var(--text); background: transparent; }
+.dock .ruler .kind[aria-pressed="false"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--k); }
 .track .dot:hover { transform: scale(1.5); }
 .track .shade { position: absolute; top: 4px; bottom: 4px; background: repeating-linear-gradient(135deg, rgba(128,128,128,.12) 0 4px, transparent 4px 8px); border-radius: 4px; pointer-events: none; }
 .track .hand { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
