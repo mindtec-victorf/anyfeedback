@@ -9,7 +9,10 @@
   of each message the person sends, so an agent gets them without a watcher running. It never starts a server.
 - **Release for development:** a button in the canvas top bar tells the agent the screens are approved (the chosen
   version of each, or every screen not archived), after 5 s with Undo. The agent gets it as `kind=release` and builds them
-  in the real project; the button then shows waiting, in development and developed.
+  in the real project; the button then shows waiting, in development and developed. Clicking it stamps the button and
+  flies an outline of each screen into the agent's chip. Released screens get a blue border that runs around them while
+  the agent works and turns solid green when it finishes, after it republishes each screen with a snap of the built page; a
+  new comment from a person removes the border.
 - **Zoom:** Ctrl+wheel keeps zooming over screens that reload under the pointer, and a touchpad pinch zooms by the scale of
   the gesture, in the browser and in the desktop app.
 - **Pins stick to content:** a comment dropped on empty space or on the page background sticks to the closest element with

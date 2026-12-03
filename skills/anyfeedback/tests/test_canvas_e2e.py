@@ -932,11 +932,16 @@ def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup)
     assert m["anchor"] == {"kind": "release", "artboards": [a]}
     assert m["artboard_id"] is None and m["meta"]["via"] == "release"
     assert m["text"] == f"Released for development: Version A ({a})"
+    ab = page.locator(f'.ab:has(iframe[data-artboard="{a}"])')
+    expect(ab).to_have_class(__import__("re").compile(r"(^| )dev( |$)"))
     api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
     expect(b).to_have_text("In development", timeout=4000)
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": False})
     expect(b).to_have_text("Developed ✓", timeout=4000)
+    expect(ab).to_have_class(__import__("re").compile(r"(^| )shipped( |$)"))
     expect(page.locator(".pin")).to_have_count(0)
+    _comment_on_button(page, a, "one more thing")
+    expect(ab).not_to_have_class(__import__("re").compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
 
 
 def test_release_can_be_undone_within_5_seconds(setup):

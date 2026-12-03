@@ -47,6 +47,12 @@ button { font: inherit; }
 .release.sent, .release.busy { background: transparent; color: var(--text); border-color: var(--line); }
 .release.busy::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: dotp .9s ease-in-out infinite; }
 .release.done { background: transparent; color: var(--ok); border-color: var(--ok); }
+.release { position: relative; }
+.release.stamp { animation: stamp .62s cubic-bezier(.2,1.5,.35,1); }
+.release.stamp::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--accent); animation: stampring .7s ease-out forwards; pointer-events: none; }
+@keyframes stamp { 0% { transform: scale(1.45) rotate(-9deg); opacity: .4; } 45% { transform: scale(.9) rotate(-2deg); opacity: 1; } 70% { transform: scale(1.05) rotate(1deg); } 100% { transform: none; } }
+@keyframes stampring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.55, 2.1); opacity: 0; } }
+.shot { position: fixed; left: 0; top: 0; z-index: 90; border: 2px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; transform-origin: 0 0; }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(143,187,25,.25); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px rgba(143,187,25,.3), 0 0 18px rgba(143,187,25,.8); pointer-events: none; }
@@ -85,6 +91,12 @@ button { font: inherit; }
 .frame iframe.next.in { opacity: 1; }
 .whiteout { position: absolute; inset: 0; border-radius: 14px; background: #fff; z-index: 4; pointer-events: none; opacity: 0; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
+@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-8px * var(--inv, 1)); border-radius: calc(14px + 8px * var(--inv, 1)); padding: calc(3px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ab.dev .frame::before { background: conic-gradient(from var(--ang), transparent 0deg, var(--accent) 80deg, #8fd0ff 120deg, transparent 200deg, transparent 360deg); animation: orbit 1.6s linear infinite, blinkb 1.3s ease-in-out infinite; }
+.ab.shipped .frame::before { background: var(--ok); }
+@keyframes orbit { to { --ang: 360deg; } }
+@keyframes blinkb { 50% { opacity: .5; } }
 .ab.working .frame { box-shadow: 0 0 0 3px var(--rf), 0 0 0 10px rgba(114,150,20,.15), 0 18px 50px rgba(114,150,20,.25); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { box-shadow: 0 0 0 3px var(--rf-2), 0 0 0 14px rgba(143,187,25,.16), 0 18px 50px rgba(114,150,20,.25); } }
 .breath { position: absolute; inset: 0; border-radius: 14px; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
@@ -933,6 +945,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.pick.setAttribute("aria-label", L.choose);
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
+    const rel = releaseOf(a.id);
+    f.sec.classList.toggle("dev", rel === "dev");
+    f.sec.classList.toggle("shipped", rel === "done");
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
     const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: ["arc", L.archived] }[a.state];
     f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
@@ -1661,6 +1676,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Return where screen `id` stands in development: "dev" from the moment it is released until the agent finishes, "done" once
+   * the agent finished, or null when it was never released, the release failed, or a person commented on it after its latest
+   * release.
+   * @param {string} id artboard id
+   * @returns {("dev"|"done"|null)} development state of the screen
+   */
+  const releaseOf = (id) => {
+    const r = S.comments.filter((c) => c.anchor && c.anchor.kind === "release" && (c.anchor.artboards || []).includes(id)).pop();
+    if (!r || r.state === "failed") return null;
+    if (r.number && S.comments.some((c) => c.artboard_id === id && c.number > r.number && !(c.meta && c.meta.via === "agent"))) return null;
+    return r.state === "resolved" || r.state === "answered" ? "done" : "dev";
+  };
+
+  /**
    * Return the screens a release hands over: the chosen version of each screen that has one and every other screen that is
    * neither archived nor still generating.
    * @returns {Array<{id: string, label: string}>} released screens in canvas order
@@ -1697,6 +1726,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!screens.length) return;
     const text = L.relText.replace("{list}", screens.map((s) => `${s.label} (${s.id})`).join(", "));
     const anchor = { kind: "release", artboards: screens.map((s) => s.id) };
+    celebrate(screens.map((s) => s.id));
     later(L.relNotice, (d) => { if (!d.comments.some((c) => c.id === -1)) d.comments.push({ id: -1, anchor, state: "open", replies: [] }); },
       () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
         body: JSON.stringify({ artboard_id: null, anchor, text, author: author(), held: false, meta: { via: "release" } }) }));
@@ -2085,6 +2115,42 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       { transform: `translate(${tx - 7}px, ${ty - 7}px) scale(.5)`, opacity: 0.4 },
     ], { duration: 700, easing: "cubic-bezier(.5,0,.3,1)" });
     a.onfinish = () => { dot.remove(); chip.classList.remove("hit"); void chip.offsetWidth; chip.classList.add("hit"); };
+  };
+
+  /**
+   * Play the release animation unless the system asks for reduced motion: the release button lands like a stamp, and an outline
+   * of each released screen on view (up to 8) flies in an arc into the chat chip, one after another, the chip pulsing when the
+   * last one arrives.
+   * @param {string[]} ids released artboard ids
+   * @returns {void}
+   */
+  const celebrate = (ids) => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const b = $("t-release");
+    b.classList.remove("stamp"); void b.offsetWidth; b.classList.add("stamp");
+    setTimeout(() => b.classList.remove("stamp"), 800);
+    const chip = document.querySelector(".chip").getBoundingClientRect();
+    const tx = chip.left + 14, ty = chip.top + chip.height / 2;
+    const boxes = ids.map((id) => frames.get(id) && frames.get(id).sec && frames.get(id).sec.getBoundingClientRect())
+      .filter((r) => r && r.width > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight).slice(0, 8);
+    boxes.forEach((r, i) => {
+      const s = el("div", "shot");
+      Object.assign(s.style, { width: r.width + "px", height: r.height + "px" });
+      document.body.append(s);
+      const k = 16 / Math.max(r.width, r.height), mx = (r.left + tx) / 2, my = Math.min(r.top, ty) - 140;
+      const a = s.animate([
+        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 0 },
+        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 1, offset: 0.12 },
+        { transform: `translate(${mx}px, ${my}px) scale(${Math.min(1, k * 6)}) rotate(-6deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${tx - 8}px, ${ty - 8}px) scale(${k})`, opacity: 0.2 },
+      ], { duration: 900, delay: 220 + i * 90, easing: "cubic-bezier(.55,0,.25,1)", fill: "backwards" });
+      a.onfinish = () => {
+        s.remove();
+        if (i !== boxes.length - 1) return;
+        const c = document.querySelector(".chip");
+        c.classList.remove("hit"); void c.offsetWidth; c.classList.add("hit");
+      };
+    });
   };
 
   /**
