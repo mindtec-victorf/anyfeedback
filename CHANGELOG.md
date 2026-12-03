@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Time ruler by kind:** the ruler shows comments (blue), replies (green) and the agent's questions (amber) as separate
+  dots, with a toggle per kind; a pin shows when one of its items is of a kind shown and inside the window. The window is
+  kept as ages before now, so "the last 10 min" stays the last 10 min, and pins age out of it as time passes.
 - **Navigation without reloads:** screens stay loaded on a canvas of up to 24 screens, and on a bigger one within a stage
   around the view, so panning back and forth never reloads them. The bridge, the canvas scripts and a flow's shared files
   carry an ETag and come back as an empty 304 when unchanged.

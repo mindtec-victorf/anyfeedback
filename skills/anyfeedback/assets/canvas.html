@@ -410,8 +410,16 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .track .base { position: absolute; left: 0; right: 0; top: 19px; height: 1px; background: var(--line); }
 .track .tick { position: absolute; top: 15px; width: 1px; height: 9px; background: var(--line); }
 .track .tl { position: absolute; top: 23px; font: 400 9px var(--f); color: var(--muted); transform: translateX(-50%); white-space: nowrap; pointer-events: none; }
-.track .dot { position: absolute; top: 15px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--accent); transition: background .12s, transform .12s; }
+.track .dot { position: absolute; top: 15px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--k); transition: background .12s, transform .12s; }
+.k-comment { --k: var(--accent); }
+.k-reply { --k: var(--ok); }
+.k-question { --k: var(--amber); }
 .track .dot.out { background: var(--line); }
+.ruler .kinds { display: flex; gap: 2px; flex: none; }
+.ruler .kind { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; font: 500 11px var(--f); color: var(--muted); background: none; border: 0; cursor: pointer; white-space: nowrap; }
+.ruler .kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
+.ruler .kind[aria-pressed="true"] { color: var(--text); }
+.ruler .kind[aria-pressed="false"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--k); }
 .track .dot:hover { transform: scale(1.5); }
 .track .shade { position: absolute; top: 4px; bottom: 4px; background: repeating-linear-gradient(135deg, rgba(128,128,128,.12) 0 4px, transparent 4px 8px); border-radius: 4px; pointer-events: none; }
 .track .hand { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
@@ -553,7 +561,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -569,7 +577,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Released for development", relText: "Released for development: {list}" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -652,30 +660,68 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
   /**
-   * Return the time window of the ruler last left on this canvas in this browser, or the whole span when there is none or it is unreadable.
-   * @returns {{lo: (number|null), hi: (number|null)}} window bounds in seconds, null for an open end
+   * Return the time window of the ruler last left on this canvas in this browser, as ages before now so it keeps meaning the same
+   * span ("the last 10 min") later, or the whole span when there is none or it is unreadable.
+   * @returns {{old: (number|null), young: (number|null)}} oldest and youngest age shown in seconds, null for an open end
    */
   const savedRange = () => {
     let r = null;
-    try { r = JSON.parse(getPref("anyfeedback.range." + ID, "null")); } catch (e) { r = null; }
+    try { r = JSON.parse(getPref("anyfeedback.window." + ID, "null")); } catch (e) { r = null; }
     const ok = (v) => v === null || Number.isFinite(v);
-    return r && ok(r.lo) && ok(r.hi) ? { lo: r.lo, hi: r.hi } : { lo: null, hi: null };
+    return r && ok(r.old) && ok(r.young) ? { old: r.old, young: r.young } : { old: null, young: null };
   };
   let range = savedRange();
   /**
    * Set the time window of the ruler and remember it for this canvas in this browser.
-   * @param {(number|null)} lo earliest creation time shown in seconds, null for any
-   * @param {(number|null)} hi latest creation time shown in seconds, null for up to now
+   * @param {(number|null)} old oldest age shown in seconds, null for any
+   * @param {(number|null)} young youngest age shown in seconds, null for up to now
    * @returns {void}
    */
-  const setRange = (lo, hi) => { range = { lo, hi }; setPref("anyfeedback.range." + ID, JSON.stringify(range)); };
+  const setRange = (old, young) => { range = { old, young }; setPref("anyfeedback.window." + ID, JSON.stringify(range)); };
+  const KINDS = ["comment", "reply", "question"];
   /**
-   * Tell whether comment `c` falls inside the time window of the ruler: created at or after `range.lo` (any time when null) and at
-   * or before `range.hi` (up to now, new comments included, when null).
-   * @param {{created_at: number}} c comment with its creation time in seconds
+   * Return the kinds of item the ruler shows, as left in this browser: every kind when none was chosen or it is unreadable.
+   * @returns {Set<string>} kinds among "comment", "reply" and "question"
+   */
+  const savedKinds = () => {
+    let k = null;
+    try { k = JSON.parse(getPref("anyfeedback.kinds", "null")); } catch (e) { k = null; }
+    return new Set(Array.isArray(k) ? k.filter((x) => KINDS.includes(x)) : KINDS);
+  };
+  let kinds = savedKinds();
+  /**
+   * Show or hide the items of kind `k` and remember the choice in this browser.
+   * @param {string} k "comment", "reply" or "question"
+   * @returns {void}
+   */
+  const toggleKind = (k) => {
+    if (kinds.has(k)) kinds.delete(k); else kinds.add(k);
+    setPref("anyfeedback.kinds", JSON.stringify([...kinds]));
+  };
+  /**
+   * List the items of thread `c` on the time ruler: the thread itself, a "question" when the agent asked it and a "comment"
+   * otherwise, then each reply as a "reply".
+   * @param {{author: string, created_at: number, replies: Array}} c top-level comment
+   * @returns {Array<{kind: string, at: number}>} items with their creation time in seconds
+   */
+  const items = (c) => [{ kind: c.author === "agent" ? "question" : "comment", at: c.created_at }, ...(c.replies || []).map((r) => ({ kind: "reply", at: r.created_at }))];
+  /**
+   * Tell whether creation time `at` falls inside the time window: at most `range.old` seconds ago (any age when null) and at least
+   * `range.young` seconds ago (up to now when null).
+   * @param {number} at creation time in seconds
+   * @returns {boolean} whether it is inside
+   */
+  const inWindow = (at) => {
+    const age = Date.now() / 1000 - at;
+    return (range.old == null || age <= range.old) && (range.young == null || age >= range.young);
+  };
+  /**
+   * Tell whether the pin of thread `c` shows: one of its items is of a kind shown and inside the time window.
+   * @param {{author: string, created_at: number, replies: Array}} c top-level comment
    * @returns {boolean} whether its pin shows
    */
-  const shown = (c) => (range.lo == null || c.created_at >= range.lo) && (range.hi == null || c.created_at <= range.hi);
+  const shown = (c) => items(c).some((i) => kinds.has(i.kind) && inWindow(i.at));
+  setInterval(() => { if (range.old != null || range.young != null) drawPins(); }, 30000);
   let undoable = null;
 
   const author = () => getPref("anyfeedback.name", L.you);
@@ -1659,7 +1705,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     tp.setAttribute("aria-pressed", String(hidePins));
     tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
     tp.setAttribute("aria-label", tp.dataset.tip);
-    tp.setAttribute("aria-pressed", String(hidePins || range.lo != null || range.hi != null));
+    tp.setAttribute("aria-pressed", String(hidePins || range.old != null || range.young != null || kinds.size < KINDS.length));
     if ($("dock").classList.contains("rul")) drawRuler();
     $("empty").hidden = S.artboards.length > 0 || mode === "backend";
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
@@ -2406,8 +2452,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fill the time ruler that replaces the toolbar: a log scale from the oldest comment (left) to now (right) with a dot per
-   * comment, two handles that bound the window of comments shown (drag a handle, or the band between them to slide the
-   * window), the count shown, and Done. Hovering a dot highlights its pin.
+   * item of each kind shown (comments blue, replies green, the agent's questions amber), two handles that bound the window
+   * of items shown as ages before now (drag a handle, or the band between them to slide the window), a toggle per kind,
+   * the count of threads shown, and Done. Hovering a dot highlights its pin.
    * @returns {void}
    */
   const drawRuler = () => {
@@ -2415,13 +2462,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const span = Math.max(3600, ...S.comments.map((c) => now - c.created_at)) * 1.08;
     const X = (sec) => 1 - Math.log1p(Math.max(0, sec) / 60) / Math.log1p(span / 60);
     const AGE = (x) => Math.expm1((1 - x) * Math.log1p(span / 60)) * 60;
-    const lo = range.lo == null ? 0 : X(now - range.lo), hi = range.hi == null ? 1 : X(now - range.hi);
+    const lo = range.old == null ? 0 : X(range.old), hi = range.young == null ? 1 : X(range.young);
     const r = $("ruler");
     const all = el("button");
     all.type = "button";
     all.innerHTML = $("t-pins").querySelector("svg").outerHTML;
     all.dataset.tip = L.showAll;
-    all.addEventListener("click", () => { setRange(null, null); hidePins = false; render(); });
+    all.addEventListener("click", () => { setRange(null, null); kinds = new Set(KINDS); setPref("anyfeedback.kinds", JSON.stringify(KINDS)); hidePins = false; render(); drawRuler(); });
     const tr = el("div", "track");
     const shade = (l, w) => { const d = el("div", "shade"); Object.assign(d.style, { left: l * 100 + "%", width: w * 100 + "%" }); return d; };
     tr.append(shade(0, lo), shade(hi, 1 - hi), el("div", "base"));
@@ -2433,13 +2480,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       tr.append(t, l);
     }
     for (const c of S.comments) {
-      const d = el("div", "dot" + (shown(c) ? "" : " out"));
-      d.style.left = X(now - c.created_at) * 100 + "%";
-      d.title = `#${c.number} · ${ago(now - c.created_at)}`;
       const pinOf = () => canvasPins.get(c.id) || (frames.get(c.artboard_id) || { pins: new Map() }).pins.get(c.id);
-      d.addEventListener("pointerenter", () => { const p = pinOf(); if (p) p.classList.add("hl"); });
-      d.addEventListener("pointerleave", () => { const p = pinOf(); if (p) p.classList.remove("hl"); });
-      tr.append(d);
+      for (const i of items(c)) {
+        if (!kinds.has(i.kind)) continue;
+        const d = el("div", "dot k-" + i.kind + (inWindow(i.at) ? "" : " out"));
+        d.style.left = X(now - i.at) * 100 + "%";
+        d.title = `#${c.number} · ${ago(now - i.at)}`;
+        d.addEventListener("pointerenter", () => { const p = pinOf(); if (p) p.classList.add("hl"); });
+        d.addEventListener("pointerleave", () => { const p = pinOf(); if (p) p.classList.remove("hl"); });
+        tr.append(d);
+      }
     }
     for (const [k, x] of [["lo", lo], ["hi", hi]]) {
       const h = el("div", "hand");
@@ -2456,7 +2506,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const slide = x0 > lo + 0.03 && x0 < hi - 0.03 && !e.target.classList.contains("hand");
       const k = Math.abs(x0 - lo) <= Math.abs(x0 - hi) ? "lo" : "hi";
       const put = (l, h) => {
-        setRange(l <= 0.001 ? null : now - AGE(l), h >= 0.999 ? null : now - AGE(h));
+        setRange(l <= 0.001 ? null : AGE(l), h >= 0.999 ? null : AGE(h));
         const open = S.comments.find((c) => c.id === openId);
         if (open && !shown(open)) { openId = null; drawThread(); }
         drawPins();
@@ -2477,6 +2527,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const n = S.comments.filter(shown).length;
     const count = el("span", "count");
     count.append(el("b", "", String(n)), document.createTextNode(` ${L.ofN} ${S.comments.length}`));
+    const kb = el("div", "kinds");
+    for (const [k, label] of [["comment", L.kComment], ["reply", L.kReply], ["question", L.kQuestion]]) {
+      const b = el("button", "kind k-" + k, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(kinds.has(k)));
+      b.addEventListener("click", () => {
+        toggleKind(k);
+        const open = S.comments.find((c) => c.id === openId);
+        if (open && !shown(open)) { openId = null; drawThread(); }
+        render();
+        drawRuler();
+      });
+      kb.append(b);
+    }
     const done = el("button", "done", L.done);
     done.type = "button";
     done.addEventListener("click", () => setRuler(false));
@@ -2486,7 +2550,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       r.querySelector(".count").replaceWith(count);
       return;
     }
-    r.replaceChildren(all, el("span", "sep2"), tr, count, el("span", "esc", "esc"), done);
+    r.replaceChildren(all, el("span", "sep2"), tr, kb, count, el("span", "esc", "esc"), done);
   };
 
   /**

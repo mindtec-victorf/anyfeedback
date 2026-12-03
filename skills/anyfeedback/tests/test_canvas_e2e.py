@@ -849,6 +849,37 @@ def test_time_ruler_on_right_click_shows_a_window_of_comments(setup, anyfeedback
     expect(page.locator(".canvas-pin:visible")).to_have_count(3)
 
 
+def test_time_ruler_filters_kinds_and_keeps_its_window_as_ages(setup):
+    page, base, c, a = setup
+    post = lambda text, author, x: api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": text, "author": author,
+        "anchor": {"kind": "canvas", "x": x, "y": -60}})
+    note = post("note", "Ana", 100)
+    post("which colour?", "agent", 200)
+    api(base, "POST", f"/api/comments/{note['id']}/reply", {"text": "done", "files": []})
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(2)
+    page.locator("#t-pins").click(button="right")
+    for kind in ("comment", "reply", "question"):
+        expect(page.locator(f".track .dot.k-{kind}")).to_have_count(1)
+    page.locator(".ruler .kind.k-reply").click()
+    expect(page.locator(".track .dot.k-reply")).to_have_count(0)
+    page.locator(".ruler .kind.k-comment").click()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
+    expect(page.locator(".ruler .kind.k-comment")).to_have_attribute("aria-pressed", "false")
+    page.locator(".ruler .kind.k-reply").click()
+    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
+    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: null}}))")
+    page.evaluate("localStorage.setItem('anyfeedback.kinds', JSON.stringify(['comment', 'question']))")
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": "new", "author": "Ana", "anchor": {"kind": "canvas", "x": 300, "y": -60}})
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
+    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: 300}}))")
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    expect(page.locator(".canvas-pin:visible")).to_have_count(0)
+
+
 def test_trash_removes_the_comment_after_5s_unless_undone(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "remove me")
