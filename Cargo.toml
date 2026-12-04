@@ -29,6 +29,7 @@ base64 = "0.22"
 rand = "0.8"
 percent-encoding = "2"
 regex = "1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 ureq = { version = "2", default-features = false, features = ["json"] }
 
 [profile.release]

@@ -2,14 +2,15 @@ use crate::store::{now, Store};
 use crate::{flow, home, Error, Result};
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, Response};
+use axum::http::{header, HeaderValue, Method, Response};
 use axum::Router;
 use base64::Engine;
 use regex::Regex;
 use rust_embed::RustEmbed;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -33,6 +34,16 @@ pub struct App {
     events: broadcast::Sender<(String, String)>,
     chat: Notify,
     presence: Mutex<HashMap<String, HashMap<String, Value>>>,
+    lan: Mutex<Option<Lan>>,
+}
+
+/// The local network access while it is on: the secret `key` of its links, the `port` it listens on at every address of the
+/// computer, the addresses of the devices that opened a link with the key, and the task serving it.
+struct Lan {
+    key: String,
+    port: u16,
+    allowed: HashSet<IpAddr>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 type Resp = Response<Body>;
@@ -338,22 +349,40 @@ impl App {
     }
 }
 
-/// Return true when the Host of `h` is 127.0.0.1 or localhost on `port`.
-fn host_ok(h: &HeaderMap, port: u16) -> bool {
-    h.get(header::HOST).and_then(|v| v.to_str().ok()).is_some_and(|v| v == format!("127.0.0.1:{port}") || v == format!("localhost:{port}"))
+/// Answer one request on the computer itself (127.0.0.1 or localhost on the server port), local network access included:
+/// GET `/api/lan?path=<path>` tells whether the local network access is on and, when it is, the address of `<path>` for other
+/// devices, with its key, and that address as an SVG QR code; POST `/api/lan` `{"on": bool}` turns it on with a new key or off.
+/// Every other request goes to `serve`.
+async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
+    let nets = [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)];
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if req.uri().path() == "/api/lan" && nets.iter().any(|n| n == host) {
+        if req.method() == Method::GET {
+            let q = req.uri().query().unwrap_or("").to_string();
+            return js(200, &lan_info(&app, &param(&q, "path")));
+        }
+        if req.method() == Method::POST {
+            let on = to_bytes(req.into_body(), 1024).await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["on"] == true);
+            let r = if on { lan_start(&app, None).await } else { lan_stop(&app); Ok(()) };
+            return match r { Ok(()) => js(200, &lan_info(&app, "/")), Err(e) => fail(e) };
+        }
+    }
+    serve(app, req, &nets).await
 }
 
-/// Answer one request: 403 for a foreign Host, 403 for a write from another Origin (including the opaque "null"), 415 for a
-/// non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST; other methods get 404.
-async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
+/// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from another Origin (including
+/// the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
+/// other methods get 404.
+async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
     let (parts, body) = req.into_parts();
     let (path, q) = (parts.uri.path().to_string(), parts.uri.query().unwrap_or("").to_string());
-    if !host_ok(&parts.headers, app.port) { return js(403, &json!({"error": "bad host"})); }
+    let host = parts.headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !nets.iter().any(|n| n == host) { return js(403, &json!({"error": "bad host"})); }
     if parts.method == Method::POST {
         if let Some(o) = parts.headers.get(header::ORIGIN) {
             let o = o.to_str().unwrap_or("");
             let net = o.split_once("://").map(|(_, r)| r.split('/').next().unwrap_or("")).unwrap_or("");
-            if net != format!("127.0.0.1:{}", app.port) && net != format!("localhost:{}", app.port) {
+            if !nets.iter().any(|n| n == net) {
                 return js(403, &json!({"error": "bad origin"}));
             }
         }
@@ -442,6 +471,88 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
     }
 }
 
+/// Answer one request from another device of the local network. The Host must be an IP address on the local network port.
+/// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie, admits the address of the device and redirects
+/// to the same address without the key; afterwards the cookie or the admitted address lets requests through to `serve`.
+/// Anything else gets 403, and `/api/lan` is never answered here.
+async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, req: Request) -> Resp {
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let q = req.uri().query().unwrap_or("").to_string();
+    let path = req.uri().path().to_string();
+    let cookie = req.headers().get(header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let (key, port) = {
+        let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
+        match lan.as_ref() { Some(l) => (l.key.clone(), l.port), None => return js(404, &json!({"error": "not found"})) }
+    };
+    let ip_host = host.parse::<SocketAddr>().is_ok_and(|a| a.port() == port);
+    if !ip_host || path == "/api/lan" { return js(403, &json!({"error": "bad host"})); }
+    let admit = |app: &App| { if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.allowed.insert(peer.ip()); } };
+    if param(&q, "k") == key {
+        admit(&app);
+        let rest: Vec<&str> = q.split('&').filter(|p| !p.starts_with("k=") && !p.is_empty()).collect();
+        let to = if rest.is_empty() { path } else { format!("{path}?{}", rest.join("&")) };
+        return Response::builder().status(302).header(header::LOCATION, to).header(header::CACHE_CONTROL, "no-store")
+            .header(header::SET_COOKIE, format!("afk={key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")).body(Body::empty()).unwrap();
+    }
+    let by_cookie = cookie.split(';').any(|c| c.trim() == format!("afk={key}"));
+    if by_cookie { admit(&app); }
+    let known = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.allowed.contains(&peer.ip()));
+    if !known {
+        return send(403, "<!doctype html><meta name=viewport content=\"width=device-width\"><p style=\"font:16px system-ui;padding:24px\">AnyFeedback: open the link from the QR code on the computer again.</p>", "text/html; charset=utf-8", None);
+    }
+    serve(app, req, &[host]).await
+}
+
+/// Return the address of this computer on the local network: the one its default route leaves from, found without sending
+/// anything; None when it has no network.
+fn lan_ip() -> Option<IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("8.8.8.8:80").ok()?;
+    Some(s.local_addr().ok()?.ip())
+}
+
+/// Describe the local network access: `{"on": false}` when it is off, else `{"on": true, "port", "ip", "url", "qr"}`, where
+/// `url` opens `path` (`/` when empty) from another device with the key, and `qr` is that address as an SVG QR code.
+fn lan_info(app: &App, path: &str) -> Value {
+    let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
+    let (Some(l), Some(ip)) = (lan.as_ref(), lan_ip()) else { return json!({"on": false}) };
+    let path = if path.starts_with('/') { path.to_string() } else { "/".to_string() };
+    let sep = if path.contains('?') { '&' } else { '?' };
+    let url = format!("http://{ip}:{}{path}{sep}k={}", l.port, l.key);
+    let qr = qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(200, 200).quiet_zone(true).build()).unwrap_or_default();
+    json!({"on": true, "port": l.port, "ip": ip.to_string(), "url": url, "qr": qr})
+}
+
+/// Turn the local network access on, replacing a running one: listen on every address of the computer (the recorded port, else
+/// 4880 and the next 20 ports, else any free one), with `key` when given or a new random key, and record `{"on": true, "key",
+/// "port"}` in `lan.json` of the state directory so a restarted server turns it on again with the same links.
+async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
+    lan_stop(app);
+    let saved: Value = std::fs::read_to_string(home().join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let first = saved["port"].as_u64().map(|p| p as u16).unwrap_or(4880);
+    let mut listener = None;
+    for p in std::iter::once(first).chain(4880..=4900).chain(std::iter::once(0)) {
+        if let Ok(l) = tokio::net::TcpListener::bind(("0.0.0.0", p)).await { listener = Some(l); break; }
+    }
+    let listener = listener.ok_or_else(|| Error::Internal("no free port for the local network".into()))?;
+    let port = listener.local_addr()?.port();
+    let key = key.unwrap_or_else(|| rand::random::<[u8; 16]>().iter().map(|b| format!("{b:02x}")).collect());
+    let router = Router::new().fallback(lan_handle).with_state(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let task = tokio::spawn(async move { let _ = axum::serve(listener, router).await; });
+    std::fs::write(home().join("lan.json"), json!({"on": true, "key": key, "port": port}).to_string())?;
+    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, allowed: HashSet::new(), task });
+    Ok(())
+}
+
+/// Turn the local network access off: stop listening, forget the admitted devices and record `{"on": false, "port"}` in
+/// `lan.json`, so the next links get a new key on the same port.
+fn lan_stop(app: &App) {
+    if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        l.task.abort();
+        let _ = std::fs::write(home().join("lan.json"), json!({"on": false, "port": l.port}).to_string());
+    }
+}
+
 /// Bind the server on 127.0.0.1, trying `start` and the next 20 ports, and return the listener with the port it got; fail with
 /// the last bind error when none is free.
 async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
@@ -505,9 +616,13 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None) });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
+    let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if saved["on"] == true {
+        let _ = lan_start(&app, saved["key"].as_str().map(str::to_string)).await;
+    }
     ready(real);
     let router = Router::new().fallback(handle).with_state(app);
     axum::serve(listener, router).await?;
