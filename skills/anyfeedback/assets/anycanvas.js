@@ -47,8 +47,9 @@
   /**
    * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px, never more
    * than half of either segment around a corner. Each mark on a straight segment either lifts the line over a crossing
-   * with a 6 px half-circle (`hop`, bulging up on a horizontal segment and right on a vertical one) or leaves a 7 px gap
-   * on each side of the crossing (`gap`), so two lines that cross read as two.
+   * with a 6 px half-circle (`hop`, bulging up on a horizontal segment and right on a vertical one) or cuts the line under
+   * it (`gap`): 3 px short of the crossing line on the side away from the half-circle and 9 px past it on the side of the
+   * half-circle (right of a vertical crossing line, above a horizontal one), so two lines that cross read as two.
    * @param {Array<{x: number, y: number}>} q corner points
    * @param {Array<{i: number, p: {x: number, y: number}, kind: string}>} [marks] crossings on segment `i` (from q[i] to q[i + 1])
    * @returns {string} SVG path data
@@ -61,7 +62,10 @@
         .sort((m, n) => Math.hypot(m.p.x - q[i].x, m.p.y - q[i].y) - Math.hypot(n.p.x - q[i].x, n.p.y - q[i].y))
         .map(({ p, kind }) => kind === "hop"
           ? `L${p.x - v.x * 6} ${p.y - v.y * 6}A6 6 0 0 ${sweep} ${p.x + v.x * 6} ${p.y + v.y * 6}`
-          : `L${p.x - v.x * 7} ${p.y - v.y * 7}M${p.x + v.x * 7} ${p.y + v.y * 7}`).join("");
+          : (() => {
+            const toward = v.x === 0 ? -v.y : v.x, after = toward > 0 ? 9 : 3, before = toward > 0 ? 3 : 9;
+            return `L${p.x - v.x * before} ${p.y - v.y * before}M${p.x + v.x * after} ${p.y + v.y * after}`;
+          })()).join("");
     };
     let d = `M${q[0].x} ${q[0].y}`;
     for (let i = 1; i < q.length - 1; i++) {
@@ -400,9 +404,10 @@
 
     /**
      * Return the corner points of edge `e`: its plain route (see `direct`) when it runs forward and crosses no screen other than
-     * its two ends, else a route that leaves the source the same way, goes around every screen (see `avoid`) and enters the
+     * its two ends, else a route that leaves its own screen the same way, goes around every screen (see `avoid`) and enters the
      * target the same way; the plain route when no way around exists. Each edge routed around takes the next lane of the
-     * current drawing: the first keeps GAP away from the screens and each next one LANE further, so they never share a line.
+     * current drawing: the first keeps GAP away from the screens and each next one LANE further, never more than half the
+     * `gap` between screens less 8 px and never less than 4 px, so a lane always fits between two neighbours.
      * @param {{id: string, from: string, to: string}} e edge
      * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
      */
@@ -413,17 +418,13 @@
       const others = [...boxes.entries()].filter(([id]) => !ends.has(id)).map(([, x]) => ({ l: x.x - GAP, t: x.y - GAP, r: x.x + x.w + GAP, b: x.y + labelHeight + x.h + GAP }));
       const back = q[1].x === q[0].x && q[1].y > q[0].y;
       if (!back && !q.slice(1).some((p, i) => crosses(q[i], p, others))) return q;
-      const all = obstacles(GAP + LANE * lane++);
+      const all = obstacles(Math.max(4, Math.min(GAP + LANE * lane++, gap / 2 - 8)));
       const out = (p, toward) => {
         const dx = Math.sign(toward.x - p.x), dy = Math.sign(toward.y - p.y);
-        let x = p.x, y = p.y;
-        for (let pass = 0; pass < 8; pass++) for (const o of all) {
-          if (dx && y > o.t && y < o.b && x >= o.l && x < o.r && dx > 0) x = Math.max(x, o.r);
-          if (dx && y > o.t && y < o.b && x > o.l && x <= o.r && dx < 0) x = Math.min(x, o.l);
-          if (dy && x > o.l && x < o.r && y >= o.t && y < o.b && dy > 0) y = Math.max(y, o.b);
-          if (dy && x > o.l && x < o.r && y > o.t && y <= o.b && dy < 0) y = Math.min(y, o.t);
-        }
-        return { x, y };
+        const o = all.find((b) => p.x >= b.l && p.x <= b.r && p.y >= b.t && p.y <= b.b);
+        if (!o) return p;
+        if (dx) return { x: dx > 0 ? o.r : o.l, y: p.y };
+        return { x: p.x, y: dy > 0 ? o.b : o.t };
       };
       const s = out(q[0], q[1]), z = out(q[q.length - 1], q[q.length - 2]);
       const mid = avoid(s, z, all);

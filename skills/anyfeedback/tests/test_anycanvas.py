@@ -316,7 +316,15 @@ def test_touchpad_pinch_zooms_by_the_pinch_scale(page):
 
 def test_crossing_edges_hop_over_and_cut_under(page):
     under, over = page.evaluate("AnyCanvas.paths([[{x: 0, y: 100}, {x: 200, y: 100}], [{x: 100, y: 0}, {x: 100, y: 200}]])")
-    assert under == "M0 100L93 100M107 100L200 100"
+    assert under == "M0 100L97 100M109 100L200 100"
     assert over == "M100 0L100 94A6 6 0 0 1 100 106L100 200"
     near_end = page.evaluate("AnyCanvas.paths([[{x: 0, y: 100}, {x: 200, y: 100}], [{x: 190, y: 0}, {x: 190, y: 200}]])")
     assert "M" not in near_end[0][1:] and "A" not in near_end[1]
+
+
+def test_an_edge_between_screens_of_one_tight_row_goes_around_instead_of_through(page):
+    nodes = ", ".join(f"{{id: 's{i}', width: 1440, height: 900, x: {i * 1520}, y: 0}}" for i in range(5))
+    _flow(page, f"[{nodes}]", "[{id: 'e', from: 's1', to: 's3'}]")
+    boxes = page.evaluate("['s0', 's2', 's4'].map(i => c.box(i))")
+    q = _path(page, "e")
+    assert not any(_crosses(q, b) for b in boxes), q
