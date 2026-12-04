@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Hide the arrows:** a button next to the eye (and an item in the eye's menu on touch screens) hides the arrows of a flow;
+  the choice is kept per file.
+- **Pages:** the left menu and the home call the canvases of a file pages.
 - **Organize the canvases of a file:** the left menu lists the canvases by title, numbers in order, until someone drags one
   to a new place; that order then holds. Right-click a canvas to rename it in place or move it to the trash with Undo; the
   home trash lists trashed canvases to restore or delete for good, and they are deleted for good after 14 days. A canvas

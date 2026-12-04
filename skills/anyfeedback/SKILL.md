@@ -180,7 +180,7 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 
 A file groups canvases, like a Figma file: each chat gets its own file the first time it creates a canvas, and the home page
 (`/` on the canvas server) lists the files with a preview, their open comments and questions, and a search over files,
-canvases, screens and comments. The left menu of a canvas lists only the canvases of its file.
+canvases, screens and comments. The left menu of a canvas lists only the canvases of its file, which people see as its pages.
 
 - `--file "<title or id>"` on `create-canvas` or `open` puts the canvas in that file (created when missing), to keep a
   separate topic apart or to share one file between chats.

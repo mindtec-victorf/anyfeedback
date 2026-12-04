@@ -2,6 +2,7 @@ import json
 import time
 
 import pytest
+from playwright.sync_api import expect
 
 from conftest import api
 import flow
@@ -403,3 +404,20 @@ def test_a_decision_is_drawn_as_a_diamond_and_moving_it_writes_flow_json(browser
     data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
     assert (data["decisions"][0]["x"], data["decisions"][0]["y"]) == (2000, 300)
     assert api(base, "GET", f"/api/canvas/{c}")["decisions"][0]["x"] == 2000
+
+
+def test_arrows_button_hides_the_arrows_and_remembers_it(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c-arrows"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator(".ac-edge-dot").first.wait_for()
+    page.click("#t-arrows")
+    expect(page.locator(".ac-edges").first).to_be_hidden()
+    page.reload()
+    page.locator('.ab[data-id="new"]').wait_for()
+    expect(page.locator("#t-arrows")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".ac-edges").first).to_be_hidden()
+    page.click("#t-arrows")
+    expect(page.locator(".ac-edges").first).to_be_visible()
+    page.close()
