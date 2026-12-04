@@ -626,6 +626,30 @@ impl Store {
         Ok(json!({"text": text, "artboards": if text.is_empty() { vec![] } else { artboards.to_vec() }}))
     }
 
+    /// Set the picture of agent `chat_id` on the rail and return {chat_id, avatar}: a text of 1 to 16 characters without `<` or
+    /// `>` that does not start with `data:` (a letter or an emoji), a base64 `data:image/` URI of an SVG, PNG, JPEG, WebP or GIF
+    /// of at most 128 KB, or "" to go back to the initials of its label. Fail with `Bad` for anything else.
+    pub fn set_avatar(&self, chat_id: &str, avatar: &str) -> Result<Value> {
+        let a = avatar.trim();
+        let img = ["svg+xml", "png", "jpeg", "webp", "gif"].iter().any(|t| {
+            a.strip_prefix("data:image/").and_then(|r| r.strip_prefix(t)).and_then(|r| r.strip_prefix(";base64,"))
+                .is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c)))
+        });
+        let ok = if img { a.len() <= 131072 } else { a.chars().count() <= 16 && !a.starts_with("data:") && !a.contains(['<', '>']) };
+        if !a.is_empty() && !ok {
+            return Err(Error::Bad("avatar must be a letter or emoji (up to 16 characters) or a base64 data:image URI of an svg, png, jpeg, webp or gif up to 128 KB".into()));
+        }
+        let key = format!("avatar:{chat_id}");
+        if a.is_empty() { self.write("DELETE FROM meta WHERE k=?", params![key])?; }
+        else { self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, a])?; }
+        Ok(json!({"chat_id": chat_id, "avatar": a}))
+    }
+
+    /// Return the picture of agent `chat_id` set with `set_avatar`, or "" when it has none.
+    pub fn avatar(&self, chat_id: &str) -> Result<String> {
+        Ok(self.all("SELECT v FROM meta WHERE k=?", params![format!("avatar:{chat_id}")])?.first().map(|r| s(r, "v")).unwrap_or_default())
+    }
+
     /// Bind canvas `canvas_id` to the chat `chat_id`, which then receives its pending and in-progress comments, and return
     /// {id, chat_id, chat_label}; fail with `NotFound` for an unknown canvas.
     pub fn adopt(&self, canvas_id: &str, chat_id: &str, chat_label: &str) -> Result<Value> {

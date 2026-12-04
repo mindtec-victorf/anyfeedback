@@ -1259,6 +1259,18 @@ def test_agent_rail_lists_pending_comments_and_resolves_one_from_the_hover_card(
     assert [x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == ids[0]] == ["resolved"]
 
 
+def test_agent_rail_shows_the_picture_the_agent_chose(setup):
+    page, base, c, a = setup
+    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
+    api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "🦊"})
+    page.reload()
+    expect(dot).to_have_text("🦊")
+    api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "data:image/svg+xml;base64,PHN2Zy8+"})
+    page.reload()
+    expect(dot.locator("img")).to_have_attribute("src", "data:image/svg+xml;base64,PHN2Zy8+")
+    expect(dot).to_have_class(re.compile("(^| )pic( |$)"))
+
+
 def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash(setup):
     page, base, c, a = setup
     api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "shop"})
@@ -1325,3 +1337,36 @@ def test_header_shows_chat_then_phone_then_release_and_the_chip_says_if_the_agen
     api(base, "GET", "/api/inbox?chat=chat-x&since=0&wait=1")
     expect(chip).not_to_have_class(re.compile(r"\boff\b"), timeout=7000)
     expect(page.locator("#chat-note")).to_contain_text("agent listening")
+
+
+def test_text_tool_edits_in_place_and_holds_a_suggestion(setup):
+    page, base, c, a = setup
+    fr = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    page.keyboard.press("KeyT")
+    expect(page.locator("#t-text")).to_have_attribute("aria-pressed", "true")
+    fr.locator('[data-testid="export"]').click()
+    page.keyboard.press("Control+A")
+    page.keyboard.type("Download")
+    page.keyboard.press("Enter")
+    expect(page.locator("#t-send")).to_contain_text("1")
+    got = api(base, "GET", f"/api/canvas/{c}")["comments"]
+    assert [(x["state"], x["meta"]["edit"], x["anchor"]["selector"]) for x in got] == [("held", {"before": "Export", "after": "Download"}, '[data-testid="export"]')]
+    btn = fr.locator('[data-testid="export"]')
+    expect(btn).to_have_attribute("data-rf-sug", "")
+    expect(btn).to_have_attribute("title", "Export")
+    page.reload()
+    expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Download")
+    api(base, "POST", f"/api/comments/{got[0]['id']}/resolve", {})
+    expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export")
+
+
+def test_escape_drops_a_text_edit(setup):
+    page, base, c, a = setup
+    fr = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    page.locator("#t-text").click()
+    fr.locator('[data-testid="export"]').click()
+    page.keyboard.press("Control+A")
+    page.keyboard.type("Nope")
+    page.keyboard.press("Escape")
+    expect(fr.locator('[data-testid="export"]')).to_have_text("Export")
+    assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []

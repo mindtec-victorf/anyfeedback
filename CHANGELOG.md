@@ -78,6 +78,11 @@
   instead of going back to 1100×700.
 - **Send covers the whole file:** the Send button (and Ctrl+Enter) of a canvas delivers the held comments of every canvas
   in the same file, and counts them all.
+- **Edit text on the screen:** the text tool (T) edits a text of a screen in place; Enter or a click outside keeps it as a
+  held comment that suggests the new text (`via=edit`, `meta.edit` with `before` and `after`), Esc drops it. The screen
+  shows the new text underlined, with the old one as its tip, until the comment is resolved.
+- **The agent picks its picture:** `avatar --chat <id> --text 🦊`, `--image logo.svg` or `--clear` sets the agent's badge
+  on the rail to a letter, an emoji or an image (svg, png, jpg, webp, gif up to 128 KB, shown as an image so an svg runs no script).
 - **Arrows stay off the screens:** in a row of screens close together, an arrow that goes around keeps to the space
   between them instead of running across the screens on its way, and a line cut under a crossing stops 3 px from the
   line over it.

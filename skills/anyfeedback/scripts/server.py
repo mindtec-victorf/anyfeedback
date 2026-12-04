@@ -255,7 +255,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/api/files":
                     return self._json(200, store.list_files(qs.get("q", [""])[0], qs.get("trash", [""])[0] == "1"))
                 if p == "/api/agents":
-                    return self._json(200, [{**a, "color": agent_color(a["chat_id"]), "listening": listening(a["chat_id"])} for a in store.agents()])
+                    return self._json(200, [{**a, "color": agent_color(a["chat_id"]), "listening": listening(a["chat_id"]), "avatar": store.avatar(a["chat_id"])}
+                                            for a in store.agents()])
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)", p):
                     return self._json(200, store.get_file(m[1]))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/download", p):
@@ -327,6 +328,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     except ValueError as e:
                         raise ValueError(f"data is not base64: {e}") from e
                     return self._json(200, store.import_file(data, str(b.get("chat_id") or ""), str(b.get("title") or "")))
+                if p == "/api/agents/avatar":
+                    return self._json(200, store.set_avatar(str(b["chat_id"]), str(b.get("avatar") or "")))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/rename", p):
                     return self._json(200, store.rename_file(m[1], str(b["title"])))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/(trash|restore|purge)", p):

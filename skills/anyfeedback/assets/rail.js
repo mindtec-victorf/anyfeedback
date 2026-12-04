@@ -32,6 +32,8 @@ const mountRail = () => {
 .af-rail .af-dot.idle { background: #9ca3af; opacity: .45; }
 .af-rail .af-dot.idle:hover { opacity: .8; }
 .af-rail .af-dot.asking { box-shadow: 0 0 0 2px var(--panel, #fff), 0 0 0 4px var(--c); animation: af-ring 1.6s ease-in-out infinite; }
+.af-rail .af-dot.pic { background: #fff; box-shadow: inset 0 0 0 1.5px var(--c); }
+.af-rail .af-dot img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 .af-rail .af-dot b { position: absolute; right: -4px; top: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: #e5484d; color: #fff; font: 700 9px/11px system-ui, sans-serif; border: 1.5px solid var(--panel, #fff); }
 .af-rail .af-dot b.af-n { background: #0d99ff; }
 .af-rail .af-dot i { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; background: #0bb37a; border: 1.5px solid var(--panel, #fff); }
@@ -170,7 +172,10 @@ const mountRail = () => {
     if (changed) setHidden(h);
     rail.replaceChildren();
     for (const a of agents.filter((x) => h[x.chat_id] == null)) {
-      const dot = el("button", "af-dot" + (a.questions.length ? " asking" : a.active || a.listening || pend(a).length ? "" : " idle"), initials(a.label));
+      const pic = /^data:image\//.test(a.avatar || "");
+      const dot = el("button", "af-dot" + (pic ? " pic" : "") + (a.questions.length ? " asking" : a.active || a.listening || pend(a).length ? "" : " idle"),
+        pic ? null : a.avatar || initials(a.label));
+      if (pic) { const img = el("img"); img.src = a.avatar; img.alt = ""; dot.append(img); }
       dot.type = "button";
       dot.dataset.chat = a.chat_id;
       dot.style.setProperty("--c", a.color);

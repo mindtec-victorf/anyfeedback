@@ -231,6 +231,8 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("resolve"); s.add_argument("--comment", type=int, required=True)
     s = sub.add_parser("fail"); s.add_argument("--comment", type=int, required=True); s.add_argument("--reason", required=True)
     s = sub.add_parser("adopt"); s.add_argument("--canvas", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
+    s = sub.add_parser("avatar", help="choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials")
+    s.add_argument("--chat", required=True); s.add_argument("--text", default=""); s.add_argument("--image", default=""); s.add_argument("--clear", action="store_true")
     s = sub.add_parser("share-url"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("start", help="claim a comment and show the live status in one call")
@@ -365,6 +367,15 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", f"/api/comments/{a.comment}/resolve", {})
     elif a.verb == "fail":
         out = call("POST", f"/api/comments/{a.comment}/fail", {"reason": a.reason})
+    elif a.verb == "avatar":
+        av = "" if a.clear else a.text
+        if a.image:
+            kinds = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+            kind = kinds.get(Path(a.image).suffix.lower())
+            if not kind:
+                sys.exit("avatar --image must be an .svg, .png, .jpg, .webp or .gif file")
+            av = f"data:{kind};base64," + base64.b64encode(Path(a.image).read_bytes()).decode()
+        out = call("POST", "/api/agents/avatar", {"chat_id": a.chat, "avatar": av})
     elif a.verb == "adopt":
         out = call("POST", f"/api/canvas/{a.canvas}/adopt", {"chat_id": a.chat, "chat_label": a.label})
     elif a.verb == "open-canvas":

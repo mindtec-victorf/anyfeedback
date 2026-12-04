@@ -74,6 +74,8 @@ pub enum Verb {
     Resolve { #[arg(long)] comment: i64 },
     Fail { #[arg(long)] comment: i64, #[arg(long)] reason: String },
     Adopt { #[arg(long)] canvas: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String },
+    /// Choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.
+    Avatar { #[arg(long)] chat: String, #[arg(long, default_value = "")] text: String, #[arg(long)] image: Option<PathBuf>, #[arg(long)] clear: bool },
     ShareUrl { #[arg(long)] canvas: String },
     OpenCanvas { #[arg(long)] canvas: String },
     Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String },
@@ -537,6 +539,22 @@ pub fn run(cli: Cli) {
         Verb::Reply { comment, text, files } => call("POST", &format!("/api/comments/{comment}/reply"), Some(json!({"text": text, "files": csv(&files)})), 15),
         Verb::Resolve { comment } => call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({})), 15),
         Verb::Fail { comment, reason } => call("POST", &format!("/api/comments/{comment}/fail"), Some(json!({"reason": reason})), 15),
+        Verb::Avatar { chat, text, image, clear } => {
+            let avatar = match image {
+                Some(p) => {
+                    let kind = match p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+                        Some("svg") => "image/svg+xml", Some("png") => "image/png", Some("jpg" | "jpeg") => "image/jpeg",
+                        Some("webp") => "image/webp", Some("gif") => "image/gif",
+                        _ => die("avatar --image must be an .svg, .png, .jpg, .webp or .gif file"),
+                    };
+                    let data = std::fs::read(&p).unwrap_or_else(|e| die(format!("cannot read {}: {e}", p.display())));
+                    format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(data))
+                }
+                None if clear => String::new(),
+                None => text,
+            };
+            call("POST", "/api/agents/avatar", Some(json!({"chat_id": chat, "avatar": avatar})), 15)
+        }
         Verb::Adopt { canvas, chat, label } => call("POST", &format!("/api/canvas/{canvas}/adopt"), Some(json!({"chat_id": chat, "chat_label": label})), 15),
         Verb::ShareUrl { canvas } => {
             call("GET", &format!("/api/canvas/{canvas}"), None, 15);

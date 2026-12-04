@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import secrets
 import sqlite3
 import string
@@ -11,6 +12,7 @@ import anyc
 import flow
 
 CLAIM_TTL = 900
+AVATAR_IMG = re.compile(r"data:image/(?:svg\+xml|png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+")
 TRASH_TTL = 14 * 86400
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -586,6 +588,25 @@ class Store:
             d["cover"] = self._cover(first[0]["id"], first[0]["flow_dir"]) if first else None
             out.append(d)
         return out
+
+    def set_avatar(self, chat_id: str, avatar: str) -> dict:
+        """Set the picture of agent `chat_id` on the rail and return {chat_id, avatar}: a text of 1 to 16 characters without < or >
+        that does not start with "data:" (a letter or an emoji), a base64 data:image URI of an SVG, PNG, JPEG, WebP or GIF of at
+        most 128 KB, or "" to go back to the initials of its label; raise ValueError for anything else."""
+        a = avatar.strip()
+        img = bool(AVATAR_IMG.fullmatch(a))
+        if a and not (len(a) <= 131072 if img else len(a) <= 16 and not a.startswith("data:") and "<" not in a and ">" not in a):
+            raise ValueError("avatar must be a letter or emoji (up to 16 characters) or a base64 data:image URI of an svg, png, jpeg, webp or gif up to 128 KB")
+        if a:
+            self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("avatar:" + chat_id, a))
+        else:
+            self._write("DELETE FROM meta WHERE k=?", ("avatar:" + chat_id,))
+        return {"chat_id": chat_id, "avatar": a}
+
+    def avatar(self, chat_id: str) -> str:
+        """Return the picture of agent `chat_id` set with `set_avatar`, or "" when it has none."""
+        r = self._all("SELECT v FROM meta WHERE k=?", ("avatar:" + chat_id,))
+        return r[0]["v"] if r else ""
 
     def agents(self) -> list[dict]:
         """Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, pending, updated_at}:

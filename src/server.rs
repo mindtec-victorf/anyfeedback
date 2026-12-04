@@ -247,6 +247,7 @@ impl App {
                 let chat = a["chat_id"].as_str().unwrap_or("").to_string();
                 a["color"] = json!(agent_color(&chat));
                 a["listening"] = json!(self.listening(&chat));
+                a["avatar"] = json!(self.store.avatar(&chat)?);
             }
             return Ok(js(200, &list));
         }
@@ -314,6 +315,7 @@ impl App {
                 .map_err(|e| Error::Bad(format!("data is not base64: {e}")))?;
             return st.import_file(&data, &text(b, "chat_id"), &text(b, "title"));
         }
+        if path == "/api/agents/avatar" { return st.set_avatar(&need(b, "chat_id")?, &text(b, "avatar")); }
         if let Some(m) = route("rename", path) { return st.rename_file(m[0], &need(b, "title")?); }
         if let Some(m) = route("fbin", path) {
             return match m[1] { "trash" => st.trash_file(m[0]), "restore" => st.restore_file(m[0]), _ => st.purge_file(m[0]) };

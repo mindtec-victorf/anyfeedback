@@ -184,3 +184,17 @@ def test_send_releases_the_held_comments_of_every_canvas_in_the_file(store):
     assert store.get_canvas(a)["file_held"] == 0
     assert store.get_canvas(other)["file_held"] == 1
     assert sorted(store.siblings(a)) == sorted([a, b])
+
+
+def test_agent_avatar_is_a_letter_emoji_or_image_and_nothing_else(base):
+    api(base, "POST", "/api/canvas", {"title": "A", "chat_id": "chat-av", "chat_label": "proto"})
+    pic = "data:image/svg+xml;base64,PHN2Zy8+"
+    for av in ("Z", "\U0001F98A", pic):
+        api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-av", "avatar": av})
+        assert [a["avatar"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-av"] == [av]
+    for bad in ("<svg onload=x>", "data:text/html;base64,PGI+", "x" * 17):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-av", "avatar": bad})
+        assert e.value.code == 400
+    api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-av", "avatar": ""})
+    assert [a["avatar"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-av"] == [""]
