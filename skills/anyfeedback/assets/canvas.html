@@ -473,7 +473,7 @@ html, body { overscroll-behavior: none; }
 @keyframes scrimIn { from { opacity: 0; } }
 .touch-only { display: none !important; }
 .touch .dock .touch-only { display: grid !important; }
-.touch .dock #t-com, .touch .dock [data-dev], .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-theme, .touch .dock #t-arch { display: none !important; }
+.touch .dock #t-com, .touch .dock #t-text, .touch .dock [data-dev], .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-theme, .touch .dock #t-arch { display: none !important; }
 .touch .dock #t-move { order: 1; }
 .touch .dock #t-size { order: 2; }
 .touch .dock #t-pins { order: 3; }
@@ -620,6 +620,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <div class="seg" id="t-mode" role="group" hidden><button type="button" data-m="wire"></button><button type="button" data-m="backend"></button></div>
   <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
   <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
+  <button id="t-text" type="button" aria-pressed="false" data-tip="Edit text  T"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
   <span class="sep2"></span>
   <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
   <button type="button" data-dev="1440" data-icon="laptop" data-tip="Laptop · 1440"></button>
@@ -657,7 +658,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", dark: "Dark mode", light: "Light mode", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", dark: "Dark mode", light: "Light mode", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…",
@@ -673,7 +674,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", dark: "Modo escuro", light: "Modo claro", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", dark: "Modo escuro", light: "Modo claro", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…",
@@ -704,7 +705,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const snapped = new Set();
   let group = [], shiftHeld = false;
   const TOUCH = matchMedia("(pointer: coarse)").matches;
-  let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
+  let S = null, prev = null, picking = false, texting = false, composer = null, ctx = null, openId = null, camFrame = 0;
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -739,7 +740,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
 
-  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" } };
+  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" }, text: { code: "KeyT" } };
   const binds = (() => { try { return Object.assign({}, BINDS, JSON.parse(getPref("anyfeedback.keys", "{}"))); } catch (e) { return Object.assign({}, BINDS); } })();
 
   /**
@@ -760,13 +761,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const isCombo = (e, k) => e.code === k.code && !!(e.altKey || e.alt) === !!k.alt && !!(e.shiftKey || e.shift) === !!k.shift && !!(e.ctrlKey || e.metaKey || e.ctrl) === !!k.ctrl;
 
   /**
-   * Run the comment or move shortcut when the key press `e` is one of them: the comment shortcut toggles comment mode (not while
-   * a comment is being written), the move shortcut leaves it.
+   * Run the comment, text or move shortcut when the key press `e` is one of them: the comment shortcut toggles comment mode (not
+   * while a comment is being written), the text shortcut toggles text mode, and the move shortcut leaves both.
    * @param {Object} e keyboard event or key message from a screen
    * @returns {boolean} whether it was a shortcut
    */
   const onCombo = (e) => {
-    if (isCombo(e, binds.move)) { setPick(false); return true; }
+    if (isCombo(e, binds.move)) { setPick(false); setText(false); return true; }
+    if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
     if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
     return false;
   };
@@ -778,6 +780,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const labelKeys = () => {
     KEY.com = comboLabel(binds.com);
     KEY.move = comboLabel(binds.move);
+    KEY.text = comboLabel(binds.text);
+    $("t-text").dataset.tip = `${L.tipText}  ${KEY.text}`;
     $("t-com").dataset.tip = `${L.tipComment}  ${KEY.com}`;
     $("t-move").dataset.tip = `${L.tipMove}  ${KEY.move}`;
   };
@@ -1137,13 +1141,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const leadOf = (sid) => (S.artboards.find((a) => a.group === sid && a.state === "chosen") || { id: sid }).id;
 
   /**
-   * Send the anchors of every comment placed on artboard `id`, of the agent cursors on it and of the elements its edges leave from, so the iframe answers with positions.
+   * Send artboard `id` its text suggestions not yet resolved, and the anchors of every comment placed on it, of the agent cursors on it and of the elements its edges leave from, so the iframe answers with positions.
    * @param {string} id artboard id
    * @returns {void}
    */
   const askPositions = (id) => {
     const f = frames.get(id);
     if (!f || !f.ready) return;
+    post(f, { type: "edits", items: S.comments.filter((c) => c.artboard_id === id && c.meta && c.meta.edit && c.state !== "resolved")
+      .map((c) => ({ id: c.id, anchor: c.anchor, before: c.meta.edit.before, after: c.meta.edit.after })) });
     const items = S.comments.filter((c) => c.artboard_id === id).map((c) => ({ id: c.id, anchor: c.anchor }));
     for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
     for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
@@ -2183,6 +2189,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const setPick = (on) => {
+    if (on && texting) setText(false);
     picking = on;
     $("t-com").classList.toggle("on", on);
     $("t-com").setAttribute("aria-pressed", String(on));
@@ -2194,6 +2201,38 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (on && hidePins) { hidePins = false; setPref("anyfeedback.hidePins", "0"); if (S) render(); }
     if (on) { openId = null; drawThread(); }
     else { closeCtx(); clearGroup(); }
+  };
+
+  /**
+   * Turn text mode on or off in the toolbar and in every artboard: while it is on, a click on a text of a screen edits it in
+   * place, and each change becomes a held comment suggesting the new text (see the "edited" message). Turning it on leaves
+   * comment mode.
+   * @param {boolean} on new mode
+   * @returns {void}
+   */
+  const setText = (on) => {
+    if (on && picking) setPick(false);
+    texting = on;
+    $("t-text").classList.toggle("on", on);
+    $("t-text").setAttribute("aria-pressed", String(on));
+    $("t-move").setAttribute("aria-pressed", String(!on && !picking));
+    for (const f of frames.values()) post(f, { type: "text", on });
+  };
+
+  /**
+   * Keep the text change `m` made on artboard `id` as a held comment pinned on the edited element: its text reads
+   * `Text: "before" → "after"` and its meta carries {via: "edit", edit: {before, after}} for the agent.
+   * @param {string} id artboard id
+   * @param {{anchor: Object, before: string, after: string}} m "edited" message from the screen
+   * @returns {Promise<void>}
+   */
+  const suggestText = async (id, m) => {
+    try {
+      await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ artboard_id: id, anchor: m.anchor, text: `${L.editText}: "${m.before}" → "${m.after}"`, author: author(), held: true,
+          meta: { via: "edit", edit: { before: m.before, after: m.after } } }) });
+    } catch (e) { return; }
+    refresh();
   };
 
   /**
@@ -2751,6 +2790,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       scheduleCapture(700);
       if (m.height && m.height !== f.h) { f.h = m.height; render(); }
       post(f, { type: "pick", on: picking });
+      post(f, { type: "text", on: texting });
       sendLinks(id);
       askPositions(id);
     } else if (m.type === "touched") {
@@ -2762,6 +2802,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (m.shift) { addToGroup(id, m); if (!shiftHeld) commitGroup(); }
       else if (group.length) { addToGroup(id, m); commitGroup(); }
       else openComposer(id, m);
+    } else if (m.type === "edited") {
+      suggestText(id, m);
     } else if (m.type === "wheel") {
       const r = f.iframe.getBoundingClientRect();
       wheeling();
@@ -3320,7 +3362,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
   $("t-com").addEventListener("click", () => setPick(!picking));
-  $("t-move").addEventListener("click", () => setPick(false));
+  $("t-move").addEventListener("click", () => { setPick(false); setText(false); });
+  $("t-text").addEventListener("click", () => setText(!texting));
+  $("t-text").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("text", e.currentTarget); });
   for (const b of document.querySelectorAll("[data-icon]")) b.innerHTML = ICON[b.dataset.icon];
   for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => widthAll(Number(b.dataset.dev)));
   /**

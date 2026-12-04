@@ -3,13 +3,17 @@
   const artboard = me ? me.dataset.artboard : "";
   const GREEN = "#0d99ff";
   const DRAG_MIN = 6;
-  let picking = false;
+  let picking = false, texting = false, edit = null;
+  const marks = new Map();
   let links = [];
   const twins = new Set();
 
   const CURSOR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><path d="M3 27V13A10 10 0 0 1 13 3h4a10 10 0 0 1 10 10v1a10 10 0 0 1-10 10H6z" fill="#1e1e1e" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M15 9v8M11 13h8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>`;
   const cursorCss = document.createElement("style");
-  cursorCss.textContent = `html.rf-pick, html.rf-pick * { cursor: url("data:image/svg+xml,${encodeURIComponent(CURSOR_SVG)}") 3 27, crosshair !important; user-select: none !important; }`;
+  cursorCss.textContent = `html.rf-pick, html.rf-pick * { cursor: url("data:image/svg+xml,${encodeURIComponent(CURSOR_SVG)}") 3 27, crosshair !important; user-select: none !important; }
+    html.rf-text, html.rf-text * { cursor: text !important; }
+    [data-rf-editing] { outline: 1.5px solid #0d99ff !important; outline-offset: 2px; }
+    [data-rf-sug] { text-decoration: underline dotted #0d99ff !important; text-decoration-thickness: 1.5px !important; text-underline-offset: 3px !important; }`;
 
   const host = document.createElement("anyfeedback-overlay");
   host.setAttribute("style", "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;display:block");
@@ -243,6 +247,86 @@
   };
 
   /**
+   * Return the element whose text a click at the pointer edits: the element a pin would stick to (see `pinTarget`) when it
+   * has text and is not a media or form element; null otherwise.
+   * @param {MouseEvent} e pointer event
+   * @returns {(Element|null)} element to edit
+   */
+  const textTarget = (e) => {
+    const el = pinTarget(e);
+    return el && !/^(IMG|SVG|svg|INPUT|SELECT|TEXTAREA|VIDEO|CANVAS|IFRAME)$/.test(el.tagName) && textOf(el, 1) ? el : null;
+  };
+
+  /**
+   * Start editing the text of `el` in place: it becomes editable as plain text, takes the focus with the caret at the pointer
+   * `e`, and keeps its children and anchor so `finishEdit` can put them back or report the change.
+   * @param {Element} el element to edit
+   * @param {MouseEvent} e pointer event that started the edit
+   * @returns {void}
+   */
+  const startEdit = (el, e) => {
+    edit = { el, nodes: [...el.childNodes].map((n) => n.cloneNode(true)), before: textOf(el, 2000), anchor: anchorOf(el, e.clientX, e.clientY),
+      x: e.clientX + scrollX, y: e.clientY + scrollY };
+    el.setAttribute("contenteditable", "plaintext-only");
+    el.setAttribute("data-rf-editing", "");
+    el.addEventListener("blur", () => finishEdit(true), { once: true });
+    el.focus();
+    const r = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+    if (r && el.contains(r.startContainer)) { const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    frame(hoverBox, null, true);
+  };
+
+  /**
+   * End the text edit in progress: when `keep` is set and the text changed, report it to the canvas as "edited" with the
+   * anchor, the text before and after (whitespace collapsed) and the point where it started; otherwise put the element's
+   * children back as they were.
+   * @param {boolean} keep whether to keep the new text
+   * @returns {void}
+   */
+  const finishEdit = (keep) => {
+    if (!edit) return;
+    const { el, nodes, before, anchor, x, y } = edit;
+    edit = null;
+    el.removeAttribute("contenteditable");
+    el.removeAttribute("data-rf-editing");
+    const after = textOf(el, 2000);
+    if (!keep || !after || after === before) { el.replaceChildren(...nodes); return; }
+    send("edited", { anchor, before, after, x, y, name: nameOf(el), label: labelOf(el) });
+  };
+
+  /**
+   * Show the text suggestions `items` ({id, anchor, before, after}) on this page, finding each element by its selector first and
+   * by its anchor otherwise (see `resolve`): each element found still showing the text
+   * before gets the text after, each already showing it is kept, and both are underlined with the text before as their tip.
+   * A suggestion no longer listed gets its element's children and tip back.
+   * @param {Array<{id: number, anchor: Object, before: string, after: string}>} items text suggestions of this screen
+   * @returns {void}
+   */
+  const showEdits = (items) => {
+    const ids = new Set(items.map((it) => it.id));
+    for (const [id, m] of marks) {
+      if (ids.has(id)) continue;
+      m.el.replaceChildren(...m.nodes);
+      m.el.removeAttribute("data-rf-sug");
+      if (m.title == null) m.el.removeAttribute("title"); else m.el.setAttribute("title", m.title);
+      marks.delete(id);
+    }
+    for (const it of items) {
+      if (marks.has(it.id)) continue;
+      let el = null;
+      try { el = it.anchor && it.anchor.selector ? document.querySelector(it.anchor.selector) : null; } catch (e) { el = null; }
+      if (!el || (textOf(el, 2000) !== it.before && textOf(el, 2000) !== it.after)) el = resolve(it.anchor || {}).el;
+      if (!el) continue;
+      const now = textOf(el, 2000);
+      if (now !== it.before && now !== it.after) continue;
+      marks.set(it.id, { el, nodes: [...el.childNodes].map((n) => n.cloneNode(true)), title: el.getAttribute("title") });
+      if (now === it.before) el.textContent = it.after;
+      el.setAttribute("data-rf-sug", "");
+      el.setAttribute("title", it.before);
+    }
+  };
+
+  /**
    * Show or hide a box around an element and, when given, the technical tip next to it.
    * @param {HTMLElement} box overlay box
    * @param {(Element|null)} el element to frame
@@ -312,7 +396,7 @@
         return;
       }
     }
-    frame(hoverBox, picking ? pinTarget(e) : null, true);
+    frame(hoverBox, picking ? pinTarget(e) : texting && !edit ? textTarget(e) : null, true);
     const key = drawLinks(t);
     if (key !== lastKey) {
       if (lastKey) send("hover-link", { key: lastKey, on: false });
@@ -322,6 +406,15 @@
   }, true);
 
   addEventListener("mousedown", (e) => {
+    if (texting && e.button === 0) {
+      if (edit && edit.el.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      finishEdit(true);
+      const t = textTarget(e);
+      if (t) startEdit(t, e);
+      return;
+    }
     if (!picking || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -363,7 +456,7 @@
     pick(start, { x: e.clientX, y: e.clientY }, start.t, area, e.shiftKey);
   }, true);
 
-  addEventListener("click", (e) => { if (picking) { e.preventDefault(); e.stopPropagation(); } }, true);
+  addEventListener("click", (e) => { if (picking || texting) { e.preventDefault(); e.stopPropagation(); } }, true);
 
   addEventListener("contextmenu", (e) => {
     const t = targetOf(e);
@@ -387,6 +480,12 @@
       picking = !!m.on;
       document.documentElement.classList.toggle("rf-pick", picking);
       if (!picking) { frame(hoverBox, null, true); drag.classList.remove("on"); down = null; }
+    } else if (m.type === "text") {
+      texting = !!m.on;
+      document.documentElement.classList.toggle("rf-text", texting);
+      if (!texting) { finishEdit(true); frame(hoverBox, null, true); }
+    } else if (m.type === "edits") {
+      showEdits(m.items || []);
     } else if (m.type === "tap" && picking) {
       const start = { x: m.x, y: m.y }, end = { x: m.x2 ?? m.x, y: m.y2 ?? m.y };
       pick(start, end, pinTarget({ target: document.elementFromPoint(m.x, m.y) }), !!m.area, !!m.shift);
@@ -452,6 +551,8 @@
 
   addEventListener("keydown", (e) => {
     const t = e.target;
+    if (edit && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finishEdit(true); return; }
+    if (edit && e.key === "Escape") { e.preventDefault(); finishEdit(false); return; }
     const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     if (picking && e.key === "Shift") send("key", { key: "shift-down" });
     const ctrl = e.ctrlKey || e.metaKey;
