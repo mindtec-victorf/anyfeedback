@@ -232,6 +232,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if p == "/api/files":
                     return self._json(200, store.list_files(qs.get("q", [""])[0]))
+                if p == "/api/agents":
+                    return self._json(200, [{**a, "color": agent_color(a["chat_id"])} for a in store.agents()])
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)", p):
                     return self._json(200, store.get_file(m[1]))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/download", p):
@@ -251,6 +253,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anyfeedback-bridge.js", "text/javascript; charset=utf-8")
                 if p == "/anycanvas.js":
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
+                if p == "/rail.js":
+                    return self._file(ASSETS / "rail.js", "text/javascript; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
                                       csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))

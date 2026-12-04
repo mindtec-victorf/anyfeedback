@@ -566,9 +566,9 @@ def test_drag_on_background_pans_and_layout_change_keeps_the_camera(setup):
     page, base, c, a = setup
     page.wait_for_timeout(1700)
     x0, y0, s0 = _cam(page)
-    page.mouse.move(20, 860)
+    page.mouse.move(60, 860)
     page.mouse.down()
-    page.mouse.move(220, 760, steps=8)
+    page.mouse.move(260, 760, steps=8)
     page.mouse.up()
     x1, y1, s1 = _cam(page)
     assert abs((x1 - x0) - 200) < 2 and abs((y1 - y0) + 100) < 2
@@ -996,9 +996,9 @@ def test_arrange_can_be_undone_before_it_is_saved(setup):
 def test_canvas_opens_where_it_was_left_without_fitting(setup):
     page, base, c, a = setup
     assert _cam(page) == [60, 100, 1]
-    page.mouse.move(20, 860)
+    page.mouse.move(60, 860)
     page.mouse.down()
-    page.mouse.move(120, 860, steps=4)
+    page.mouse.move(160, 860, steps=4)
     page.mouse.up()
     page.wait_for_timeout(500)
     page.reload()
@@ -1214,3 +1214,30 @@ def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dra
     page.evaluate(DRAG, [".composer", [box["y"] + 10, box["y"] + 60, box["y"] + 200, box["y"] + 300], 20])
     expect(page.locator(".composer")).to_have_count(0)
     expect(page.locator(".scrim")).to_have_count(0)
+
+
+def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_card(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "Pay flow"})["id"]
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
+    page.reload()
+    rail = page.locator(".af-rail")
+    expect(rail.locator(".af-dot")).to_have_count(2)
+    first = rail.locator(".af-dot").first
+    expect(first).to_have_attribute("data-chat", "chat-x")
+    expect(first.locator("b")).to_have_text("1")
+    assert page.evaluate("document.querySelector('.top').getBoundingClientRect().left") == 44
+    first.hover()
+    card = page.locator(".af-card")
+    expect(card).to_contain_text("Keep the export button?")
+    card.locator("input").fill("Yes")
+    card.locator("input").press("Enter")
+    expect(first.locator("b")).to_have_count(0, timeout=4000)
+    assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
+    second = rail.locator('.af-dot[data-chat="chat-y"]')
+    second.click(button="right")
+    page.locator(".af-menu button", has_text="Hide").click()
+    expect(second).to_have_count(0)
+    page.goto(f"{base}/c/{c}?comment={q['id']}")
+    expect(page.locator(".thread")).to_contain_text("Keep the export button?", timeout=4000)
+    assert other

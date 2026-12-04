@@ -223,3 +223,19 @@ def test_static_files_come_back_as_304_when_unchanged(base):
     assert status == 304 and body == b""
     req = urllib.request.Request(base + "/bridge.js", headers={"If-None-Match": '"other"'})
     assert urllib.request.urlopen(req, timeout=5).status == 200
+
+
+def test_agents_list_one_entry_per_chat_with_questions_first(base):
+    from conftest import api
+    a = api(base, "POST", "/api/canvas", {"title": "Login", "chat_id": "chat-a", "chat_label": "Builder"})["id"]
+    api(base, "POST", "/api/canvas", {"title": "Signup", "chat_id": "chat-a", "chat_label": ""})
+    b = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-b", "chat_label": ""})["id"]
+    api(base, "POST", "/api/canvas", {"title": "Loose", "chat_id": "", "chat_label": ""})
+    api(base, "POST", f"/api/canvas/{a}/status", {"text": "Redrawing the form"})
+    q = api(base, "POST", f"/api/canvas/{b}/ask", {"text": "Card or Pix first?"})
+    got = api(base, "GET", "/api/agents")
+    assert [g["chat_id"] for g in got] == ["chat-b", "chat-a"]
+    assert got[0]["label"] == "Checkout" and got[0]["questions"] == [{"id": q["id"], "text": "Card or Pix first?", "canvas_id": b, "artboard_id": None}]
+    assert got[1]["label"] == "Builder" and got[1]["active"] is True and got[1]["status"] == "Redrawing the form"
+    assert [(f["title"], f["first_canvas"]) for f in got[1]["files"]] == [("Builder", a)]
+    assert all(g["color"].startswith("#") for g in got)

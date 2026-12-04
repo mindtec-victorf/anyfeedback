@@ -565,6 +565,39 @@ class Store:
             out.append(d)
         return out
 
+    def agents(self) -> list[dict]:
+        """Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, updated_at}:
+        `label` is the newest non-empty chat label of its canvases, else the title of its newest file; `active` is true while one
+        of its canvases shows a live status, one of its comments is claimed, or one of its files changed in the last 120 seconds;
+        `status` is the newest live status text, or ""; `files` holds its 8 most recently changed files as {id, title,
+        first_canvas}; `questions` its questions waiting for a person, oldest first, as {id, text, canvas_id, artboard_id}.
+        Agents with questions come first, then active ones, then the most recently changed; at most 30 are returned."""
+        t = self.now()
+        out: dict[str, dict] = {}
+        for f in self.list_files(""):
+            chat = f["chat_id"] or ""
+            if not chat:
+                continue
+            a = out.get(chat)
+            if a is None:
+                live = self._all("SELECT v.status_text FROM canvases v JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND v.status_until > ? "
+                                 "ORDER BY v.status_until DESC LIMIT 1", (chat, t))
+                claimed = self._all("SELECT COUNT(*) n FROM comments c JOIN canvases v ON v.id=c.canvas_id JOIN files f ON f.id=v.file_id "
+                                    "WHERE f.chat_id=? AND c.state='claimed'", (chat,))[0]["n"]
+                questions = [dict(r) for r in self._all(
+                    "SELECT c.id, c.text, c.canvas_id, c.artboard_id FROM comments c JOIN canvases v ON v.id=c.canvas_id "
+                    "JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND c.parent_id IS NULL AND c.state='asking' ORDER BY c.created_at", (chat,))]
+                a = out[chat] = {"chat_id": chat, "label": "", "active": bool(live) or claimed > 0 or t - f["updated_at"] < 120,
+                                 "status": live[0]["status_text"] if live else "", "files": [], "questions": questions, "updated_at": f["updated_at"]}
+            label = (f["chat_label"] or "").strip()
+            if not a["label"] and label:
+                a["label"] = label
+            if len(a["files"]) < 8:
+                a["files"].append({"id": f["id"], "title": f["title"], "first_canvas": f["first_canvas"]})
+        for a in out.values():
+            a["label"] = a["label"] or a["files"][0]["title"]
+        return sorted(out.values(), key=lambda a: (not a["questions"], not a["active"], -a["updated_at"]))[:30]
+
     def get_file(self, file_id: str) -> dict:
         """Return the file `file_id` as {id, title, chat_id, canvases}, each canvas as {id, title, chat_label, flow, open, asking} in the
         order they were created; raise KeyError for an unknown file."""

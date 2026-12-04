@@ -673,6 +673,57 @@ impl Store {
         Ok(Value::Array(out))
     }
 
+    /// Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, updated_at}:
+    /// `label` is the newest non-empty chat label of its canvases, else the title of its newest file; `active` is true while one
+    /// of its canvases shows a live status, one of its comments is claimed, or one of its files changed in the last 120 seconds;
+    /// `status` is the newest live status text, or ""; `files` holds its 8 most recently changed files as {id, title,
+    /// first_canvas}; `questions` its questions waiting for a person, oldest first, as {id, text, canvas_id, artboard_id}.
+    /// Agents with questions come first, then active ones, then the most recently changed; at most 30 are returned.
+    pub fn agents(&self) -> Result<Value> {
+        let t = now();
+        let mut out: Vec<Map<String, Value>> = Vec::new();
+        for f in self.list_files("")?.as_array().cloned().unwrap_or_default() {
+            let chat = f["chat_id"].as_str().unwrap_or("").to_string();
+            if chat.is_empty() { continue; }
+            let i = match out.iter().position(|a| a["chat_id"] == chat.as_str()) {
+                Some(i) => i,
+                None => {
+                    let live = self.all("SELECT v.status_text FROM canvases v JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND v.status_until > ? \
+                                         ORDER BY v.status_until DESC LIMIT 1", params![chat, t])?;
+                    let claimed = self.all("SELECT COUNT(*) n FROM comments c JOIN canvases v ON v.id=c.canvas_id JOIN files f ON f.id=v.file_id                                          WHERE f.chat_id=? AND c.state='claimed'", params![chat])?[0]["n"].as_i64().unwrap_or(0);
+                    let questions: Vec<Value> = self.all("SELECT c.id, c.text, c.canvas_id, c.artboard_id FROM comments c JOIN canvases v ON v.id=c.canvas_id \
+                                         JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND c.parent_id IS NULL AND c.state='asking' ORDER BY c.created_at", params![chat])?
+                        .into_iter().map(Value::Object).collect();
+                    let updated = f["updated_at"].as_f64().unwrap_or(0.0);
+                    let status = live.first().map(|r| s(r, "status_text")).unwrap_or_default();
+                    let mut a = Map::new();
+                    a.insert("chat_id".into(), json!(chat));
+                    a.insert("label".into(), json!(""));
+                    a.insert("active".into(), json!(!live.is_empty() || claimed > 0 || t - updated < 120.0));
+                    a.insert("status".into(), json!(status));
+                    a.insert("files".into(), json!([]));
+                    a.insert("questions".into(), Value::Array(questions));
+                    a.insert("updated_at".into(), json!(updated));
+                    out.push(a);
+                    out.len() - 1
+                }
+            };
+            let a = &mut out[i];
+            let label = f["chat_label"].as_str().unwrap_or("").trim().to_string();
+            if a["label"] == "" && !label.is_empty() { a.insert("label".into(), json!(label)); }
+            if let Some(list) = a.get_mut("files").and_then(Value::as_array_mut) {
+                if list.len() < 8 { list.push(json!({"id": f["id"], "title": f["title"], "first_canvas": f["first_canvas"]})); }
+            }
+        }
+        for a in &mut out {
+            if a["label"] == "" { let title = a["files"][0]["title"].clone(); a.insert("label".into(), title); }
+        }
+        let key = |a: &Map<String, Value>| (a["questions"].as_array().map_or(0, |q| q.len()) == 0, !a["active"].as_bool().unwrap_or(false));
+        out.sort_by(|a, b| key(a).cmp(&key(b)).then(b["updated_at"].as_f64().unwrap_or(0.0).partial_cmp(&a["updated_at"].as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal)));
+        out.truncate(30);
+        Ok(Value::Array(out.into_iter().map(Value::Object).collect()))
+    }
+
     /// Return the file `file_id` as {id, title, chat_id, canvases}, each canvas as {id, title, chat_label, flow, open, asking} in
     /// the order they were created; fail with `NotFound` for an unknown file.
     pub fn get_file(&self, file_id: &str) -> Result<Value> {

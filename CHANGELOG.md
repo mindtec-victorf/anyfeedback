@@ -48,6 +48,11 @@
   content (text, image, control) instead of the whole page container, so it follows that element when the layout changes.
 - **Arrows go around screens:** an arrow that would cross a screen, and every arrow going back, is routed around the screens
   with right angles, each in its own lane so arrows never share a line.
+- **Agent rail:** a thin column on the left of the file list and of the canvas shows one round badge per agent (per
+  chat), in its color while it works and grey and faded while it is idle. An agent with a question for you pulses and
+  shows how many; clicking opens the canvas at that question. Hovering shows the question with a reply field, or what the
+  agent is doing and its files; right-click opens the latest file, replies, copies the chat id or hides the agent until it
+  changes. `GET /api/agents` lists them. A canvas address with `?comment=<id>` opens that comment.
 - **The Windows installer brings the app:** `install.ps1` also downloads the desktop app installer, checks it against
   `SHA256SUMS`, installs it silently and starts the app in the tray (`-NoApp` skips it). A running engine no longer blocks
   the install: the old binary is set aside and removed on a later install.

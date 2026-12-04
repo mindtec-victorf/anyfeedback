@@ -201,12 +201,17 @@ impl App {
     }
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
-    /// files, the canvas page, the bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge),
-    /// canvas, file and comment JSON, presence, health and config.
+    /// files, the canvas page, the bridge, canvas and agent rail scripts, artboard HTML, files of a flow folder (screens get the bridge),
+    /// canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health and config.
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"))?)); }
+        if path == "/api/agents" {
+            let mut list = self.store.agents()?;
+            for a in list.as_array_mut().into_iter().flatten() { let c = agent_color(a["chat_id"].as_str().unwrap_or("")); a["color"] = json!(c); }
+            return Ok(js(200, &list));
+        }
         if let Some(m) = route("file", path) { return Ok(js(200, &self.store.get_file(m[0])?)); }
         if let Some(m) = route("download", path) {
             let (title, data) = self.store.export_file(m[0])?;
@@ -220,6 +225,7 @@ impl App {
         if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", page)); }
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/rail.js" { return Ok(asset("rail.js", "text/javascript; charset=utf-8", None)); }
         if let Some(m) = route("art", path) {
             return Ok(by_revision(send(200, inject(&self.store.artboard_html(m[0])?, m[0]), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
         }
