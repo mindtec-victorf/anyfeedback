@@ -312,3 +312,11 @@ def test_touchpad_pinch_zooms_by_the_pinch_scale(page):
     s0 = page.evaluate("c.cam.s")
     s1 = page.evaluate("for (let i = 0; i < 10; i++) c.wheel(0, -100 * Math.log(1.5) / 10, true, 800, 450); c.cam.s")
     assert abs(s1 / s0 - 1.5) < 0.01
+
+
+def test_crossing_edges_hop_over_and_cut_under(page):
+    under, over = page.evaluate("AnyCanvas.paths([[{x: 0, y: 100}, {x: 200, y: 100}], [{x: 100, y: 0}, {x: 100, y: 200}]])")
+    assert under == "M0 100L93 100M107 100L200 100"
+    assert over == "M100 0L100 94A6 6 0 0 1 100 106L100 200"
+    near_end = page.evaluate("AnyCanvas.paths([[{x: 0, y: 100}, {x: 200, y: 100}], [{x: 190, y: 0}, {x: 190, y: 200}]])")
+    assert "M" not in near_end[0][1:] and "A" not in near_end[1]

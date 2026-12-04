@@ -45,6 +45,61 @@
   };
 
   /**
+   * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px, never more
+   * than half of either segment around a corner. Each mark on a straight segment either lifts the line over a crossing
+   * with a 6 px half-circle (`hop`, bulging up on a horizontal segment and right on a vertical one) or leaves a 7 px gap
+   * on each side of the crossing (`gap`), so two lines that cross read as two.
+   * @param {Array<{x: number, y: number}>} q corner points
+   * @param {Array<{i: number, p: {x: number, y: number}, kind: string}>} [marks] crossings on segment `i` (from q[i] to q[i + 1])
+   * @returns {string} SVG path data
+   */
+  const rounded = (q, marks = []) => {
+    const u = (from, to) => { const l = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / l, y: (to.y - from.y) / l }; };
+    const cross = (i) => {
+      const v = u(q[i], q[i + 1]), sweep = v.x > 0 || v.y > 0 ? 1 : 0;
+      return marks.filter((m) => m.i === i)
+        .sort((m, n) => Math.hypot(m.p.x - q[i].x, m.p.y - q[i].y) - Math.hypot(n.p.x - q[i].x, n.p.y - q[i].y))
+        .map(({ p, kind }) => kind === "hop"
+          ? `L${p.x - v.x * 6} ${p.y - v.y * 6}A6 6 0 0 ${sweep} ${p.x + v.x * 6} ${p.y + v.y * 6}`
+          : `L${p.x - v.x * 7} ${p.y - v.y * 7}M${p.x + v.x * 7} ${p.y + v.y * 7}`).join("");
+    };
+    let d = `M${q[0].x} ${q[0].y}`;
+    for (let i = 1; i < q.length - 1; i++) {
+      const a = q[i - 1], b = q[i], c = q[i + 1];
+      const r = Math.min(12, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
+      const ua = u(b, a), uc = u(b, c);
+      d += cross(i - 1) + `L${b.x + ua.x * r} ${b.y + ua.y * r}Q${b.x} ${b.y} ${b.x + uc.x * r} ${b.y + uc.y * r}`;
+    }
+    const z = q[q.length - 1];
+    return d + cross(q.length - 2) + `L${z.x} ${z.y}`;
+  };
+
+  /**
+   * Return the SVG path of every route in `routes`, in the same order, where a later route is drawn over an earlier one:
+   * where a horizontal segment of one crosses a vertical segment of another, at least 20 px from the ends of both
+   * segments, the later route hops over the crossing and the earlier one is cut around it.
+   * @param {Array<Array<{x: number, y: number}>>} routes corner points of each route
+   * @returns {Array<string>} SVG path data of each route
+   */
+  const paths = (routes) => {
+    const marks = routes.map(() => []);
+    const segs = (q) => q.slice(1).map((b, i) => ({ i, a: q[i], b }));
+    const inside = (v, a, b) => v > Math.min(a, b) + 20 && v < Math.max(a, b) - 20;
+    routes.forEach((top, k) => {
+      for (let j = 0; j < k; j++) {
+        for (const s of segs(top)) for (const t of segs(routes[j])) {
+          const [h, v] = s.a.y === s.b.y && t.a.x === t.b.x ? [s, t] : s.a.x === s.b.x && t.a.y === t.b.y ? [t, s] : [];
+          if (!h || !inside(v.a.x, h.a.x, h.b.x) || !inside(h.a.y, v.a.y, v.b.y)) continue;
+          const p = { x: v.a.x, y: h.a.y };
+          marks[k].push({ i: s.i, p, kind: "hop" });
+          marks[j].push({ i: t.i, p, kind: "gap" });
+        }
+      }
+    });
+    return routes.map((q, k) => rounded(q, marks[k]));
+  };
+
+  /**
    * Mount AnyCanvas, a stateless infinite canvas, inside `stage`, on a world element that a camera pans and
    * zooms (scale 0.02 to 8). Without edges, nodes sit left to right, `gap` px apart. With edges, each screen goes
    * to the column of its longest path from a start screen (edges that close a cycle do not count), columns sit
@@ -397,25 +452,6 @@
     };
 
     /**
-     * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px,
-     * never more than half of either segment around a corner.
-     * @param {Array<{x: number, y: number}>} q corner points
-     * @returns {string} SVG path data
-     */
-    const rounded = (q) => {
-      let d = `M${q[0].x} ${q[0].y}`;
-      for (let i = 1; i < q.length - 1; i++) {
-        const a = q[i - 1], b = q[i], c = q[i + 1];
-        const r = Math.min(12, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
-        const u = (from, to) => { const l = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / l, y: (to.y - from.y) / l }; };
-        const ua = u(b, a), uc = u(b, c);
-        d += `L${b.x + ua.x * r} ${b.y + ua.y * r}Q${b.x} ${b.y} ${b.x + uc.x * r} ${b.y + uc.y * r}`;
-      }
-      const z = q[q.length - 1];
-      return d + `L${z.x} ${z.y}`;
-    };
-
-    /**
      * Return the position along edge `id` (0 to 1, in steps of 0.01) closest to the world point `w`.
      * @param {string} id edge id
      * @param {{x: number, y: number}} w world point
@@ -473,9 +509,7 @@
         g.path.style.display = g.hit.style.display = g.dot.style.display = g.label.style.display = q ? "" : "none";
         if (!q) { curves.delete(e.id); continue; }
         curves.set(e.id, q);
-        const d = rounded(q);
-        g.path.setAttribute("d", d);
-        g.hit.setAttribute("d", d);
+        g.hit.setAttribute("d", rounded(q));
         const mid = along(q, 0.5);
         g.dot.setAttribute("cx", q[0].x);
         g.dot.setAttribute("cy", q[0].y);
@@ -485,6 +519,8 @@
         g.label.style.left = mid.x + "px";
         g.label.style.top = mid.y + "px";
       }
+      const drawn = edges.filter((e) => curves.has(e.id));
+      paths(drawn.map((e) => curves.get(e.id))).forEach((d, k) => edgeEls.get(drawn[k].id).path.setAttribute("d", d));
     };
 
     /**
@@ -699,5 +735,5 @@
     return c;
   };
 
-  window.AnyCanvas = { mount, shortcut };
+  window.AnyCanvas = { mount, shortcut, paths };
 })();

@@ -62,7 +62,8 @@ claude --plugin-dir ./anyfeedback
 
 The plugin runs on Python 3 as it is. For the native binary (faster start, no Python), run the installer from the
 plugin folder once; it checks the download against the release's `SHA256SUMS` and installs to `~/.anyfeedback/bin`.
-The hook and the skill use it from then on.
+The hook and the skill use it from then on. On Windows it also installs the AnyFeedback desktop app (checked the same
+way) and starts it in the tray, so agents open canvases in the app; add `-NoApp` to skip it.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1

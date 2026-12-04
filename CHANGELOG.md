@@ -48,6 +48,11 @@
   content (text, image, control) instead of the whole page container, so it follows that element when the layout changes.
 - **Arrows go around screens:** an arrow that would cross a screen, and every arrow going back, is routed around the screens
   with right angles, each in its own lane so arrows never share a line.
+- **The Windows installer brings the app:** `install.ps1` also downloads the desktop app installer, checks it against
+  `SHA256SUMS`, installs it silently and starts the app in the tray (`-NoApp` skips it). A running engine no longer blocks
+  the install: the old binary is set aside and removed on a later install.
+- **Crossing arrows read as two:** where two arrows cross, the one on top jumps over the other with a small arc and the
+  one below is cut around it.
 - **Desktop app:** `app/` is AnyFeedback as a Tauri app. It opens the home page in its own window, reuses the running
   server or serves one itself, and keeps a tray icon that shows a red dot and the count of the agents' questions waiting
   for a person. Closing the window keeps it in the tray; the tray menu turns starting with the system on or off.
