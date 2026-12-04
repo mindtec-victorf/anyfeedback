@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>AnyFeedback</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
 <style>
@@ -375,6 +375,11 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .ctx .layer .d { color: var(--menu-muted); font: 400 11px var(--f); }
 .ctx hr { border-top-color: rgba(255,255,255,.12); margin: 6px 0; }
 .ctx .act i { color: var(--menu-muted); }
+.ctx .phone { padding: 6px 12px 4px; }
+.ctx .phone p { margin: 0 0 8px; color: var(--menu-muted); font-size: 11px; line-height: 1.4; }
+.ctx .phone .qr { background: #fff; border-radius: 8px; padding: 6px; width: 188px; margin: 0 auto 8px; }
+.ctx .phone .qr svg { display: block; width: 100%; height: auto; }
+.ctx .phone code { display: block; font: 500 10px var(--f); color: var(--menu-text); word-break: break-all; user-select: all; margin-bottom: 4px; }
 .ctx .act b { background: rgba(255,255,255,.14); color: var(--menu-text); font: 500 10px var(--f); }
 .log { left: 50%; bottom: 64px; transform: translateX(-50%); align-items: center; font: 500 11px var(--f); }
 .log div { background: var(--menu); color: var(--menu-text); border-radius: 6px; padding: 6px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
@@ -442,6 +447,48 @@ html, body { overscroll-behavior: none; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
 .pan-shield.on { display: block; }
+.touch, .touch body { overscroll-behavior: none; }
+.touch body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.touch input, .touch textarea, .touch [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: manipulation; }
+.touch .composer textarea, .touch .thread textarea { font-size: 16px; }
+.touch .thread, .touch .composer, .touch .nav, .touch .ctx { touch-action: pan-y; }
+.touch .stage { touch-action: none; }
+.touch .frame iframe { pointer-events: none; }
+.touch .dock button[data-tip]:hover::after { display: none; }
+.touch .dock { left: 0; right: 0; bottom: 0; transform: none; max-width: none; border-radius: 18px 18px 0 0; padding: 7px 12px calc(7px + env(safe-area-inset-bottom, 0px)); gap: 4px; justify-content: center; touch-action: none; }
+.touch .thread, .touch .composer { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: var(--kb, 0px) !important; width: auto !important; max-height: calc(85dvh - var(--kb, 0px)); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -12px 40px rgba(0,0,0,.2); font-size: 15px; animation: sheetIn .3s cubic-bezier(.2,.9,.3,1) both; will-change: transform; }
+.touch .thread::before, .touch .composer::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .22; margin: 8px auto 4px; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.3); pointer-events: auto; animation: scrimIn .25s ease-out both; }
+.touch .composer kbd, .touch .thread kbd { display: none; }
+@keyframes sheetIn { from { transform: translateY(100%); } }
+@keyframes scrimIn { from { opacity: 0; } }
+.touch-only { display: none !important; }
+.touch .dock .touch-only { display: grid !important; }
+.touch .dock #t-com, .touch .dock [data-dev], .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-theme, .touch .dock #t-arch { display: none !important; }
+.touch .dock #t-move { order: 1; }
+.touch .dock #t-size { order: 2; }
+.touch .dock #t-pins { order: 3; }
+.touch .dock #t-more { order: 4; }
+.touch .dock #t-q, .touch .dock #t-send { order: 5; }
+.touch .dock #t-pins .caret { display: none; }
+.touch .dock > * { flex: none; }
+.touch .dock button { width: 52px; height: 52px; border-radius: 14px; }
+.touch .dock button svg { width: 25px; height: 25px; }
+.touch .dock #t-zoom { min-width: 64px; font-size: 15px; }
+.touch .dock #t-send { font-size: 15px; padding: 0 14px; }
+.touch .dock .sep2 { height: 30px; }
+.touch .dock #t-move, .touch .dock #t-size, .touch .dock #t-pins, .touch .dock #t-more { touch-action: none; }
+.touch .dock, .touch .dock * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.radial { position: fixed; inset: 0; z-index: 70; background: radial-gradient(circle at 50% 100%, rgba(0,0,0,.18), rgba(0,0,0,.08)); }
+.radial .r-opt { position: fixed; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 0; background: var(--panel); color: var(--text); box-shadow: var(--shadow); display: grid; place-items: center; padding: 0; animation: rIn .24s cubic-bezier(.2,1.3,.4,1) both; transition: transform .12s, background .12s; }
+.radial .r-opt svg { width: 26px; height: 26px; }
+.radial .r-opt span { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 600 11px var(--f); color: #fff; background: rgba(0,0,0,.6); padding: 2px 7px; border-radius: 99px; }
+.radial .r-opt.on { background: var(--accent); color: #fff; }
+.radial .r-opt.hot { transform: scale(1.18); box-shadow: 0 0 0 3px var(--accent), var(--shadow); }
+@keyframes rIn { from { transform: translate(var(--dx), var(--dy)) scale(.3); opacity: 0; } }
+.touch-area { position: fixed; border: 1.5px dashed var(--accent); background: rgba(13,153,255,.08); pointer-events: none; z-index: 45; display: none; }
+.touch-area.on { display: block; }
+.ctx .act.sel::after { content: "✓"; margin-left: auto; }
 .stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: auto; min-width: 48px; padding: 0 8px; font: 500 11px var(--f); }
 .nav-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; padding: 0; }
@@ -514,6 +561,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .opts button small { margin-left: 6px; font-size: 10px; opacity: .8; }
 .bp-empty { color: var(--muted); padding: 16px 6px; text-align: center; }
 .nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
+@media (max-width: 600px) {
+  .top { gap: 6px; padding: 0 6px; }
+  .top .logo, .top .sep, .roster, .chip { display: none; }
+  .release { padding: 4px 10px; font-size: 11px; margin-right: 0; }
+  .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
+  .ctx { max-width: calc(100vw - 16px); }
+}
 </style>
 </head>
 <body>
@@ -527,6 +581,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   </div>
   <div class="roster" id="roster"></div>
   <button id="t-release" class="release" type="button" hidden></button>
+  <button id="t-phone" class="nav-btn" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg></button>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
 </header>
 <nav class="nav" id="nav" hidden></nav>
@@ -540,17 +595,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button type="button" data-dev="768" data-icon="tablet" data-tip="Tablet · 768"></button>
   <button type="button" data-dev="390" data-icon="phone" data-tip="Phone · 390"></button>
   <span class="sep2"></span>
+  <button id="t-size" class="touch-only" type="button"></button>
   <button id="t-arch" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
   <button id="t-pins" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="caret"></span></button>
   <button id="t-q" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/></svg><b></b></button>
   <button id="t-arrange" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></button>
   <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
+  <button id="t-more" class="touch-only" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
   <button id="t-send" type="button" hidden></button>
   <div class="ruler" id="ruler"></div>
 </div>
 <div class="stage" id="stage"><div class="world ac-world" id="world"></div></div>
 <div class="pan-shield" id="pan-shield"></div>
+<div class="touch-area" id="touch-area"></div>
 <aside class="bp" id="bp" hidden></aside>
 <div class="ov" id="ov"></div>
 <div class="hint" id="hint"></div>
@@ -567,7 +625,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", rebind: "Press the new shortcut · Esc keeps the current one",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", dark: "Dark mode", light: "Light mode", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…",
@@ -583,7 +641,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", rebind: "Pressione o novo atalho · Esc mantém o atual",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", dark: "Modo escuro", light: "Modo claro", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…",
@@ -613,6 +671,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const KEY = MAC ? { com: "C", move: "V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "C", move: "V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
   const snapped = new Set();
   let group = [], shiftHeld = false;
+  const TOUCH = matchMedia("(pointer: coarse)").matches;
   let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
 
   /**
@@ -720,6 +779,39 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     addEventListener("keydown", grab, true);
   };
+  /**
+   * Open the phone menu under the phone button: turns the local network access on when it is off, then shows the QR code and
+   * the address of this canvas for a device on the same network, with a button that turns the access off.
+   * @returns {Promise<void>}
+   */
+  const phoneMenu = async () => {
+    closeCtx();
+    const json = (r) => r.ok ? r.json() : Promise.reject(new Error(r.status));
+    const ask = () => fetch("/api/lan?path=" + encodeURIComponent(location.pathname)).then(json).catch(() => null);
+    let info = await ask();
+    if (info && !info.on) {
+      await fetch("/api/lan", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"on":true}' }).catch(() => null);
+      info = await ask();
+    }
+    const menu = el("div", "ctx");
+    menu.append(el("h6", "", L.phone));
+    const box = el("div", "phone");
+    if (info && info.on) {
+      const qr = el("div", "qr");
+      qr.innerHTML = info.qr;
+      box.append(el("p", "", L.phoneHint), qr, el("code", "", info.url));
+    } else box.append(el("p", "", L.phoneFail));
+    menu.append(box);
+    if (info && info.on) {
+      const off = el("button", "act", L.phoneOff);
+      off.type = "button";
+      off.onclick = () => { fetch("/api/lan", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"on":false}' }); closeCtx(); };
+      menu.append(off);
+    }
+    const r = $("t-phone").getBoundingClientRect();
+    showMenu(menu, Math.min(r.left, innerWidth - 270), r.bottom);
+  };
+
   /**
    * Return the camera last left on this canvas in this browser, or 100% with the first screen at the top left when there is none or it is unreadable.
    * @returns {{x: number, y: number, s: number}} camera
@@ -1299,10 +1391,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent. The card pops in when a comment opens and appears without animation when the same comment is redrawn.
+   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent. The card pops in when a comment opens and appears without animation when the same comment is redrawn; while a finger drags it as a drawer it is left as it is.
    * @returns {void}
    */
   const drawThread = () => {
+    if (sheetDrag) return;
     kick();
     const keep = ov.querySelector(".thread .answer textarea");
     const draft = keep ? keep.value : "";
@@ -1372,6 +1465,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ans.append(ta);
     th.append(ans);
     ov.append(th);
+    const p = wasId !== String(c.id) && pos.get(c.id);
+    sheet(th, p && frames.get(c.artboard_id) ? toScreen(c.artboard_id, p.x, p.y) : undefined);
     msgs.scrollTop = msgs.scrollHeight;
     if (hadFocus) ta.focus();
     follow();
@@ -1860,7 +1955,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ta.setAttribute("aria-pressed", String(hideArchived));
     ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
     const tp = $("t-pins");
-    tp.hidden = S.comments.length === 0;
+    tp.hidden = !TOUCH && S.comments.length === 0;
     document.body.classList.toggle("hide-pins", hidePins);
     tp.setAttribute("aria-pressed", String(hidePins));
     tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
@@ -1999,6 +2094,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        if (!prev && TOUCH && innerWidth < 600) widthAll(390);
         if (!prev && !$("nav").hidden) loadNav();
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
@@ -2014,6 +2110,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("t-com").classList.toggle("on", on);
     $("t-com").setAttribute("aria-pressed", String(on));
     $("t-move").setAttribute("aria-pressed", String(!on));
+    if (TOUCH) $("t-move").innerHTML = RICON[on ? lastTool : "move"];
     document.body.classList.toggle("picking", on);
     $("hint").classList.toggle("on", on);
     for (const f of frames.values()) post(f, { type: "pick", on });
@@ -2031,6 +2128,69 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const placeComposer = (node, sp) => {
     node.style.left = Math.min(sp.x + 18, innerWidth - 410) + "px";
     node.style.top = Math.max(70, Math.min(sp.y - 20, innerHeight - 220)) + "px";
+  };
+
+  let sheetDrag = false;
+
+  /**
+   * Make `node`, the conversation card or the composer, a bottom drawer on a touch screen: it follows a finger dragged down
+   * from anywhere on it while its content is scrolled to the top, springs back when let go early, and slides away and
+   * closes, through the same path as Escape, when dragged past a third of its height or flicked down (a finger that rests
+   * 80 ms before lifting is no flick). When it opens about the point `sp` and that point would sit under the drawer or the
+   * top bar, the canvas pans it to the middle of the space left above the drawer.
+   * @param {HTMLElement} node drawer
+   * @param {{x: number, y: number}} [sp] screen point the drawer is about
+   * @returns {void}
+   */
+  const sheet = (node, sp) => {
+    if (!TOUCH) return;
+    if (sp) requestAnimationFrame(() => {
+      const top = innerHeight - node.offsetHeight;
+      if (sp.y > top - 48 || sp.y < 80) cv.panBy(0, (top + 60) / 2 - sp.y);
+    });
+    let y0 = 0, last = null, prev = null, drag = false, armed = false;
+    const scrolled = (t) => { for (let n = t; n && n !== node.parentNode; n = n.parentNode) if (n.scrollTop > 0) return true; return false; };
+    node.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      y0 = e.touches[0].clientY;
+      last = prev = { y: y0, t: performance.now() };
+      armed = !scrolled(e.target);
+      drag = false;
+    }, { passive: true });
+    node.addEventListener("touchmove", (e) => {
+      if (!armed) return;
+      const y = e.touches[0].clientY, dy = y - y0;
+      if (!drag) {
+        if (dy < -4) { armed = false; return; }
+        if (dy < 6) return;
+        drag = sheetDrag = true;
+        node.style.transition = "none";
+        node.style.animation = "none";
+      }
+      e.preventDefault();
+      prev = last;
+      last = { y, t: performance.now() };
+      node.style.transform = `translateY(${Math.max(0, dy)}px)`;
+      const scrim = ov.querySelector(".scrim");
+      if (scrim) scrim.style.opacity = String(Math.max(0, 1 - dy / node.offsetHeight));
+    }, { passive: false });
+    const end = () => {
+      if (!drag) return;
+      drag = sheetDrag = armed = false;
+      const dy = last.y - y0, v = performance.now() - last.t > 80 ? 0 : (last.y - prev.y) / Math.max(16, last.t - prev.t);
+      const scrim = ov.querySelector(".scrim");
+      node.style.transition = "transform .22s cubic-bezier(.2,.9,.3,1)";
+      if (dy > node.offsetHeight / 3 || v > 0.5) {
+        node.style.transform = "translateY(100%)";
+        if (scrim) { scrim.style.transition = "opacity .22s"; scrim.style.opacity = "0"; }
+        setTimeout(onEscape, 200);
+      } else {
+        node.style.transform = "";
+        if (scrim) { scrim.style.transition = "opacity .22s"; scrim.style.opacity = ""; }
+      }
+    };
+    node.addEventListener("touchend", end);
+    node.addEventListener("touchcancel", end);
   };
 
   /**
@@ -2148,6 +2308,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     node.append(tgt, ta, ft);
     placeComposer(node, sp);
     ov.append(node);
+    sheet(node, sp);
     composer = { node, id, at: { x: t.x, y: t.y } };
     const submit = composer.submit = async (now) => {
       const text = ta.value.trim();
@@ -2586,6 +2747,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const dragPan = (target) => target.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return;
     const bg = e.target === stage || e.target === world || target.id === "pan-shield";
     if (!(e.button === 1 || (e.button === 0 && bg))) return;
     e.preventDefault();
@@ -2603,6 +2765,271 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   });
   dragPan(stage);
   dragPan($("pan-shield"));
+
+  let touchArea = false, touchMulti = false;
+  document.body.classList.toggle("touch", TOUCH);
+
+  /**
+   * Turn a touch on the canvas into its action. In comment mode a tap pins the element under the finger, or, with Area chosen,
+   * a drag marks an area; with Several at once each pick joins one group. Out of comment mode a tap zooms to the width of the
+   * screen under the finger. In both modes one finger drags the canvas (except while marking an area) and two fingers pinch to
+   * zoom and drag together. Screens never receive touches directly: their pages get the pick as a `tap` message.
+   * @param {number} x viewport x where the touch ended
+   * @param {number} y viewport y where the touch ended
+   * @param {?{x: number, y: number}} from start of an area drag, or null for a tap
+   * @returns {void}
+   */
+  const touchAt = (x, y, from) => {
+    const p = from || { x, y };
+    const node = document.elementsFromPoint(p.x, p.y).find((n) => n.classList && n.classList.contains("ac-node"));
+    const f = node && frames.get(node.dataset.id);
+    if (!f || !f.iframe) return;
+    if (!picking) {
+      const b = cv.box(node.dataset.id), sr = stage.getBoundingClientRect();
+      if (!b) return;
+      const s = Math.max(0.02, Math.min(8, (sr.width - 24) / b.w));
+      cv.look({ x: 12 - b.x * s, y: 12 - b.y * s, s });
+      return;
+    }
+    const r = f.iframe.getBoundingClientRect(), k = r.width / (f.iframe.offsetWidth || r.width);
+    const local = (q) => ({ x: (q.x - r.left) / k, y: (q.y - r.top) / k });
+    const a = local(p), b = local({ x, y });
+    post(f, { type: "tap", x: a.x, y: a.y, x2: b.x, y2: b.y, area: !!from, shift: touchMulti });
+  };
+
+  const fingers = new Map();
+  let gest = null;
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || e.target.closest("button, a, input, textarea, select, .ac-handle")) return;
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { }
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 1) gest = { x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0, two: false };
+    else if (gest) { gest.two = true; $("touch-area").classList.remove("on"); }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    const was = fingers.get(e.pointerId);
+    if (!was || !gest) return;
+    const pts = [...fingers.values()];
+    const now = { x: e.clientX, y: e.clientY };
+    if (fingers.size >= 2) {
+      const other = pts.find((q) => q !== was);
+      const d0 = Math.hypot(was.x - other.x, was.y - other.y), d1 = Math.hypot(now.x - other.x, now.y - other.y);
+      const c0 = { x: (was.x + other.x) / 2, y: (was.y + other.y) / 2 }, c1 = { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 };
+      if (d0 > 0) cv.zoomAt(d1 / d0, c1.x, c1.y);
+      cv.panBy(c1.x - c0.x, c1.y - c0.y);
+    } else if (!gest.two) {
+      gest.moved += Math.abs(now.x - was.x) + Math.abs(now.y - was.y);
+      if (picking && touchArea) {
+        const ta = $("touch-area");
+        Object.assign(ta.style, { left: Math.min(gest.x0, now.x) + "px", top: Math.min(gest.y0, now.y) + "px", width: Math.abs(now.x - gest.x0) + "px", height: Math.abs(now.y - gest.y0) + "px" });
+        ta.classList.toggle("on", gest.moved > 8);
+      } else cv.panBy(now.x - was.x, now.y - was.y);
+    }
+    fingers.set(e.pointerId, now);
+  });
+  const lift = (e) => {
+    if (!fingers.delete(e.pointerId) || !gest || fingers.size) return;
+    const g = gest;
+    gest = null;
+    $("touch-area").classList.remove("on");
+    if (g.two || e.type === "pointercancel") return;
+    if (picking && touchArea && g.moved > 8) touchAt(e.clientX, e.clientY, { x: g.x0, y: g.y0 });
+    else if (g.moved < 10 && performance.now() - g.t0 < 600) touchAt(e.clientX, e.clientY, null);
+  };
+  stage.addEventListener("pointerup", lift);
+  stage.addEventListener("pointercancel", lift);
+
+  const RICON = {
+    move: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/></svg>',
+    time: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 16h18M6 16v-3M10 16v-6M14 16v-4M18 16v-8"/></svg>',
+    center: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.5"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg>',
+    area: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.4"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg>',
+    multi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="17" r="3"/></svg>',
+  };
+
+  /**
+   * Show a radial menu around the toolbar button `btn`: its options sit on an arc above the button, each a round icon with its
+   * label, the chosen ones highlighted. Sliding the finger that holds the button onto an option and lifting it there picks
+   * that option; lifting it elsewhere after sliding closes the menu; lifting it without sliding leaves the menu open, where a
+   * tap on an option picks it and a tap anywhere else closes it.
+   * @param {HTMLElement} btn toolbar button held
+   * @param {{icon?: string, svg?: string, label: string, on: boolean, pick: function(): void}[]} items options in arc order, left to right; each shows `svg`, or the `RICON` named by `icon`
+   * @param {number} pointerId pointer that holds the button
+   * @returns {void}
+   */
+  const radial = (btn, items, pointerId) => {
+    closeCtx();
+    const R = items.length > 3 ? 145 : 120, M = 36, SPREAD = (items.length > 3 ? 30 : 40) * Math.max(1, items.length - 1) * Math.PI / 180;
+    const b = btn.getBoundingClientRect();
+    const cx = b.left + b.width / 2, cy = b.top + b.height / 2 - 8;
+    const angles = (turn) => items.map((_, k) => 1.5 * Math.PI + turn + (items.length > 1 ? (k / (items.length - 1) - 0.5) * SPREAD : 0));
+    let turn = 0;
+    for (let t = 0; t <= Math.PI / 2; t += Math.PI / 36) {
+      const fits = (a) => angles(a).every((g) => { const x = cx + R * Math.cos(g); return x >= M && x <= innerWidth - M; });
+      if (fits(t)) { turn = t; break; }
+      if (fits(-t)) { turn = -t; break; }
+    }
+    const wrap = el("div", "radial");
+    const spots = items.map((it, k) => {
+      const ang = angles(turn)[k];
+      const x = cx + R * Math.cos(ang), y = cy + R * Math.sin(ang);
+      const o = el("button", "r-opt" + (it.on ? " on" : ""));
+      o.type = "button";
+      o.innerHTML = it.svg || RICON[it.icon];
+      o.append(el("span", "", it.label));
+      o.style.left = x + "px";
+      o.style.top = y + "px";
+      o.style.setProperty("--dx", (cx - x) + "px");
+      o.style.setProperty("--dy", (cy - y) + "px");
+      o.style.animationDelay = (k * 30) + "ms";
+      o.addEventListener("click", (e) => { e.stopPropagation(); done(it); });
+      wrap.append(o);
+      return { it, o, x, y };
+    });
+    document.body.append(wrap);
+    let hot = null, slid = false;
+    const x0 = b.left + b.width / 2, y0 = b.top + b.height / 2;
+    const near = (px, py) => spots.find((sp) => Math.hypot(sp.x - px, sp.y - py) < 40) || null;
+    const move = (e) => {
+      if (e.pointerId !== pointerId) return;
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 12) slid = true;
+      const n = near(e.clientX, e.clientY);
+      if (n !== hot) { if (hot) hot.o.classList.remove("hot"); hot = n; if (hot) hot.o.classList.add("hot"); }
+    };
+    const up = (e) => {
+      if (e.pointerId !== pointerId) return;
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", up, true);
+      if (hot) done(hot.it);
+      else if (slid) done(null);
+    };
+    const done = (it) => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", up, true);
+      wrap.remove();
+      if (it) it.pick();
+    };
+    wrap.addEventListener("click", () => done(null));
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", up, true);
+  };
+
+  if (TOUCH) {
+    for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    stage.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("selectstart", (e) => { if (!e.target.closest || !e.target.closest("input, textarea, [contenteditable='true']")) e.preventDefault(); });
+    const kb = () => document.documentElement.style.setProperty("--kb", Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + "px");
+    if (window.visualViewport) { visualViewport.addEventListener("resize", kb); visualViewport.addEventListener("scroll", kb); }
+    new MutationObserver(() => {
+      const open = ov.querySelector(".thread, .composer"), scrim = ov.querySelector(".scrim");
+      if (open && !scrim) {
+        const n = el("div", "scrim");
+        n.addEventListener("click", (e) => { e.stopPropagation(); onEscape(); });
+        ov.prepend(n);
+      } else if (!open && scrim) scrim.remove();
+    }).observe(ov, { childList: true });
+  }
+  let lastTool = "pin";
+
+  /**
+   * Choose the tool of the touch toolbar's cursor button: "move" drags the canvas, "pin" pins an element with a tap, "area"
+   * marks an area with a drag, and "multi" gathers each pick into one grouped comment, sent when another tool is chosen.
+   * Every tool but "move" turns comment mode on and becomes the one a tap on the button returns to.
+   * @param {string} name move, pin, area or multi
+   * @returns {void}
+   */
+  const setTool = (name) => {
+    if (touchMulti && name !== "multi") { touchMulti = false; shiftUp(); }
+    if (name !== "move") {
+      lastTool = name;
+      touchArea = name === "area";
+      if (name === "multi") { touchMulti = true; shiftHeld = true; }
+    }
+    setPick(name !== "move");
+  };
+
+  /**
+   * Open the radial menu of the cursor button: Move, Comment, Area and Several at once, the current one highlighted.
+   * @param {number} pointerId pointer that holds the button
+   * @returns {void}
+   */
+  const toolRadial = (pointerId) => radial($("t-move"), [["move", L.tipMove], ["pin", L.touchPin], ["area", L.touchArea], ["multi", L.touchMulti]]
+    .map(([k, label]) => ({ icon: k, label, on: (picking ? lastTool : "move") === k, pick: () => setTool(k) })), pointerId);
+
+  /**
+   * Open the radial menu of the screen button: the width presets, the one every screen shows highlighted.
+   * @param {number} pointerId pointer that holds the button, or -1 after a tap
+   * @returns {void}
+   */
+  const sizeRadial = (pointerId) => radial($("t-size"), DEVICES.map(([w, icon]) => ({ svg: ICON[icon], label: String(w),
+    on: !!S && S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === w),
+    pick: () => { widthAll(w); $("t-size").innerHTML = ICON[icon]; } })), pointerId);
+
+  /**
+   * Open the radial menu of the eye button: hide or show every comment, show or hide archived screens and resolved
+   * comments, and the time ruler.
+   * @param {number} pointerId pointer that holds the button
+   * @returns {void}
+   */
+  const eyeRadial = (pointerId) => radial($("t-pins"), [
+    { icon: "eyeOff", label: hidePins ? L.eyeShow : L.eyeHide, on: hidePins, pick: () => $("t-pins").click() },
+    { svg: ICON.box, label: L.eyeArch, on: !hideArchived, pick: () => $("t-arch").click() },
+    { icon: "time", label: L.eyeTime, on: false, pick: () => setRuler(true) },
+  ], pointerId);
+
+  /**
+   * Open the radial menu of the three-dots button: dark or light theme, center the screens, and auto-arrange.
+   * @param {number} pointerId pointer that holds the button, or -1 after a tap
+   * @returns {void}
+   */
+  const moreRadial = (pointerId) => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    radial($("t-more"), [
+      { svg: $("t-theme").innerHTML, label: dark ? L.light : L.dark, on: dark, pick: () => $("t-theme").click() },
+      { icon: "center", label: L.center, on: false, pick: () => cv.key("fit") },
+      { svg: $("t-arrange").innerHTML, label: L.arrange, on: false, pick: () => $("t-arrange").click() },
+    ], pointerId);
+  };
+
+  /**
+   * Give toolbar button `btn` its touch behavior: holding it 350 ms calls `open` with the pointer (a radial menu), a quick
+   * tap calls `tap`, and a finger that slides away before the hold cancels both. The browser's own press handling is off on
+   * the button, so holding never selects text or shows a callout, and no click event follows a touch.
+   * @param {HTMLElement} btn toolbar button
+   * @param {function(number): void} open called with the pointer id when the button is held
+   * @param {function(): void} tap called on a quick tap
+   * @returns {void}
+   */
+  const holdable = (btn, open, tap) => {
+    let timer = 0, held = false, at = null;
+    btn.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch") return;
+      held = false;
+      at = { x: e.clientX };
+      timer = setTimeout(() => { held = true; at = null; open(e.pointerId); }, 350);
+    });
+    btn.addEventListener("pointermove", (e) => {
+      if (!at || e.pointerType !== "touch") return;
+      if (Math.abs(e.clientX - at.x) > 8) clearTimeout(timer);
+    });
+    btn.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+    btn.addEventListener("pointerup", (e) => {
+      const quick = e.pointerType === "touch" && at && !held && Math.abs(e.clientX - at.x) <= 8;
+      clearTimeout(timer);
+      at = null;
+      if (quick) tap();
+    });
+    btn.addEventListener("pointercancel", () => { clearTimeout(timer); at = null; });
+  };
+  if (TOUCH) {
+    holdable($("t-move"), toolRadial, () => setTool(picking ? "move" : lastTool));
+    holdable($("t-size"), sizeRadial, () => sizeRadial(-1));
+    holdable($("t-pins"), eyeRadial, () => $("t-pins").click());
+    holdable($("t-more"), moreRadial, () => moreRadial(-1));
+    $("t-size").innerHTML = ICON.phone;
+  }
   $("t-zoom").addEventListener("click", () => cv.key("fit"));
   /**
    * Format an age in seconds as "now", minutes, hours or days in the page language.
@@ -2792,7 +3219,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   });
   addEventListener("focus", () => { if (!$("nav").hidden) loadNav(); });
   labelKeys();
-  $("t-com").addEventListener("contextmenu", (e) => { e.preventDefault(); rebind("com", e.currentTarget); });
+  $("t-com").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("com", e.currentTarget); });
+  $("t-phone").title = L.phone;
+  $("t-phone").onclick = phoneMenu;
+  fetch("/api/lan").then((r) => { if (r.ok) $("t-phone").hidden = false; }).catch(() => {});
   $("t-move").addEventListener("contextmenu", (e) => { e.preventDefault(); rebind("move", e.currentTarget); });
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
@@ -2850,7 +3280,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("t-com-l").textContent = L.comment;
     $("chat-note").textContent = L.linked;
     $("empty").textContent = L.empty;
-    $("hint").replaceChildren(el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move)));
+    $("hint").replaceChildren(...(TOUCH ? [el("span", "", L.touchHint)] : [el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move))]));
     const es = new EventSource(`/api/canvas/${ID}/events`);
     for (const ev of ["artboard", "comment", "status", "link"]) es.addEventListener(ev, refresh);
     es.addEventListener("presence", fetchAgents);

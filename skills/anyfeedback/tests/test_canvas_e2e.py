@@ -1057,3 +1057,160 @@ def test_release_can_be_undone_within_5_seconds(setup):
     expect(page.locator("#t-release")).to_have_text("Release for development")
     page.wait_for_timeout(5500)
     assert _inbox(base, timeout=0.5) == []
+
+
+TOUCH = """([type, id, x, y]) => {
+    const t = document.elementFromPoint(x, y) || document.getElementById('stage');
+    t.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, button: 0, isPrimary: id === 1 }));
+}"""
+
+
+@pytest.fixture
+def phone(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Customers", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "html": PAGE_A})["id"]
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    _settle(page)
+    yield page, base, c, a
+    ctx.close()
+
+
+def _touch(page, *steps):
+    for s in steps:
+        page.evaluate(TOUCH, list(s))
+
+
+def test_phone_shows_screens_at_phone_width(phone):
+    page, base, c, a = phone
+    expect(page.locator('[data-dev="390"]')).to_have_class("on")
+    assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 390
+
+
+def test_phone_toolbar_shows_cursor_screen_eye_and_more_as_big_buttons(phone):
+    page, base, c, a = phone
+    seen = page.evaluate("[...document.querySelectorAll('#dock > button')].filter((b) => b.offsetWidth).sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map((b) => b.id)")
+    assert seen == ["t-move", "t-size", "t-pins", "t-more"]
+    assert page.locator("#t-move").bounding_box()["height"] >= 44
+    dock = page.evaluate("(() => { const d = document.getElementById('dock'); const r = d.getBoundingClientRect(); return { sw: d.scrollWidth, cw: d.clientWidth, l: r.left, r: r.right }; })()")
+    assert dock["sw"] <= dock["cw"] + 1 and dock["l"] >= 0 and dock["r"] <= 390
+
+
+def test_phone_tap_on_cursor_toggles_comment_once_and_holding_selects_nothing(phone):
+    page, base, c, a = phone
+    page.locator("#t-move").tap()
+    assert page.evaluate("document.body.classList.contains('picking')")
+    page.locator("#t-move").tap()
+    assert not page.evaluate("document.body.classList.contains('picking')")
+    assert page.evaluate("getComputedStyle(document.getElementById('t-move')).webkitUserSelect") == "none"
+
+
+def test_phone_pans_with_one_finger_and_pinches_with_two(phone):
+    page, base, c, a = phone
+    cam = lambda: page.evaluate("document.getElementById('world').style.transform")
+    before = cam()
+    _touch(page, ("pointerdown", 1, 200, 500), ("pointermove", 1, 150, 450), ("pointerup", 1, 150, 450))
+    assert cam() != before and "scale(1)" in cam()
+    _touch(page, ("pointerdown", 1, 150, 500), ("pointerdown", 2, 250, 500), ("pointermove", 1, 100, 500), ("pointermove", 2, 300, 500), ("pointerup", 1, 100, 500), ("pointerup", 2, 300, 500))
+    assert "scale(2)" in cam()
+
+
+def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
+    page, base, c, a = phone
+    box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
+    _touch(page, ("pointerdown", 1, box["x"] + 20, box["y"] + 40), ("pointerup", 1, box["x"] + 20, box["y"] + 40))
+    box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
+    assert abs(box["width"] - (390 - 24)) < 2
+    page.locator("#t-move").tap()
+    btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
+    _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
+    text = page.locator(".composer textarea")
+    text.wait_for()
+    text.fill("Bigger on the phone")
+    text.press("Control+Enter")
+    items = []
+    t0 = time.time()
+    while not items and time.time() - t0 < 3:
+        items = api(base, "GET", "/api/inbox?chat=chat-x")
+        time.sleep(0.1)
+    assert items[0]["anchor"]["selector"] == '[data-testid="export"]'
+
+
+def _hold(page, button):
+    page.evaluate("""(id) => { const b = document.getElementById(id); b.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 5, pointerType: 'touch', bubbles: true })); }""", button)
+
+
+def test_phone_hold_on_cursor_opens_a_radial_menu_and_sliding_to_area_marks_one(phone):
+    page, base, c, a = phone
+    _hold(page, "t-move")
+    opt = page.locator(".radial .r-opt", has_text="Area")
+    opt.wait_for()
+    expect(page.locator(".radial .r-opt")).to_have_count(4)
+    o = opt.bounding_box()
+    _touch(page, ("pointermove", 5, o["x"] + o["width"] / 2, o["y"] + o["height"] / 2))
+    expect(opt).to_have_class(re.compile("hot"))
+    _touch(page, ("pointerup", 5, o["x"] + o["width"] / 2, o["y"] + o["height"] / 2))
+    expect(page.locator(".radial")).to_have_count(0)
+    assert page.evaluate("document.body.classList.contains('picking')")
+    fr = page.locator(f'iframe[data-artboard="{a}"]').bounding_box()
+    x0, y0 = fr["x"] + 10, fr["y"] + 10
+    _touch(page, ("pointerdown", 1, x0, y0), ("pointermove", 1, x0 + 40, y0 + 30), ("pointermove", 1, x0 + 80, y0 + 60), ("pointerup", 1, x0 + 80, y0 + 60))
+    page.locator(".composer textarea").wait_for()
+
+
+def test_phone_screen_button_offers_the_sizes_and_sets_every_screen(phone):
+    page, base, c, a = phone
+    page.locator("#t-size").tap()
+    expect(page.locator(".radial .r-opt")).to_have_count(4)
+    page.locator(".radial .r-opt", has_text="768").click()
+    expect(page.locator(".radial")).to_have_count(0)
+    assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 768
+
+
+def test_phone_eye_hold_offers_hide_all_archived_and_timeline(phone):
+    page, base, c, a = phone
+    _hold(page, "t-pins")
+    page.locator(".radial .r-opt", has_text="Timeline").wait_for()
+    expect(page.locator(".radial .r-opt")).to_have_count(3)
+    page.locator(".radial .r-opt", has_text="Timeline").click()
+    expect(page.locator("#dock")).to_have_class(re.compile("rul"))
+
+
+def test_phone_more_button_switches_to_dark_mode(phone):
+    page, base, c, a = phone
+    page.locator("#t-more").tap()
+    page.locator(".radial .r-opt", has_text="Dark mode").click()
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+
+
+DRAG = """async ([sel, ys, gap]) => {
+    const n = document.querySelector(sel);
+    const at = (y) => [new Touch({ identifier: 1, target: n, clientX: 200, clientY: y })];
+    n.dispatchEvent(new TouchEvent('touchstart', { touches: at(ys[0]), changedTouches: at(ys[0]), bubbles: true, cancelable: true }));
+    for (const y of ys.slice(1)) { await new Promise((r) => setTimeout(r, gap)); n.dispatchEvent(new TouchEvent('touchmove', { touches: at(y), changedTouches: at(y), bubbles: true, cancelable: true })); }
+    await new Promise((r) => setTimeout(r, gap));
+    n.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: at(ys[ys.length - 1]), bubbles: true, cancelable: true }));
+}"""
+
+
+def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dragged_down(phone):
+    page, base, c, a = phone
+    page.locator("#t-move").tap()
+    btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
+    _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
+    page.locator(".composer textarea").wait_for()
+    page.wait_for_timeout(350)
+    box = page.locator(".composer").bounding_box()
+    assert box["x"] == 0 and box["width"] == 390 and abs(box["y"] + box["height"] - 844) < 2
+    target = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
+    assert 60 < target["y"] and target["y"] + 4 < box["y"]
+    expect(page.locator(".scrim")).to_have_count(1)
+    page.evaluate(DRAG, [".composer", [box["y"] + 10, box["y"] + 20, box["y"] + 30], 100])
+    page.wait_for_timeout(300)
+    expect(page.locator(".composer")).to_have_count(1)
+    assert abs(page.locator(".composer").bounding_box()["y"] - box["y"]) < 2
+    page.evaluate(DRAG, [".composer", [box["y"] + 10, box["y"] + 60, box["y"] + 200, box["y"] + 300], 20])
+    expect(page.locator(".composer")).to_have_count(0)
+    expect(page.locator(".scrim")).to_have_count(0)

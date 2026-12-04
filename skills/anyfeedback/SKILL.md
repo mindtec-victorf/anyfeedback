@@ -26,7 +26,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    $RF create-canvas --title "Customers · prototype" --chat <chat-id> --label <short-topic>
    $RF publish --canvas <canvas> --label "Version A · Table" --file screens/a.html
    ```
-3. Give the user the `url` from `create-canvas` and tell them how to comment: **C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
+3. Open the canvas for the user with `$RF open-canvas --canvas <canvas>`: it opens in the AnyFeedback desktop app (smooth zoom, screens stay live), or in the browser only when the app is not installed (`opened` says which). Tell them to use the app, not the browser; the `url` is only the address to come back to. To review on a phone, they press the phone button on the canvas and scan the QR code with a phone on the same Wi-Fi. Tell them how to comment: **C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
    ```bash
    <value of $RF> watch --chat <chat-id>
    ```
@@ -92,7 +92,7 @@ When several screens are independent (a first version of many screens, or a full
 
 ## 3c. A flow folder (screens, arrows and variants kept in Git)
 
-`$RF open --flow <folder> --chat <chat-id>` opens (or reopens) the canvas of a folder that holds `flow.json`. The canvas reads the folder live: save a file and the screen changes on the page. Comments stay in AnyFeedback; the folder holds only the flow.
+`$RF open --flow <folder> --chat <chat-id>` opens (or reopens) the canvas of a folder that holds `flow.json`; then `$RF open-canvas --canvas <id>` shows it to the person in the app. The canvas reads the folder live: save a file and the screen changes on the page. Comments stay in AnyFeedback; the folder holds only the flow.
 
 ```json
 { "version": 1, "title": "Import participants",
@@ -150,7 +150,7 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 
 - If the session context has `AnyFeedback: N pending comment(s) on canvas ...`, run `$RF inbox --chat <chat-id>` and handle those comments before anything else, then arm the watcher again.
 - To take over a canvas that belongs to another chat, run `$RF adopt --canvas <canvas> --chat <chat-id> --label <label>`. Its pending comments move here.
-- `$RF share-url --canvas <canvas>` prints the canvas URL again.
+- `$RF share-url --canvas <canvas>` prints the canvas URL again; `$RF open-canvas --canvas <canvas>` opens it again in the app.
 
 ## 6. Files
 

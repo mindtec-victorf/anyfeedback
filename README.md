@@ -41,6 +41,8 @@ chat, no "the second button from the left".
 - **Any agent.** A small CLI that answers in JSON. Claude Code gets a plugin with a skill and a
   SessionStart hook; Codex, Cursor or anything with a shell uses the same commands.
 - **Local.** One Python process on `127.0.0.1`, standard library only. Nothing leaves your machine.
+- **On your phone.** The phone button shows a QR code: a phone on the same Wi-Fi opens the canvas with
+  a secret link, pans and pinches with the fingers and pins comments with a tap.
 
 ## Install
 

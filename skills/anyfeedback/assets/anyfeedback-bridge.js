@@ -329,6 +329,28 @@
     dragging = false;
   }, true);
 
+  /**
+   * Report a pick to the canvas: an area when `area` is set (the box between the start and end points), else a pin on the
+   * element `t` at the end point. Points are in viewport px of this page.
+   * @param {{x: number, y: number}} start where the pick began
+   * @param {{x: number, y: number}} end where it ended
+   * @param {(Element|null)} t element under the start point that a pin sticks to
+   * @param {boolean} area whether the pick is an area
+   * @param {boolean} shift whether it joins a group of targets
+   * @returns {void}
+   */
+  const pick = (start, end, t, area, shift) => {
+    if (area) {
+      const box = { l: Math.min(start.x, end.x), t: Math.min(start.y, end.y), r: Math.max(start.x, end.x), b: Math.max(start.y, end.y) };
+      const a = areaAnchor(box);
+      if (!a) return;
+      send("picked", { kind: "area", shift, anchor: a.anchor, x: box.l + scrollX, y: box.t + scrollY, w: box.r - box.l, h: box.b - box.t, name: nameOf(a.el), label: labelOf(a.el) });
+      return;
+    }
+    if (!t) return;
+    send("picked", { kind: "point", shift, anchor: anchorOf(t, end.x, end.y), x: end.x + scrollX, y: end.y + scrollY, name: nameOf(t), label: labelOf(t) });
+  };
+
   addEventListener("mouseup", (e) => {
     if (!picking || !down || e.button !== 0) return;
     e.preventDefault();
@@ -336,17 +358,9 @@
     const start = down;
     down = null;
     drag.classList.remove("on");
-    if (dragging) {
-      dragging = false;
-      const box = { l: Math.min(start.x, e.clientX), t: Math.min(start.y, e.clientY), r: Math.max(start.x, e.clientX), b: Math.max(start.y, e.clientY) };
-      const area = areaAnchor(box);
-      if (!area) return;
-      send("picked", { kind: "area", shift: e.shiftKey, anchor: area.anchor, x: box.l + scrollX, y: box.t + scrollY, w: box.r - box.l, h: box.b - box.t, name: nameOf(area.el), label: labelOf(area.el) });
-      return;
-    }
-    const t = start.t;
-    if (!t) return;
-    send("picked", { kind: "point", shift: e.shiftKey, anchor: anchorOf(t, e.clientX, e.clientY), x: e.clientX + scrollX, y: e.clientY + scrollY, name: nameOf(t), label: labelOf(t) });
+    const area = dragging;
+    dragging = false;
+    pick(start, { x: e.clientX, y: e.clientY }, start.t, area, e.shiftKey);
   }, true);
 
   addEventListener("click", (e) => { if (picking) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -373,6 +387,9 @@
       picking = !!m.on;
       document.documentElement.classList.toggle("rf-pick", picking);
       if (!picking) { frame(hoverBox, null, true); drag.classList.remove("on"); down = null; }
+    } else if (m.type === "tap" && picking) {
+      const start = { x: m.x, y: m.y }, end = { x: m.x2 ?? m.x, y: m.y2 ?? m.y };
+      pick(start, end, pinTarget({ target: document.elementFromPoint(m.x, m.y) }), !!m.area, !!m.shift);
     } else if (m.type === "anchors") {
       send("positions", {
         items: (m.items || []).map((it) => {

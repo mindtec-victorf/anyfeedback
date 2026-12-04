@@ -7,6 +7,17 @@
   screen in view as its still. While the camera zooms, the canvas shows the stills instead of redrawing the live pages at
   every step (7 heavy screens: 27 to about 135 fps on an integrated GPU); the live pages come back when it stops, and a screen
   unloaded away from the view shows its still. In a browser the live pages stay as they are.
+- **Review on the phone:** the phone button on the canvas turns on access from the local network and shows a QR code; a
+  phone on the same Wi-Fi opens the canvas with a secret key in the link, and nothing else on the network gets in. Turning it
+  off stops it, and the next links get a new key. On a touch screen one finger drags the canvas, two fingers pinch to zoom, a
+  tap zooms to a screen, and in comment mode a tap pins the element under the finger; the touch
+  toolbar has four big buttons, and holding one opens a radial menu of round icons (slide to an option and lift, or lift
+  first and tap one): the cursor picks Move, Comment, Area (drag to mark one) or Multiple, and a tap switches between Move
+  and the last comment tool; the screen button picks a width for every screen; the eye hides all comments, shows archived
+  ones or opens the timeline; the three dots switch dark mode, center the screens or arrange them. The composer and the
+  conversation open as a bottom drawer that follows the finger: drag it down or flick it to close, tap the dimmed canvas
+  to close it; it rises above the keyboard, and the canvas pans the tapped target above it. A phone shows the screens at phone width.
+- **Canvases open in the app:** `open-canvas --canvas <id>` opens a canvas for the person in the AnyFeedback desktop app, and a running app goes there and comes forward; without the app it falls back to the browser. The skill now tells agents to open canvases this way.
 - **Shortcuts you choose:** C turns comment mode on and V goes back to moving, outside text fields; right-click the comment
   or move button in the toolbar and press another key, with any modifiers, to change it. The choice is kept in the browser.
 - **Lighter live status:** the white breath of a screen being worked on is painted inside the dither frames, and a
