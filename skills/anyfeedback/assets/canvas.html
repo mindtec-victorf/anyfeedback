@@ -1970,6 +1970,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const held = S.comments.filter((c) => c.state === "held").length;
     const ts = $("t-send");
     ts.hidden = held === 0;
+    ts.dataset.tip = L.sendN + "  Ctrl+Enter";
     ts.replaceChildren(document.createTextNode(L.sendN + " "), el("b", "", String(held)), document.createTextNode(" ↗"));
     drawRelease();
     drawPins();
@@ -2538,6 +2539,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Deliver every held comment of the canvas to the agent, as the send button does (Ctrl+Enter or Cmd+Enter outside a text
+   * field); does nothing when no comment is held.
+   * @returns {void}
+   */
+  const sendHeld = () => { if (S && S.comments.some((c) => c.state === "held")) release(null); };
+
+  /**
    * Deliver held comments to the agent: all of them, or only those of artboard `artboardId`.
    * @param {(string|null)} artboardId artboard to release, or null for the whole canvas
    * @returns {Promise<void>} resolves after the server answered
@@ -2716,11 +2724,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       else if (m.key === "shift-down") shiftHeld = true;
       else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
       else if (m.key === "space") setShield(m.on);
+      else if (m.key === "send") sendHeld();
     }
   });
 
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") { onEscape(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); sendHeld(); return; }
     if (!e.repeat && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && onCombo(e)) e.preventDefault();
   });
   addEventListener("keyup", (e) => { if (e.key === "Shift") shiftUp(); if (e.code === "Space") setShield(false); });

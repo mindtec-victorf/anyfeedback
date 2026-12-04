@@ -1241,3 +1241,18 @@ def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_car
     page.goto(f"{base}/c/{c}?comment={q['id']}")
     expect(page.locator(".thread")).to_contain_text("Keep the export button?", timeout=4000)
     assert other
+
+
+def test_ctrl_enter_outside_a_text_field_sends_every_held_comment(setup):
+    page, base, c, a = setup
+    for t in ("one", "two"):
+        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": t, "author": "V", "held": True})
+    expect(page.locator("#t-send")).to_be_visible(timeout=4000)
+    expect(page.locator("#t-send")).to_have_attribute("data-tip", "Send  Ctrl+Enter")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("body").press("Control+Enter")
+    expect(page.locator("#t-send")).to_be_hidden(timeout=4000)
+    assert {x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]} == {"open"}
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "three", "author": "V", "held": True})
+    expect(page.locator("#t-send")).to_be_visible(timeout=4000)
+    page.locator("body").press("Control+Enter")
+    expect(page.locator("#t-send")).to_be_hidden(timeout=4000)

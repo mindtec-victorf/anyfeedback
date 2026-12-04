@@ -48,6 +48,8 @@
   content (text, image, control) instead of the whole page container, so it follows that element when the layout changes.
 - **Arrows go around screens:** an arrow that would cross a screen, and every arrow going back, is routed around the screens
   with right angles, each in its own lane so arrows never share a line.
+- **Ctrl+Enter sends what is held:** outside a text field, Ctrl+Enter (Cmd+Enter on a Mac) sends every held comment of the
+  canvas, also while the focus is inside a screen; the send button shows the shortcut.
 - **Agent rail:** a thin column on the left of the file list and of the canvas shows one round badge per agent (per
   chat), in its color while it works and grey and faded while it is idle. An agent with a question for you pulses and
   shows how many; clicking opens the canvas at that question. Hovering shows the question with a reply field, or what the

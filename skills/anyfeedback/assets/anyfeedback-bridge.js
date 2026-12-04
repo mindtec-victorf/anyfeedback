@@ -459,6 +459,7 @@
     if (cam) { e.preventDefault(); send("key", { key: "cam", code: e.code, ctrl, shift: e.shiftKey }); return; }
     if (!typing && e.code === "Space" && !e.repeat) { e.preventDefault(); send("key", { key: "space", on: true }); }
     if (e.key === "Escape") send("key", { key: "Escape" });
+    else if (!typing && ctrl && e.key === "Enter") { e.preventDefault(); send("key", { key: "send" }); }
     else if (!typing && !e.repeat && /^(Key[A-Z]|Digit\d)$/.test(e.code)) send("key", { key: "combo", code: e.code, ctrl, alt: e.altKey, shift: e.shiftKey });
   }, true);
 
