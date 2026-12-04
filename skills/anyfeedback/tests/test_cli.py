@@ -309,3 +309,22 @@ def test_files_export_and_import(env, anyfeedback_home, tmp_path):
     got = cli(env, "import", "--path", str(out), "--title", "crm copy")
     assert got["title"] == "crm copy" and got["canvases"] == 1 and got["url"].endswith("/")
     assert len(cli(env, "files")) == 3
+
+
+def test_open_canvas_hands_the_address_to_the_recorded_app(env, anyfeedback_home, tmp_path):
+    seen = tmp_path / "seen.txt"
+    if sys.platform == "win32":
+        app = tmp_path / "app.cmd"
+        app.write_text(f'@echo %1> "{seen}"\n')
+    else:
+        app = tmp_path / "app.sh"
+        app.write_text(f'#!/bin/sh\necho "$1" > "{seen}"\n')
+        app.chmod(0o755)
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    (anyfeedback_home / "app.json").write_text(json.dumps({"exe": str(app)}))
+    out = cli(env, "open-canvas", "--canvas", c)
+    assert out["opened"] == "app" and out["url"].endswith("/c/" + c)
+    t0 = time.time()
+    while not seen.exists() and time.time() - t0 < 5:
+        time.sleep(0.1)
+    assert seen.read_text().strip() == out["url"]

@@ -53,6 +53,22 @@ def _recorded() -> dict:
         return {}
 
 
+def show(url: str) -> str:
+    """Opens `url` for the person and returns where: "app" when the AnyFeedback desktop app recorded in `app.json` of the
+    state directory exists and starts (a running app goes to that address and comes forward), else "browser" after asking the
+    default browser of the system to open it."""
+    try:
+        exe = Path(json.loads((home() / "app.json").read_text(encoding="utf-8"))["exe"])
+        if exe.is_file():
+            subprocess.Popen([str(exe), url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return "app"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    import webbrowser
+    webbrowser.open(url)
+    return "browser"
+
+
 def ensure() -> str:
     """Return the base URL of a running AnyFeedback server, starting one in the background and waiting up to 15 s when none answers."""
     rec = _recorded()
@@ -152,7 +168,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
 
 1. Start: write each screen as one self-contained HTML file, then
    `$AF create-canvas --title "<title>" --chat <chat-id> --label <topic>` and
-   `$AF publish --canvas <canvas> --label "<label>" --file <screen.html>`, or `--url <page of a running app>` to freeze a live screen (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Give the person the printed `url`.
+   `$AF publish --canvas <canvas> --label "<label>" --file <screen.html>`, or `--url <page of a running app>` to freeze a live screen (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the screens stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
 3. For each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text "<what you are doing>"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
@@ -211,6 +227,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("fail"); s.add_argument("--comment", type=int, required=True); s.add_argument("--reason", required=True)
     s = sub.add_parser("adopt"); s.add_argument("--canvas", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
     s = sub.add_parser("share-url"); s.add_argument("--canvas", required=True)
+    s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("start", help="claim a comment and show the live status in one call")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True); s.add_argument("--text", required=True); s.add_argument("--artboards", default="")
     s = sub.add_parser("finish", help="republish screens, reply, resolve and clear the status in one call")
@@ -331,6 +348,10 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", f"/api/comments/{a.comment}/fail", {"reason": a.reason})
     elif a.verb == "adopt":
         out = call("POST", f"/api/canvas/{a.canvas}/adopt", {"chat_id": a.chat, "chat_label": a.label})
+    elif a.verb == "open-canvas":
+        call("GET", f"/api/canvas/{a.canvas}")
+        url = ensure() + "/c/" + a.canvas
+        out = {"url": url, "opened": show(url)}
     else:
         call("GET", f"/api/canvas/{a.canvas}")
         out = {"url": ensure() + "/c/" + a.canvas}

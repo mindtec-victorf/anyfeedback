@@ -18,7 +18,10 @@ static WAITING: AtomicUsize = AtomicUsize::new(0);
 /// only the canvas turns them into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
-/// reached or started.
+/// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
+/// open-canvas` passes it) opens that path of the server instead of the home page, also when the app already runs: the running
+/// window goes there and comes forward. On start the app records where it is installed in `app.json` of the state directory
+/// (`{"exe": <path of this executable>}`), so the CLI can open canvases in it.
 fn main() {
     let port = match serve() {
         Ok(p) => p,
@@ -28,10 +31,19 @@ fn main() {
         }
     };
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
+        .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
+            show(app);
+            if let (Some(p), Some(w)) = (target(&args), app.get_webview_window("main")) {
+                if let Ok(u) = format!("http://127.0.0.1:{port}{p}").parse() {
+                    let _ = w.navigate(u);
+                }
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .setup(move |app| {
-            let url = format!("http://127.0.0.1:{port}/").parse()?;
+            record();
+            let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
+            let url = format!("http://127.0.0.1:{port}{path}").parse()?;
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("AnyFeedback")
                 .inner_size(1440.0, 900.0)
@@ -106,6 +118,24 @@ fn capture(win: &tauri::WebviewWindow) {
             &mut token,
         );
     });
+}
+
+/// Returns the path, query and fragment of the first argument that is an address of a local AnyFeedback server
+/// (`http://127.0.0.1:<port>/...`), or None when no argument is one.
+fn target(args: &[String]) -> Option<String> {
+    args.iter().find_map(|a| {
+        let rest = a.strip_prefix("http://127.0.0.1:")?;
+        let i = rest.find('/')?;
+        rest[..i].parse::<u16>().ok()?;
+        Some(rest[i..].to_string())
+    })
+}
+
+/// Writes `{"exe": <path of this executable>}` to `app.json` of the state directory, ignoring a failure to write it.
+fn record() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::write(anyfeedback::home().join("app.json"), serde_json::json!({"exe": exe}).to_string());
+    }
 }
 
 /// Returns the port of the server recorded in `server.json` of the state directory when it answers with the recorded pid.
@@ -286,7 +316,15 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotted, tooltip, waiting};
+    use super::{dotted, target, tooltip, waiting};
+
+    #[test]
+    fn canvas_address_in_the_arguments_becomes_the_path_to_open() {
+        let a = |v: &[&str]| target(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(a(&["app.exe", "http://127.0.0.1:4795/c/abc?x=1#p"]), Some("/c/abc?x=1#p".into()));
+        assert_eq!(a(&["app.exe", "--hidden"]), None);
+        assert_eq!(a(&["app.exe", "http://example.com/c/abc"]), None);
+    }
 
     #[test]
     fn dot_sits_in_the_top_right_corner() {

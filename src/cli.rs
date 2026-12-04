@@ -18,7 +18,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
 
 1. Start: write each screen as one self-contained HTML file, then
    `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and
-   `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`, or `--url <page of a running app>` to freeze a live screen (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Give the person the printed `url`.
+   `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`, or `--url <page of a running app>` to freeze a live screen (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the screens stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
 3. For each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
@@ -72,6 +72,7 @@ pub enum Verb {
     Fail { #[arg(long)] comment: i64, #[arg(long)] reason: String },
     Adopt { #[arg(long)] canvas: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String },
     ShareUrl { #[arg(long)] canvas: String },
+    OpenCanvas { #[arg(long)] canvas: String },
     Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String },
     Finish {
         #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
@@ -134,6 +135,28 @@ fn keep_std_handles() {
 
 /// Return the base URL of a running AnyFeedback server, starting this program's own server in the background (logging to
 /// server.log) and waiting up to 15 s when none answers; end the process when it does not start.
+/// Opens `url` for the person and returns where: `"app"` when the AnyFeedback desktop app recorded in `app.json` of the
+/// state directory exists and starts (a running app goes to that address and comes forward), else `"browser"` after asking
+/// the default browser of the system to open it.
+fn show(url: &str) -> &'static str {
+    let exe = std::fs::read_to_string(crate::home().join("app.json")).ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|r| r["exe"].as_str().map(std::path::PathBuf::from))
+        .filter(|p| p.is_file());
+    if let Some(exe) = exe {
+        if std::process::Command::new(exe).arg(url).spawn().is_ok() {
+            return "app";
+        }
+    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    "browser"
+}
+
 pub fn ensure() -> String {
     if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
     let dir = home();
@@ -466,6 +489,11 @@ pub fn run(cli: Cli) {
         Verb::ShareUrl { canvas } => {
             call("GET", &format!("/api/canvas/{canvas}"), None, 15);
             json!({"url": format!("{}/c/{canvas}", ensure())})
+        }
+        Verb::OpenCanvas { canvas } => {
+            call("GET", &format!("/api/canvas/{canvas}"), None, 15);
+            let url = format!("{}/c/{canvas}", ensure());
+            json!({"url": url, "opened": show(&url)})
         }
     };
     println!("{out}");
