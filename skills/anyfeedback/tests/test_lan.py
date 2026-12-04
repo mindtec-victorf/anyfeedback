@@ -64,24 +64,28 @@ def _local_site():
     return srv
 
 
-def test_phone_gets_the_styles_a_screen_loads_from_localhost(base):
+def test_phone_gets_the_styles_a_screen_loads_from_localhost(base, tmp_path):
     site = _local_site()
     port = site.server_address[1]
     try:
         on = api(base, "POST", "/api/lan", {"on": True})
         lan = f"http://127.0.0.1:{on['port']}"
         key = on["url"].split("k=")[1]
-        c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "l"})["id"]
         html = f'<link rel="stylesheet" href="http://localhost:{port}/style.css"><img src="http://127.0.0.1:{port}/img.png"><p>Hi</p>'
-        a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": html})["id"]
+        (tmp_path / "s.html").write_text(html, encoding="utf-8")
+        (tmp_path / "flow.json").write_text(json.dumps({"version": 1, "screens": [{"id": "s", "label": "S", "file": "s.html"}], "edges": []}), encoding="utf-8")
+        c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "x"})["id"]
         assert get(f"{lan}/lh/{port}/style.css")[0] == 403
         get(f"{lan}/?k={key}")
-        page = get(f"{lan}/a/{a}")[2].decode()
+        page = get(f"{lan}/f/{c}/s.html")[2].decode()
         assert f'href="/lh/{port}/style.css"' in page and f'src="/lh/{port}/img.png"' in page
         code, headers, css = get(f"{lan}/lh/{port}/style.css")
         assert code == 200 and headers["content-type"].startswith("text/css")
         assert css.decode() == f"body{{color:rgb(1,2,3)}} .x{{background:url(/lh/{port}/img.png)}}"
         assert get(f"{lan}/lh/{port}/img.png")[2] == b"PNG"
-        assert f"localhost:{port}" in urllib.request.urlopen(f"{base}/a/{a}").read().decode()
+        assert f"localhost:{port}" in urllib.request.urlopen(f"{base}/f/{c}/s.html").read().decode()
+        a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": html})["id"]
+        frozen = get(f"{lan}/a/{a}")[2].decode()
+        assert "<style data-frozen>body{color:rgb(1,2,3)}" in frozen and f":{port}/" not in frozen
     finally:
         site.shutdown()

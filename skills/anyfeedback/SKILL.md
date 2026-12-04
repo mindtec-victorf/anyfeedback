@@ -58,6 +58,8 @@ For each line, in order. Use as few tool calls as possible: every call costs the
 
 Not every comment asks for a change. A question or a conversation about something on the screen gets an answer: `$RF finish --comment <id> --answer --text "<answer>"` with no `--publish`. `--answer` closes it as answered, with its own pin icon, so the person finds the answers at a glance; write the answer so it stands on its own. When the person answers in the thread, the comment comes back with `answer=yes`; keep the conversation going the same way.
 
+A comment can also get settled in this chat instead of on the canvas: the person says it in the conversation, or a change made for another request already covers it. Close it with `$RF resolve --comment <id>` so it leaves the person's pending list on the agent rail.
+
 The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist for anything `start`/`finish` do not cover.
 
 ## 3. Another version
@@ -83,6 +85,15 @@ $RF publish --canvas <canvas> --label "Imports" --url http://localhost:8010/impo
 `--url` freezes the page with [AnySnap](https://github.com/mindtec-victorf/anysnap): it renders in a headless browser so its scripts run (icons, menus, data), then becomes one self-contained file with no scripts, stylesheets, fonts and images inlined, form values kept, height measured, and personal data (names, e-mails, ID numbers, phones, cards) replaced by fakes of the same shape. `--before` opens URLs first in the same session (a test-login route); `--state <file>` loads a saved session, such as the storageState file `anysso login <url> --json` returns. `$RF snapshot --url ... --out file.html` only writes the file, a cheap base to edit on top of. After changing the app, `finish --publish <artboard id>=<url>` freezes and republishes it (pass the same `--before`/`--state` to `finish`). Needs AnySnap: `npm i -g github:mindtec-victorf/anysnap` (otherwise it runs through `npx`; `ANYFEEDBACK_ANYSNAP` overrides the command).
 
 **A state with no URL of its own** (an open menu, a drawer tab, a dialog): add `--click "<visible text or CSS selector>"` (repeatable, in order) and `--wait "<selector of the open state>"` to `publish`, `finish` or `snapshot`. AnySnap cannot type, press keys or drag; for those states, freeze the closest state with `--click`, edit the frozen file (open the dialog, fill the input) and publish it with `--file`. Never freeze with your own Playwright script: it keeps the real personal data that AnySnap replaces.
+
+**Check `warnings` in every `publish`, `finish` and `snapshot` result.** An empty list means the screen will look as frozen. Each entry names a problem to fix before showing the screen:
+
+- **localhost in the URL:** use `127.0.0.1`. `localhost` can resolve to `::1` and miss a server that listens on IPv4 only, and then the styles stay out.
+- **Files that could not be inlined:** every screen is frozen when it is published. Its stylesheets, scripts, images and the files its CSS points at are read once, from the page's folder (`--file`) or site (`--url`), and written into the screen, so it never depends on a server or a folder. Files that could not be read are named here; the screen shows without them. Make them reachable and publish again.
+- **The page uses `vh`:** a screen on the canvas is as tall as its page, so `100vh` would grow with it. The canvas shows `vh`, `dvh`, `svh` and `lvh` as pixels of a window 900 px tall (844 px below 768 px wide). `--viewport-height <px>` changes that height; `--keep-vh` leaves `vh` alone.
+- **Height at the 12000 px cap:** AnySnap cut the bottom of the page.
+
+**Size of a screen:** `--width` and `--height` set it. With `--url`, the height defaults to the measured page; with `--file`, pass both, since a new artboard otherwise gets 1100×700. Republishing an artboard (`--artboard`, `finish --publish`) keeps its own width, height and viewport height when you leave them out.
 
 ## 3b. Parallel builds (optional)
 

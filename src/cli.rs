@@ -3,6 +3,7 @@ use crate::{home, server};
 use base64::Engine;
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
+use regex::Regex;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
    - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, resolves and clears the status.
+   - Read `warnings` in every `publish`/`finish`/`snapshot` result and fix them before showing the screen: use 127.0.0.1, not localhost; files that could not be inlined show missing; `vh` shows as pixels of a 900 px window (`--viewport-height`, `--keep-vh`); 12000 px is the height cap. With `--file`, pass `--width` and `--height`.
+   - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
 4. Go back to step 2 until the person says they are done.
 
 Reading a comment: `anchor.kind == \"area\"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == \"context-menu\"` means the person chose that exact layer on purpose; `anchor.kind == \"canvas\"` (no `artboard_id`) is a comment on the canvas itself, not on a screen, such as asking for a screen that is missing; `anchor.kind == \"edge\"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from screen `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == \"node\"` or `\"wire\"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == \"agent\"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == \"group\"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == \"release\"` (no `artboard_id`, `meta.via == \"release\"`) means the person released the screens listed in `anchor.artboards` for development: they are approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows \"in development\") and freeze each released screen from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`.
@@ -48,8 +51,8 @@ pub enum Verb {
     Publish {
         #[arg(long)] canvas: String, #[arg(long)] label: String,
         #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
-        #[arg(long)] artboard: Option<String>, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] height: Option<i64>,
-        #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>,
+        #[arg(long)] artboard: Option<String>, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
+        #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] wait: Option<String>,
     },
     Snapshot {
@@ -76,7 +79,7 @@ pub enum Verb {
     Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String },
     Finish {
         #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
-        #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool,
+        #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] wait: Option<String>,
     },
     Cursor {
@@ -276,6 +279,34 @@ fn snap_command() -> Vec<String> {
     vec![if cfg!(windows) { "npx.cmd" } else { "npx" }.into(), "-y".into(), PINNED.into()]
 }
 
+/// Return the absolute path of the folder holding the file `file`, the base its relative addresses are read from.
+fn folder(file: &Path) -> String {
+    let f = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    f.parent().map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or_default()
+}
+
+/// Return what can make the screen `html` look wrong on the canvas, one sentence each: `url` names the host localhost (it can
+/// resolve to ::1 and miss a server listening on IPv4 only, so styles are not inlined); viewport-height lengths in its CSS (shown
+/// as pixels of a `view_h`-pixel viewport, 900 or 844 below 768 px wide when None, and left as `vh` when `view_h` is 0, so they grow with the frame); a page `height` at
+/// AnySnap's 12000 px cap (the bottom is cut).
+pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<String> {
+    let mut out = Vec::new();
+    if Regex::new(r"(?i)^https?://localhost(?:[:/]|$)").unwrap().is_match(url) {
+        out.push("the URL uses localhost: use 127.0.0.1, since localhost can resolve to ::1 and miss a server that listens on IPv4 only, leaving the styles out".to_string());
+    }
+    let blocks = Regex::new(r#"(?is)<style\b[^>]*>(.*?)</style>|\sstyle\s*=\s*("[^"]*"|'[^']*')"#).unwrap();
+    let css: String = blocks.captures_iter(html).map(|c| c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_string()).collect::<Vec<_>>().join(" ");
+    if Regex::new(r"(?i)\d[dsl]?vh\b").unwrap().is_match(&css) {
+        out.push(match view_h {
+            Some(v) if v == 0.0 => "the page uses vh and --keep-vh is on: vh follows the frame on the canvas, which grows with the page".to_string(),
+            v => format!("the page uses vh: the canvas shows it with a {} viewport (--viewport-height to change it, --keep-vh to leave vh)",
+                         v.map_or("900 px (844 px below 768 px wide)".to_string(), |v| format!("{v} px"))),
+        });
+    }
+    if height >= 12000 { out.push("the page height reached AnySnap's 12000 px cap: the bottom of the page is cut".to_string()); }
+    out
+}
+
 /// Freeze `url` into an HTML file at `out` with AnySnap at a viewport `width` px wide, after loading the saved session `state`,
 /// visiting each `before` URL and clicking each `click` target in order, then waiting for the `wait_for` selector; with `css_dir`
 /// the head CSS goes to one shared file there. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
@@ -395,7 +426,8 @@ pub fn run(cli: Cli) {
             let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
             json!({"comment": got, "status": st})
         }
-        Verb::Finish { comment, text, files, publish, answer, before, state, click, wait } => {
+        Verb::Finish { comment, text, files, publish, answer, viewport_height, keep_vh, before, state, click, wait } => {
+            let view_h = if keep_vh { Some(0.0) } else { viewport_height };
             let c = call("GET", &format!("/api/comments/{comment}"), None, 15);
             let cid = c["canvas_id"].as_str().unwrap_or("").to_string();
             let canvas = call("GET", &format!("/api/canvas/{cid}"), None, 15);
@@ -408,15 +440,22 @@ pub fn run(cli: Cli) {
             for item in &publish {
                 let (aid, path) = item.split_once('=').unwrap_or_else(|| die(format!("--publish needs ARTBOARD=FILE_OR_URL: {item}")));
                 let art = arts.iter().find(|a| a["id"] == aid).cloned().unwrap_or_else(|| die(format!("no artboard {aid}")));
-                let (mut file, mut height) = (PathBuf::from(path), art["height"].clone());
+                let (mut file, mut height, mut measured) = (PathBuf::from(path), art["height"].clone(), 0);
                 if path.starts_with("http://") || path.starts_with("https://") {
                     let snap = snapshot(path, &home().join("snapshots").join(&cid).join(format!("{aid}.html")), art["width"].as_i64().unwrap_or(1100),
                                         wait.as_deref(), &before, state.as_deref(), &click, None);
                     file = PathBuf::from(snap["file"].as_str().unwrap_or(""));
                     height = snap["height"].clone();
+                    measured = height.as_i64().unwrap_or(0);
                 }
-                published.push(call("POST", &format!("/api/canvas/{cid}/artboards"),
-                                    Some(json!({"label": art["label"], "artboard_id": aid, "html": read(&file), "width": art["width"], "height": height})), 60));
+                let html = read(&file);
+                let base = if path.starts_with("http://") || path.starts_with("https://") { path.to_string() } else { folder(Path::new(path)) };
+                let mut r = call("POST", &format!("/api/canvas/{cid}/artboards"),
+                                 Some(json!({"label": art["label"], "artboard_id": aid, "html": html, "width": art["width"], "height": height, "viewport_height": view_h, "base": base})), 60);
+                let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
+                w.extend(warnings(&html, path, measured, r["view_h"].as_f64()).into_iter().map(Value::String));
+                r["warnings"] = json!(w);
+                published.push(r);
                 if files.is_empty() { touched.push(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()); }
             }
             call("POST", &format!("/api/comments/{comment}/reply"), Some(json!({"text": text, "files": touched})), 15);
@@ -456,20 +495,33 @@ pub fn run(cli: Cli) {
             out["url"] = json!(format!("{}/", ensure()));
             out
         }
-        Verb::Snapshot { url, out, width, wait, before, state, click, css_dir } => snapshot(&url, &out, width, wait.as_deref(), &before, state.as_deref(), &click, css_dir.as_deref()),
-        Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, before, state, click, wait } => {
-            let mut h = height.unwrap_or(700);
-            let html = if let Some(u) = url {
-                let snap = snapshot(&u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), width, wait.as_deref(), &before, state.as_deref(), &click, None);
-                h = height.unwrap_or_else(|| snap["height"].as_i64().unwrap_or(700));
+        Verb::Snapshot { url, out, width, wait, before, state, click, css_dir } => {
+            let mut r = snapshot(&url, &out, width, wait.as_deref(), &before, state.as_deref(), &click, css_dir.as_deref());
+            let html = std::fs::read_to_string(r["file"].as_str().unwrap_or("")).unwrap_or_default();
+            r["warnings"] = json!(warnings(&html, &url, r["height"].as_i64().unwrap_or(0), None));
+            r
+        }
+        Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, viewport_height, keep_vh, before, state, click, wait } => {
+            let (mut w, mut h, mut measured) = (width, height, 0);
+            let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
+            let html = if let Some(u) = &url {
+                w = Some(width.unwrap_or(1100));
+                let snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), wait.as_deref(), &before, state.as_deref(), &click, None);
+                measured = snap["height"].as_i64().unwrap_or(0);
+                h = height.or(Some(measured).filter(|n| *n > 0));
                 Value::String(read(Path::new(snap["file"].as_str().unwrap_or(""))))
             } else if generating {
                 Value::Null
             } else {
                 Value::String(read(&file.unwrap_or_else(|| die("publish needs --file, --url or --generating"))))
             };
-            call("POST", &format!("/api/canvas/{canvas}/artboards"),
-                 Some(json!({"label": label, "html": html, "artboard_id": artboard, "width": width, "height": h, "x": x, "y": y})), 60)
+            let mut r = call("POST", &format!("/api/canvas/{canvas}/artboards"),
+                             Some(json!({"label": label, "html": html, "artboard_id": artboard, "width": w, "height": h, "x": x, "y": y,
+                                         "viewport_height": if keep_vh { Some(0.0) } else { viewport_height }, "base": base})), 60);
+            let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
+            w.extend(warnings(html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), measured, r["view_h"].as_f64()).into_iter().map(Value::String));
+            r["warnings"] = json!(w);
+            r
         }
         Verb::Move { canvas, artboard, x, y } => call("POST", &format!("/api/canvas/{canvas}/positions"), Some(json!({"artboard_id": artboard, "x": x, "y": y})), 15),
         Verb::Ask { canvas, text, artboard, selector, edge, t, node, wire, option, suggest } => call("POST", &format!("/api/canvas/{canvas}/ask"),

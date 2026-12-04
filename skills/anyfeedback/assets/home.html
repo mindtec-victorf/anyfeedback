@@ -32,9 +32,19 @@ html, body { margin: 0; background: var(--bgc); color: var(--text); font: 12px v
 .btn svg { width: 16px; height: 16px; }
 main { padding: 24px 24px 60px; max-width: 1480px; margin: 0 auto; }
 body { padding-left: var(--rail, 0px); }
+@view-transition { navigation: auto; }
+.top { view-transition-name: af-top; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
 .head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 16px; }
 .head h2 { margin: 0; font: 600 15px var(--f); }
 .head small { color: var(--muted); }
+.head .tab { border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); font: 600 15px var(--f); display: inline-flex; align-items: baseline; gap: 6px; }
+.head .tab small { font: 400 12px var(--f); }
+.head .tab.on, .head .tab:hover { color: var(--text); }
+.head .tab[hidden] { display: none; }
+.card.binned { cursor: default; }
+.card.binned .thumb { filter: grayscale(1); opacity: .6; }
+.acts .danger:hover { background: #e5484d; color: #fff; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
 .card { position: relative; display: block; color: inherit; text-decoration: none; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow .15s, transform .15s; }
 .card:hover { box-shadow: 0 0 0 2px var(--accent); }
@@ -58,6 +68,7 @@ body { padding-left: var(--rail, 0px); }
 .drop.on { display: grid; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--menu); color: var(--menu-text); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; z-index: 10; }
 .toast[hidden] { display: none; }
+.toast button { margin-left: 12px; border: 0; background: none; color: var(--accent); font: 600 12px var(--f); cursor: pointer; padding: 0; }
 </style>
 </head>
 <body>
@@ -71,7 +82,7 @@ body { padding-left: var(--rail, 0px); }
   <button class="btn icon" id="theme" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
 </header>
 <main>
-  <div class="head"><h2 id="h"></h2><small id="n"></small></div>
+  <div class="head"><button class="tab on" id="files-tab" type="button"><span id="h"></span><small id="n"></small></button><button class="tab" id="trash-tab" type="button" hidden><span id="trash-l"></span><small id="tn"></small></button></div>
   <div class="grid" id="grid"></div>
   <div class="empty" id="empty" hidden></div>
 </main>
@@ -81,11 +92,15 @@ body { padding-left: var(--rail, 0px); }
 (() => {
   const STR = {
     en: { files: "Files", search: "Search files, screens and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", empty: "No files yet. Agents create one per chat when they publish screens.",
-          none: "No matches.", noScreen: "No screens yet", canvases: (n) => n === 1 ? "1 canvas" : `${n} canvases`, download: "Download .anyc", rename: "Rename",
+          none: "No matches.", noScreen: "No screens yet", canvases: (n) => n === 1 ? "1 canvas" : `${n} canvases`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
+          trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
+          left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
           open: (n) => `${n} waiting for the agent`, ask: (n) => `${n} question(s) from the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file", theme: "Theme",
           ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago` },
     "pt-BR": { files: "Arquivos", search: "Buscar arquivos, telas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", empty: "Nenhum arquivo ainda. Os agentes criam um por chat quando publicam telas.",
-          none: "Nada encontrado.", noScreen: "Sem telas ainda", canvases: (n) => n === 1 ? "1 canvas" : `${n} canvases`, download: "Baixar .anyc", rename: "Renomear",
+          none: "Nada encontrado.", noScreen: "Sem telas ainda", canvases: (n) => n === 1 ? "1 canvas" : `${n} canvases`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
+          trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
+          left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
           open: (n) => `${n} esperando o agente`, ask: (n) => `${n} dúvida(s) do agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc", theme: "Tema",
           ago: (s) => s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 172800 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d` },
   };
@@ -95,14 +110,59 @@ body { padding-left: var(--rail, 0px); }
   const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; };
   const ICON = {
     down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5"/></svg>',
+    bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   };
   /**
-   * Show `text` in the bottom notice for 3 seconds.
+   * Show `text` in the bottom notice for 3 seconds, or 6 seconds with an Undo button that runs `undo` and hides the notice.
    * @param {string} text notice text
+   * @param {Function} [undo] action of the Undo button
    * @returns {void}
    */
-  const toast = (text) => { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3000); };
+  const toast = (text, undo) => {
+    const t = $("toast");
+    t.textContent = text;
+    if (undo) {
+      const b = el("button", "", L.undo);
+      b.type = "button";
+      b.addEventListener("click", () => { t.hidden = true; undo(); });
+      t.append(b);
+    }
+    t.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
+  };
+  /**
+   * POST to the file action `verb` (trash, restore or purge) of file `f`, then reload the lists.
+   * @param {Object} f file from /api/files
+   * @param {string} verb trash, restore or purge
+   * @returns {Promise<boolean>} whether the server accepted it
+   */
+  const act = async (f, verb) => {
+    const r = await fetch(`/api/files/${f.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    load();
+    return !!(r && r.ok);
+  };
+  /**
+   * Build a card action button showing icon `svg` with the tip `label` that runs `fn` without opening the card.
+   * @param {string} svg icon markup
+   * @param {string} label tip and accessible name
+   * @param {Function} fn click action
+   * @param {string} [cls] extra class
+   * @returns {HTMLButtonElement} button
+   */
+  const actBtn = (svg, label, fn, cls) => {
+    const b = el("button", cls);
+    b.type = "button";
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.innerHTML = svg;
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
+    return b;
+  };
+  let binView = false;
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
@@ -115,13 +175,17 @@ body { padding-left: var(--rail, 0px); }
   /**
    * Build the card of file `f`: a reduced live view of its first screen (loaded when the card comes near the view), its badges of
    * open comments and agent questions, its title (renamed in place), chat, canvas count and age, and buttons to download it as
-   * .anyc and to rename it; clicking the card opens its first canvas.
+   * .anyc, to rename it and to move it to the trash (it leaves the list at once, with Undo in the notice); clicking the card
+   * opens its first canvas. A file in the trash (`deleted_at` set) gets a grey cover, the days left before it is deleted for
+   * good, and buttons to restore it or delete it now, and does not open.
    * @param {Object} f file from /api/files
    * @returns {HTMLElement} card
    */
   const card = (f) => {
-    const a = el("a", "card");
-    a.href = f.first_canvas ? `/c/${f.first_canvas}` : "#";
+    const binned = f.deleted_at != null;
+    const a = el("a", binned ? "card binned" : "card");
+    a.href = f.first_canvas && !binned ? `/c/${f.first_canvas}` : "#";
+    if (binned) a.addEventListener("click", (e) => e.preventDefault());
     a.dataset.id = f.id;
     const th = el("div", "thumb");
     if (f.cover) {
@@ -149,10 +213,18 @@ body { padding-left: var(--rail, 0px); }
     rn.title = L.rename;
     rn.setAttribute("aria-label", L.rename);
     rn.innerHTML = ICON.pen;
-    acts.append(rn, dl);
+    const bin = actBtn(ICON.bin, L.toTrash, async () => {
+      a.remove();
+      if (await act(f, "trash")) toast(L.trashed(f.title), () => act(f, "restore"));
+    }, "danger");
+    if (binned) {
+      acts.append(actBtn(ICON.back, L.restore, async () => { a.remove(); if (await act(f, "restore")) toast(L.restored(f.title)); }),
+                  actBtn(ICON.x, L.purge, async () => { a.remove(); if (await act(f, "purge")) toast(L.purged(f.title)); }, "danger"));
+    } else acts.append(rn, dl, bin);
     const info = el("div", "info");
     const t = el("div", "t", f.title);
-    const m = el("div", "m", [f.chat_label, L.canvases(f.canvases), L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
+    const left = binned ? Math.max(1, Math.ceil(14 - (Date.now() / 1000 - f.deleted_at) / 86400)) : 0;
+    const m = el("div", "m", [f.chat_label, L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
     info.append(t, m);
     rn.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -181,19 +253,34 @@ body { padding-left: var(--rail, 0px); }
 
   let asked = 0;
   /**
-   * Fetch the files matching the search box and draw their cards, ignoring answers to older searches.
+   * Fetch the files and the trash matching the search box, draw the cards of the shown one (the trash while it is chosen) and
+   * count both in their tabs, ignoring answers to older searches. The Trash tab shows only while the trash holds files. Cards
+   * are rebuilt only when the lists, the view or the search changed, so a refresh on focus keeps the live thumbnails as they are.
    * @returns {Promise<void>}
    */
   const load = async () => {
     const mine = ++asked, q = $("q").value.trim();
-    let list = [];
-    try { list = await (await fetch("/api/files?q=" + encodeURIComponent(q))).json(); } catch (e) { return; }
+    let list = [], bin = [];
+    try {
+      [list, bin] = await Promise.all(["", "&trash=1"].map(async (x) => (await fetch("/api/files?q=" + encodeURIComponent(q) + x)).json()));
+    } catch (e) { return; }
     if (mine !== asked) return;
-    $("grid").replaceChildren(...list.map(card));
+    if (!bin.length && !q) binView = false;
+    const sig = JSON.stringify([list, bin, binView, q]);
+    if (sig === load.sig) return;
+    load.sig = sig;
+    $("files-tab").classList.toggle("on", !binView);
+    $("trash-tab").classList.toggle("on", binView);
+    $("trash-tab").hidden = !bin.length && !binView;
+    const shown = binView ? bin : list;
+    $("grid").replaceChildren(...shown.map(card));
     $("n").textContent = String(list.length);
-    $("empty").hidden = list.length > 0;
-    $("empty").textContent = q ? L.none : L.empty;
+    $("tn").textContent = String(bin.length);
+    $("empty").hidden = shown.length > 0;
+    $("empty").textContent = q ? L.none : binView ? L.emptyTrash : L.empty;
   };
+  $("files-tab").addEventListener("click", () => { binView = false; load(); });
+  $("trash-tab").addEventListener("click", () => { binView = true; load(); });
 
   /**
    * Send the .anyc file `file` to the server as a new file, then reload the list and say how it went.
@@ -234,6 +321,7 @@ body { padding-left: var(--rail, 0px); }
     L = STR[cfg.lang] || STR.en;
     document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
     $("h").textContent = L.files;
+    $("trash-l").textContent = L.trash;
     $("q").placeholder = L.search;
     $("import-l").textContent = L.import;
     $("drop").textContent = L.drop;

@@ -21,6 +21,7 @@ pub const MAX_IMPORT: usize = 270 * 1024 * 1024;
 pub const MAX_HTML: usize = 20 * 1024 * 1024;
 pub const DEFAULT_PORT: u16 = 4780;
 const PRESENCE_TTL: f64 = 30.0;
+const VIEW_H: f64 = 900.0;
 const QUOTE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~').remove(b'/');
 const AGENT_COLORS: [&str; 8] = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"];
 
@@ -56,8 +57,26 @@ pub fn agent_color(name: &str) -> &'static str {
     AGENT_COLORS[name.chars().map(|c| c as usize).sum::<usize>() % AGENT_COLORS.len()]
 }
 
-/// Return `html` with the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
-fn inject(html: &str, artboard_id: &str) -> String {
+/// Return the CSS text `css` with every viewport-height length (`vh`, `dvh`, `svh`, `lvh`) written as pixels of a `view_h`-pixel
+/// viewport, so a screen keeps the layout of a browser window however tall its frame on the canvas grows; `view_h` 0 returns
+/// `css` as it is.
+fn fixed_vh(css: &str, view_h: f64) -> String {
+    if view_h <= 0.0 { return css.to_string(); }
+    static VH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(-?(?:\d+\.?\d*|\.\d+))[dsl]?vh\b").unwrap());
+    VH.replace_all(css, |c: &regex::Captures| {
+        let px = c[1].parse::<f64>().unwrap_or(0.0) * view_h / 100.0;
+        format!("{}px", (px * 100.0).round() / 100.0)
+    }).into_owned()
+}
+
+/// Return `html` with `fixed_vh` at viewport height `view_h` applied to the content of its <style> elements and its style
+/// attributes, and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
+fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
+    let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
+        Some(open) => format!("{}{}{}", open.as_str(), fixed_vh(&c[2], view_h), &c[3]),
+        None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
+    }).into_owned();
     let tag = format!(r#"<script src="/bridge.js" data-artboard="{artboard_id}"></script>"#);
     match html.to_lowercase().rfind("</body>") {
         Some(i) if html.is_char_boundary(i) => format!("{}{tag}{}", &html[..i], &html[i..]),
@@ -173,6 +192,7 @@ fn param(q: &str, key: &str) -> String {
 
 static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
+     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge)$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/state$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete)$")]
@@ -220,7 +240,7 @@ impl App {
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
-        if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"))?)); }
+        if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
             for a in list.as_array_mut().into_iter().flatten() {
@@ -245,18 +265,20 @@ impl App {
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if path == "/rail.js" { return Ok(asset("rail.js", "text/javascript; charset=utf-8", None)); }
         if let Some(m) = route("art", path) {
-            return Ok(by_revision(send(200, inject(&self.store.artboard_html(m[0])?, m[0]), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+            let (html, view_h) = self.store.artboard_html(m[0])?;
+            return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
         }
         if let Some(m) = route("flowfile", path) {
             let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();
             let (p, screen) = self.store.flow_file(m[0], &rel)?;
             if let Some(sid) = screen {
                 let html = std::fs::read_to_string(&p)?;
-                return Ok(by_revision(send(200, inject(&html, &sid), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+                return Ok(by_revision(send(200, inject(&html, &sid, VIEW_H), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
             }
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
-            let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime };
-            return Ok(reusable(std::fs::read(&p)?, &ctype, Some("sandbox allow-scripts")));
+            let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
+            let body = if mime == "text/css" { fixed_vh(&std::fs::read_to_string(&p)?, VIEW_H).into_bytes() } else { std::fs::read(&p)? };
+            return Ok(reusable(body, &ctype, Some("sandbox allow-scripts")));
         }
         if let Some(m) = route("canvas", path) {
             let mut c = self.store.get_canvas(m[0])?;
@@ -293,6 +315,9 @@ impl App {
             return st.import_file(&data, &text(b, "chat_id"), &text(b, "title"));
         }
         if let Some(m) = route("rename", path) { return st.rename_file(m[0], &need(b, "title")?); }
+        if let Some(m) = route("fbin", path) {
+            return match m[1] { "trash" => st.trash_file(m[0]), "restore" => st.restore_file(m[0]), _ => st.purge_file(m[0]) };
+        }
         if let Some(m) = route("abstate", path) {
             let r = st.set_artboard_state(m[0], &need(b, "state")?)?;
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
@@ -315,10 +340,16 @@ impl App {
         let (id, verb) = (m[0], m[1]);
         let (r, ev) = match verb {
             "artboards" => {
-                let html = b.get("html").and_then(Value::as_str);
-                if html.is_some_and(|h| h.len() > MAX_HTML) { return Err(Error::TooLarge); }
-                let int = |k: &str, d: i64| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0).unwrap_or(d);
-                (st.publish(id, &need(b, "label")?, html, some(b, "artboard_id").as_deref(), int("width", 1100), int("height", 700), num(b, "x")?, num(b, "y")?)?, "artboard")
+                let (html, warnings) = match b.get("html").and_then(Value::as_str) {
+                    Some(h) => { let (h, w) = crate::freeze::freeze(h, &text(b, "base")); (Some(h), w) }
+                    None => (None, Vec::new()),
+                };
+                if html.as_ref().is_some_and(|h| h.len() > MAX_HTML) { return Err(Error::TooLarge); }
+                let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
+                let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
+                                       num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
+                r["warnings"] = json!(warnings);
+                (r, "artboard")
             }
             "positions" => {
                 let (x, y) = (num(b, "x")?, num(b, "y")?);
@@ -363,7 +394,11 @@ impl App {
                 drop(p);
                 (r, "presence")
             }
-            "release" => (json!({"released": st.release(id, some(b, "artboard_id").as_deref())?}), "comment"),
+            "release" => {
+                let r = json!({"released": st.release(id, some(b, "artboard_id").as_deref())?});
+                for c in st.siblings(id)? { if c != id { self.emit(&c, "comment"); } }
+                (r, "comment")
+            }
             "status" => {
                 st.get_canvas(id)?;
                 let arts = b.get("artboards").and_then(Value::as_array).cloned().unwrap_or_default();

@@ -94,6 +94,8 @@ button { font: inherit; }
 .ab.archived.can-pick:hover { opacity: 1; filter: none; }
 .frame { position: relative; border-radius: 14px; background: #fff; box-shadow: 0 1px 3px rgba(5,47,65,.08), 0 18px 50px rgba(5,47,65,.12); transition: box-shadow .4s; }
 .frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: #fff; transition: opacity .38s ease, filter .38s ease; }
+.frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
+.frame.waiting iframe { opacity: 0; }
 .frame iframe.next { position: absolute; inset: 0; opacity: 0; z-index: 1; transition: none; }
 .frame iframe.next.in { opacity: 1; }
 .frame img.still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; pointer-events: none; user-select: none; }
@@ -502,6 +504,11 @@ html, body { overscroll-behavior: none; }
 .nav-btn:hover, .nav-btn[aria-expanded="true"] { background: var(--hover); }
 .nav-btn svg { width: 18px; height: 18px; }
 .top, .stage { left: var(--rail, 0px); }
+@view-transition { navigation: auto; }
+.top { view-transition-name: af-top; }
+.nav { view-transition-name: af-nav; }
+.dock { view-transition-name: af-dock; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
 .nav { position: fixed; left: var(--rail, 0px); top: 40px; bottom: 0; width: 248px; z-index: 56; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; font: 400 12px var(--f); color: var(--text); }
 .nav-open .stage { left: 248px; }
 .nav h2 { font: 600 11px var(--f); color: var(--muted); margin: 4px 8px 8px; }
@@ -593,6 +600,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button id="t-release" class="release" type="button" hidden></button>
 </header>
 <nav class="nav" id="nav" hidden></nav>
+<script>
+(() => {
+  try {
+    if (localStorage.getItem("anyfeedback.nav") !== "1") return;
+    const nav = document.getElementById("nav"), id = location.pathname.split("/").pop();
+    nav.hidden = false;
+    document.body.classList.add("nav-open");
+    const box = document.createElement("div");
+    box.innerHTML = sessionStorage.getItem("anyfeedback.navHtml") || "";
+    if (!box.querySelector(`a[href="/c/${id}"]`)) return;
+    for (const a of box.querySelectorAll('a[href^="/c/"]')) a.classList.toggle("on", a.getAttribute("href") === "/c/" + id);
+    nav.replaceChildren(...box.childNodes);
+    document.getElementById("title").textContent = nav.querySelector("a.on b").textContent;
+  } catch (e) { return; }
+})();
+</script>
 <div class="dock" id="dock" role="toolbar" aria-label="Tools">
   <div class="seg" id="t-mode" role="group" hidden><button type="button" data-m="wire"></button><button type="button" data-m="backend"></button></div>
   <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
@@ -1265,6 +1288,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.iframe = el("iframe");
       f.iframe.setAttribute("sandbox", "allow-scripts");
       f.iframe.dataset.artboard = a.id;
+      f.fr.classList.add("waiting");
+      f.iframe.addEventListener("load", (e) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        e.target.style.transition = "none";
+        f.fr.classList.remove("waiting");
+        requestAnimationFrame(() => { e.target.style.transition = ""; });
+      })), { once: true });
       f.fr.prepend(f.iframe);
     }
     if (f.rev0 !== a.rev) {
@@ -1993,7 +2022,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("empty").hidden = S.artboards.length > 0 || mode === "backend";
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
-    const held = S.comments.filter((c) => c.state === "held").length;
+    const held = Math.max(heldCount(null), S.file_held || 0);
     const ts = $("t-send");
     ts.hidden = held === 0;
     ts.dataset.tip = L.sendN + "  Ctrl+Enter";
@@ -2497,6 +2526,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const f = frames.get(id), next = f.next, old = f.iframe;
     if (!next) return;
     f.next = null;
+    f.fr.classList.remove("waiting");
     old.removeAttribute("data-artboard");
     next.dataset.artboard = id;
     f.iframe = next;
@@ -2568,15 +2598,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Deliver every held comment of the canvas to the agent, as the send button does (Ctrl+Enter or Cmd+Enter outside a text
-   * field); does nothing when no comment is held.
+   * Deliver every held comment of the file, in this canvas and its sibling canvases, to the agent, as the send button does
+   * (Ctrl+Enter or Cmd+Enter outside a text field); does nothing when no comment is held.
    * @returns {void}
    */
-  const sendHeld = () => { if (S && S.comments.some((c) => c.state === "held")) release(null); };
+  const sendHeld = () => { if (S && (heldCount(null) || S.file_held)) release(null); };
 
   /**
-   * Deliver held comments to the agent: all of them, or only those of artboard `artboardId`.
-   * @param {(string|null)} artboardId artboard to release, or null for the whole canvas
+   * Deliver held comments to the agent: those of every canvas of the file, or only those of artboard `artboardId`.
+   * @param {(string|null)} artboardId artboard to release, or null for the whole file
    * @returns {Promise<void>} resolves after the server answered
    */
   const release = async (artboardId) => {
@@ -2585,6 +2615,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (r.ok) {
       const d = await r.json();
       log(String(d.released), L.logReleased + " " + (S.chat_label || ""));
+      S.file_held = artboardId ? Math.max(0, (S.file_held || 0) - d.released) : 0;
       for (const c of S.comments) if (c.state === "held" && (!artboardId || c.artboard_id === artboardId)) {
         c.state = "open";
         const f = frames.get(c.artboard_id), pin = f && f.pins.get(c.id);
@@ -2715,6 +2746,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
     if (m.type === "ready") {
       f.ready = true;
+      f.fr.classList.remove("waiting");
       f.fr.classList.remove("stilled");
       scheduleCapture(700);
       if (m.height && m.height !== f.h) { f.h = m.height; render(); }
@@ -3225,14 +3257,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   });
   /**
    * Fill the left menu with a link back to every file, the title of this canvas's file with a button to download it as .anyc, and
-   * its canvases (title, a flow tag, open comments and agent questions), marking this one.
+   * its canvases (title, a flow tag, open comments and agent questions), marking this one. The menu is redrawn only when the file
+   * changed since the last fill, so refreshing on focus never flashes it.
    * @returns {Promise<void>}
    */
   const loadNav = async () => {
     if (!S || !S.file_id) return;
     let f = null;
     try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
-    const nav = $("nav");
+    const nav = $("nav"), sig = JSON.stringify(f);
+    if (sig === loadNav.sig && nav.childElementCount) return;
+    loadNav.sig = sig;
     const back = el("a", "back", "← " + L.allFiles);
     back.href = "/";
     const head = el("div", "fh");
@@ -3253,6 +3288,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (c.open) a.append(el("span", "n", String(c.open)));
       nav.append(a);
     }
+    try { sessionStorage.setItem("anyfeedback.navHtml", nav.innerHTML); } catch (e) { return; }
   };
 
   /**

@@ -241,6 +241,18 @@ def test_agents_list_one_entry_per_chat_with_questions_first(base):
     assert all(g["color"].startswith("#") for g in got)
 
 
+def test_agents_list_the_comments_still_waiting_for_each_agent_until_resolved(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-p", "chat_label": "p"})["id"]
+    api(base, "POST", "/api/canvas", {"title": "Idle", "chat_id": "chat-q", "chat_label": "q"})
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"anchor": {"kind": "canvas"}, "text": t, "author": "V"})["id"] for t in ("one", "two")]
+    got = {a["chat_id"]: a for a in api(base, "GET", "/api/agents")}
+    assert [(p["id"], p["text"], p["canvas_id"], p["state"]) for p in got["chat-p"]["pending"]] == [(ids[0], "one", c, "open"), (ids[1], "two", c, "open")]
+    assert got["chat-q"]["pending"] == []
+    api(base, "POST", f"/api/comments/{ids[0]}/resolve", {})
+    assert [p["id"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-p" for p in a["pending"]] == [ids[1]]
+
+
 def test_a_chat_counts_as_listening_while_it_long_polls_the_inbox(base):
     from conftest import api
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-l", "chat_label": "l"})["id"]
@@ -252,3 +264,14 @@ def test_a_chat_counts_as_listening_while_it_long_polls_the_inbox(base):
     api(base, "GET", "/api/inbox?chat=chat-l&since=0&wait=1")
     assert api(base, "GET", f"/api/canvas/{c}")["listening"] is True
     assert [a["listening"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-l"] == [True]
+
+
+def test_screens_show_vh_as_pixels_of_a_window_sized_viewport(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-h", "chat_label": "h"})["id"]
+    page = '<style>.a{height:100vh}.b{top:calc(50svh - 10px)}</style><p style="margin:.5lvh">100vh in text</p>'
+    wide = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Wide", "html": page, "width": 1440})["id"]
+    phone = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Phone", "html": page, "width": 390})["id"]
+    got = _get(base, f"/a/{wide}")
+    assert "height:900px" in got and "calc(450px - 10px)" in got and "margin:4.5px" in got and "100vh in text" in got
+    assert "height:844px" in _get(base, f"/a/{phone}")

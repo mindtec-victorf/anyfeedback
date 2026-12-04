@@ -1232,7 +1232,8 @@ def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_car
     expect(card).to_contain_text("Keep the export button?")
     card.locator("input").fill("Yes")
     card.locator("input").press("Enter")
-    expect(first.locator("b")).to_have_count(0, timeout=4000)
+    expect(first.locator("b:not(.af-n)")).to_have_count(0, timeout=4000)
+    expect(first.locator("b.af-n")).to_have_text("1")
     assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
     second = rail.locator('.af-dot[data-chat="chat-y"]')
     second.click(button="right")
@@ -1241,6 +1242,60 @@ def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_car
     page.goto(f"{base}/c/{c}?comment={q['id']}")
     expect(page.locator(".thread")).to_contain_text("Keep the export button?", timeout=4000)
     assert other
+
+
+def test_agent_rail_lists_pending_comments_and_resolves_one_from_the_hover_card(setup):
+    page, base, c, a = setup
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t, "author": "V"})["id"] for t in ("Bigger title", "Darker footer")]
+    page.reload()
+    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
+    expect(dot.locator("b.af-n")).to_have_text("2")
+    dot.hover()
+    rows = page.locator(".af-card .af-p")
+    expect(rows).to_have_count(2)
+    expect(rows.first.locator("a")).to_have_attribute("href", f"/c/{c}?comment={ids[0]}")
+    rows.first.locator("button").click()
+    expect(dot.locator("b.af-n")).to_have_text("1", timeout=4000)
+    assert [x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == ids[0]] == ["resolved"]
+
+
+def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash(setup):
+    page, base, c, a = setup
+    api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "shop"})
+    page.goto(base + "/")
+    cards = page.locator("#grid .card")
+    expect(cards).to_have_count(2)
+    expect(page.locator("#trash-tab")).to_be_hidden()
+    card = cards.filter(has_text="shop")
+    card.hover()
+    card.locator('button[aria-label="Move to trash"]').click()
+    expect(cards).to_have_count(1)
+    expect(page.locator("#toast")).to_contain_text("moved to the trash")
+    page.locator("#toast button").click()
+    expect(cards).to_have_count(2, timeout=4000)
+    card = cards.filter(has_text="shop")
+    card.hover()
+    card.locator('button[aria-label="Move to trash"]').click()
+    expect(page.locator("#tn")).to_have_text("1", timeout=4000)
+    page.locator("#trash-tab").click()
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("deleted for good in 14 days")
+    cards.first.hover()
+    cards.first.locator('button[aria-label="Restore"]').click()
+    expect(page.locator("#trash-tab")).to_be_hidden(timeout=4000)
+    expect(cards).to_have_count(2)
+
+
+def test_send_on_one_canvas_releases_the_held_comments_of_the_whole_file(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    api(base, "POST", f"/api/canvas/{other}/comments", {"artboard_id": None, "anchor": {"kind": "canvas", "x": 0, "y": 0}, "text": "elsewhere", "author": "V", "held": True})
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "here", "author": "V", "held": True})
+    page.reload()
+    expect(page.locator("#t-send b")).to_have_text("2", timeout=4000)
+    page.locator("#t-send").click()
+    expect(page.locator("#t-send")).to_be_hidden(timeout=4000)
+    assert [x["state"] for x in api(base, "GET", f"/api/canvas/{other}")["comments"]] == ["open"]
 
 
 def test_ctrl_enter_outside_a_text_field_sends_every_held_comment(setup):

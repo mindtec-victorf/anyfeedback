@@ -59,6 +59,28 @@
   shows how many; clicking opens the canvas at that question. Hovering shows the question with a reply field, or what the
   agent is doing and its files; right-click opens the latest file, replies, copies the chat id or hides the agent until it
   changes. `GET /api/agents` lists them. A canvas address with `?comment=<id>` opens that comment.
+- **Pending comments on the rail:** a badge shows in blue how many of your comments still wait for that agent, and its
+  hover card lists them: click one to open its canvas at the comment, or the check to mark it resolved. An agent closes
+  with `resolve --comment <id>` the comments settled in the chat instead of on the canvas.
+- **Trash:** a file card on the home page has a trash button; the file leaves the list at once (Undo in the notice) and
+  waits in the Trash tab, where it can be restored or deleted now. After 14 days it is deleted for good, with its canvases,
+  screens and comments. `POST /api/files/<id>/trash`, `/restore` and `/purge`; `GET /api/files?trash=1` lists the trash.
+- **`vh` keeps the size of a window:** a screen on the canvas is as tall as its page, so a page built with `100vh` grew with
+  its own frame until it turned into one huge hero. The canvas now shows `vh`, `dvh`, `svh` and `lvh` as pixels of a window 900
+  px tall (844 px below 768 px wide), in `<style>`, style attributes and the CSS files of a flow. `publish` and `finish` take
+  `--viewport-height <px>` to change that height for a screen and `--keep-vh` to leave `vh` alone.
+- **Every screen is a file:** publishing freezes the screen. Its stylesheets (with their `@import`), scripts, images and the
+  files its CSS points at are read once, from the page's folder or site, and written into it, so it never depends on a server
+  or a folder again.
+- **Warnings for the agent:** `publish`, `finish` and `snapshot` return `warnings`: a URL on `localhost` (use 127.0.0.1),
+  files that could not be inlined, a page that uses `vh`, and a page height at AnySnap's
+  12000 px cap. Republishing an artboard with `--file` keeps its width and height when `--width` and `--height` are left out,
+  instead of going back to 1100×700.
+- **Send covers the whole file:** the Send button (and Ctrl+Enter) of a canvas delivers the held comments of every canvas
+  in the same file, and counts them all.
+- **Arrows stay off the screens:** in a row of screens close together, an arrow that goes around keeps to the space
+  between them instead of running across the screens on its way, and a line cut under a crossing stops 3 px from the
+  line over it.
 - **The Windows installer brings the app:** `install.ps1` also downloads the desktop app installer, checks it against
   `SHA256SUMS`, installs it silently and starts the app in the tray (`-NoApp` skips it). A running engine no longer blocks
   the install: the old binary is set aside and removed on a later install.

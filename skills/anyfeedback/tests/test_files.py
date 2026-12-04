@@ -132,3 +132,55 @@ def test_http_download_import_and_home(base):
     with urllib.request.urlopen(f"{base}/", timeout=10) as r:
         assert b"AnyFeedback" in r.read()
     assert json.loads(urllib.request.urlopen(f"{base}/api/canvas/{c['id']}", timeout=10).read())["file_title"] == "Clientes CRM"
+
+
+def test_trashed_file_leaves_the_list_comes_back_and_is_purged_after_14_days(store, clock):
+    a = store.create_canvas("Customers", "chat-x", "crm")
+    store.add_comment(a["id"], None, {"kind": "canvas"}, "hi", "Ana")
+    b = store.create_canvas("Orders", "chat-y", "shop")
+    store.trash_file(a["file_id"])
+    assert [f["title"] for f in store.list_files()] == ["shop"]
+    assert [(f["title"], f["deleted_at"]) for f in store.list_files(trash=True)] == [("crm", clock())]
+    assert [x["chat_id"] for x in store.agents()] == ["chat-y"]
+    assert store.create_canvas("New", "chat-x", "crm")["file_id"] != a["file_id"]
+    with pytest.raises(ValueError):
+        store.purge_file(b["file_id"])
+    store.restore_file(a["file_id"])
+    assert store.list_files(trash=True) == []
+    store.trash_file(a["file_id"])
+    clock.advance(13 * 86400)
+    assert len(store.list_files(trash=True)) == 1
+    clock.advance(2 * 86400)
+    assert store.list_files(trash=True) == []
+    with pytest.raises(KeyError):
+        store.get_canvas(a["id"])
+    assert store.get_canvas(b["id"])["title"] == "Orders"
+
+
+def test_trash_routes(base):
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-t", "chat_label": "t"})
+    fid = c["file_id"]
+    assert api(base, "POST", f"/api/files/{fid}/trash", {})["deleted_at"] > 0
+    assert [f["id"] for f in api(base, "GET", "/api/files")] == []
+    assert [f["id"] for f in api(base, "GET", "/api/files?trash=1")] == [fid]
+    api(base, "POST", f"/api/files/{fid}/restore", {})
+    assert [f["id"] for f in api(base, "GET", "/api/files")] == [fid]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        api(base, "POST", f"/api/files/{fid}/purge", {})
+    assert e.value.code == 400
+    api(base, "POST", f"/api/files/{fid}/trash", {})
+    api(base, "POST", f"/api/files/{fid}/purge", {})
+    assert api(base, "GET", "/api/files?trash=1") == []
+
+
+def test_send_releases_the_held_comments_of_every_canvas_in_the_file(store):
+    a = store.create_canvas("A", "chat-x", "crm")["id"]
+    b = store.create_canvas("B", "chat-x", "crm")["id"]
+    other = store.create_canvas("C", "chat-y", "shop")["id"]
+    for c in (a, b, other):
+        store.add_comment(c, None, {"kind": "canvas"}, "held", "V", held=True)
+    assert store.get_canvas(a)["file_held"] == 2
+    assert store.release(b) == 2
+    assert store.get_canvas(a)["file_held"] == 0
+    assert store.get_canvas(other)["file_held"] == 1
+    assert sorted(store.siblings(a)) == sorted([a, b])

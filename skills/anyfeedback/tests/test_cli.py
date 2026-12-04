@@ -328,3 +328,42 @@ def test_open_canvas_hands_the_address_to_the_recorded_app(env, anyfeedback_home
     while not seen.exists() and time.time() - t0 < 5:
         time.sleep(0.1)
     assert seen.read_text().strip() == out["url"]
+
+
+def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "LP", "--chat", "chat-v")["id"]
+    page = tmp_path / "lp.html"
+    page.write_text('<html><head><link rel="stylesheet" href="http://localhost:4500/a.css"><style>.hero{min-height:100vh}</style></head>'
+                    '<body><div style="height:50dvh">x</div></body></html>', encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--width", "1440", "--height", "900")
+    assert (a["width"], a["height"]) == (1440, 900)
+    assert any("could not be inlined (http://localhost:4500/a.css)" in w for w in a["warnings"]) and any("900 px (844" in w for w in a["warnings"])
+    b = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--viewport-height", "800")
+    assert (b["width"], b["height"], b["view_h"]) == (1440, 900, 800)
+    assert any("800 px viewport" in w for w in b["warnings"])
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    assert "min-height:800px" in html and "height:400px" in html
+    k = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--keep-vh")
+    assert k["view_h"] == 0 and any("--keep-vh is on" in w for w in k["warnings"])
+    html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    assert "min-height:100vh" in html
+
+
+
+def test_publish_file_inlines_its_stylesheets_scripts_images_and_css_files(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Kit", "--chat", "chat-k")["id"]
+    (tmp_path / "css").mkdir()
+    (tmp_path / "css" / "base.css").write_text("@import 'more.css'; body{background:url(../dot.png)}", encoding="utf-8")
+    (tmp_path / "css" / "more.css").write_text("h1{color:rgb(1,2,3)}", encoding="utf-8")
+    (tmp_path / "dot.png").write_bytes(bytes([137]) + b"PNG fake")
+    (tmp_path / "app.js").write_text("window.ok = 1;", encoding="utf-8")
+    page = tmp_path / "kit.html"
+    page.write_text('<html><head><link rel="stylesheet" href="css/base.css"><script src="app.js"></script></head>'
+                    "<body><img src=\"dot.png\" alt=\"\"><div style=\"background:url('dot.png')\">x</div></body></html>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Kit", "--file", str(page), "--width", "800", "--height", "600")
+    assert a["warnings"] == []
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    assert "<link" not in html and "css/base.css" not in html and 'src="app.js"' not in html
+    assert "rgb(1,2,3)" in html and "window.ok = 1;" in html and html.count("data:image/png;base64,") == 3

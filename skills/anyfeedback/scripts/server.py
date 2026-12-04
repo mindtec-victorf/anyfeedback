@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flow
+import freeze
 from store import Conflict, Store, home
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
@@ -25,6 +26,7 @@ MAX_IMPORT = 270 * 1024 * 1024
 DEFAULT_PORT = 4780
 PRESENCE_TTL = 30
 LISTEN_TTL = 40.0
+VIEW_H = 900.0
 AGENT_COLORS = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"]
 
 
@@ -73,8 +75,20 @@ def _num(value: object) -> float | None:
     return value
 
 
-def _inject(html: str, artboard_id: str) -> str:
-    """Return `html` with the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
+def fixed_vh(css: str, view_h: float = VIEW_H) -> str:
+    """Return the CSS text `css` with every viewport-height length (`vh`, `dvh`, `svh`, `lvh`) written as pixels of a `view_h`-pixel
+    viewport, so a screen keeps the layout of a browser window however tall its frame on the canvas grows; `view_h` 0 returns `css`
+    as it is."""
+    if view_h <= 0:
+        return css
+    return re.sub(r"(?i)(-?(?:\d+\.?\d*|\.\d+))[dsl]?vh\b", lambda m: f"{round(float(m[1]) * view_h / 100, 2):g}px", css)
+
+
+def _inject(html: str, artboard_id: str, view_h: float = VIEW_H) -> str:
+    """Return `html` with fixed_vh at viewport height `view_h` applied to the content of its <style> elements and its style
+    attributes, and the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
+    html = re.sub(r"""(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')""",
+                  lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + fixed_vh(m[5], view_h), html)
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
     i = html.lower().rfind("</body>")
     return html[:i] + tag + html[i:] if i >= 0 else html + tag
@@ -239,7 +253,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/":
                     return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if p == "/api/files":
-                    return self._json(200, store.list_files(qs.get("q", [""])[0]))
+                    return self._json(200, store.list_files(qs.get("q", [""])[0], qs.get("trash", [""])[0] == "1"))
                 if p == "/api/agents":
                     return self._json(200, [{**a, "color": agent_color(a["chat_id"]), "listening": listening(a["chat_id"])} for a in store.agents()])
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)", p):
@@ -264,7 +278,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/rail.js":
                     return self._file(ASSETS / "rail.js", "text/javascript; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
-                    return self._send(200, _inject(store.artboard_html(m[1]), m[1]).encode(), "text/html; charset=utf-8",
+                    return self._send(200, _inject(store.artboard_html(m[1]), m[1], store.view_height(m[1])).encode(), "text/html; charset=utf-8",
                                       csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                 if m := re.fullmatch(r"/f/([a-z0-9]+)/(.+)", p):
                     path, screen = store.flow_file(m[1], unquote(m[2]))
@@ -272,7 +286,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     if screen:
                         return self._send(200, _inject(path.read_text(encoding="utf-8"), screen).encode(), "text/html; charset=utf-8",
                                           csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
-                    return self._send(200, path.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
+                    body = fixed_vh(path.read_text(encoding="utf-8")).encode() if ctype == "text/css" else path.read_bytes()
+                    return self._send(200, body, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
                                       csp="sandbox allow-scripts", tag=True)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     c = store.get_canvas(m[1])
@@ -314,14 +329,19 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.import_file(data, str(b.get("chat_id") or ""), str(b.get("title") or "")))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/rename", p):
                     return self._json(200, store.rename_file(m[1], str(b["title"])))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)/(trash|restore|purge)", p):
+                    return self._json(200, {"trash": store.trash_file, "restore": store.restore_file, "purge": store.purge_file}[m[2]](m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards", p):
-                    html = b.get("html")
+                    html, warns = b.get("html"), []
+                    if html is not None:
+                        html, warns = freeze.freeze(html, str(b.get("base") or ""))
                     if html is not None and len(html.encode()) > MAX_HTML:
                         return self._json(413, {"error": "artboard html larger than 20 MB"})
-                    r = store.publish(m[1], b["label"], html, b.get("artboard_id"), int(b.get("width") or 1100), int(b.get("height") or 700),
-                                      _num(b.get("x")), _num(b.get("y")))
+                    r = store.publish(m[1], b["label"], html, b.get("artboard_id"), int(b["width"]) if b.get("width") else None,
+                                      int(b["height"]) if b.get("height") else None, _num(b.get("x")), _num(b.get("y")),
+                                      _num(b.get("viewport_height")))
                     hub.emit(m[1], "artboard")
-                    return self._json(200, r)
+                    return self._json(200, {**r, "warnings": warns})
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/positions", p):
                     x, y = _num(b["x"]), _num(b["y"])
                     if x is None or y is None:
@@ -378,7 +398,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/release", p):
                     n = store.release(m[1], b.get("artboard_id") or None)
-                    hub.emit(m[1], "comment")
+                    for c in store.siblings(m[1]):
+                        hub.emit(c, "comment")
                     return self._json(200, {"released": n})
                 if m := re.fullmatch(r"/api/comments/(\d+)/answer", p):
                     r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])

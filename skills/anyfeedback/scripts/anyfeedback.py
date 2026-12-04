@@ -174,6 +174,8 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    - `$AF start --comment <id> --chat <chat-id> --text "<what you are doing>"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
    - `$AF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file>` republishes, replies, resolves and clears the status.
+   - Read `warnings` in every `publish`/`finish`/`snapshot` result and fix them before showing the screen: use 127.0.0.1, not localhost; files that could not be inlined show missing; `vh` shows as pixels of a 900 px window (`--viewport-height`, `--keep-vh`); 12000 px is the height cap. With `--file`, pass `--width` and `--height`.
+   - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
 4. Go back to step 2 until the person says they are done.
 
 Reading a comment: `anchor.kind == "area"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == "context-menu"` means the person chose that exact layer on purpose; `anchor.kind == "canvas"` (no `artboard_id`) is a comment on the canvas itself, not on a screen, such as asking for a screen that is missing; `anchor.kind == "edge"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from screen `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == "node"` or `"wire"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == "agent"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == "group"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == "release"` (no `artboard_id`, `meta.via == "release"`) means the person released the screens listed in `anchor.artboards` for development: they are approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows "in development") and freeze each released screen from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`.
@@ -198,7 +200,10 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("publish"); s.add_argument("--canvas", required=True); s.add_argument("--label", required=True)
     g = s.add_mutually_exclusive_group(required=True); g.add_argument("--file"); g.add_argument("--url", help="snapshot this page (scripts run, then frozen) and publish it")
     g.add_argument("--generating", action="store_true")
-    s.add_argument("--artboard"); s.add_argument("--width", type=int, default=1100); s.add_argument("--height", type=int)
+    s.add_argument("--artboard"); s.add_argument("--width", type=int, help="screen width in px (default 1100; a republished artboard keeps its own)")
+    s.add_argument("--height", type=int, help="screen height in px (default: the measured page height with --url, 700 otherwise; a republished artboard keeps its own)")
+    s.add_argument("--viewport-height", type=float, help="viewport height in px the canvas shows vh/dvh/svh/lvh with (default 900, 844 below 768 px wide)")
+    s.add_argument("--keep-vh", action="store_true", help="leave vh lengths as they are: they then follow the frame, which grows with the page")
     s.add_argument("--x", type=float, help="world x of the artboard; with --y it stays there instead of being laid out"); s.add_argument("--y", type=float)
     s.add_argument("--before", action="append", default=[], help="URL opened first in the same session, such as a test-login route")
     s.add_argument("--state", help="Playwright storageState file with a saved session (AnySSO returns one)")
@@ -234,6 +239,8 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", required=True); s.add_argument("--files", default="")
     s.add_argument("--publish", action="append", default=[], metavar="ARTBOARD=FILE_OR_URL")
     s.add_argument("--answer", action="store_true", help="the comment was a question: close it as answered (its own pin icon) instead of resolved")
+    s.add_argument("--viewport-height", type=float, help="viewport height in px the canvas shows vh/dvh/svh/lvh with (default 900, 844 below 768 px wide)")
+    s.add_argument("--keep-vh", action="store_true", help="leave vh lengths as they are: they then follow the frame, which grows with the page")
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
     s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)"); s.add_argument("--wait", help="wait for this CSS selector before freezing")
     s = sub.add_parser("cursor", help="show this agent's named cursor on an element of an artboard, or remove it with --leave")
@@ -273,6 +280,7 @@ def main(argv: list[str] | None = None) -> None:
         published, touched = [], csv(a.files)
         if a.publish:
             call("POST", f"/api/canvas/{c['canvas_id']}/status", {"text": a.text, "artboards": [i.split("=", 1)[0] for i in a.publish], "ttl": 120})
+        view_h = 0.0 if a.keep_vh else a.viewport_height
         for item in a.publish:
             aid, path = item.split("=", 1)
             art = labels[aid]
@@ -280,8 +288,13 @@ def main(argv: list[str] | None = None) -> None:
             if path.startswith(("http://", "https://")):
                 snap = snapshot.snapshot(path, home() / "snapshots" / c["canvas_id"] / f"{aid}.html", width=art["width"], before=a.before, state=a.state, click=a.click, wait_for=a.wait)
                 path, height = snap["file"], snap["height"]
-            published.append(call("POST", f"/api/canvas/{c['canvas_id']}/artboards", {"label": art["label"], "artboard_id": aid, "html": Path(path).read_text(encoding="utf-8"),
-                                                                                    "width": art["width"], "height": height}))
+            html = Path(path).read_text(encoding="utf-8")
+            src = item.split("=", 1)[1]
+            r = call("POST", f"/api/canvas/{c['canvas_id']}/artboards", {"label": art["label"], "artboard_id": aid, "html": html,
+                                                                       "width": art["width"], "height": height, "viewport_height": view_h,
+                                                                       "base": src if src.startswith(("http://", "https://")) else str(Path(src).resolve().parent)})
+            r["warnings"] = r.get("warnings", []) + snapshot.warnings(html, src, height if height != art["height"] else 0, r.get("view_h"))
+            published.append(r)
             if not a.files:
                 touched.append(Path(path).name)
         call("POST", f"/api/comments/{a.comment}/reply", {"text": a.text, "files": touched})
@@ -315,15 +328,21 @@ def main(argv: list[str] | None = None) -> None:
         out["url"] = ensure() + "/"
     elif a.verb == "snapshot":
         out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state, click=a.click, css_dir=a.css_dir)
+        out["warnings"] = snapshot.warnings(Path(out["file"]).read_text(encoding="utf-8"), a.url, out.get("height") or 0)
     elif a.verb == "publish":
-        height = a.height or 700
+        height, width, measured = a.height, a.width, 0
         if a.url:
-            snap = snapshot.snapshot(a.url, home() / "snapshots" / a.canvas / f"{snapshot.slug(a.label)}.html", width=a.width, before=a.before, state=a.state, click=a.click, wait_for=a.wait)
-            html, height = Path(snap["file"]).read_text(encoding="utf-8"), a.height or snap["height"]
+            width = width or 1100
+            snap = snapshot.snapshot(a.url, home() / "snapshots" / a.canvas / f"{snapshot.slug(a.label)}.html", width=width, before=a.before, state=a.state, click=a.click, wait_for=a.wait)
+            html, measured = Path(snap["file"]).read_text(encoding="utf-8"), snap["height"]
+            height = height or measured
         else:
             html = None if a.generating else Path(a.file).read_text(encoding="utf-8")
         out = call("POST", f"/api/canvas/{a.canvas}/artboards",
-                   {"label": a.label, "html": html, "artboard_id": a.artboard, "width": a.width, "height": height, "x": a.x, "y": a.y})
+                   {"label": a.label, "html": html, "artboard_id": a.artboard, "width": width, "height": height, "x": a.x, "y": a.y,
+                    "viewport_height": 0.0 if a.keep_vh else a.viewport_height,
+                    "base": a.url or (str(Path(a.file).resolve().parent) if a.file else "")})
+        out["warnings"] = out.get("warnings", []) + snapshot.warnings(html or "", a.url or "", measured, out.get("view_h"))
     elif a.verb == "move":
         out = call("POST", f"/api/canvas/{a.canvas}/positions", {"artboard_id": a.artboard, "x": a.x, "y": a.y})
     elif a.verb == "ask":
