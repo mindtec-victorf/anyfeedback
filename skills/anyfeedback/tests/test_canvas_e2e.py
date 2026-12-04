@@ -1256,3 +1256,17 @@ def test_ctrl_enter_outside_a_text_field_sends_every_held_comment(setup):
     expect(page.locator("#t-send")).to_be_visible(timeout=4000)
     page.locator("body").press("Control+Enter")
     expect(page.locator("#t-send")).to_be_hidden(timeout=4000)
+
+
+def test_header_shows_chat_then_phone_then_release_and_the_chip_says_if_the_agent_listens(setup):
+    page, base, c, a = setup
+    chip = page.locator(".chip")
+    expect(chip).to_have_class(re.compile(r"\boff\b"))
+    expect(page.locator("#chat-note")).to_contain_text("agent offline")
+    xs = page.evaluate("['.chip', '#t-release'].map(s => document.querySelector(s).getBoundingClientRect().left)")
+    assert xs[0] < xs[1]
+    assert page.evaluate("document.querySelector('.chip').nextElementSibling.id") == "t-phone"
+    expect(page.locator("#t-release svg")).to_have_count(1)
+    api(base, "GET", "/api/inbox?chat=chat-x&since=0&wait=1")
+    expect(chip).not_to_have_class(re.compile(r"\boff\b"), timeout=7000)
+    expect(page.locator("#chat-note")).to_contain_text("agent listening")

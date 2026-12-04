@@ -35,6 +35,7 @@ pub struct App {
     chat: Notify,
     presence: Mutex<HashMap<String, HashMap<String, Value>>>,
     lan: Mutex<Option<Lan>>,
+    heard: Mutex<HashMap<String, f64>>,
 }
 
 /// The local network access while it is on: the secret `key` of its links, the `port` it listens on at every address of the
@@ -45,6 +46,8 @@ struct Lan {
     allowed: HashSet<IpAddr>,
     task: tokio::task::JoinHandle<()>,
 }
+
+const LISTEN_TTL: f64 = 40.0;
 
 type Resp = Response<Body>;
 
@@ -200,6 +203,17 @@ impl App {
         Value::Array(list)
     }
 
+    /// Record that the chat `chat` is waiting for comments now (a long-poll of the inbox with a wait); ignored for an empty chat.
+    fn hear(&self, chat: &str) {
+        if !chat.is_empty() { self.heard.lock().unwrap_or_else(|e| e.into_inner()).insert(chat.to_string(), now()); }
+    }
+
+    /// Return true when the chat `chat` long-polled the inbox in the last LISTEN_TTL (40) seconds, that is, an agent of that chat
+    /// runs `watch` (or `wait`) now; false for a chat never heard or heard longer ago.
+    fn listening(&self, chat: &str) -> bool {
+        self.heard.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| now() - t <= LISTEN_TTL)
+    }
+
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
     /// files, the canvas page, the bridge, canvas and agent rail scripts, artboard HTML, files of a flow folder (screens get the bridge),
     /// canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health and config.
@@ -209,7 +223,11 @@ impl App {
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"))?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
-            for a in list.as_array_mut().into_iter().flatten() { let c = agent_color(a["chat_id"].as_str().unwrap_or("")); a["color"] = json!(c); }
+            for a in list.as_array_mut().into_iter().flatten() {
+                let chat = a["chat_id"].as_str().unwrap_or("").to_string();
+                a["color"] = json!(agent_color(&chat));
+                a["listening"] = json!(self.listening(&chat));
+            }
             return Ok(js(200, &list));
         }
         if let Some(m) = route("file", path) { return Ok(js(200, &self.store.get_file(m[0])?)); }
@@ -240,7 +258,12 @@ impl App {
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime };
             return Ok(reusable(std::fs::read(&p)?, &ctype, Some("sandbox allow-scripts")));
         }
-        if let Some(m) = route("canvas", path) { return Ok(js(200, &self.store.get_canvas(m[0])?)); }
+        if let Some(m) = route("canvas", path) {
+            let mut c = self.store.get_canvas(m[0])?;
+            let on = self.listening(c["chat_id"].as_str().unwrap_or(""));
+            c["listening"] = json!(on);
+            return Ok(js(200, &c));
+        }
         if let Some(m) = route("cv", path) {
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
         }
@@ -451,6 +474,7 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
     let mark = param(q, "mark") == "1";
+    if wait > 0.0 { app.hear(&chat); }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
         let notified = app.chat.notified();
@@ -674,7 +698,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()) });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

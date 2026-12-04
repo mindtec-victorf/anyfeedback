@@ -24,6 +24,7 @@ MAX_BODY = 22 * 1024 * 1024
 MAX_IMPORT = 270 * 1024 * 1024
 DEFAULT_PORT = 4780
 PRESENCE_TTL = 30
+LISTEN_TTL = 40.0
 AGENT_COLORS = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"]
 
 
@@ -93,6 +94,11 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
     hub = Hub()
     presence: dict[str, dict[str, dict]] = {}
     plock = threading.Lock()
+    heard: dict[str, float] = {}
+
+    def listening(chat: str) -> bool:
+        """Return True when the chat `chat` waited for comments in the last LISTEN_TTL seconds, that is, an agent of that chat runs `watch` (or `wait`) now."""
+        return time.time() - heard.get(chat, 0.0) <= LISTEN_TTL
 
     def live_presence(canvas_id: str) -> list[dict]:
         """Return the agent cursors of a canvas reported in the last PRESENCE_TTL seconds, oldest first."""
@@ -209,6 +215,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             chat = qs.get("chat", [""])[0]
             since = int(qs.get("since", ["0"])[0] or 0)
             wait = min(float(qs.get("wait", ["0"])[0] or 0), 30)
+            if wait > 0 and chat:
+                heard[chat] = time.time()
             deadline = time.time() + wait
             while True:
                 items = store.inbox(chat, since)
@@ -233,7 +241,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/api/files":
                     return self._json(200, store.list_files(qs.get("q", [""])[0]))
                 if p == "/api/agents":
-                    return self._json(200, [{**a, "color": agent_color(a["chat_id"])} for a in store.agents()])
+                    return self._json(200, [{**a, "color": agent_color(a["chat_id"]), "listening": listening(a["chat_id"])} for a in store.agents()])
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)", p):
                     return self._json(200, store.get_file(m[1]))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/download", p):
@@ -267,7 +275,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._send(200, path.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
                                       csp="sandbox allow-scripts", tag=True)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
-                    return self._json(200, store.get_canvas(m[1]))
+                    c = store.get_canvas(m[1])
+                    return self._json(200, {**c, "listening": listening(c["chat_id"])})
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
                     return self._json(200, live_presence(m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/events", p):

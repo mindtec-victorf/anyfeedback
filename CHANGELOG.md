@@ -48,6 +48,10 @@
   content (text, image, control) instead of the whole page container, so it follows that element when the layout changes.
 - **Arrows go around screens:** an arrow that would cross a screen, and every arrow going back, is routed around the screens
   with right angles, each in its own lane so arrows never share a line.
+- **The chat chip tells the truth:** the dot on the chat chip is green only while an agent of that chat is listening (it
+  runs `watch`, seen by its long-poll of the inbox in the last 40 seconds) and grey with "agent offline" otherwise; the
+  canvas JSON and `/api/agents` carry `listening`, and the rail colors an agent while it listens or works. The header now
+  reads chat, phone, then the release button on the far right, with an icon for each state and a lift on hover.
 - **Ctrl+Enter sends what is held:** outside a text field, Ctrl+Enter (Cmd+Enter on a Mac) sends every held comment of the
   canvas, also while the focus is inside a screen; the send button shows the shortcut.
 - **Agent rail:** a thin column on the left of the file list and of the canvas shows one round badge per agent (per

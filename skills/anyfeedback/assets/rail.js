@@ -1,21 +1,25 @@
 /**
  * Mount the agent rail: a thin column on the left edge of the page with one round badge per agent (one per chat that owns
  * a file), read from /api/agents every 5 seconds. A badge shows the initials of the agent's label in its cursor color while
- * the agent is active and in grey, faded, while it is idle; an agent with questions waiting for a person gets a pulsing ring
- * and the number of questions. Clicking a badge opens the canvas of its oldest question at that question (`?comment=<id>`),
+ * the agent listens (an agent of that chat runs `watch`, shown by a green dot) or works, and in grey, faded, while it is
+ * offline and idle; an agent with questions waiting for a person gets a pulsing ring and the number of questions. Clicking a badge opens the canvas of its oldest question at that question (`?comment=<id>`),
  * else its most recently changed file. Hovering shows a card with the label and either the oldest question with a reply
  * field (Enter answers it as the person named in localStorage `anyfeedback.name`) or the live status and the files the agent
  * works on. Right-clicking opens quick actions: open the latest file, reply, copy the chat id, or hide the agent until it
  * changes or asks something (kept in localStorage `anyfeedback.railHidden`). The rail sets the CSS variable `--rail` on the
- * root element to its width so the page can make room for it. Nothing is mounted on touch screens or when a rail exists.
+ * root element to its width so the page can make room for it. Every poll also dispatches an `af-agents` event on the window
+ * with the agent list as `detail`, also on touch screens, where the rail itself is not shown. Nothing happens when a rail
+ * already exists.
  * @returns {void}
  */
 const mountRail = () => {
-  if (matchMedia("(pointer: coarse)").matches || document.querySelector(".af-rail")) return;
+  if (window.__afRail) return;
+  window.__afRail = true;
+  const shown = !matchMedia("(pointer: coarse)").matches;
   const PT = (document.documentElement.lang || navigator.language || "").toLowerCase().startsWith("pt");
   const L = PT
-    ? { asked: "O agente perguntou", reply: "Responder ao agente…", idle: "Parado", working: "Trabalhando em", open: "Abrir o último arquivo", answer: "Responder", copy: "Copiar o id do chat", hide: "Ocultar até mudar", you: "Você", agents: "Agentes" }
-    : { asked: "The agent asked", reply: "Reply to the agent…", idle: "Idle", working: "Working on", open: "Open the latest file", answer: "Reply", copy: "Copy the chat id", hide: "Hide until it changes", you: "You", agents: "Agents" };
+    ? { asked: "O agente perguntou", reply: "Responder ao agente…", working: "Trabalhando em", listening: "Ouvindo · arquivos", offline: "Offline · recebe na próxima mensagem", open: "Abrir o último arquivo", answer: "Responder", copy: "Copiar o id do chat", hide: "Ocultar até mudar", you: "Você", agents: "Agentes" }
+    : { asked: "The agent asked", reply: "Reply to the agent…", working: "Working on", listening: "Listening · files", offline: "Offline · gets comments on its next message", open: "Open the latest file", answer: "Reply", copy: "Copy the chat id", hide: "Hide until it changes", you: "You", agents: "Agents" };
   const css = document.createElement("style");
   css.textContent = `
 :root { --rail: 44px; }
@@ -39,11 +43,10 @@ const mountRail = () => {
 .af-menu { padding: 4px; min-width: 200px; }
 .af-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
 `;
-  document.head.append(css);
   const rail = document.createElement("aside");
   rail.className = "af-rail";
   rail.setAttribute("aria-label", L.agents);
-  document.body.append(rail);
+  if (shown) { document.head.append(css); document.body.append(rail); }
   let agents = [], card = null, menu = null, hideCard = 0, typing = false;
   const hidden = () => { try { return JSON.parse(localStorage.getItem("anyfeedback.railHidden") || "{}"); } catch (e) { return {}; } };
   const setHidden = (h) => { try { localStorage.setItem("anyfeedback.railHidden", JSON.stringify(h)); } catch (e) { return; } };
@@ -58,7 +61,10 @@ const mountRail = () => {
   const load = async () => {
     try {
       const r = await fetch("/api/agents");
-      if (r.ok) { agents = await r.json(); if (!typing) draw(); }
+      if (!r.ok) return;
+      agents = await r.json();
+      dispatchEvent(new CustomEvent("af-agents", { detail: agents }));
+      if (shown && !typing) draw();
     } catch (e) { return; }
   };
 
@@ -89,7 +95,7 @@ const mountRail = () => {
       card.append(input);
       if (focus) setTimeout(() => input.focus(), 0);
     } else {
-      card.append(el("div", "af-sub", a.active ? (a.status || L.working) : L.idle));
+      card.append(el("div", "af-sub", a.status || (a.listening ? L.listening : a.active ? L.working : L.offline)));
       for (const f of a.files) {
         const link = el("a", "", f.title);
         link.href = f.first_canvas ? `/c/${f.first_canvas}` : "/";
@@ -124,13 +130,13 @@ const mountRail = () => {
     if (changed) setHidden(h);
     rail.replaceChildren();
     for (const a of agents.filter((x) => h[x.chat_id] == null)) {
-      const dot = el("button", "af-dot" + (a.questions.length ? " asking" : a.active ? "" : " idle"), initials(a.label));
+      const dot = el("button", "af-dot" + (a.questions.length ? " asking" : a.active || a.listening ? "" : " idle"), initials(a.label));
       dot.type = "button";
       dot.dataset.chat = a.chat_id;
       dot.style.setProperty("--c", a.color);
       dot.setAttribute("aria-label", a.label);
       if (a.questions.length) dot.append(el("b", "", String(a.questions.length)));
-      else if (a.active) dot.append(el("i"));
+      else if (a.listening) dot.append(el("i"));
       dot.addEventListener("click", () => go(target(a)));
       dot.addEventListener("mouseenter", () => { if (!typing) showCard(a, dot, false); });
       dot.addEventListener("mouseleave", () => { if (!typing) hideCard = setTimeout(closeCard, 250); });

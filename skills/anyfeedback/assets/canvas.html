@@ -43,7 +43,14 @@ button { font: inherit; }
 .chip.wait small, .chip.recv small { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
 .chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
 .release { display: flex; align-items: center; gap: 7px; margin-right: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 99px; padding: 6px 14px; font: 600 13px var(--f); white-space: nowrap; cursor: pointer; }
-.release:hover { filter: brightness(1.08); }
+.release { margin: 0 0 0 4px; transition: transform .18s cubic-bezier(.2,1.4,.4,1), box-shadow .2s, background .2s, color .2s, border-color .2s; }
+.release svg { width: 15px; height: 15px; flex: none; transition: transform .25s cubic-bezier(.2,1.4,.4,1); }
+.release:not(.sent):not(.busy):not(.done):hover { transform: translateY(-1px); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.release:not(.sent):not(.busy):not(.done):hover svg { transform: translate(2px, -2px) rotate(-8deg); }
+.release:active { transform: scale(.96); box-shadow: none; }
+.release:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.release.busy svg { display: none; }
+.chip.off .d { background: var(--muted); box-shadow: none; opacity: .6; }
 .release.sent, .release.busy { background: transparent; color: var(--text); border-color: var(--line); }
 .release.busy::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: dotp .9s ease-in-out infinite; }
 .release.done { background: transparent; color: var(--ok); border-color: var(--ok); }
@@ -581,9 +588,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     <div class="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z" fill="#0d99ff"/></svg><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
   </div>
   <div class="roster" id="roster"></div>
-  <button id="t-release" class="release" type="button" hidden></button>
-  <button id="t-phone" class="nav-btn" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg></button>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
+  <button id="t-phone" class="nav-btn" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg></button>
+  <button id="t-release" class="release" type="button" hidden></button>
 </header>
 <nav class="nav" id="nav" hidden></nav>
 <div class="dock" id="dock" role="toolbar" aria-label="Tools">
@@ -620,7 +627,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <script>
 (() => {
   const STR = {
-    en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
+    en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
@@ -636,7 +643,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
           release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
           relNotice: "Released for development", relText: "Released for development: {list}" },
-    "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
+    "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
@@ -1922,6 +1929,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("t-q").addEventListener("click", () => { panelOpen = !panelOpen; setPref("anyfeedback.panel", panelOpen ? "1" : "0"); drawPanel(); });
 
   /**
+   * Show on the chat chip whether an agent of this canvas's chat is listening now (it runs `watch`), from `S.listening` and the
+   * agent list the rail reads every 5 seconds: a green dot when it listens, a grey one when it is offline; the note says that
+   * comments wait for the agent, that it received them, or that it listens or is offline.
+   * @returns {void}
+   */
+  const drawListening = () => {
+    if (!S) return;
+    const on = !!S.listening;
+    const waiting = S.comments.some((c) => c.state === "open" && !c.delivered_at);
+    const received = S.comments.some((c) => c.state === "open" && c.delivered_at);
+    document.querySelector(".chip").classList.toggle("off", !on);
+    $("chat-note").textContent = "· " + (waiting ? L.waitAgent : received ? L.agentGot : on ? L.listening : L.offline);
+  };
+  addEventListener("af-agents", (e) => {
+    const a = S && e.detail.find((x) => x.chat_id === S.chat_id);
+    if (a) { S.listening = a.listening; drawListening(); }
+  });
+
+  /**
    * Render the whole canvas from the latest API state.
    * @returns {void}
    */
@@ -1934,7 +1960,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const chip = document.querySelector(".chip");
     chip.classList.toggle("wait", waiting);
     chip.classList.toggle("recv", !waiting && received);
-    $("chat-note").textContent = waiting ? "· " + L.waitAgent : received ? "· " + L.agentGot : L.linked;
+    drawListening();
     const busy = !!S.status.text;
     $("title").className = busy ? "thinking" : "";
     $("tw").classList.toggle("busy-on", busy);
@@ -2016,7 +2042,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const last = S.comments.filter((c) => c.anchor && c.anchor.kind === "release").pop();
     const st = !last ? "" : last.state === "claimed" ? "busy" : last.state === "resolved" || last.state === "answered" ? "done" : "sent";
     b.className = "release" + (st ? " " + st : "");
-    b.textContent = { "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st];
+    const icon = { "": '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 13l-3-3 3.5-4.5C12 2.5 16 2 21 3c1 5 .5 9-2.5 11.5L14 18l-3-3M9 13l2 2M15 9a1.5 1.5 0 1 0 0-.01"/>',
+      sent: '<path d="M4 12l16-8-6 16-3-7z"/>', busy: "", done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>' }[st];
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`;
+    b.append(document.createTextNode({ "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st]));
     b.title = last ? L.relAgain : "";
   };
 

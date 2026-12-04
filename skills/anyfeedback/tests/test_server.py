@@ -239,3 +239,16 @@ def test_agents_list_one_entry_per_chat_with_questions_first(base):
     assert got[1]["label"] == "Builder" and got[1]["active"] is True and got[1]["status"] == "Redrawing the form"
     assert [(f["title"], f["first_canvas"]) for f in got[1]["files"]] == [("Builder", a)]
     assert all(g["color"].startswith("#") for g in got)
+
+
+def test_a_chat_counts_as_listening_while_it_long_polls_the_inbox(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-l", "chat_label": "l"})["id"]
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is False
+    api(base, "GET", "/api/inbox?chat=chat-x&since=0&wait=1")
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is False
+    api(base, "GET", "/api/inbox?chat=chat-l&since=0")
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is False
+    api(base, "GET", "/api/inbox?chat=chat-l&since=0&wait=1")
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is True
+    assert [a["listening"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-l"] == [True]
