@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Organize the canvases of a file:** the left menu lists the canvases by title, numbers in order, until someone drags one
+  to a new place; that order then holds. Right-click a canvas to rename it in place or move it to the trash with Undo; the
+  home trash lists trashed canvases to restore or delete for good, and they are deleted for good after 14 days. A canvas
+  takes the title of its flow. Agents get `rename-canvas`, `move-canvas --position`, `delete-canvas` and `restore-canvas`.
 - **Smooth zoom in the desktop app:** each time the camera stops, and after the person clicks, types, scrolls or resizes in a
   screen, the app takes a picture of the window as drawn (the real pixels, at the resolution shown) and keeps the part of each
   screen in view as its still. While the camera zooms, the canvas shows the stills instead of redrawing the live pages at

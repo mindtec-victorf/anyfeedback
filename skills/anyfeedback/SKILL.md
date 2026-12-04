@@ -187,6 +187,12 @@ canvases, screens and comments. The left menu of a canvas lists only the canvase
 - `$RF files [--q <text>]` lists the files; `$RF export --file <file id> --out <name>.anyc` saves one as `.anyc`;
   `$RF import --path <name>.anyc [--chat <chat-id>]` loads one as a new file. People do the same from the home page
   (download button on each file, Import .anyc or drop the file on the page).
+- Canvases of a file are listed by title, numbers in order ("Screen 2" before "Screen 10"), until someone drags one in the
+  left menu; from then on that order holds. `$RF rename-canvas --canvas <id> --title "<title>"` renames one (a flow canvas
+  also renames its flow.json); `$RF move-canvas --canvas <id> [--file <file id>] [--position <n>]` moves it to another file
+  and/or to place n (1 = first); `$RF delete-canvas --canvas <id>` moves it to the trash, where it stays 14 days, and
+  `$RF restore-canvas --canvas <id>` brings it back. People do the same by right-clicking a canvas in the left menu, and
+  restore it from the home trash.
 
 A comment with `anchor.kind == "canvas"` and no `artboard_id` was left on the empty canvas: it is about the canvas as a whole ("where is screen X?", "add a version C"). Answer it like any other comment.
 

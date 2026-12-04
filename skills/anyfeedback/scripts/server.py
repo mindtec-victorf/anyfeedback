@@ -254,6 +254,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if p == "/api/files":
                     return self._json(200, store.list_files(qs.get("q", [""])[0], qs.get("trash", [""])[0] == "1"))
+                if p == "/api/canvases/trash":
+                    return self._json(200, store.trashed_canvases())
                 if p == "/api/agents":
                     return self._json(200, [{**a, "color": agent_color(a["chat_id"]), "listening": listening(a["chat_id"]), "avatar": store.avatar(a["chat_id"])}
                                             for a in store.agents()])
@@ -330,6 +332,15 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.import_file(data, str(b.get("chat_id") or ""), str(b.get("title") or "")))
                 if p == "/api/agents/avatar":
                     return self._json(200, store.set_avatar(str(b["chat_id"]), str(b.get("avatar") or "")))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/(rename|move|trash|restore|purge)", p):
+                    if m[2] == "rename":
+                        r = store.rename_canvas(m[1], str(b["title"]))
+                    elif m[2] == "move":
+                        r = store.move_canvas(m[1], str(b.get("file") or ""), int(b["position"]) if b.get("position") is not None else None)
+                    else:
+                        r = {"trash": store.trash_canvas, "restore": store.restore_canvas, "purge": store.purge_canvas}[m[2]](m[1])
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/rename", p):
                     return self._json(200, store.rename_file(m[1], str(b["title"])))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/(trash|restore|purge)", p):

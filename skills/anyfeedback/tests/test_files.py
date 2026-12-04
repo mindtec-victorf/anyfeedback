@@ -198,3 +198,83 @@ def test_agent_avatar_is_a_letter_emoji_or_image_and_nothing_else(base):
         assert e.value.code == 400
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-av", "avatar": ""})
     assert [a["avatar"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-av"] == [""]
+
+
+def test_canvases_of_a_file_go_by_natural_title_until_one_is_moved(store):
+    ids = {t: store.create_canvas(t, "chat-x", "crm")["id"] for t in ("10 · Billing", "2 · Plans", "1 · Sign up")}
+    fid = store.get_canvas(ids["2 · Plans"])["file_id"]
+    titles = lambda: [c["title"] for c in store.get_file(fid)["canvases"]]
+    assert titles() == ["1 · Sign up", "2 · Plans", "10 · Billing"]
+    assert store.move_canvas(ids["10 · Billing"], position=1) == {"id": ids["10 · Billing"], "file_id": fid, "position": 1}
+    assert titles() == ["10 · Billing", "1 · Sign up", "2 · Plans"]
+    late = store.create_canvas("0 · Late", "chat-x", "crm")["id"]
+    assert titles()[-1] == "0 · Late"
+    assert store.list_files()[0]["first_canvas"] == ids["10 · Billing"]
+    other = store.create_canvas("Elsewhere", "chat-y", "shop")
+    assert store.move_canvas(late, file=other["file_id"])["position"] == 2
+    assert [c["id"] for c in store.get_file(other["file_id"])["canvases"]] == [other["id"], late]
+
+
+def test_renaming_a_canvas_and_a_flow_title_change_show_in_its_file(store, tmp_path):
+    a = store.create_canvas("Old", "chat-x", "crm")["id"]
+    assert store.rename_canvas(a, "  New  ") == {"id": a, "title": "New"}
+    with pytest.raises(ValueError):
+        store.rename_canvas(a, " ")
+    (tmp_path / "f").mkdir()
+    (tmp_path / "f" / "s.html").write_text("<p>s</p>", encoding="utf-8")
+    (tmp_path / "f" / "flow.json").write_text(json.dumps({"version": 1, "title": "1 · Start", "screens": [{"id": "s", "file": "s.html"}]}), encoding="utf-8")
+    c = store.open_flow(str(tmp_path / "f"), "chat-x", "crm")["id"]
+    (tmp_path / "f" / "flow.json").write_text(json.dumps({"version": 1, "title": "2 · Sign up", "screens": [{"id": "s", "file": "s.html"}]}), encoding="utf-8")
+    assert store.open_flow(str(tmp_path / "f"), "chat-x", "crm")["title"] == "2 · Sign up"
+    store.rename_canvas(c, "3 · Pay")
+    assert json.loads((tmp_path / "f" / "flow.json").read_text(encoding="utf-8"))["title"] == "3 · Pay"
+    assert store.get_canvas(c)["title"] == "3 · Pay"
+
+
+def test_a_trashed_canvas_leaves_its_file_comes_back_and_is_purged_after_14_days(store, clock):
+    a = store.create_canvas("A", "chat-x", "crm")["id"]
+    b = store.create_canvas("B", "chat-x", "crm")["id"]
+    store.add_comment(b, None, {"kind": "canvas"}, "hi", "V")
+    fid = store.get_canvas(a)["file_id"]
+    store.trash_canvas(b)
+    assert [c["id"] for c in store.get_file(fid)["canvases"]] == [a]
+    assert store.list_files()[0]["canvases"] == 1 and store.agents()[0]["pending"] == []
+    assert [c["id"] for c in store.trashed_canvases()] == [b]
+    with pytest.raises(ValueError):
+        store.purge_canvas(a)
+    store.restore_canvas(b)
+    assert [c["id"] for c in store.get_file(fid)["canvases"]] == [a, b]
+    store.trash_canvas(b)
+    clock.t += 15 * 86400
+    store.list_files()
+    with pytest.raises(KeyError):
+        store.get_canvas(b)
+    assert store.trashed_canvases() == []
+
+
+def test_canvas_routes_rename_move_and_trash(base):
+    a = api(base, "POST", "/api/canvas", {"title": "B", "chat_id": "chat-r", "chat_label": "r"})["id"]
+    b = api(base, "POST", "/api/canvas", {"title": "A", "chat_id": "chat-r", "chat_label": "r"})["id"]
+    fid = api(base, "GET", f"/api/canvas/{a}")["file_id"]
+    assert [c["id"] for c in api(base, "GET", f"/api/files/{fid}")["canvases"]] == [b, a]
+    api(base, "POST", f"/api/canvas/{a}/move", {"position": 1})
+    api(base, "POST", f"/api/canvas/{b}/rename", {"title": "Z"})
+    assert [(c["id"], c["title"]) for c in api(base, "GET", f"/api/files/{fid}")["canvases"]] == [(a, "B"), (b, "Z")]
+    api(base, "POST", f"/api/canvas/{b}/trash", {})
+    assert [c["id"] for c in api(base, "GET", "/api/canvases/trash")] == [b]
+    api(base, "POST", f"/api/canvas/{b}/restore", {})
+    assert api(base, "GET", "/api/canvases/trash") == []
+
+
+def test_file_lists_canvases_by_natural_title_and_a_flow_title_follows_flow_json(base, tmp_path):
+    ids = [api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-n", "chat_label": "n"})["id"] for t in ("10 · Ten", "2 · Two")]
+    (tmp_path / "s.html").write_text("<p>s</p>", encoding="utf-8")
+    (tmp_path / "flow.json").write_text(json.dumps({"version": 1, "title": "1 · One", "screens": [{"id": "s", "file": "s.html"}]}), encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "chat-n", "chat_label": "n"})["id"]
+    fid = api(base, "GET", f"/api/canvas/{c}")["file_id"]
+    assert [x["title"] for x in api(base, "GET", f"/api/files/{fid}")["canvases"]] == ["1 · One", "2 · Two", "10 · Ten"]
+    (tmp_path / "flow.json").write_text(json.dumps({"version": 1, "title": "3 · Three", "screens": [{"id": "s", "file": "s.html"}]}), encoding="utf-8")
+    assert api(base, "GET", f"/api/canvas/{c}")["title"] == "3 · Three"
+    assert [x["title"] for x in api(base, "GET", f"/api/files/{fid}")["canvases"]] == ["2 · Two", "3 · Three", "10 · Ten"]
+    api(base, "POST", f"/api/canvas/{c}/rename", {"title": "4 · Four"})
+    assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["title"] == "4 · Four"

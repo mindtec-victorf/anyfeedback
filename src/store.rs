@@ -90,6 +90,10 @@ impl Store {
         if !cols("canvases")?.contains(&"file_id".into()) { db.execute("ALTER TABLE canvases ADD COLUMN file_id TEXT", [])?; }
         if !cols("artboards")?.contains(&"view_h".into()) { db.execute("ALTER TABLE artboards ADD COLUMN view_h REAL", [])?; }
         if !cols("files")?.contains(&"deleted_at".into()) { db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL", [])?; }
+        if !cols("canvases")?.contains(&"deleted_at".into()) {
+            db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL", [])?;
+            db.execute("ALTER TABLE canvases ADD COLUMN pos REAL", [])?;
+        }
         let groups: Vec<(Option<String>, Option<String>, Option<f64>)> = {
             let mut q = db.prepare("SELECT chat_id, MAX(chat_label), MIN(created_at) FROM canvases WHERE file_id IS NULL GROUP BY chat_id")?;
             let r = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -186,8 +190,8 @@ impl Store {
         Ok(json!({"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label, "file_id": fid}))
     }
 
-    /// Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), creating it with
-    /// the flow's title in the file chosen by `file_for(chat_id, file, chat_label or title)` when none exists and binding it to
+    /// Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), with its title
+    /// set to the flow's title, creating it with that title in the file chosen by `file_for(chat_id, file, chat_label or title)` when none exists and binding it to
     /// `chat_id` when it belongs to another chat; return {id, title, chat_id, chat_label, flow_dir, file_id}; fail with `Bad` when
     /// the folder holds no valid flow.json.
     pub fn open_flow(&self, folder: &str, chat_id: &str, chat_label: &str, file: &str) -> Result<Value> {
@@ -198,6 +202,7 @@ impl Store {
         let cid = if let Some(r) = rows.first() {
             let cid = s(r, "id");
             if r.get("chat_id").and_then(Value::as_str) != Some(chat_id) { self.adopt(&cid, chat_id, chat_label)?; }
+            self.write("UPDATE canvases SET title=? WHERE id=?", params![ftitle, cid])?;
             cid
         } else {
             let cid = new_id();
@@ -212,11 +217,17 @@ impl Store {
     }
 
     /// Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and "", or, when it is invalid, the
-    /// last valid flow read by this store (None when there is none) and the error message.
+    /// last valid flow read by this store (None when there is none) and the error message. A valid flow also sets the canvas
+    /// title to the flow's title.
     fn flow_of(&self, canvas_id: &str, folder: &str) -> (Option<Flow>, String) {
         let mut cache = self.flows.lock().unwrap_or_else(|e| e.into_inner());
         match flow::load(Path::new(folder)) {
-            Ok(f) => { cache.insert(canvas_id.into(), f.clone()); (Some(f), String::new()) }
+            Ok(f) => {
+                let title = f.data["title"].as_str().unwrap_or("").to_string();
+                let _ = self.write("UPDATE canvases SET title=? WHERE id=? AND title IS NOT ?", params![title, canvas_id, title]);
+                cache.insert(canvas_id.into(), f.clone());
+                (Some(f), String::new())
+            }
             Err(e) => (cache.get(canvas_id).cloned(), e.to_string()),
         }
     }
@@ -272,7 +283,7 @@ impl Store {
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
-        let c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let mut c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let (mut edges, mut decisions, mut flow_error, mut backend) = (json!([]), json!([]), String::new(), Value::Null);
         let arts: Vec<Value> = if let Some(dir) = c.get("flow_dir").and_then(Value::as_str) {
             let (fl, err) = self.flow_of(canvas_id, dir);
@@ -281,6 +292,7 @@ impl Store {
                 Some(f) => {
                     edges = f.data["edges"].clone();
                     decisions = f.data["decisions"].clone();
+                    c.insert("title".into(), f.data["title"].clone());
                     backend = f.data["backend"].clone();
                     f.data["screens"].as_array().cloned().unwrap_or_default().into_iter().enumerate().map(|(i, mut sc)| {
                         let src = format!("/f/{canvas_id}/{}", sc["path"].as_str().unwrap_or(""));
@@ -698,7 +710,7 @@ impl Store {
         let rows = self.all(&format!(
             "SELECT f.id, f.title, f.chat_id, f.deleted_at, \
              (SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1) chat_label, \
-             (SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id) canvases, \
+             (SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, \
              (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, \
              (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='asking') asking, \
              MAX(f.created_at, COALESCE((SELECT MAX(v.created_at) FROM canvases v WHERE v.file_id=f.id), 0), \
@@ -707,7 +719,8 @@ impl Store {
              FROM files f {where_} ORDER BY updated_at DESC"), params_from_iter(args))?;
         let mut out = Vec::new();
         for mut r in rows {
-            let first = self.all("SELECT id, flow_dir FROM canvases WHERE file_id=? ORDER BY created_at LIMIT 1", params![s(&r, "id")])?;
+            let order = self.ordered(&s(&r, "id"))?;
+            let first = match order.first() { Some(id) => self.all("SELECT id, flow_dir FROM canvases WHERE id=?", params![id])?, None => Vec::new() };
             let (fc, cover) = match first.first() {
                 Some(f) => (f["id"].clone(), self.cover(&s(f, "id"), f.get("flow_dir").and_then(Value::as_str))?),
                 None => (Value::Null, Value::Null),
@@ -739,9 +752,9 @@ impl Store {
                                          ORDER BY v.status_until DESC LIMIT 1", params![chat, t])?;
                     let claimed = self.all("SELECT COUNT(*) n FROM comments c JOIN canvases v ON v.id=c.canvas_id JOIN files f ON f.id=v.file_id                                          WHERE f.chat_id=? AND c.state='claimed'", params![chat])?[0]["n"].as_i64().unwrap_or(0);
                     let questions: Vec<Value> = self.all("SELECT c.id, c.text, c.canvas_id, c.artboard_id FROM comments c JOIN canvases v ON v.id=c.canvas_id \
-                                         JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND c.parent_id IS NULL AND c.state='asking' ORDER BY c.created_at", params![chat])?
+                                         JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND v.deleted_at IS NULL AND c.parent_id IS NULL AND c.state='asking' ORDER BY c.created_at", params![chat])?
                         .into_iter().map(Value::Object).collect();
-                    let pending: Vec<Value> = self.all("SELECT c.id, c.text, c.canvas_id, c.artboard_id, c.state FROM comments c JOIN canvases v ON v.id=c.canvas_id                                          JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND c.parent_id IS NULL AND c.state IN ('open','claimed') ORDER BY c.created_at LIMIT 20", params![chat])?
+                    let pending: Vec<Value> = self.all("SELECT c.id, c.text, c.canvas_id, c.artboard_id, c.state FROM comments c JOIN canvases v ON v.id=c.canvas_id                                          JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND v.deleted_at IS NULL AND c.parent_id IS NULL AND c.state IN ('open','claimed') ORDER BY c.created_at LIMIT 20", params![chat])?
                         .into_iter().map(Value::Object).collect();
                     let updated = f["updated_at"].as_f64().unwrap_or(0.0);
                     let status = live.first().map(|r| s(r, "status_text")).unwrap_or_default();
@@ -774,18 +787,128 @@ impl Store {
         Ok(Value::Array(out.into_iter().map(Value::Object).collect()))
     }
 
-    /// Return the file `file_id` as {id, title, chat_id, canvases}, each canvas as {id, title, chat_label, flow, open, asking} in
-    /// the order they were created; fail with `NotFound` for an unknown file.
+    /// Return the file `file_id` as {id, title, chat_id, canvases}, each canvas outside the trash as {id, title, chat_label, flow,
+    /// open, asking} in the order of `ordered`; fail with `NotFound` for an unknown file.
     pub fn get_file(&self, file_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut f = self.one("SELECT id, title, chat_id FROM files WHERE id=?", params![file_id], file_id)?;
-        let rows = self.all("SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, \
+        let mut rows = self.all("SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking \
-                             FROM canvases v WHERE v.file_id=? ORDER BY v.created_at", params![file_id])?;
+                             FROM canvases v WHERE v.file_id=? AND v.deleted_at IS NULL", params![file_id])?;
+        let order = self.ordered(file_id)?;
+        rows.sort_by_key(|r| order.iter().position(|id| *id == s(r, "id")).unwrap_or(usize::MAX));
         let canvases: Vec<Value> = rows.into_iter().map(|mut r| { let b = r["flow"].as_i64() == Some(1); r.insert("flow".into(), json!(b)); Value::Object(r) }).collect();
         f.insert("canvases".into(), Value::Array(canvases));
         Ok(Value::Object(f))
+    }
+
+    /// Return the ids of the canvases of file `file_id` outside the trash, in the order the file shows them: by the position set
+    /// with `move_canvas` once any canvas of the file has one (canvases without one after, oldest first), else by title in natural
+    /// order, case ignored, with runs of digits compared as numbers ("2 · Plans" before "10 · Billing"), then oldest first.
+    pub fn ordered(&self, file_id: &str) -> Result<Vec<String>> {
+        let rows = self.all("SELECT id, title, pos, created_at FROM canvases WHERE file_id=? AND deleted_at IS NULL", params![file_id])?;
+        let at = |r: &Map<String, Value>| r["created_at"].as_f64().unwrap_or(0.0);
+        let mut rows = rows;
+        if rows.iter().any(|r| !r["pos"].is_null()) {
+            rows.sort_by(|a, b| (a["pos"].is_null(), a["pos"].as_f64().unwrap_or(0.0), at(a)).partial_cmp(&(b["pos"].is_null(), b["pos"].as_f64().unwrap_or(0.0), at(b)))
+                .unwrap_or(std::cmp::Ordering::Equal));
+        } else {
+            let key = |r: &Map<String, Value>| -> Vec<(u8, u128, String)> {
+                let t = s(r, "title").to_lowercase();
+                let mut out = Vec::new();
+                let mut run = String::new();
+                let mut digits = false;
+                for ch in t.chars() {
+                    if !run.is_empty() && ch.is_ascii_digit() != digits {
+                        out.push(if digits { (0, run.parse().unwrap_or(u128::MAX), String::new()) } else { (1, 0, std::mem::take(&mut run)) });
+                        run.clear();
+                    }
+                    digits = ch.is_ascii_digit();
+                    run.push(ch);
+                }
+                if !run.is_empty() { out.push(if digits { (0, run.parse().unwrap_or(u128::MAX), String::new()) } else { (1, 0, run) }); }
+                out
+            };
+            rows.sort_by(|a, b| key(a).cmp(&key(b)).then(at(a).partial_cmp(&at(b)).unwrap_or(std::cmp::Ordering::Equal)));
+        }
+        Ok(rows.iter().map(|r| s(r, "id")).collect())
+    }
+
+    /// Set the title of canvas `canvas_id` to `title` (trimmed, at most 200 characters), written as the `title` of flow.json for a
+    /// flow canvas, and return {id, title}; fail with `Bad` for an empty title and `NotFound` for an unknown canvas.
+    pub fn rename_canvas(&self, canvas_id: &str, title: &str) -> Result<Value> {
+        let title: String = title.trim().chars().take(200).collect();
+        if title.is_empty() { return Err(Error::Bad("title is empty".into())); }
+        let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        if let Some(dir) = c.get("flow_dir").and_then(Value::as_str) { flow::retitle(Path::new(dir), &title)?; }
+        self.write("UPDATE canvases SET title=? WHERE id=?", params![title, canvas_id])?;
+        Ok(json!({"id": canvas_id, "title": title}))
+    }
+
+    /// Move canvas `canvas_id` into the file whose id is `file` (when not empty) and to place `position` (1 for the first, past the
+    /// end for the last; when given) among the canvases of its file, which then keep the order of `ordered` from there on; a
+    /// canvas moved to another file without a position goes last. Return {id, file_id, position}; fail with `NotFound` for an
+    /// unknown canvas or file and `Bad` for a file in the trash.
+    pub fn move_canvas(&self, canvas_id: &str, file: &str, position: Option<i64>) -> Result<Value> {
+        let c = self.one("SELECT file_id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let mut fid = s(&c, "file_id");
+        let mut position = position;
+        if !file.is_empty() && file != fid {
+            let f = self.one("SELECT deleted_at FROM files WHERE id=?", params![file], file)?;
+            if !f["deleted_at"].is_null() { return Err(Error::Bad(format!("file {file} is in the trash"))); }
+            fid = file.to_string();
+            self.write("UPDATE canvases SET file_id=?, pos=NULL WHERE id=?", params![fid, canvas_id])?;
+            if position.is_none() { position = Some(self.ordered(&fid)?.len() as i64); }
+        }
+        if let Some(p) = position {
+            let mut ids: Vec<String> = self.ordered(&fid)?.into_iter().filter(|i| i != canvas_id).collect();
+            let at = (p - 1).clamp(0, ids.len() as i64) as usize;
+            ids.insert(at, canvas_id.to_string());
+            let mut db = self.db()?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            for (i, id) in ids.iter().enumerate() { tx.execute("UPDATE canvases SET pos=?1 WHERE id=?2", params![i as f64, id])?; }
+            tx.commit()?;
+        }
+        let pos = self.ordered(&fid)?.iter().position(|i| i == canvas_id).map_or(0, |i| i + 1);
+        Ok(json!({"id": canvas_id, "file_id": fid, "position": pos}))
+    }
+
+    /// Move canvas `canvas_id` to the trash: it leaves its file's list and the agent rail, stays reachable by address, and is
+    /// deleted for good by `purge_expired` 14 days later. Return {id, deleted_at}; fail with `NotFound` for an unknown canvas. A
+    /// canvas already in the trash keeps its first `deleted_at`.
+    pub fn trash_canvas(&self, canvas_id: &str) -> Result<Value> {
+        self.write("UPDATE canvases SET deleted_at=COALESCE(deleted_at, ?) WHERE id=?", params![now(), canvas_id])?;
+        Ok(Value::Object(self.one("SELECT id, deleted_at FROM canvases WHERE id=?", params![canvas_id], canvas_id)?))
+    }
+
+    /// Take canvas `canvas_id` out of the trash and return {id}; fail with `NotFound` for an unknown canvas.
+    pub fn restore_canvas(&self, canvas_id: &str) -> Result<Value> {
+        if self.write("UPDATE canvases SET deleted_at=NULL WHERE id=?", params![canvas_id])?.0 != 1 {
+            return Err(Error::NotFound(canvas_id.into()));
+        }
+        Ok(json!({"id": canvas_id}))
+    }
+
+    /// Delete canvas `canvas_id` for good, with its screens, links and comments, and return {id}; fail with `NotFound` for an
+    /// unknown canvas and `Bad` for a canvas that is not in the trash.
+    pub fn purge_canvas(&self, canvas_id: &str) -> Result<Value> {
+        let c = self.one("SELECT id, deleted_at FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        if c["deleted_at"].is_null() { return Err(Error::Bad(format!("canvas {canvas_id} is not in the trash"))); }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
+        tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
+        tx.commit()?;
+        Ok(json!({"id": canvas_id}))
+    }
+
+    /// Return the canvases in the trash whose file is not, most recently trashed first, as {id, title, file_id, file_title,
+    /// deleted_at}.
+    pub fn trashed_canvases(&self) -> Result<Value> {
+        Ok(Value::Array(self.all("SELECT v.id, v.title, v.file_id, f.title file_title, v.deleted_at FROM canvases v JOIN files f ON f.id=v.file_id \
+                                  WHERE v.deleted_at IS NOT NULL AND f.deleted_at IS NULL ORDER BY v.deleted_at DESC", [])?
+            .into_iter().map(Value::Object).collect()))
     }
 
     /// Move file `file_id` to the trash: it leaves the file list, the agent rail and the choice of `file_for`, keeps its canvases
@@ -820,9 +943,11 @@ impl Store {
         Ok(json!({"id": file_id}))
     }
 
-    /// Delete for good, through `purge_file`, every file in the trash for more than `TRASH_TTL` seconds (14 days).
+    /// Delete for good, through `purge_file` and `purge_canvas`, every file and canvas in the trash for more than `TRASH_TTL`
+    /// seconds (14 days).
     pub fn purge_expired(&self) -> Result<()> {
         for r in self.all("SELECT id FROM files WHERE deleted_at < ?", params![now() - TRASH_TTL])? { self.purge_file(&s(&r, "id"))?; }
+        for r in self.all("SELECT id FROM canvases WHERE deleted_at < ?", params![now() - TRASH_TTL])? { self.purge_canvas(&s(&r, "id"))?; }
         Ok(())
     }
 

@@ -74,7 +74,15 @@ pub enum Verb {
     Resolve { #[arg(long)] comment: i64 },
     Fail { #[arg(long)] comment: i64, #[arg(long)] reason: String },
     Adopt { #[arg(long)] canvas: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String },
-    /// Choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.
+    #[command(about = "Rename a canvas (a flow canvas gets the new title in its flow.json).")]
+    RenameCanvas { #[arg(long)] canvas: String, #[arg(long)] title: String },
+    #[command(about = "Move a canvas to another file and/or to a place in its file's list (1 = first).")]
+    MoveCanvas { #[arg(long)] canvas: String, #[arg(long, default_value = "")] file: String, #[arg(long)] position: Option<i64> },
+    #[command(about = "Move a canvas to the trash, where it stays 14 days.")]
+    DeleteCanvas { #[arg(long)] canvas: String },
+    #[command(about = "Take a canvas out of the trash.")]
+    RestoreCanvas { #[arg(long)] canvas: String },
+    #[command(about = "Choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.")]
     Avatar { #[arg(long)] chat: String, #[arg(long, default_value = "")] text: String, #[arg(long)] image: Option<PathBuf>, #[arg(long)] clear: bool },
     ShareUrl { #[arg(long)] canvas: String },
     OpenCanvas { #[arg(long)] canvas: String },
@@ -539,6 +547,10 @@ pub fn run(cli: Cli) {
         Verb::Reply { comment, text, files } => call("POST", &format!("/api/comments/{comment}/reply"), Some(json!({"text": text, "files": csv(&files)})), 15),
         Verb::Resolve { comment } => call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({})), 15),
         Verb::Fail { comment, reason } => call("POST", &format!("/api/comments/{comment}/fail"), Some(json!({"reason": reason})), 15),
+        Verb::RenameCanvas { canvas, title } => call("POST", &format!("/api/canvas/{canvas}/rename"), Some(json!({"title": title})), 15),
+        Verb::MoveCanvas { canvas, file, position } => call("POST", &format!("/api/canvas/{canvas}/move"), Some(json!({"file": file, "position": position})), 15),
+        Verb::DeleteCanvas { canvas } => call("POST", &format!("/api/canvas/{canvas}/trash"), Some(json!({})), 15),
+        Verb::RestoreCanvas { canvas } => call("POST", &format!("/api/canvas/{canvas}/restore"), Some(json!({})), 15),
         Verb::Avatar { chat, text, image, clear } => {
             let avatar = match image {
                 Some(p) => {

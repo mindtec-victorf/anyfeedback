@@ -317,6 +317,12 @@ fn strip(v: &mut Value) {
     if let Some(o) = v.as_object_mut() { o.remove("x"); o.remove("y"); }
 }
 
+/// Set the `title` of `folder`/flow.json to `title`, keeping every other field, with the atomic write of `edit`; fail with `Bad`
+/// when flow.json cannot be read as JSON.
+pub fn retitle(folder: &Path, title: &str) -> Result<()> {
+    edit(folder, |data| { data["title"] = json!(title); Ok(()) })
+}
+
 /// Remove `x` and `y` from every screen, variant, decision and back-end node in `folder`/flow.json, so the canvas lays them all out
 /// again, keeping every other field, with the atomic write of `edit`; fail with `Bad` when flow.json cannot be read as JSON.
 pub fn unplace(folder: &Path) -> Result<()> {

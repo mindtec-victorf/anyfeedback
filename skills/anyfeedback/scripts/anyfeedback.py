@@ -233,6 +233,12 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("adopt"); s.add_argument("--canvas", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
     s = sub.add_parser("avatar", help="choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials")
     s.add_argument("--chat", required=True); s.add_argument("--text", default=""); s.add_argument("--image", default=""); s.add_argument("--clear", action="store_true")
+    s = sub.add_parser("rename-canvas", help="rename a canvas (a flow canvas gets the new title in its flow.json)")
+    s.add_argument("--canvas", required=True); s.add_argument("--title", required=True)
+    s = sub.add_parser("move-canvas", help="move a canvas to another file and/or to a place in its file's list (1 = first)")
+    s.add_argument("--canvas", required=True); s.add_argument("--file", default=""); s.add_argument("--position", type=int)
+    s = sub.add_parser("delete-canvas", help="move a canvas to the trash, where it stays 14 days"); s.add_argument("--canvas", required=True)
+    s = sub.add_parser("restore-canvas", help="take a canvas out of the trash"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("share-url"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("start", help="claim a comment and show the live status in one call")
@@ -367,6 +373,12 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", f"/api/comments/{a.comment}/resolve", {})
     elif a.verb == "fail":
         out = call("POST", f"/api/comments/{a.comment}/fail", {"reason": a.reason})
+    elif a.verb == "rename-canvas":
+        out = call("POST", f"/api/canvas/{a.canvas}/rename", {"title": a.title})
+    elif a.verb == "move-canvas":
+        out = call("POST", f"/api/canvas/{a.canvas}/move", {"file": a.file, "position": a.position})
+    elif a.verb in ("delete-canvas", "restore-canvas"):
+        out = call("POST", f"/api/canvas/{a.canvas}/" + ("trash" if a.verb == "delete-canvas" else "restore"), {})
     elif a.verb == "avatar":
         av = "" if a.clear else a.text
         if a.image:

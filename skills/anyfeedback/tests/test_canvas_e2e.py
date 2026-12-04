@@ -1370,3 +1370,38 @@ def test_escape_drops_a_text_edit(setup):
     page.keyboard.press("Escape")
     expect(fr.locator('[data-testid="export"]')).to_have_text("Export")
     assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []
+
+
+def test_left_menu_orders_renames_and_trashes_canvases(browser, base):
+    ids = {t: api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-org", "chat_label": "org"})["id"] for t in ("Screen 10", "Screen 2", "Screen 1")}
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{ids['Screen 1']}")
+    page.locator("#t-nav").click()
+    rows = page.locator(".nav a[data-id] .t b")
+    expect(rows).to_have_text(["Screen 1", "Screen 2", "Screen 10"])
+    page.locator(f'.nav a[data-id="{ids["Screen 10"]}"]').drag_to(page.locator(f'.nav a[data-id="{ids["Screen 1"]}"]'), target_position={"x": 20, "y": 2})
+    expect(rows).to_have_text(["Screen 10", "Screen 1", "Screen 2"])
+    page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]').click(button="right")
+    page.locator('.ctx:not(.closing) button[data-act="rename"]').click()
+    page.locator(".nav .ren").fill("Payment")
+    page.keyboard.press("Enter")
+    expect(rows).to_have_text(["Screen 10", "Screen 1", "Payment"])
+    f = api(base, "GET", f"/api/files/{api(base, 'GET', '/api/canvas/' + ids['Screen 1'])['file_id']}")
+    assert [c["title"] for c in f["canvases"]] == ["Screen 10", "Screen 1", "Payment"]
+    page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]').click(button="right")
+    page.locator('.ctx:not(.closing) button[data-act="trash"]').click()
+    expect(page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]')).to_be_hidden()
+    page.locator(".undo button").click()
+    expect(page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]')).to_be_visible()
+    page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]').click(button="right")
+    page.locator('.ctx:not(.closing) button[data-act="trash"]').click()
+    expect(page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]')).to_have_count(0, timeout=9000)
+    assert ids["Screen 2"] in [c["id"] for c in api(base, "GET", "/api/canvases/trash")]
+    page.goto(base + "/")
+    page.locator("#trash-tab").click()
+    card = page.locator(f'.card[data-id="{ids["Screen 2"]}"]')
+    expect(card).to_contain_text("Payment")
+    card.locator("button").first.click()
+    expect(card).to_have_count(0)
+    assert ids["Screen 2"] not in [c["id"] for c in api(base, "GET", "/api/canvases/trash")]
+    page.close()

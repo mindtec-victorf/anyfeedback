@@ -135,13 +135,14 @@ body { padding-left: var(--rail, 0px); }
     toast.t = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
   };
   /**
-   * POST to the file action `verb` (trash, restore or purge) of file `f`, then reload the lists.
-   * @param {Object} f file from /api/files
+   * POST to the action `verb` (trash, restore or purge) of file `f`, or of canvas `f` when `f.kind` is "canvas", then reload the
+   * lists.
+   * @param {Object} f file from /api/files or canvas from /api/canvases/trash
    * @param {string} verb trash, restore or purge
    * @returns {Promise<boolean>} whether the server accepted it
    */
   const act = async (f, verb) => {
-    const r = await fetch(`/api/files/${f.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    const r = await fetch(`/api/${f.kind === "canvas" ? "canvas" : "files"}/${f.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
     load();
     return !!(r && r.ok);
   };
@@ -177,8 +178,9 @@ body { padding-left: var(--rail, 0px); }
    * open comments and agent questions, its title (renamed in place), chat, canvas count and age, and buttons to download it as
    * .anyc, to rename it and to move it to the trash (it leaves the list at once, with Undo in the notice); clicking the card
    * opens its first canvas. A file in the trash (`deleted_at` set) gets a grey cover, the days left before it is deleted for
-   * good, and buttons to restore it or delete it now, and does not open.
-   * @param {Object} f file from /api/files
+   * good, and buttons to restore it or delete it now, and does not open. A trashed canvas (`kind` "canvas") shows the same way,
+   * with its file's title in place of the canvas count.
+   * @param {Object} f file from /api/files, or trashed canvas from /api/canvases/trash with `kind` "canvas"
    * @returns {HTMLElement} card
    */
   const card = (f) => {
@@ -224,7 +226,7 @@ body { padding-left: var(--rail, 0px); }
     const info = el("div", "info");
     const t = el("div", "t", f.title);
     const left = binned ? Math.max(1, Math.ceil(14 - (Date.now() / 1000 - f.deleted_at) / 86400)) : 0;
-    const m = el("div", "m", [f.chat_label, L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
+    const m = el("div", "m", [f.kind === "canvas" ? f.file_title : f.chat_label, f.kind === "canvas" ? "" : L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
     info.append(t, m);
     rn.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -254,16 +256,19 @@ body { padding-left: var(--rail, 0px); }
   let asked = 0;
   /**
    * Fetch the files and the trash matching the search box, draw the cards of the shown one (the trash while it is chosen) and
-   * count both in their tabs, ignoring answers to older searches. The Trash tab shows only while the trash holds files. Cards
+   * count both in their tabs, ignoring answers to older searches. The trash also lists the trashed canvases whose file is not
+   * trashed, matched by title against the search. The Trash tab shows only while the trash holds something. Cards
    * are rebuilt only when the lists, the view or the search changed, so a refresh on focus keeps the live thumbnails as they are.
    * @returns {Promise<void>}
    */
   const load = async () => {
     const mine = ++asked, q = $("q").value.trim();
-    let list = [], bin = [];
+    let list = [], bin = [], gone = [];
     try {
-      [list, bin] = await Promise.all(["", "&trash=1"].map(async (x) => (await fetch("/api/files?q=" + encodeURIComponent(q) + x)).json()));
+      [list, bin, gone] = await Promise.all(["/api/files?q=" + encodeURIComponent(q), "/api/files?trash=1&q=" + encodeURIComponent(q), "/api/canvases/trash"]
+        .map(async (u) => (await fetch(u)).json()));
     } catch (e) { return; }
+    bin = bin.concat(gone.filter((c) => c.title.toLowerCase().includes(q.toLowerCase())).map((c) => Object.assign(c, { kind: "canvas" })));
     if (mine !== asked) return;
     if (!bin.length && !q) binView = false;
     const sig = JSON.stringify([list, bin, binView, q]);

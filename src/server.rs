@@ -241,6 +241,7 @@ impl App {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
+        if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
             for a in list.as_array_mut().into_iter().flatten() {
@@ -408,6 +409,11 @@ impl App {
                 (st.set_status(id, &text(b, "text"), &arts, ttl)?, "status")
             }
             "adopt" => (st.adopt(id, &need(b, "chat_id")?, &text(b, "chat_label"))?, "comment"),
+            "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
+            "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
+            "trash" => (st.trash_canvas(id)?, "artboard"),
+            "restore" => (st.restore_canvas(id)?, "artboard"),
+            "purge" => (st.purge_canvas(id)?, "artboard"),
             _ => return Err(Error::NotFound("route".into())),
         };
         self.emit(id, ev);

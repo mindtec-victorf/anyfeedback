@@ -78,6 +78,9 @@ class Store:
                 db.execute("ALTER TABLE artboards ADD COLUMN view_h REAL")
             if "deleted_at" not in [r[1] for r in db.execute("PRAGMA table_info(files)")]:
                 db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL")
+            if "deleted_at" not in [r[1] for r in db.execute("PRAGMA table_info(canvases)")]:
+                db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL")
+                db.execute("ALTER TABLE canvases ADD COLUMN pos REAL")
             for r in db.execute("SELECT chat_id, MAX(chat_label) label, MIN(created_at) at FROM canvases WHERE file_id IS NULL GROUP BY chat_id").fetchall():
                 fid = _id()
                 db.execute("INSERT INTO files (id, title, chat_id, created_at) VALUES (?,?,?,?)", (fid, r[1] or r[0] or "Untitled", r[0], r[2] or self.now()))
@@ -174,8 +177,8 @@ class Store:
         return {"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label, "file_id": fid}
 
     def open_flow(self, folder: str, chat_id: str, chat_label: str, file: str = "") -> dict:
-        """Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), creating it with the
-        flow's title in the file chosen by `file_for(chat_id, file, chat_label or title)` when none exists and binding it to `chat_id`
+        """Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), with its title set
+        to the flow's title, creating it with that title in the file chosen by `file_for(chat_id, file, chat_label or title)` when none exists and binding it to `chat_id`
         when it belongs to another chat; return {id, title, chat_id, chat_label, flow_dir, file_id}; raise ValueError when the folder
         holds no valid flow.json."""
         root = str(Path(folder).resolve())
@@ -185,6 +188,7 @@ class Store:
             cid = rows[0]["id"]
             if rows[0]["chat_id"] != chat_id:
                 self.adopt(cid, chat_id, chat_label)
+            self._write("UPDATE canvases SET title=? WHERE id=?", (fl["title"], cid))
         else:
             cid = _id()
             self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir, file_id) VALUES (?,?,?,?,?,?,?)",
@@ -195,9 +199,11 @@ class Store:
 
     def _flow(self, canvas_id: str, folder: str) -> tuple[dict | None, str]:
         """Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and "", or, when it is invalid, the last
-        valid flow read by this store (None when there is none) and the error message."""
+        valid flow read by this store (None when there is none) and the error message. A valid flow also sets the canvas title to
+        the flow's title."""
         try:
             self._flows[canvas_id] = flow.load(folder)
+            self._write("UPDATE canvases SET title=? WHERE id=? AND title IS NOT ?", (self._flows[canvas_id]["title"], canvas_id, self._flows[canvas_id]["title"]))
             return self._flows[canvas_id], ""
         except ValueError as e:
             return self._flows.get(canvas_id), str(e)
@@ -255,6 +261,7 @@ class Store:
             arts = [dict(s, canvas_id=canvas_id, pos=i, src=f"/f/{canvas_id}/{s['path']}") for i, s in enumerate(fl["screens"] if fl else [])]
             edges = fl["edges"] if fl else []
             decisions = fl.get("decisions", []) if fl else []
+            c["title"] = fl["title"] if fl else c["title"]
             backend = fl.get("backend") if fl else None
         else:
             arts = [dict(r, src=f"/a/{r['id']}") for r in self._all(
@@ -557,8 +564,8 @@ class Store:
 
     def list_files(self, q: str = "", trash: bool = False) -> list[dict]:
         """Return the files, most recently changed first, as {id, title, chat_id, chat_label, canvases, first_canvas, open, asking,
-        updated_at, cover}: `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a person,
-        `updated_at` is the latest change to the file, its screens or its comments, and `cover` is the first screen of its first canvas
+        updated_at, cover}: `canvases` counts those outside the trash and `first_canvas` is the first of them (see `ordered`); `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a person,
+        `updated_at` is the latest change to the file, its screens or its comments, and `cover` is the first screen of its first canvas (see `ordered`)
         ({src, width, height}, or None). With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
         (case ignored) are returned. Files in the trash are left out; with `trash`, only they are returned, each with the `deleted_at`
         time it went there (None for the others). Files in the trash for more than 14 days are first deleted for good."""
@@ -575,7 +582,7 @@ class Store:
         rows = self._all(
             "SELECT f.id, f.title, f.chat_id, f.deleted_at, "
             "(SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1) chat_label, "
-            "(SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id) canvases, "
+            "(SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, "
             "(SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, "
             "(SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='asking') asking, "
             "MAX(f.created_at, COALESCE((SELECT MAX(v.created_at) FROM canvases v WHERE v.file_id=f.id), 0), "
@@ -584,7 +591,8 @@ class Store:
             f"FROM files f {where} ORDER BY updated_at DESC", args)
         out = []
         for r in rows:
-            first = self._all("SELECT id, flow_dir FROM canvases WHERE file_id=? ORDER BY created_at LIMIT 1", (r["id"],))
+            order = self.ordered(r["id"])
+            first = self._all("SELECT id, flow_dir FROM canvases WHERE id=?", (order[0],)) if order else []
             d = dict(r)
             d["first_canvas"] = first[0]["id"] if first else None
             d["cover"] = self._cover(first[0]["id"], first[0]["flow_dir"]) if first else None
@@ -632,10 +640,10 @@ class Store:
                                     "WHERE f.chat_id=? AND c.state='claimed'", (chat,))[0]["n"]
                 questions = [dict(r) for r in self._all(
                     "SELECT c.id, c.text, c.canvas_id, c.artboard_id FROM comments c JOIN canvases v ON v.id=c.canvas_id "
-                    "JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND c.parent_id IS NULL AND c.state='asking' ORDER BY c.created_at", (chat,))]
+                    "JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND v.deleted_at IS NULL AND c.parent_id IS NULL AND c.state='asking' ORDER BY c.created_at", (chat,))]
                 pending = [dict(r) for r in self._all(
                     "SELECT c.id, c.text, c.canvas_id, c.artboard_id, c.state FROM comments c JOIN canvases v ON v.id=c.canvas_id "
-                    "JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND c.parent_id IS NULL AND c.state IN ('open','claimed') "
+                    "JOIN files f ON f.id=v.file_id WHERE f.chat_id=? AND f.deleted_at IS NULL AND v.deleted_at IS NULL AND c.parent_id IS NULL AND c.state IN ('open','claimed') "
                     "ORDER BY c.created_at LIMIT 20", (chat,))]
                 a = out[chat] = {"chat_id": chat, "label": "", "active": bool(live) or claimed > 0 or t - f["updated_at"] < 120,
                                  "status": live[0]["status_text"] if live else "", "files": [], "questions": questions, "pending": pending,
@@ -650,17 +658,102 @@ class Store:
         return sorted(out.values(), key=lambda a: (not a["questions"], not a["pending"], not a["active"], -a["updated_at"]))[:30]
 
     def get_file(self, file_id: str) -> dict:
-        """Return the file `file_id` as {id, title, chat_id, canvases}, each canvas as {id, title, chat_label, flow, open, asking} in the
-        order they were created; raise KeyError for an unknown file."""
+        """Return the file `file_id` as {id, title, chat_id, canvases}, each canvas outside the trash as {id, title, chat_label, flow,
+        open, asking} in the order of `ordered`; raise KeyError for an unknown file."""
         self._expire_claims()
         f = dict(self._one("SELECT id, title, chat_id FROM files WHERE id=?", (file_id,)))
-        rows = self._all(
+        rows = {r["id"]: r for r in self._all(
             "SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, "
             "(SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, "
             "(SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking "
-            "FROM canvases v WHERE v.file_id=? ORDER BY v.created_at", (file_id,))
-        f["canvases"] = [dict(r, flow=bool(r["flow"])) for r in rows]
+            "FROM canvases v WHERE v.file_id=? AND v.deleted_at IS NULL", (file_id,))}
+        f["canvases"] = [dict(rows[i], flow=bool(rows[i]["flow"])) for i in self.ordered(file_id)]
         return f
+
+    def ordered(self, file_id: str) -> list[str]:
+        """Return the ids of the canvases of file `file_id` outside the trash, in the order the file shows them: by the position set
+        with `move_canvas` once any canvas of the file has one (canvases without one after, oldest first), else by title in natural
+        order, case ignored, with runs of digits compared as numbers ("2 · Plans" before "10 · Billing"), then oldest first."""
+        rows = self._all("SELECT id, title, pos, created_at FROM canvases WHERE file_id=? AND deleted_at IS NULL", (file_id,))
+        if any(r["pos"] is not None for r in rows):
+            key = lambda r: (r["pos"] is None, r["pos"] or 0, r["created_at"])
+        else:
+            key = lambda r: ([(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", (r["title"] or "").lower()) if t], r["created_at"])
+        return [r["id"] for r in sorted(rows, key=key)]
+
+    def rename_canvas(self, canvas_id: str, title: str) -> dict:
+        """Set the title of canvas `canvas_id` to `title` (stripped, at most 200 characters), written as the `title` of flow.json for
+        a flow canvas, and return {id, title}; raise ValueError for an empty title and KeyError for an unknown canvas."""
+        title = title.strip()[:200]
+        if not title:
+            raise ValueError("title is empty")
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if c["flow_dir"]:
+            flow.retitle(c["flow_dir"], title)
+        self._write("UPDATE canvases SET title=? WHERE id=?", (title, canvas_id))
+        return {"id": canvas_id, "title": title}
+
+    def move_canvas(self, canvas_id: str, file: str = "", position: int | None = None) -> dict:
+        """Move canvas `canvas_id` into the file whose id is `file` (when given) and to place `position` (1 for the first, past the
+        end for the last; when given) among the canvases of its file, which then keep the order of `ordered` from there on; a canvas
+        moved to another file without a position goes last. Return {id, file_id, position}; raise KeyError for an unknown canvas or
+        file and ValueError for a file in the trash."""
+        c = self._one("SELECT file_id FROM canvases WHERE id=?", (canvas_id,))
+        fid = c["file_id"]
+        if file and file != fid:
+            if self._one("SELECT deleted_at FROM files WHERE id=?", (file,))["deleted_at"] is not None:
+                raise ValueError(f"file {file} is in the trash")
+            fid = file
+            self._write("UPDATE canvases SET file_id=?, pos=NULL WHERE id=?", (fid, canvas_id))
+            if position is None:
+                position = len(self.ordered(fid))
+        if position is not None:
+            ids = [i for i in self.ordered(fid) if i != canvas_id]
+            ids.insert(max(0, min(len(ids), position - 1)), canvas_id)
+            db = self._db()
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                db.executemany("UPDATE canvases SET pos=? WHERE id=?", [(i, cid) for i, cid in enumerate(ids)])
+                db.execute("COMMIT")
+            finally:
+                db.close()
+        return {"id": canvas_id, "file_id": fid, "position": self.ordered(fid).index(canvas_id) + 1}
+
+    def trash_canvas(self, canvas_id: str) -> dict:
+        """Move canvas `canvas_id` to the trash: it leaves its file's list and the agent rail, stays reachable by address, and is
+        deleted for good by `purge_expired` 14 days later. Return {id, deleted_at}; raise KeyError for an unknown canvas. A canvas
+        already in the trash keeps its first `deleted_at`."""
+        self._write("UPDATE canvases SET deleted_at=COALESCE(deleted_at, ?) WHERE id=?", (self.now(), canvas_id))
+        return dict(self._one("SELECT id, deleted_at FROM canvases WHERE id=?", (canvas_id,)))
+
+    def restore_canvas(self, canvas_id: str) -> dict:
+        """Take canvas `canvas_id` out of the trash and return {id}; raise KeyError for an unknown canvas."""
+        if self._write("UPDATE canvases SET deleted_at=NULL WHERE id=?", (canvas_id,)).rowcount != 1:
+            raise KeyError(canvas_id)
+        return {"id": canvas_id}
+
+    def purge_canvas(self, canvas_id: str) -> dict:
+        """Delete canvas `canvas_id` for good, with its screens, links and comments, and return {id}; raise KeyError for an unknown
+        canvas and ValueError for a canvas that is not in the trash."""
+        if self._one("SELECT deleted_at FROM canvases WHERE id=?", (canvas_id,))["deleted_at"] is None:
+            raise ValueError(f"canvas {canvas_id} is not in the trash")
+        db = self._db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            for t in ("comments", "links", "artboards"):
+                db.execute(f"DELETE FROM {t} WHERE canvas_id=?", (canvas_id,))
+            db.execute("DELETE FROM canvases WHERE id=?", (canvas_id,))
+            db.execute("COMMIT")
+        finally:
+            db.close()
+        return {"id": canvas_id}
+
+    def trashed_canvases(self) -> list[dict]:
+        """Return the canvases in the trash whose file is not, most recently trashed first, as {id, title, file_id, file_title,
+        deleted_at}."""
+        return [dict(r) for r in self._all(
+            "SELECT v.id, v.title, v.file_id, f.title file_title, v.deleted_at FROM canvases v JOIN files f ON f.id=v.file_id "
+            "WHERE v.deleted_at IS NOT NULL AND f.deleted_at IS NULL ORDER BY v.deleted_at DESC")]
 
     def trash_file(self, file_id: str) -> dict:
         """Move file `file_id` to the trash: it leaves the file list, the agent rail and the choice of `file_for`, keeps its canvases
@@ -693,9 +786,12 @@ class Store:
         return {"id": file_id}
 
     def purge_expired(self) -> None:
-        """Delete for good, through `purge_file`, every file in the trash for more than TRASH_TTL seconds (14 days)."""
+        """Delete for good, through `purge_file` and `purge_canvas`, every file and canvas in the trash for more than TRASH_TTL
+        seconds (14 days)."""
         for r in self._all("SELECT id FROM files WHERE deleted_at < ?", (self.now() - TRASH_TTL,)):
             self.purge_file(r["id"])
+        for r in self._all("SELECT id FROM canvases WHERE deleted_at < ?", (self.now() - TRASH_TTL,)):
+            self.purge_canvas(r["id"])
 
     def rename_file(self, file_id: str, title: str) -> dict:
         """Set the title of file `file_id` to `title` (stripped, at most 200 characters) and return {id, title}; raise ValueError for an

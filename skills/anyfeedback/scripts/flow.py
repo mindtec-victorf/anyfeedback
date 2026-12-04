@@ -205,6 +205,12 @@ def _rewrite(folder: str | Path, version_id: str, change: Callable[[dict, dict],
     _edit(folder, apply)
 
 
+def retitle(folder: str | Path, title: str) -> None:
+    """Set the `title` of `folder`/flow.json to `title`, keeping every other field, with the atomic write of `_edit`; raise
+    ValueError when flow.json cannot be read as JSON."""
+    _edit(folder, lambda data: data.update(title=title))
+
+
 def unplace(folder: str | Path) -> None:
     """Remove `x` and `y` from every screen, variant, decision and back-end node in `folder`/flow.json, so the canvas lays them all out
     again, keeping every other field, with the atomic write of `_edit`; raise ValueError when flow.json cannot be read as JSON."""
