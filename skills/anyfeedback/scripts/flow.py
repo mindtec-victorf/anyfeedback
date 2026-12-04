@@ -115,18 +115,21 @@ def _backend(data: object) -> dict | None:
 
 
 def load(folder: str | Path) -> dict:
-    """Read and validate `folder`/flow.json (version 1) and return {"title", "screens", "edges", "files", "backend"}. `screens` lists every
+    """Read and validate `folder`/flow.json (version 1) and return {"title", "screens", "decisions", "edges", "files", "backend"}. `screens` lists every
     screen followed by its variants as {id, label, path, width, height, x, y, group, state, rev}: `path` is the file's path
     inside the folder with / separators; `x` and `y` are the position set in
     flow.json, or None to let the canvas lay it out; a variant has `group` set to its screen id and
     takes the screen's size unless it sets its own; in a screen with variants, the version named by `chosen` (the screen itself when
     absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the newest modification time,
     in milliseconds, of the screen's file and of the folder's other files (stylesheets, images), so a change to a shared asset
-    raises the rev of every screen. `edges` lists {id, from, to, label, logic, from_selector} between screens. `files` maps every screen and variant
+    raises the rev of every screen. `decisions` lists the points where the flow splits as {id, label, from, from_selector, x, y}: a
+    question (`label`, up to 120 characters) asked after screen `from`, which the canvas draws as a diamond; its id shares the
+    namespace of the screens. `edges` lists {id, from, to, label, logic, from_selector} between screens and decisions: first, for
+    each decision, the edge "d:<decision>" from its screen (leaving `from_selector`, when set) to it, then the edges of flow.json. `files` maps every screen and variant
     id to its resolved HTML path. `backend` is the optional back-end view (nodes, wires and steps) described by `_backend`, or
     None. Raise ValueError naming the problem when the file is missing or is not JSON, when an id is invalid
     or repeated, when a file lies outside the folder, is missing or is larger than 20 MB, when `chosen` names no version of its
-    screen, or when an edge names a screen that does not exist."""
+    screen, or when a decision or an edge names a screen or decision that does not exist."""
     root = Path(folder).resolve()
     try:
         data = json.loads((root / "flow.json").read_text(encoding="utf-8"))
@@ -154,15 +157,24 @@ def load(folder: str | Path) -> dict:
                             "height": _size(v.get("height"), height), "x": _coord(v.get("x")), "y": _coord(v.get("y")), "group": group,
                             "state": ("chosen" if vid == chosen else "archived") if variants else "active",
                             "rev": max(files[vid].stat().st_mtime_ns, assets) // 1_000_000})
-    edges, eseen = [], set()
+    decisions = []
+    for d in data.get("decisions") or []:
+        did = _id(d.get("id"), seen, "decision")
+        if d.get("from") not in heads:
+            raise ValueError(f"decision {did} comes from a screen that does not exist: {d.get('from')!r}")
+        decisions.append({"id": did, "label": _text(d.get("label"), 120), "from": d["from"], "from_selector": str(d.get("from_selector") or ""),
+                          "x": _coord(d.get("x")), "y": _coord(d.get("y"))})
+    ends = heads | {d["id"] for d in decisions}
+    edges = [{"id": "d:" + d["id"], "from": d["from"], "to": d["id"], "label": "", "logic": "", "from_selector": d["from_selector"]} for d in decisions]
+    eseen: set[str] = set()
     for e in data.get("edges") or []:
         eid = _id(e.get("id"), eseen, "edge")
         for end in ("from", "to"):
-            if e.get(end) not in heads:
+            if e.get(end) not in ends:
                 raise ValueError(f"edge {eid} points to a screen that does not exist: {e.get(end)!r}")
         edges.append({"id": eid, "from": e["from"], "to": e["to"], "label": str(e.get("label") or ""),
                       "logic": str(e.get("logic") or ""), "from_selector": str(e.get("from_selector") or "")})
-    return {"title": str(data.get("title") or root.name), "screens": screens, "edges": edges, "files": files, "backend": _backend(data.get("backend"))}
+    return {"title": str(data.get("title") or root.name), "screens": screens, "decisions": decisions, "edges": edges, "files": files, "backend": _backend(data.get("backend"))}
 
 
 def _edit(folder: str | Path, change: Callable[[dict], None]) -> None:
@@ -194,11 +206,11 @@ def _rewrite(folder: str | Path, version_id: str, change: Callable[[dict, dict],
 
 
 def unplace(folder: str | Path) -> None:
-    """Remove `x` and `y` from every screen, variant and back-end node in `folder`/flow.json, so the canvas lays them all out
+    """Remove `x` and `y` from every screen, variant, decision and back-end node in `folder`/flow.json, so the canvas lays them all out
     again, keeping every other field, with the atomic write of `_edit`; raise ValueError when flow.json cannot be read as JSON."""
     def apply(data: dict) -> None:
         backend = data.get("backend") if isinstance(data.get("backend"), dict) else {}
-        for v in [v for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])]] + list(backend.get("nodes") or []):
+        for v in [v for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])]] + list(data.get("decisions") or []) + list(backend.get("nodes") or []):
             v.pop("x", None)
             v.pop("y", None)
     _edit(folder, apply)
@@ -217,10 +229,19 @@ def place_node(folder: str | Path, node_id: str, x: float, y: float) -> None:
 
 
 def place(folder: str | Path, version_id: str, x: float, y: float) -> None:
-    """Set the `x` and `y` of the screen or variant `version_id` in `folder`/flow.json, keeping every other field, by writing a
-    temporary file and renaming it over flow.json under a process-wide lock; raise KeyError when flow.json has no such version and
-    ValueError when flow.json cannot be read as JSON."""
-    _rewrite(folder, version_id, lambda s, v: v.update(x=x, y=y))
+    """Set the `x` and `y` of the screen, variant or decision `version_id` in `folder`/flow.json, keeping every other field, by
+    writing a temporary file and renaming it over flow.json under a process-wide lock; raise KeyError when flow.json has no such
+    version or decision and ValueError when flow.json cannot be read as JSON."""
+    def apply(data: dict) -> None:
+        d = next((d for d in data.get("decisions") or [] if isinstance(d, dict) and d.get("id") == version_id), None)
+        if d is not None:
+            d.update(x=x, y=y)
+            return
+        found = next((v for s in data.get("screens") or [] for v in [s, *(s.get("variants") or [])] if v.get("id") == version_id), None)
+        if found is None:
+            raise KeyError(version_id)
+        found.update(x=x, y=y)
+    _edit(folder, apply)
 
 
 def resize(folder: str | Path, version_id: str, width: int) -> None:

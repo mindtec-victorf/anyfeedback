@@ -268,17 +268,19 @@ impl Store {
     /// comments in every canvas of its file. A canvas bound to a flow folder
     /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
     /// invalid, and `flow_error` names the problem; other canvases have their published artboards, no edges, a null `backend`
-    /// and an empty `flow_error`. Fail with `NotFound` for an unknown canvas.
+    /// and an empty `flow_error`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
+    /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
-        let (mut edges, mut flow_error, mut backend) = (json!([]), String::new(), Value::Null);
+        let (mut edges, mut decisions, mut flow_error, mut backend) = (json!([]), json!([]), String::new(), Value::Null);
         let arts: Vec<Value> = if let Some(dir) = c.get("flow_dir").and_then(Value::as_str) {
             let (fl, err) = self.flow_of(canvas_id, dir);
             flow_error = err;
             match fl {
                 Some(f) => {
                     edges = f.data["edges"].clone();
+                    decisions = f.data["decisions"].clone();
                     backend = f.data["backend"].clone();
                     f.data["screens"].as_array().cloned().unwrap_or_default().into_iter().enumerate().map(|(i, mut sc)| {
                         let src = format!("/f/{canvas_id}/{}", sc["path"].as_str().unwrap_or(""));
@@ -313,7 +315,7 @@ impl Store {
         Ok(json!({
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
             "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held,
-            "artboards": arts, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
+            "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
         }))

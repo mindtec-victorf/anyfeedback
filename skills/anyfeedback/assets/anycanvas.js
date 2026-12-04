@@ -146,6 +146,8 @@
     const edgeEls = new Map();
     const curves = new Map();
     const ports = new Map();
+    const heading = new Map();
+    const arrival = new Map();
     let nodes = [], edges = [], layoutKey = "", fitTimer = 0;
     const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
 
@@ -211,7 +213,8 @@
      * each screen takes the column of its longest path from the screens nobody points to (edges that close a
      * cycle do not count); columns sit 3 × `gap` apart, screens of a column stack in node order with their
      * label height and `gap` between them, and variants follow their screen to the right, `gap` px apart.
-     * A node with both `x` and `y` starts there. Then no two nodes overlap: taking nodes from top to bottom and left to
+     * A node marked `diamond` sits level with the middle of the node its first incoming edge leaves from. A node with both `x`
+     * and `y` starts there. Then no two nodes overlap: taking nodes from top to bottom and left to
      * right, a node that overlaps one already placed (label included) moves right or down, whichever is the shorter move,
      * to sit `gap` px past it, until it overlaps none.
      * @returns {Map<string, {x: number, y: number}>} position by node id
@@ -260,6 +263,11 @@
           x += Math.max(...col.map((cell) => cell.w)) + 3 * gap;
         }
       }
+      for (const n of nodes) {
+        const e = n.diamond && edges.find((x) => x.to === n.id && pos.has(x.from));
+        const src = e && nodes.find((x) => x.id === e.from);
+        if (src && pos.has(n.id)) pos.get(n.id).y = pos.get(src.id).y + src.height / 2 - n.height / 2;
+      }
       for (const n of nodes) if (n.x != null && n.y != null) pos.set(n.id, { x: n.x, y: n.y });
       const placed = [];
       const order = nodes.slice().sort((a, b) => pos.get(a.id).y - pos.get(b.id).y || pos.get(a.id).x - pos.get(b.id).x);
@@ -293,30 +301,57 @@
     };
 
     /**
+     * Return the right border of the group of screen `id`: the screen and its variants.
+     * @param {string} id screen id
+     * @returns {number} world x
+     */
+    const rightOf = (id) => Math.max(...nodes.filter((n) => n.id === id || n.group === id).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
+
+    /**
      * Return the plain corner points of edge `e`, drawn with right angles: from the right border of its source group
-     * (or its port), at the middle height of the leading version, right to halfway between the source group and
-     * the target, then up or down, then right to the left border of the target screen at the start's height
-     * (kept 24 px inside the target's top and bottom). When the target lies left of the source group, the edge
-     * leaves the middle of the source's bottom (or its port), runs 80 px below the lower of the two screens and
-     * rises into the middle of the target's bottom.
+     * (or its port), right to about halfway between the source group and the target, then up or down, then right to the left
+     * border of the target screen at the start's height (kept 24 px inside the target's top and bottom). When the target lies
+     * left of the source group, the edge leaves the source's bottom (or its port), runs 80 px below the lower of the two
+     * screens and rises into the middle of the target's bottom.
+     * The edges that leave one source the same way without a port are its siblings, ordered by where they head (their entry in
+     * `heading`, set by `drawEdges`; the height of their target before that), and by the x of their target for edges going back: sibling k of n leaves at (k + 1) / (n + 1) of the border instead of its middle, and
+     * gets its own turn, so no two siblings share a line: going forward, the ones that climb turn further right the lower
+     * they start and the ones that descend turn further left, 16 px apart (less when the gap is narrow); going back, each next
+     * one runs 16 px lower. Edges leaving a node marked `diamond` all start at the middle of its border, its corner.
+     * An edge entering a `diamond` arrives at the middle of its left border, its corner. Edges arriving from the left at the same
+     * height of one screen (their entry in `arrival`, set by `drawEdges`) are spread
+     * the same way, kept 24 px inside its top and bottom: the one starting highest arrives at 1 / (n + 1) of the target's border, the next at 2 / (n + 1), and so on.
      * @param {{id: string, from: string, to: string}} e edge
      * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
      */
     const direct = (e) => {
       const a = lead(e.from), b = lead(e.to);
       if (!a || !b) return null;
-      const right = Math.max(...nodes.filter((n) => n.id === e.from || n.group === e.from).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
+      const right = rightOf(e.from);
       const port = ports.get(e.id);
       const tb = boxes.get(e.to);
       const at = (x, y) => (port ? { x: a.x + port.x, y: a.y + labelHeight + port.y } : { x, y });
-      if (tb.x < right) {
-        const p0 = at(a.x + a.w / 2, a.y + labelHeight + a.h), p3 = { x: b.x + b.w / 2, y: b.y + labelHeight + b.h };
-        const low = Math.max(a.y + labelHeight + a.h, p3.y) + 80;
+      const back = tb.x < right;
+      const sib = port ? [e] : edges.filter((x) => x.from === e.from && !ports.get(x.id) && lead(x.to) && (boxes.get(x.to).x < right) === back)
+        .sort((m, n) => (back ? lead(m.to).x - lead(n.to).x : (heading.get(m.id) ?? lead(m.to).y) - (heading.get(n.id) ?? lead(n.to).y)) || (m.id < n.id ? -1 : 1));
+      const k = Math.max(0, sib.indexOf(e)), n = sib.length || 1;
+      const frac = (nodes.find((x) => x.id === e.from) || {}).diamond ? 0.5 : (k + 1) / (n + 1);
+      if (back) {
+        const p0 = at(a.x + a.w * frac, a.y + labelHeight + a.h), p3 = { x: b.x + b.w / 2, y: b.y + labelHeight + b.h };
+        const low = Math.max(a.y + labelHeight + a.h, p3.y) + 80 + 16 * k;
         return [p0, { x: p0.x, y: low }, { x: p3.x, y: low }, p3];
       }
-      const p0 = at(right, a.y + labelHeight + a.h / 2);
-      const p3 = { x: tb.x, y: Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, p0.y)) };
-      const mx = (right + tb.x) / 2;
+      const p0 = at(right, a.y + labelHeight + a.h * frac);
+      const inside = (y) => Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, y));
+      const toDiamond = (nodes.find((x) => x.id === e.to) || {}).diamond;
+      const p3 = { x: tb.x, y: toDiamond ? b.y + labelHeight + b.h / 2 : inside(p0.y) };
+      const mine = arrival.get(e.id);
+      if (mine && !toDiamond) {
+        const inc = edges.filter((x) => x.to === e.to && arrival.has(x.id)).sort((m, n) => arrival.get(m.id).from - arrival.get(n.id).from || (m.id < n.id ? -1 : 1));
+        if (inc.some((x) => x !== e && Math.abs(arrival.get(x.id).y - mine.y) < 2)) p3.y = inside(b.y + labelHeight + b.h * (inc.indexOf(e) + 1) / (inc.length + 1));
+      }
+      const step = Math.min(16, Math.max(0, tb.x - right - 48) / n);
+      const mx = (right + tb.x) / 2 + step * ((p3.y < p0.y ? k : n - 1 - k) - (n - 1) / 2);
       return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
     };
 
@@ -469,12 +504,24 @@
     };
 
     /**
-     * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge. The label sits
+     * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge, routing them twice: the first
+     * pass records in `heading` the height each edge runs at after its first turn, so siblings leave their screen in the order
+     * of where they go and do not cross each other on the way out, and in `arrival` where each edge entering a target from the
+     * left arrives, so edges that would arrive at the same point are spread along the border. The label sits
      * halfway along the edge and shows only while the pointer is on the edge or its label; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
      * label emits `edge-click` or `edge-contextmenu` with {id, t, event}; the label reports t = 0.5.
      * @returns {void}
      */
     const drawEdges = () => {
+      heading.clear();
+      arrival.clear();
+      lane = 0;
+      for (const e of edges) {
+        const q = route(e);
+        if (!q) continue;
+        heading.set(e.id, q[Math.min(2, q.length - 1)].y);
+        if (q[q.length - 1].x === (boxes.get(e.to) || {}).x) arrival.set(e.id, { y: q[q.length - 1].y, from: q[0].y });
+      }
       lane = 0;
       const keep = new Set(edges.map((e) => e.id));
       for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.dot.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }

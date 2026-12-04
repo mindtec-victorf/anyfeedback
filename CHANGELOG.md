@@ -83,6 +83,12 @@
   shows the new text underlined, with the old one as its tip, until the comment is resolved.
 - **The agent picks its picture:** `avatar --chat <id> --text 🦊`, `--image logo.svg` or `--clear` sets the agent's badge
   on the rail to a letter, an emoji or an image (svg, png, jpg, webp, gif up to 128 KB, shown as an image so an svg runs no script).
+- **Decisions in a flow:** `flow.json` takes `decisions` (`id`, `label`, `from`, optional `from_selector`, `x`, `y`); the
+  canvas draws each as a diamond with its question, level with its screen, joined to it by an arrow, and the branches leave
+  from its corner. Dragging a diamond writes its position into flow.json.
+- **Arrows that share a screen stay apart:** arrows leaving one screen start at points of their own along its border, in
+  the order of where they go, and turn at columns of their own; arrows arriving at the same point of a screen are spread
+  along its border.
 - **Arrows stay off the screens:** in a row of screens close together, an arrow that goes around keeps to the space
   between them instead of running across the screens on its way, and a line cut under a crossing stops 3 px from the
   line over it.

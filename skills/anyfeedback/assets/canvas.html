@@ -531,6 +531,12 @@ html, body { overscroll-behavior: none; }
 body.be .dock [data-dev], body.be #t-arch { display: none; }
 body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bn { width: 260px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--k); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.06); overflow: hidden; font: 400 12px var(--f); color: var(--text); transition: box-shadow .2s; }
+.dn { width: 168px; padding-top: 40px; position: relative; }
+.dn .dn-h { position: absolute; left: 0; right: 0; top: 0; height: 40px; cursor: grab; }
+.dn svg { display: block; width: 168px; height: 104px; overflow: visible; }
+.dn polygon { fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; }
+.dn p { position: absolute; left: 30px; right: 30px; top: 40px; height: 104px; margin: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; font: 600 12px/1.25 var(--f); color: var(--text); overflow: hidden; pointer-events: none; }
 .bn-hd { height: 37px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .bn-hd b { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bn-k { flex: none; font: 600 10px var(--f); color: var(--k); background: color-mix(in srgb, var(--k) 12%, transparent); border-radius: 4px; padding: 2px 6px; }
@@ -688,11 +694,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const ID = location.pathname.split("/").filter(Boolean).pop();
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
-  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
-    const a = S && (S.artboards.find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
+    const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
     fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: m.id, x: m.x, y: m.y }) }).catch(() => refresh());
   });
@@ -1763,6 +1769,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Fill the canvas section of decision `d` with a 168 × 104 px diamond holding its question, under a 40 px strip that drags
+   * the node like the label of a screen; its left and right corners sit where edges arrive and leave.
+   * @param {{id: string, label: string}} d decision
+   * @param {HTMLElement} sec section the canvas created for the node
+   * @returns {void}
+   */
+  const drawDecision = (d, sec) => {
+    sec.className = "ac-node dn";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 168 104");
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    poly.setAttribute("points", "1,52 84,1 167,52 84,103");
+    svg.append(poly);
+    sec.replaceChildren(el("div", "dn-h ac-handle"), svg, el("p", "", d.label));
+    sec.title = d.label;
+  };
+
+  /**
    * Return the nodes and edges of the back-end view: each node as a 260 px card with id "b:<node>", each wire as an edge with
    * id "w:<wire>" labelled with its step number and label.
    * @returns {{nodes: Object[], edges: Object[]}} canvas nodes and edges
@@ -2010,7 +2034,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const { arts: all, edges } = view();
     const arts = mode === "backend" ? [] : all;
     if (mode === "backend") cv.set(backView());
-    else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges });
+    else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
+      .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) frames.delete(id);
     const ta = $("t-arch");
     ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");

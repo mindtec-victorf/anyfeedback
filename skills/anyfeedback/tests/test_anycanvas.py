@@ -328,3 +328,20 @@ def test_an_edge_between_screens_of_one_tight_row_goes_around_instead_of_through
     boxes = page.evaluate("['s0', 's2', 's4'].map(i => c.box(i))")
     q = _path(page, "e")
     assert not any(_crosses(q, b) for b in boxes), q
+
+
+def test_edges_leaving_one_screen_start_apart_and_never_share_a_line(page):
+    _flow(page, _n("a", "b", "c", "d"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}, {id: 'ad', from: 'a', to: 'd'}]")
+    q = {e: page.evaluate("(() => { const d = document.querySelector('.ac-edge[data-id=\"%s\"]').getAttribute('d'); return d.match(/-?[0-9.]+ -?[0-9.]+/g).map(s => s.split(' ').map(Number)); })()" % e) for e in ("ab", "ac", "ad")}
+    assert len({p[0][1] for p in q.values()}) == 3
+    segs = {e: list(zip(p, p[1:])) for e, p in q.items()}
+    for e, mine in segs.items():
+        for f, theirs in segs.items():
+            if e >= f:
+                continue
+            for (a, b) in mine:
+                for (c, d) in theirs:
+                    if a[0] == b[0] == c[0] == d[0]:
+                        assert max(min(a[1], b[1]), min(c[1], d[1])) >= min(max(a[1], b[1]), max(c[1], d[1])), (e, f)
+                    if a[1] == b[1] == c[1] == d[1]:
+                        assert max(min(a[0], b[0]), min(c[0], d[0])) >= min(max(a[0], b[0]), max(c[0], d[0])), (e, f)

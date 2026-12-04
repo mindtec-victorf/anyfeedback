@@ -356,3 +356,50 @@ def test_arrange_forgets_positions_in_flow_json_and_the_database(base, tmp_path)
     api(base, "POST", f"/api/canvas/{d}/arrange", {})
     art = api(base, "GET", f"/api/canvas/{d}")["artboards"][0]
     assert (art["id"], art["x"], art["y"]) == (a, None, None)
+
+
+def _decision_flow(root):
+    data = {
+        "version": 1,
+        "screens": [{"id": s, "label": s, "file": f"screens/{s}.html"} for s in ("list", "new", "deny")],
+        "decisions": [{"id": "is-manager", "label": "Is a manager?", "from": "list", "from_selector": "a.go"}],
+        "edges": [{"id": "yes", "from": "is-manager", "to": "new", "label": "Yes"}, {"id": "no", "from": "is-manager", "to": "deny", "label": "No"}],
+    }
+    return write_flow(root, data, {"screens/list.html": PAGE, "screens/new.html": PAGE, "screens/deny.html": PAGE})
+
+
+def test_a_decision_gets_an_edge_from_its_screen_and_edges_leave_from_it(tmp_path):
+    _decision_flow(tmp_path)
+    fl = flow.load(tmp_path)
+    assert fl["decisions"] == [{"id": "is-manager", "label": "Is a manager?", "from": "list", "from_selector": "a.go", "x": None, "y": None}]
+    assert [(e["id"], e["from"], e["to"], e["from_selector"]) for e in fl["edges"]] == [
+        ("d:is-manager", "list", "is-manager", "a.go"), ("yes", "is-manager", "new", ""), ("no", "is-manager", "deny", "")]
+    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    data["decisions"][0]["from"] = "ghost"
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="decision is-manager comes from a screen that does not exist"):
+        flow.load(tmp_path)
+    data["decisions"][0]["from"] = "list"
+    data["decisions"][0]["id"] = "new"
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate decision id: new"):
+        flow.load(tmp_path)
+
+
+def test_a_decision_is_drawn_as_a_diamond_and_moving_it_writes_flow_json(browser, base, tmp_path):
+    _decision_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    assert api(base, "GET", f"/api/canvas/{c}")["decisions"][0]["label"] == "Is a manager?"
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.dn[data-id="is-manager"] polygon').wait_for()
+    assert page.locator('.dn[data-id="is-manager"] p').text_content() == "Is a manager?"
+    assert page.locator('.ac-edge[data-id="d:is-manager"]').count() == 1
+    dots = page.evaluate("['yes', 'no'].map(i => { const d = document.querySelector(`.ac-edge-dot[data-id='${i}']`); return [+d.getAttribute('cx'), +d.getAttribute('cy')]; })")
+    box = page.evaluate("(() => { const s = document.querySelector('.dn[data-id=\"is-manager\"]'); return [parseFloat(s.style.left), parseFloat(s.style.top)]; })()")
+    assert dots[0] == dots[1] == [box[0] + 168, box[1] + 40 + 52]
+    page.close()
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "is-manager", "x": 2000, "y": 300})
+    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    assert (data["decisions"][0]["x"], data["decisions"][0]["y"]) == (2000, 300)
+    assert api(base, "GET", f"/api/canvas/{c}")["decisions"][0]["x"] == 2000

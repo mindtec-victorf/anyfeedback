@@ -208,16 +208,20 @@ fn backend(data: Option<&Value>) -> Result<Value> {
     Ok(json!({"nodes": nodes, "wires": wires, "steps": steps}))
 }
 
-/// Read and validate `folder`/flow.json (version 1) and return the flow: `data` holds {title, screens, edges, backend} and
+/// Read and validate `folder`/flow.json (version 1) and return the flow: `data` holds {title, screens, decisions, edges, backend} and
 /// `files` maps every screen and variant id to its resolved HTML path. `screens` lists every screen followed by its variants as
 /// {id, label, path, width, height, x, y, group, state, rev}: `path` is the file's path inside the folder with / separators; `x`
 /// and `y` the position set in flow.json, or null to let the canvas lay it out; a variant has `group` set to its screen id and
 /// takes the screen's size unless it sets its own; in a screen with variants the version named by `chosen` (the screen itself
 /// when absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the newest
-/// modification time in milliseconds of the screen's file and of the folder's other files. `edges` lists {id, from, to, label,
-/// logic, from_selector}. `backend` is the optional back-end view checked by `backend`, or null. Fail with `Bad` naming the
+/// modification time in milliseconds of the screen's file and of the folder's other files. `decisions` lists the points where
+/// the flow splits as {id, label, from, from_selector, x, y}: a question (`label`, up to 120 characters) asked after screen
+/// `from`, which the canvas draws as a diamond; its id shares the namespace of the screens. `edges` lists {id, from, to, label,
+/// logic, from_selector} between screens and decisions: first, for each decision, the edge "d:<decision>" from its screen
+/// (leaving `from_selector`, when set) to it, then the edges of flow.json. `backend` is the optional back-end view checked by `backend`, or null. Fail with `Bad` naming the
 /// problem when the file is missing or is not JSON, an id is invalid or repeated, a file lies outside the folder, is missing or
-/// is larger than 20 MB, `chosen` names no version of its screen, or an edge names a screen that does not exist.
+/// is larger than 20 MB, `chosen` names no version of its screen, or a decision or an edge names a screen or decision that does
+/// not exist.
 pub fn load(folder: &Path) -> Result<Flow> {
     let root = canon(folder);
     let raw = std::fs::read_to_string(root.join("flow.json")).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
@@ -252,7 +256,18 @@ pub fn load(folder: &Path) -> Result<Flow> {
             files.insert(vid, f);
         }
     }
-    let (mut edges, mut eseen) = (Vec::new(), HashSet::new());
+    let (mut decisions, mut edges) = (Vec::new(), Vec::new());
+    for d in items(&data, "decisions") {
+        let did = check_id(d.get("id"), &mut seen, "decision")?;
+        let from = d.get("from").and_then(Value::as_str).filter(|s| heads.contains(*s))
+            .ok_or_else(|| Error::Bad(format!("decision {did} comes from a screen that does not exist: {}", show(d.get("from")))))?.to_string();
+        let sel = str_or(d, "from_selector", "");
+        edges.push(json!({"id": format!("d:{did}"), "from": from, "to": did, "label": "", "logic": "", "from_selector": sel}));
+        decisions.push(json!({"id": did, "label": text(d.get("label"), 120), "from": from, "from_selector": sel,
+                              "x": coord(d.get("x"))?, "y": coord(d.get("y"))?}));
+        heads.insert(did);
+    }
+    let mut eseen = HashSet::new();
     for e in items(&data, "edges") {
         let eid = check_id(e.get("id"), &mut eseen, "edge")?;
         for end in ["from", "to"] {
@@ -265,7 +280,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
     }
     let title = str_or(&data, "title", &root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     let back = backend(data.get("backend"))?;
-    Ok(Flow { data: json!({"title": title, "screens": screens, "edges": edges, "backend": back}), files })
+    Ok(Flow { data: json!({"title": title, "screens": screens, "decisions": decisions, "edges": edges, "backend": back}), files })
 }
 
 /// Apply `change` to the parsed `folder`/flow.json and write it back with every other field kept, through a temporary file
@@ -302,7 +317,7 @@ fn strip(v: &mut Value) {
     if let Some(o) = v.as_object_mut() { o.remove("x"); o.remove("y"); }
 }
 
-/// Remove `x` and `y` from every screen, variant and back-end node in `folder`/flow.json, so the canvas lays them all out
+/// Remove `x` and `y` from every screen, variant, decision and back-end node in `folder`/flow.json, so the canvas lays them all out
 /// again, keeping every other field, with the atomic write of `edit`; fail with `Bad` when flow.json cannot be read as JSON.
 pub fn unplace(folder: &Path) -> Result<()> {
     edit(folder, |data| {
@@ -315,14 +330,22 @@ pub fn unplace(folder: &Path) -> Result<()> {
         if let Some(nodes) = data.get_mut("backend").and_then(|b| b.get_mut("nodes")).and_then(Value::as_array_mut) {
             nodes.iter_mut().for_each(strip);
         }
+        if let Some(ds) = data.get_mut("decisions").and_then(Value::as_array_mut) { ds.iter_mut().for_each(strip); }
         Ok(())
     })
 }
 
-/// Set the `x` and `y` of the screen or variant `version_id` in `folder`/flow.json, keeping every other field, with the atomic
-/// write of `edit`; fail with `NotFound` when flow.json has no such version and `Bad` when it cannot be read as JSON.
+/// Set the `x` and `y` of the screen, variant or decision `version_id` in `folder`/flow.json, keeping every other field, with
+/// the atomic write of `edit`; fail with `NotFound` when flow.json has no such version or decision and `Bad` when it cannot be
+/// read as JSON.
 pub fn place(folder: &Path, version_id: &str, x: &Value, y: &Value) -> Result<()> {
     edit(folder, |data| {
+        if let Some(d) = data.get_mut("decisions").and_then(Value::as_array_mut)
+            .and_then(|ds| ds.iter_mut().find(|d| d.get("id").and_then(Value::as_str) == Some(version_id))) {
+            d["x"] = x.clone();
+            d["y"] = y.clone();
+            return Ok(());
+        }
         let (si, vi) = find(data, version_id)?;
         let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
         v["x"] = x.clone();

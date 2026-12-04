@@ -244,15 +244,17 @@ class Store:
         """Return the canvas with its artboards (each with the `src` its page loads from), edges, links {key: [{artboard, selector}]},
         comments (each with replies), live status, flow error, and `file_held`, the number of held comments in every canvas of its file. A canvas bound to a flow folder takes its artboards (with `group`) and
         edges from flow.json, or from its last valid flow.json while the file is invalid, and `flow_error` names the problem; other
-        canvases have their published artboards, no edges and an empty `flow_error`. `backend` is the back-end view of flow.json
-        ({nodes, wires, steps}), or None when the flow has none or the canvas is not a flow."""
+        canvases have their published artboards, no edges and an empty `flow_error`. `decisions` lists the decision points of the flow
+        (see `flow.load`), empty for other canvases. `backend` is the back-end view of flow.json ({nodes, wires, steps}), or None
+        when the flow has none or the canvas is not a flow."""
         self._expire_claims()
         c = dict(self._one("SELECT * FROM canvases WHERE id=?", (canvas_id,)))
-        edges, flow_error, backend = [], "", None
+        edges, decisions, flow_error, backend = [], [], "", None
         if c["flow_dir"]:
             fl, flow_error = self._flow(canvas_id, c["flow_dir"])
             arts = [dict(s, canvas_id=canvas_id, pos=i, src=f"/f/{canvas_id}/{s['path']}") for i, s in enumerate(fl["screens"] if fl else [])]
             edges = fl["edges"] if fl else []
+            decisions = fl.get("decisions", []) if fl else []
             backend = fl.get("backend") if fl else None
         else:
             arts = [dict(r, src=f"/a/{r['id']}") for r in self._all(
@@ -270,7 +272,7 @@ class Store:
         return {
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
             "file_id": c["file_id"], "file_title": f[0]["title"] if f else "", "file_held": held,
-            "artboards": arts, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
+            "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
             "status": {"text": c["status_text"] if active else "", "artboards": json.loads(c["status_artboards"]) if active else []},
         }
 

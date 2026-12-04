@@ -120,6 +120,17 @@ When several screens are independent (a first version of many screens, or a full
 
 Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json, and a person setting a screen's width writes its `width`. Screens may link files of the folder by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): keep the app's CSS in one shared file, and editing it updates every screen at once. To freeze screens of a running app into the folder, run `$RF snapshot --url <page> --out <folder>/screens/<name>.html --css-dir <folder>/shared` for each screen: screens with the same CSS share one file there. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
 
+Where the flow splits on a condition, declare a decision instead of several arrows with `logic`: the canvas draws a diamond with the question after its screen, and the branches leave from it, each labelled with its answer. A decision shares the ids of the screens, may set `from_selector` (the element the screen leaves from) and `x`/`y`, and can lead to another decision.
+
+```json
+"decisions": [{ "id": "is-manager", "label": "Is a manager?", "from": "list", "from_selector": "a.new" }],
+"edges": [
+  { "id": "yes", "from": "is-manager", "to": "new", "label": "Yes" },
+  { "id": "no", "from": "is-manager", "to": "denied", "label": "No" } ]
+```
+
+Several arrows leaving one screen, or arriving at one, start and end at points of their own along its border, so each can be followed.
+
 To explain how the back end works, add a `backend` section to the same flow.json. The canvas then shows a **Wireframes | Back-end** switch; the back-end view draws each node as a card, each wire as an arrow numbered by its step, and lists the steps on the right with a **Walk through** button that lights each step in turn:
 
 ```json
