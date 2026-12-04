@@ -832,8 +832,20 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
     expect(page.locator(".nav .back")).to_have_attribute("href", "/")
     expect(page.locator(".nav .fh b")).to_have_text("proto")
+    page.evaluate("window.__same = 1")
     item.click()
     page.wait_for_url(f"**/c/{other}")
+    expect(page.locator("#title")).to_have_text("Checkout flow")
+    expect(page.locator(f'.nav a.on[href="/c/{other}"]')).to_have_count(1)
+    assert page.evaluate("window.__same") == 1
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0)
+    page.go_back()
+    expect(page.locator("#title")).to_have_text("Customers")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    assert page.evaluate("window.__same") == 1
+    api(base, "POST", f"/api/canvas/{other}/artboards", {"label": "Late", "html": "<p>late</p>"})
+    page.wait_for_timeout(600)
+    expect(page.locator("#title")).to_have_text("Customers")
     expect(page.locator("#nav")).to_be_visible()
 
 

@@ -695,7 +695,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}" },
   };
   let L = STR.en;
-  const ID = location.pathname.split("/").filter(Boolean).pop();
+  let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
   const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
@@ -2016,6 +2016,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const render = () => {
+    if (!S) return;
     document.title = S.title + " · AnyFeedback";
     $("title").textContent = S.title;
     $("chat").textContent = S.chat_label || S.chat_id;
@@ -3374,6 +3375,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (c.asking) a.append(el("span", "n ask", "?" + c.asking));
       if (c.open) a.append(el("span", "n", String(c.open)));
       a.dataset.id = c.id;
+      a.addEventListener("click", (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(c.id, true); });
       a.draggable = true;
       a.addEventListener("contextmenu", (e) => { e.preventDefault(); canvasMenu(a, c, f, e.clientX, e.clientY); });
       nav.append(a);
@@ -3397,6 +3399,46 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       postJson(`/api/canvas/${a.dataset.id}/move`, { position: at + 1 }).then(loadNav);
     };
     try { sessionStorage.setItem("anyfeedback.navHtml", nav.innerHTML); } catch (e) { return; }
+  };
+
+  /**
+   * Show canvas `id` in place of this one without reloading the page: hold changes are sent, the thread and menus close, the
+   * camera, time window and view mode come back as last left on that canvas, live events follow it, the left menu marks it,
+   * and the address changes (pushed to the history when `push`, so Back returns here).
+   * @param {string} id canvas to show
+   * @param {boolean} push whether to add the address to the browser history
+   * @returns {void}
+   */
+  const go = (id, push) => {
+    if (!id || id === ID) return;
+    settle();
+    closeCtx();
+    openId = null;
+    drawThread();
+    clearTimeout(camSave);
+    ID = id;
+    S = null;
+    prev = null;
+    range = savedRange();
+    mode = getPref("anyfeedback.mode." + ID, "wire");
+    cv.look(savedCam());
+    if (push) history.pushState(null, "", "/c/" + id);
+    listen();
+    for (const a of $("nav").querySelectorAll("a[data-id]")) a.classList.toggle("on", a.dataset.id === id);
+    refresh();
+  };
+  addEventListener("popstate", () => go(location.pathname.split("/").filter(Boolean).pop(), false));
+
+  /**
+   * Follow the live events of the canvas on screen: changes to its screens, comments, status and links reload its state, and
+   * agent presence reloads the agent cursors. A previous stream is closed first.
+   * @returns {void}
+   */
+  const listen = () => {
+    if (es) es.close();
+    es = new EventSource(`/api/canvas/${ID}/events`);
+    for (const ev of ["artboard", "comment", "status", "link"]) es.addEventListener(ev, refresh);
+    es.addEventListener("presence", fetchAgents);
   };
 
   /**
@@ -3546,9 +3588,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("chat-note").textContent = L.linked;
     $("empty").textContent = L.empty;
     $("hint").replaceChildren(...(TOUCH ? [el("span", "", L.touchHint)] : [el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move))]));
-    const es = new EventSource(`/api/canvas/${ID}/events`);
-    for (const ev of ["artboard", "comment", "status", "link"]) es.addEventListener(ev, refresh);
-    es.addEventListener("presence", fetchAgents);
+    listen();
     setInterval(fetchAgents, 10000);
     fetchAgents();
     setInterval(refresh, 30000);

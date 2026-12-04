@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Pages switch in place:** clicking a page in the left menu shows it without reloading the canvas; its camera and time
+  window come back as last left, live updates follow it, and Back returns to the previous page. Ctrl/Cmd-click still opens
+  a new tab.
 - **Agent notes:** `note --canvas <id> --text ... [--artboard <id>]` leaves the agent a note on a canvas that the person
   never sees, `notes --canvas <id>` lists them and `note --drop <n>` removes one, so the next round starts from what the
   last one decided.
