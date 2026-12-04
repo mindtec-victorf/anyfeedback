@@ -474,7 +474,9 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
 /// Answer one request from another device of the local network. The Host must be an IP address on the local network port.
 /// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie, admits the address of the device and redirects
 /// to the same address without the key; afterwards the cookie or the admitted address lets requests through to `serve`.
-/// Anything else gets 403, and `/api/lan` is never answered here.
+/// Anything else gets 403, and `/api/lan` is never answered here. For an admitted device, a GET of `/lh/<port>/<path>` is
+/// forwarded to the site on that port of this computer (never the ports of this server), and screen pages (`/a/`, `/f/`) come
+/// with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from `localhost` look the same.
 async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, req: Request) -> Resp {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let q = req.uri().query().unwrap_or("").to_string();
@@ -500,7 +502,57 @@ async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer
     if !known {
         return send(403, "<!doctype html><meta name=viewport content=\"width=device-width\"><p style=\"font:16px system-ui;padding:24px\">AnyFeedback: open the link from the QR code on the computer again.</p>", "text/html; charset=utf-8", None);
     }
-    serve(app, req, &[host]).await
+    if let Some(c) = Regex::new(r"^/lh/(\d{1,5})(/.*)?$").unwrap().captures(&path) {
+        let local = c[1].parse::<u16>().ok().filter(|p| *p != app.port && *p != port);
+        let Some(local) = local.filter(|_| req.method() == Method::GET) else { return js(403, &json!({"error": "not allowed"})) };
+        let target = format!("http://127.0.0.1:{local}{}{}", c.get(2).map_or("/", |m| m.as_str()), if q.is_empty() { String::new() } else { format!("?{q}") });
+        return tokio::task::spawn_blocking(move || local_site(&target, local)).await.unwrap_or_else(|_| js(502, &json!({"error": "local site"})));
+    }
+    let screen = path.starts_with("/a/") || path.starts_with("/f/");
+    let r = serve(app, req, &[host]).await;
+    if screen { localize(r).await } else { r }
+}
+
+/// Fetch `url` from a site running on port `local` of this computer and answer with its status, content type and body
+/// (at most 50 MB); HTML and CSS bodies are rewritten by `relink` for that port. Answer 502 when the site does not answer.
+fn local_site(url: &str, local: u16) -> Resp {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).try_proxy_from_env(false).redirects(0).build();
+    let r = match agent.get(url).call() {
+        Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+        Err(_) => return js(502, &json!({"error": "the site on this computer did not answer"})),
+    };
+    let (code, ctype) = (r.status(), r.content_type().to_string());
+    let full = r.header("content-type").unwrap_or("application/octet-stream").to_string();
+    let mut body = Vec::new();
+    if std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), 50 << 20), &mut body).is_err() {
+        return js(502, &json!({"error": "the site on this computer did not answer"}));
+    }
+    if ctype == "text/html" || ctype == "text/css" {
+        body = relink(&String::from_utf8_lossy(&body), Some(local)).into_bytes();
+    }
+    send(code, body, &full, None)
+}
+
+/// Return `text` with every address of a site on this computer (`http://localhost:<port>`, `//127.0.0.1:<port>`,
+/// `http://[::1]:<port>`) turned into `/lh/<port>`, the path the local network listener forwards to that site. With `local`,
+/// root-relative addresses in `url(...)`, `src=` and `href=` also get `/lh/<local>`, so a page or style sheet fetched from that
+/// site keeps loading its own files.
+fn relink(text: &str, local: Option<u16>) -> String {
+    static ABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?:)?//(?:localhost|127\.0\.0\.1|\[::1\]):(\d{1,5})").unwrap());
+    static ROOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(url\(\s*['"]?|(?:src|href)\s*=\s*['"])/([^/])"#).unwrap());
+    let text = match local { Some(p) => ROOT.replace_all(text, format!("${{1}}/lh/{p}/${{2}}").as_str()), None => text.into() };
+    ABS.replace_all(&text, "/lh/$1").into_owned()
+}
+
+/// Return the screen response `r` with its HTML or CSS body rewritten by `relink` (no port of its own), keeping its status and
+/// headers; any other response is returned unchanged, and a body over 50 MB gets a 502 instead.
+async fn localize(r: Resp) -> Resp {
+    let ctype = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    if !ctype.starts_with("text/html") && !ctype.starts_with("text/css") { return r; }
+    let (mut parts, body) = r.into_parts();
+    let Ok(bytes) = to_bytes(body, 50 << 20).await else { return js(502, &json!({"error": "screen too large"})) };
+    parts.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(parts, Body::from(relink(&String::from_utf8_lossy(&bytes), None)))
 }
 
 /// Return the address of this computer on the local network: the one its default route leaves from, found without sending

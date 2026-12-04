@@ -17,6 +17,8 @@
   ones or opens the timeline; the three dots switch dark mode, center the screens or arrange them. The composer and the
   conversation open as a bottom drawer that follows the finger: drag it down or flick it to close, tap the dimmed canvas
   to close it; it rises above the keyboard, and the canvas pans the tapped target above it. A phone shows the screens at phone width.
+  Screens that load styles, fonts or images from a site running on the computer (`http://localhost:8000/...`) look the
+  same on the phone: the network link forwards those files from that site, read-only.
 - **Canvases open in the app:** `open-canvas --canvas <id>` opens a canvas for the person in the AnyFeedback desktop app, and a running app goes there and comes forward; without the app it falls back to the browser. The skill now tells agents to open canvases this way.
 - **Shortcuts you choose:** C turns comment mode on and V goes back to moving, outside text fields; right-click the comment
   or move button in the toolbar and press another key, with any modifiers, to change it. The choice is kept in the browser.

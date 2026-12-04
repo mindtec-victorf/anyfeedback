@@ -42,3 +42,46 @@ def test_phone_opens_the_canvas_only_through_the_link_with_the_key(base, anyfeed
     assert api(base, "POST", "/api/lan", {"on": False})["on"] is False
     with pytest.raises(OSError):
         urllib.request.build_opener(urllib.request.ProxyHandler({})).open(lan + "/api/files", timeout=2)
+
+
+def _local_site():
+    import http.server
+    import threading
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = {"/style.css": b"body{color:rgb(1,2,3)} .x{background:url(/img.png)}", "/img.png": b"PNG"}.get(self.path)
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Type", "text/css" if self.path.endswith(".css") else "image/png")
+            self.end_headers()
+            self.wfile.write(body or b"")
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_phone_gets_the_styles_a_screen_loads_from_localhost(base):
+    site = _local_site()
+    port = site.server_address[1]
+    try:
+        on = api(base, "POST", "/api/lan", {"on": True})
+        lan = f"http://127.0.0.1:{on['port']}"
+        key = on["url"].split("k=")[1]
+        c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "l"})["id"]
+        html = f'<link rel="stylesheet" href="http://localhost:{port}/style.css"><img src="http://127.0.0.1:{port}/img.png"><p>Hi</p>'
+        a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": html})["id"]
+        assert get(f"{lan}/lh/{port}/style.css")[0] == 403
+        get(f"{lan}/?k={key}")
+        page = get(f"{lan}/a/{a}")[2].decode()
+        assert f'href="/lh/{port}/style.css"' in page and f'src="/lh/{port}/img.png"' in page
+        code, headers, css = get(f"{lan}/lh/{port}/style.css")
+        assert code == 200 and headers["content-type"].startswith("text/css")
+        assert css.decode() == f"body{{color:rgb(1,2,3)}} .x{{background:url(/lh/{port}/img.png)}}"
+        assert get(f"{lan}/lh/{port}/img.png")[2] == b"PNG"
+        assert f"localhost:{port}" in urllib.request.urlopen(f"{base}/a/{a}").read().decode()
+    finally:
+        site.shutdown()
