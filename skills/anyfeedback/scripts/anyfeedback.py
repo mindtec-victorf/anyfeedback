@@ -239,6 +239,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--canvas", required=True); s.add_argument("--file", default=""); s.add_argument("--position", type=int)
     s = sub.add_parser("delete-canvas", help="move a canvas to the trash, where it stays 14 days"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("restore-canvas", help="take a canvas out of the trash"); s.add_argument("--canvas", required=True)
+    s = sub.add_parser("note", help="leave yourself a note on a canvas (or one of its screens), or --drop N to remove note N; the person never sees it")
+    s.add_argument("--canvas", required=True); s.add_argument("--text", default=""); s.add_argument("--artboard", default=""); s.add_argument("--drop", type=int)
+    s = sub.add_parser("notes", help="list the notes you left on a canvas"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("share-url"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("start", help="claim a comment and show the live status in one call")
@@ -379,6 +382,10 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", f"/api/canvas/{a.canvas}/move", {"file": a.file, "position": a.position})
     elif a.verb in ("delete-canvas", "restore-canvas"):
         out = call("POST", f"/api/canvas/{a.canvas}/" + ("trash" if a.verb == "delete-canvas" else "restore"), {})
+    elif a.verb == "note":
+        out = call("POST", f"/api/canvas/{a.canvas}/notes", {"text": a.text, "artboard_id": a.artboard, "drop": a.drop})
+    elif a.verb == "notes":
+        out = call("GET", f"/api/canvas/{a.canvas}/notes")
     elif a.verb == "avatar":
         av = "" if a.clear else a.text
         if a.image:

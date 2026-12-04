@@ -613,6 +613,28 @@ class Store:
             self._write("DELETE FROM meta WHERE k=?", ("avatar:" + chat_id,))
         return {"chat_id": chat_id, "avatar": a}
 
+    def notes(self, canvas_id: str) -> list[dict]:
+        """Return the notes the agent left on canvas `canvas_id`, oldest first, as {id, artboard_id, text, at}; raise KeyError for
+        an unknown canvas."""
+        self._one("SELECT id FROM canvases WHERE id=?", (canvas_id,))
+        r = self._all("SELECT v FROM meta WHERE k=?", ("notes:" + canvas_id,))
+        return json.loads(r[0]["v"]) if r else []
+
+    def note(self, canvas_id: str, text: str = "", artboard_id: str = "", drop: int | None = None) -> list[dict]:
+        """Leave the agent a note on canvas `canvas_id` (about artboard `artboard_id` when given), or remove note `drop` when given,
+        and return the notes as `notes` does. A note holds 1 to 2000 characters and never reaches the person's inbox or the page.
+        Raise KeyError for an unknown canvas and ValueError for an empty or longer text."""
+        out = self.notes(canvas_id)
+        if drop is not None:
+            out = [n for n in out if n["id"] != drop]
+        else:
+            t = text.strip()
+            if not 0 < len(t) <= 2000:
+                raise ValueError("a note holds 1 to 2000 characters")
+            out.append({"id": max([n["id"] for n in out], default=0) + 1, "artboard_id": artboard_id, "text": t, "at": self.now()})
+        self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("notes:" + canvas_id, json.dumps(out)))
+        return out
+
     def avatar(self, chat_id: str) -> str:
         """Return the picture of agent `chat_id` set with `set_avatar`, or "" when it has none."""
         r = self._all("SELECT v FROM meta WHERE k=?", ("avatar:" + chat_id,))

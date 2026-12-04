@@ -278,3 +278,20 @@ def test_file_lists_canvases_by_natural_title_and_a_flow_title_follows_flow_json
     assert [x["title"] for x in api(base, "GET", f"/api/files/{fid}")["canvases"]] == ["2 · Two", "3 · Three", "10 · Ten"]
     api(base, "POST", f"/api/canvas/{c}/rename", {"title": "4 · Four"})
     assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["title"] == "4 · Four"
+
+
+def test_agent_notes_stay_on_the_canvas_and_out_of_the_inbox(base):
+    c = api(base, "POST", "/api/canvas", {"title": "N", "chat_id": "chat-notes", "chat_label": "p"})["id"]
+    assert api(base, "GET", f"/api/canvas/{c}/notes") == []
+    api(base, "POST", f"/api/canvas/{c}/notes", {"text": "  header uses tokens.css  "})
+    out = api(base, "POST", f"/api/canvas/{c}/notes", {"text": "B is the chosen one", "artboard_id": "abc"})
+    assert [(n["id"], n["artboard_id"], n["text"]) for n in out] == [(1, "", "header uses tokens.css"), (2, "abc", "B is the chosen one")]
+    assert api(base, "POST", f"/api/canvas/{c}/notes", {"drop": 1}) == out[1:]
+    assert api(base, "GET", f"/api/canvas/{c}/notes") == out[1:]
+    for bad in ({"text": " "}, {"text": "x" * 2001}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            api(base, "POST", f"/api/canvas/{c}/notes", bad)
+        assert e.value.code == 400
+    with pytest.raises(urllib.error.HTTPError) as e:
+        api(base, "GET", "/api/canvas/nope000/notes")
+    assert e.value.code == 404

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Agent notes:** `note --canvas <id> --text ... [--artboard <id>]` leaves the agent a note on a canvas that the person
+  never sees, `notes --canvas <id>` lists them and `note --drop <n>` removes one, so the next round starts from what the
+  last one decided.
 - **Hide the arrows:** a button next to the eye (and an item in the eye's menu on touch screens) hides the arrows of a flow;
   the choice is kept per file.
 - **Pages:** the left menu and the home call the canvases of a file pages.

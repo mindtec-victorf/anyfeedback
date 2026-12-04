@@ -295,6 +295,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     c = store.get_canvas(m[1])
                     return self._json(200, {**c, "listening": listening(c["chat_id"])})
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/notes", p):
+                    return self._json(200, store.notes(m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
                     return self._json(200, live_presence(m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/events", p):
@@ -330,6 +332,9 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     except ValueError as e:
                         raise ValueError(f"data is not base64: {e}") from e
                     return self._json(200, store.import_file(data, str(b.get("chat_id") or ""), str(b.get("title") or "")))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/notes", p):
+                    return self._json(200, store.note(m[1], str(b.get("text") or ""), str(b.get("artboard_id") or ""),
+                                                      int(b["drop"]) if b.get("drop") is not None else None))
                 if p == "/api/agents/avatar":
                     return self._json(200, store.set_avatar(str(b["chat_id"]), str(b.get("avatar") or "")))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/(rename|move|trash|restore|purge)", p):

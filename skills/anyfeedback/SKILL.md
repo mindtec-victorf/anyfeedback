@@ -175,6 +175,7 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 - If the session context has `AnyFeedback: N pending comment(s) on canvas ...`, run `$RF inbox --chat <chat-id>` and handle those comments before anything else, then arm the watcher again.
 - To take over a canvas that belongs to another chat, run `$RF adopt --canvas <canvas> --chat <chat-id> --label <label>`. Its pending comments move here.
 - `$RF share-url --canvas <canvas>` prints the canvas URL again; `$RF open-canvas --canvas <canvas>` opens it again in the app.
+- Keep what the next round must know on the canvas, not in your head: `$RF note --canvas <canvas> --text "<what and why>" [--artboard <id>]` leaves a note the person never sees (decisions, which version is the base, files that build each screen); `--drop <n>` removes note n. When you come back to a canvas, run `$RF notes --canvas <canvas>` first.
 
 ## 6. Files
 

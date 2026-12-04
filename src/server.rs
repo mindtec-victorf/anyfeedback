@@ -290,6 +290,7 @@ impl App {
         }
         if let Some(m) = route("cv", path) {
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
+            if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
         }
         if let Some(m) = route("comment", path) {
             return Ok(js(200, &self.store.comment(m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?)?));
@@ -360,6 +361,7 @@ impl App {
                 (st.move_to(id, &need(b, "artboard_id")?, &b["x"], &b["y"])?, "artboard")
             }
             "arrange" => (st.arrange(id)?, "artboard"),
+            "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
             "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
             "links" => {

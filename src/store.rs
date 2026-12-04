@@ -659,6 +659,33 @@ impl Store {
         Ok(json!({"chat_id": chat_id, "avatar": a}))
     }
 
+    /// Return the notes the agent left on canvas `canvas_id`, oldest first, as [{id, artboard_id, text, at}]; fail with
+    /// `NotFound` for an unknown canvas.
+    pub fn notes(&self, canvas_id: &str) -> Result<Value> {
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let v = self.all("SELECT v FROM meta WHERE k=?", params![format!("notes:{canvas_id}")])?.first().map(|r| s(r, "v"));
+        Ok(v.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| json!([])))
+    }
+
+    /// Leave the agent a note on canvas `canvas_id` (about artboard `artboard_id` when not empty), or remove note `drop` when
+    /// given, and return the notes as `notes` does. A note holds 1 to 2000 characters and never reaches the person's inbox or
+    /// the page. Fail with `NotFound` for an unknown canvas and `Bad` for an empty or longer text.
+    pub fn note(&self, canvas_id: &str, text: &str, artboard_id: &str, drop: Option<i64>) -> Result<Value> {
+        let mut out: Vec<Value> = self.notes(canvas_id)?.as_array().cloned().unwrap_or_default();
+        let id = |n: &Value| n["id"].as_i64().unwrap_or(0);
+        match drop {
+            Some(d) => out.retain(|n| id(n) != d),
+            None => {
+                let t = text.trim();
+                if t.is_empty() || t.chars().count() > 2000 { return Err(Error::Bad("a note holds 1 to 2000 characters".into())); }
+                let next = out.iter().map(id).max().unwrap_or(0) + 1;
+                out.push(json!({"id": next, "artboard_id": artboard_id, "text": t, "at": now()}));
+            }
+        }
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("notes:{canvas_id}"), Value::Array(out.clone()).to_string()])?;
+        Ok(Value::Array(out))
+    }
+
     /// Return the picture of agent `chat_id` set with `set_avatar`, or "" when it has none.
     pub fn avatar(&self, chat_id: &str) -> Result<String> {
         Ok(self.all("SELECT v FROM meta WHERE k=?", params![format!("avatar:{chat_id}")])?.first().map(|r| s(r, "v")).unwrap_or_default())

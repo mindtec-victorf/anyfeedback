@@ -84,6 +84,10 @@ pub enum Verb {
     RestoreCanvas { #[arg(long)] canvas: String },
     #[command(about = "Choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.")]
     Avatar { #[arg(long)] chat: String, #[arg(long, default_value = "")] text: String, #[arg(long)] image: Option<PathBuf>, #[arg(long)] clear: bool },
+    #[command(about = "Leave yourself a note on a canvas (or one of its screens), or --drop N to remove note N; the person never sees it.")]
+    Note { #[arg(long)] canvas: String, #[arg(long, default_value = "")] text: String, #[arg(long, default_value = "")] artboard: String, #[arg(long)] drop: Option<i64> },
+    #[command(about = "List the notes you left on a canvas.")]
+    Notes { #[arg(long)] canvas: String },
     ShareUrl { #[arg(long)] canvas: String },
     OpenCanvas { #[arg(long)] canvas: String },
     Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String },
@@ -568,6 +572,8 @@ pub fn run(cli: Cli) {
             call("POST", "/api/agents/avatar", Some(json!({"chat_id": chat, "avatar": avatar})), 15)
         }
         Verb::Adopt { canvas, chat, label } => call("POST", &format!("/api/canvas/{canvas}/adopt"), Some(json!({"chat_id": chat, "chat_label": label})), 15),
+        Verb::Note { canvas, text, artboard, drop } => call("POST", &format!("/api/canvas/{canvas}/notes"), Some(json!({"text": text, "artboard_id": artboard, "drop": drop})), 15),
+        Verb::Notes { canvas } => call("GET", &format!("/api/canvas/{canvas}/notes"), None, 15),
         Verb::ShareUrl { canvas } => {
             call("GET", &format!("/api/canvas/{canvas}"), None, 15);
             json!({"url": format!("{}/c/{canvas}", ensure())})
