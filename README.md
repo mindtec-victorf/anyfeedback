@@ -147,8 +147,18 @@ Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the sam
 { "mcpServers": { "anyfeedback": { "command": "anyfeedback", "args": ["mcp"] } } }
 ```
 
+| Client | Where the entry goes |
+|---|---|
+| Claude Desktop | Settings > Developer > Edit Config (`claude_desktop_config.json`), the JSON above |
+| Cursor | `~/.cursor/mcp.json` or `.cursor/mcp.json` in the project, the JSON above |
+| Codex | `~/.codex/config.toml`: `[mcp_servers.anyfeedback]`, `command = "anyfeedback"`, `args = ["mcp"]` |
+| Claude Code | `claude mcp add anyfeedback -- anyfeedback mcp`, or the plugin, which needs no MCP |
+
 Use the full path of the binary (`~/.anyfeedback/bin/anyfeedback`), or
 `python3 skills/anyfeedback/scripts/anyfeedback.py mcp` without it.
+
+AnyFeedback has no AI inside and no account. The agent you already use does the work, on your own AI plan;
+AnyFeedback only carries the screens and the comments between it and the people.
 
 Clients that connect by URL use the running server instead: `http://127.0.0.1:4780/mcp`
 (Streamable HTTP, JSON answers, local addresses only).
