@@ -18,7 +18,7 @@ phone and card numbers in the copied text become placeholders. Nothing leaves th
 
 ## Next
 
-Sending the page and its comments straight to the AnyFeedback app (a new canvas, a chosen chat) and saving an `.anyc`.
+Sending the page and its comments straight to a canvas (a new canvas, a chosen chat) comes with AnyFeedback Cloud.
 
 ## Check
 
