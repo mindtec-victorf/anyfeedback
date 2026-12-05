@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
 
@@ -126,14 +127,15 @@ def _source(url: str | None, args: argparse.Namespace) -> dict:
 
 def refresh(folder: Path, only: str | None) -> dict:
     """Freeze again every screen and variant of the flow in `folder` that was taken from a URL (only version `only` when given),
-    with the options it was first taken with, and return {refreshed: [ids], failed: [{id, error}]}; a version that fails keeps
-    its old file. Raise Fail when `only` names no version taken from a URL."""
+    with the options it was first taken with, up to four at a time, and return {refreshed: [ids], failed: [{id, error}]} in the
+    order of flow.json; a version that fails keeps its old file. Raise Fail when `only` names no version taken from a URL."""
     data = _read(folder)
     todo = [v for v in _versions(data) if v.get("source") and (only is None or v.get("id") == only)]
     if only is not None and not todo:
         raise Fail(f"no version {only!r} taken from a URL")
-    done, failed = [], []
-    for v in todo:
+
+    def one(v: dict) -> str | None:
+        """Freeze version `v` again into its file and return None, or return the error and leave its file as it was."""
         src = v["source"]
         ns = argparse.Namespace(width=src.get("width", 1440), before=src.get("before", []), click=src.get("click", []), state=src.get("state"), wait=src.get("wait"))
         sub, name = v["file"].rsplit("/", 1)
@@ -141,11 +143,14 @@ def refresh(folder: Path, only: str | None) -> dict:
         try:
             _place(folder, sub, tmp, None, src["url"], ns)
         except Fail as e:
-            failed.append({"id": v["id"], "error": str(e)})
-            continue
+            return str(e)
         (folder / sub / f"{tmp}.html").replace(folder / v["file"])
-        done.append(v["id"])
-    return {"refreshed": done, "failed": failed}
+        return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        errors = list(pool.map(one, todo))
+    return {"refreshed": [v["id"] for v, e in zip(todo, errors) if e is None],
+            "failed": [{"id": v["id"], "error": e} for v, e in zip(todo, errors) if e is not None]}
 
 
 def init(folder: Path, title: str) -> dict:

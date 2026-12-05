@@ -13,7 +13,7 @@
 - **Faster canvas pictures:** the Rust engine takes `/api/shot` pictures in a browser it keeps running (about 1 s for
   the first, then about 0.25 s); the browser closes after two idle minutes. `anyfeedback shot` still starts its own.
 - **`anyflow refresh`:** screens and variants taken from a URL remember how (`source` in flow.json), and `refresh`
-  freezes them again after the app changes; a screen that fails keeps its old file.
+  freezes them again after the app changes, four at a time; a screen that fails keeps its old file.
 - **Your own tools may write:** `ANYFEEDBACK_ORIGINS` lists exact origins (a browser extension of your own, for example)
   allowed to write to the API; it is empty unless set, so only pages served by AnyFeedback write.
 - **Versions fold into their screen:** a screen with versions shows one at a time with `1/3` in its label; ‹ › cycle
