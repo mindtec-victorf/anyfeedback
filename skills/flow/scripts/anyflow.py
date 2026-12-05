@@ -149,14 +149,14 @@ def add_variant(folder: Path, screen_id: str, vid: str, label: str, file: str | 
 
 
 def add_edge(folder: Path, src: str, dst: str, label: str, logic: str | None, selector: str | None, eid: str | None) -> dict:
-    """Add an arrow from screen `src` to screen `dst` to the flow in `folder` and return it: id `eid` or "<src>-<dst>" (with -2, -3…
-    when taken), `label` shown on hover, optional `logic` (the condition) and `selector` (the element of the source screen it leaves
-    from); raise Fail when a screen is unknown or the id is invalid or taken."""
+    """Add an arrow from screen or decision `src` to screen or decision `dst` to the flow in `folder` and return it: id `eid` or
+    "<src>-<dst>" (with -2, -3… when taken), `label` shown on hover, optional `logic` (the condition) and `selector` (the element of
+    the source screen it leaves from); raise Fail when an end is unknown or the id is invalid or taken."""
     data = _read(folder)
-    screens = {s.get("id") for s in data.get("screens") or []}
+    screens = {s.get("id") for s in data.get("screens") or []} | {d.get("id") for d in data.get("decisions") or []}
     for s in (src, dst):
         if s not in screens:
-            raise Fail(f"no screen {s!r}")
+            raise Fail(f"no screen or decision {s!r}")
     taken = {e.get("id") for e in data.get("edges") or []}
     if eid:
         if _id(eid, "edge") in taken:
@@ -173,6 +173,25 @@ def add_edge(folder: Path, src: str, dst: str, label: str, logic: str | None, se
     data.setdefault("edges", []).append(edge)
     _write(folder, data)
     return edge
+
+
+def add_decision(folder: Path, did: str, label: str, src: str, selector: str | None) -> dict:
+    """Add a decision to the flow in `folder` and return it: a diamond where the flow splits, drawn after screen `src` (leaving
+    from the element `selector` when given) with the question `label` (at most 120 characters). Its id shares the namespace of the
+    screens; the branches are arrows added with `add_edge` from the decision. Raise Fail when the screen is unknown or the id is
+    invalid or taken."""
+    data = _read(folder)
+    screens = {s.get("id") for s in data.get("screens") or []}
+    if src not in screens:
+        raise Fail(f"no screen {src!r}")
+    if _id(did, "decision") in screens | {d.get("id") for d in data.get("decisions") or []}:
+        raise Fail(f"id {did!r} is taken")
+    d = {"id": did, "label": label[:120], "from": src}
+    if selector:
+        d["from_selector"] = selector
+    data.setdefault("decisions", []).append(d)
+    _write(folder, data)
+    return d
 
 
 def _backend(data: dict) -> dict:
@@ -272,6 +291,9 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("add-edge", help="add an arrow between two screens")
     s.add_argument("--flow", required=True); s.add_argument("--from", dest="src", required=True); s.add_argument("--to", dest="dst", required=True)
     s.add_argument("--label", required=True); s.add_argument("--logic"); s.add_argument("--selector"); s.add_argument("--id")
+    s = sub.add_parser("add-decision", help="add a decision diamond after a screen; its branches are arrows from it (add-edge --from <decision>)")
+    s.add_argument("--flow", required=True); s.add_argument("--id", required=True); s.add_argument("--label", required=True)
+    s.add_argument("--from", dest="src", required=True); s.add_argument("--selector")
     s = sub.add_parser("add-node", help="add a back-end node (request, server, service, queue, worker, db or external)")
     s.add_argument("--flow", required=True); s.add_argument("--id", required=True); s.add_argument("--kind", required=True, choices=KINDS)
     s.add_argument("--title", required=True); s.add_argument("--row", action="append", default=[], help="key=value, repeatable"); s.add_argument("--code")
@@ -297,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
             out = add_variant(folder, a.screen, a.id, a.label, a.file, a.url, a)
         elif a.verb == "add-edge":
             out = add_edge(folder, a.src, a.dst, a.label, a.logic, a.selector, a.id)
+        elif a.verb == "add-decision":
+            out = add_decision(folder, a.id, a.label, a.src, a.selector)
         elif a.verb == "add-node":
             out = add_node(folder, a.id, a.kind, a.title, a.row, a.code)
         elif a.verb == "add-wire":

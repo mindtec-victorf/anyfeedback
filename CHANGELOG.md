@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`add-decision` in the flow skill:** declares where a flow splits (a diamond after a screen); `add-edge` takes
+  decisions as ends for the branches.
 - **AnyFlow joins the plugin:** the `flow` skill (flows of screens and arrows kept in Git, with the back-end view's
   `add-node`, `add-wire` and `add-step`) now ships inside AnyFeedback and uses its engine directly; no second plugin.
 - **Smooth while screens update:** a new revision of a screen loads only once the camera has been still for 250 ms,

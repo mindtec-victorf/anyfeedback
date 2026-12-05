@@ -152,3 +152,15 @@ def test_open_comment_on_an_arrow_and_choose_a_variant(env, tmp_path, pages):
     inbox = _api(env, "GET", "/api/inbox?chat=chat-flow")
     assert [(i["anchor"]["kind"], i["anchor"]["edge"]) for i in inbox] == [("edge", "list-new")]
     assert run(env, "check", "--flow", flow)["ok"]
+
+
+def test_a_decision_splits_the_flow_and_the_engine_accepts_it(env, tmp_path, pages):
+    flow = tmp_path / "flows" / "import"
+    build(env, flow, pages)
+    d = run(env, "add-decision", "--flow", flow, "--id", "valid", "--label", "File valid?", "--from", "new", "--selector", "a.go")
+    assert d == {"id": "valid", "label": "File valid?", "from": "new", "from_selector": "a.go"}
+    assert run(env, "add-edge", "--flow", flow, "--from", "valid", "--to", "done", "--label", "yes")["id"] == "valid-done"
+    assert run(env, "add-edge", "--flow", flow, "--from", "valid", "--to", "list", "--label", "no")["id"] == "valid-list"
+    assert "taken" in run(env, "add-decision", "--flow", flow, "--id", "new", "--label", "x", "--from", "list", ok=False)["error"]
+    assert "no screen" in run(env, "add-decision", "--flow", flow, "--id", "z", "--label", "x", "--from", "nope", ok=False)["error"]
+    assert run(env, "check", "--flow", flow)["ok"] is True
