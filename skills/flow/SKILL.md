@@ -65,6 +65,8 @@ $AF open --flow flows/import --chat <your AnyFeedback chat id> --label import
 
 Give the user the `url`. From here on, comments, questions and choices follow the AnyFeedback skill: arm its watcher, handle each comment, and edit the files in the flow folder; the canvas reloads a screen as soon as its file changes, so finish without `--publish`. A comment on an arrow says `edge=<from>→<to>`: change that arrow in flow.json or the screens it joins. To ask the people something about a screen or an arrow, use AnyFeedback's `ask`.
 
+**One file, many chats.** Each flow is a page of an AnyFeedback file, and its comments reach the chat that opened it last. To work a page from another chat, run `open` on that flow folder with that chat's id: the page moves to it, with its pending comments, and stays in its file. To add a new flow to an existing file, pass `--file <file id>` (the `file_id` that `open` printed).
+
 ## Rules
 
 - Run `check` after editing flow.json by hand.

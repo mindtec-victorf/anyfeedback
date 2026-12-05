@@ -165,3 +165,15 @@ def test_a_decision_splits_the_flow_and_the_engine_accepts_it(env, tmp_path, pag
     assert "taken" in run(env, "add-decision", "--flow", flow, "--id", "new", "--label", "x", "--from", "list", ok=False)["error"]
     assert "no screen" in run(env, "add-decision", "--flow", flow, "--id", "z", "--label", "x", "--from", "nope", ok=False)["error"]
     assert run(env, "check", "--flow", flow)["ok"] is True
+
+
+def test_a_second_chat_joins_the_same_file_and_takes_over_a_page(env: dict, tmp_path: Path, pages: Path) -> None:
+    """`open --file` puts a new flow page in another chat's file; opening an existing page from another chat moves it there."""
+    one, two = tmp_path / "one", tmp_path / "two"
+    build(env, one, pages)
+    build(env, two, pages)
+    first = run(env, "open", "--flow", one, "--chat", "chat-plan", "--label", "plan")
+    second = run(env, "open", "--flow", two, "--chat", "chat-module", "--label", "module", "--file", first["file_id"])
+    assert second["file_id"] == first["file_id"] and second["chat_id"] == "chat-module"
+    again = run(env, "open", "--flow", one, "--chat", "chat-module", "--label", "module")
+    assert (again["id"], again["file_id"], again["chat_id"]) == (first["id"], first["file_id"], "chat-module")

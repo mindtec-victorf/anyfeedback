@@ -315,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--flow", required=True)
     s = sub.add_parser("open", help="open the flow on an AnyFeedback canvas linked to a chat and print its URL")
     s.add_argument("--flow", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
+    s.add_argument("--file", default="", help="id of the AnyFeedback file the canvas joins when it is new (default: this chat's file)")
     a = ap.parse_args(argv)
     folder = Path(a.flow)
     if hasattr(sys.stdout, "reconfigure"):
@@ -340,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
             out = check(folder)
         else:
             check(folder)
-            out = _engine("open", "--flow", str(folder.resolve()), "--chat", a.chat, "--label", a.label)
+            out = _engine("open", "--flow", str(folder.resolve()), "--chat", a.chat, "--label", a.label, *(["--file", a.file] if a.file else []))
     except Fail as e:
         print(json.dumps({"error": str(e)}, ensure_ascii=False))
         return 1
