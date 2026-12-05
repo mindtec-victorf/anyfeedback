@@ -159,6 +159,14 @@ fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
+/// Return `v` when it is a hex CSS color ("#rgb" or "#rrggbb"), else null.
+fn color(v: Option<&Value>) -> Value {
+    match v.and_then(Value::as_str) {
+        Some(c) if (c.len() == 4 || c.len() == 7) && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()) => json!(c),
+        _ => Value::Null,
+    }
+}
+
 /// Validate the `backend` section of flow.json and return it as {nodes, wires, steps}, or null when absent. `nodes` lists
 /// {id, kind, title, rows, code, join, x, y}: `kind` is one of KINDS ("service" when missing), `rows` up to 40 [key, value] text
 /// pairs, `code` a short text shown in monospace, `join` how the node waits for its incoming wires ("all" of them, "any" one
@@ -207,7 +215,7 @@ fn backend(data: Option<&Value>) -> Result<Value> {
             Some(v) if v.as_i64().is_some_and(|n| n >= 1) && !v.is_f64() => v.clone(),
             Some(v) => return Err(Error::Bad(format!("backend wire {wid} step must be a positive integer: {v}"))),
         };
-        wires.push(json!({"id": wid, "from": w["from"], "to": w["to"], "step": step, "label": text(w.get("label"), 120)}));
+        wires.push(json!({"id": wid, "from": w["from"], "to": w["to"], "step": step, "label": text(w.get("label"), 120), "color": color(w.get("color"))}));
     }
     let steps: Vec<Value> = items(b, "steps").iter().filter(|s| s.is_object())
         .map(|s| json!({"title": text(s.get("title"), 120), "text": text(s.get("text"), 2000)})).collect();
@@ -282,7 +290,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
             }
         }
         edges.push(json!({"id": eid, "from": e["from"], "to": e["to"], "label": str_or(e, "label", ""), "logic": str_or(e, "logic", ""),
-                          "from_selector": str_or(e, "from_selector", "")}));
+                          "from_selector": str_or(e, "from_selector", ""), "color": color(e.get("color"))}));
     }
     let title = str_or(&data, "title", &root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     let back = backend(data.get("backend"))?;

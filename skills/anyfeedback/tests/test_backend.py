@@ -13,7 +13,7 @@ BACKEND = {
         {"id": "api", "kind": "server", "title": "orders-api", "code": "validate(body)", "join": "all"},
         {"id": "db", "kind": "db", "title": "orders"},
     ],
-    "wires": [{"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON"}, {"id": "w2", "from": "api", "to": "db", "step": 2}],
+    "wires": [{"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"}, {"id": "w2", "color": "red", "from": "api", "to": "db", "step": 2}],
     "steps": [{"title": "Request", "text": "The app sends the order."}, {"title": "Save", "text": "The API writes it."}],
 }
 
@@ -30,7 +30,7 @@ def test_load_reads_the_backend_section(tmp_path):
     b = flow.load(tmp_path)["backend"]
     assert [n["id"] for n in b["nodes"]] == ["req", "api", "db"]
     assert b["nodes"][0]["rows"] == [["body", "{items}"]] and b["nodes"][1]["code"] == "validate(body)" and b["nodes"][2]["x"] is None
-    assert b["wires"][0] == {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON"}
+    assert b["wires"][0] == {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"} and b["wires"][1]["color"] is None
     assert b["steps"][1]["title"] == "Save"
     assert [n["join"] for n in b["nodes"]] == [None, "all", None]
 

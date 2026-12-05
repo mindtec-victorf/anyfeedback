@@ -148,7 +148,7 @@ def add_variant(folder: Path, screen_id: str, vid: str, label: str, file: str | 
     return variant
 
 
-def add_edge(folder: Path, src: str, dst: str, label: str, logic: str | None, selector: str | None, eid: str | None) -> dict:
+def add_edge(folder: Path, src: str, dst: str, label: str, logic: str | None, selector: str | None, eid: str | None, color: str | None = None) -> dict:
     """Add an arrow from screen or decision `src` to screen or decision `dst` to the flow in `folder` and return it: id `eid` or
     "<src>-<dst>" (with -2, -3… when taken), `label` shown on hover, optional `logic` (the condition) and `selector` (the element of
     the source screen it leaves from); raise Fail when an end is unknown or the id is invalid or taken."""
@@ -168,6 +168,8 @@ def add_edge(folder: Path, src: str, dst: str, label: str, logic: str | None, se
     edge = {"id": eid, "from": src, "to": dst, "label": label}
     if logic:
         edge["logic"] = logic
+    if color:
+        edge["color"] = color
     if selector:
         edge["from_selector"] = selector
     data.setdefault("edges", []).append(edge)
@@ -224,7 +226,7 @@ def add_node(folder: Path, nid: str, kind: str, title: str, rows: list[str], cod
     return node
 
 
-def add_wire(folder: Path, src: str, dst: str, label: str, step: int | None, wid: str | None) -> dict:
+def add_wire(folder: Path, src: str, dst: str, label: str, step: int | None, wid: str | None, color: str | None = None) -> dict:
     """Add a back-end wire from node `src` to node `dst` to the flow in `folder` and return it: id `wid` or "<src>-<dst>" (with -2,
     -3… when taken), `label` shown on it and `step` the number (from 1) of the step it belongs to; raise Fail when a node is
     unknown, the step is below 1 or the id is invalid or taken."""
@@ -247,6 +249,8 @@ def add_wire(folder: Path, src: str, dst: str, label: str, step: int | None, wid
     wire = {"id": wid, "from": src, "to": dst, "label": label}
     if step is not None:
         wire["step"] = step
+    if color:
+        wire["color"] = color
     b["wires"].append(wire)
     _write(folder, data)
     return wire
@@ -293,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("add-edge", help="add an arrow between two screens")
     s.add_argument("--flow", required=True); s.add_argument("--from", dest="src", required=True); s.add_argument("--to", dest="dst", required=True)
     s.add_argument("--label", required=True); s.add_argument("--logic"); s.add_argument("--selector"); s.add_argument("--id")
+    s.add_argument("--color", help="fixed color of this arrow, #rgb or #rrggbb")
     s = sub.add_parser("add-decision", help="add a decision diamond after a screen; its branches are arrows from it (add-edge --from <decision>)")
     s.add_argument("--flow", required=True); s.add_argument("--id", required=True); s.add_argument("--label", required=True)
     s.add_argument("--from", dest="src", required=True); s.add_argument("--selector")
@@ -303,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("add-wire", help="add a back-end wire between two nodes")
     s.add_argument("--flow", required=True); s.add_argument("--from", dest="src", required=True); s.add_argument("--to", dest="dst", required=True)
     s.add_argument("--label", default=""); s.add_argument("--step", type=int); s.add_argument("--id")
+    s.add_argument("--color", help="fixed color of this wire, #rgb or #rrggbb")
     s = sub.add_parser("add-step", help="append a step to the back-end step-by-step")
     s.add_argument("--flow", required=True); s.add_argument("--title", required=True); s.add_argument("--text", default="")
     s = sub.add_parser("check", help="validate flow.json and its files")
@@ -321,13 +327,13 @@ def main(argv: list[str] | None = None) -> int:
         elif a.verb == "add-variant":
             out = add_variant(folder, a.screen, a.id, a.label, a.file, a.url, a)
         elif a.verb == "add-edge":
-            out = add_edge(folder, a.src, a.dst, a.label, a.logic, a.selector, a.id)
+            out = add_edge(folder, a.src, a.dst, a.label, a.logic, a.selector, a.id, a.color)
         elif a.verb == "add-decision":
             out = add_decision(folder, a.id, a.label, a.src, a.selector)
         elif a.verb == "add-node":
             out = add_node(folder, a.id, a.kind, a.title, a.row, a.code, a.join)
         elif a.verb == "add-wire":
-            out = add_wire(folder, a.src, a.dst, a.label, a.step, a.id)
+            out = add_wire(folder, a.src, a.dst, a.label, a.step, a.id, a.color)
         elif a.verb == "add-step":
             out = add_step(folder, a.title, a.text)
         elif a.verb == "check":

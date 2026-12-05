@@ -34,7 +34,7 @@ def test_load_reads_screens_variants_and_edges(tmp_path):
     assert f["title"] == "Import"
     assert [(s["id"], s["group"], s["state"]) for s in f["screens"]] == [("list", None, "active"), ("new", None, "archived"), ("new-b", "new", "chosen")]
     assert f["screens"][2]["width"] == 1440
-    assert f["edges"] == [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go"}]
+    assert f["edges"] == [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go", "color": None}]
     assert f["files"]["new-b"] == (tmp_path / "variants" / "new-b.html").resolve()
 
 

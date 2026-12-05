@@ -77,6 +77,13 @@ def _text(value: object, limit: int) -> str:
     return str(value if value is not None else "")[:limit]
 
 
+def _color(v: object) -> str | None:
+    """Return `v` when it is a hex CSS color ("#rgb" or "#rrggbb"), else None."""
+    if isinstance(v, str) and len(v) in (4, 7) and v.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in v[1:]):
+        return v
+    return None
+
+
 def _backend(data: object) -> dict | None:
     """Validate the `backend` section of flow.json and return it as {"nodes", "wires", "steps"}, or None when the section is absent.
     `nodes` lists {id, kind, title, rows, code, join, x, y}: `kind` is one of KINDS ("service" when missing), `rows` a list of
@@ -113,7 +120,7 @@ def _backend(data: object) -> dict | None:
         step = w.get("step")
         if step is not None and (not isinstance(step, int) or isinstance(step, bool) or step < 1):
             raise ValueError(f"backend wire {wid} step must be a positive integer: {step!r}")
-        wires.append({"id": wid, "from": w["from"], "to": w["to"], "step": step, "label": _text(w.get("label"), 120)})
+        wires.append({"id": wid, "from": w["from"], "to": w["to"], "step": step, "label": _text(w.get("label"), 120), "color": _color(w.get("color"))})
     steps = [{"title": _text(st.get("title"), 120), "text": _text(st.get("text"), 2000)} for st in data.get("steps") or [] if isinstance(st, dict)]
     return {"nodes": nodes, "wires": wires, "steps": steps}
 
@@ -177,7 +184,7 @@ def load(folder: str | Path) -> dict:
             if e.get(end) not in ends:
                 raise ValueError(f"edge {eid} points to a screen that does not exist: {e.get(end)!r}")
         edges.append({"id": eid, "from": e["from"], "to": e["to"], "label": str(e.get("label") or ""),
-                      "logic": str(e.get("logic") or ""), "from_selector": str(e.get("from_selector") or "")})
+                      "logic": str(e.get("logic") or ""), "from_selector": str(e.get("from_selector") or ""), "color": _color(e.get("color"))})
     return {"title": str(data.get("title") or root.name), "screens": screens, "decisions": decisions, "edges": edges, "files": files, "backend": _backend(data.get("backend"))}
 
 

@@ -71,7 +71,7 @@ def test_builds_a_flow_folder_that_checks(env, tmp_path, pages):
     assert data["screens"][2]["width"] == 390 and data["edges"][0]["from_selector"] == "a.go" and data["edges"][0]["logic"] == "managers only"
     assert (flow / "variants" / "new-b.html").read_text(encoding="utf-8") == PAGE.replace("Next", "new-b")
     assert run(env, "check", "--flow", flow) == {"ok": True, "screens": 4, "edges": 2}
-    assert run(env, "add-edge", "--flow", flow, "--from", "new", "--to", "done", "--label", "Again")["id"] == "new-done-2"
+    assert run(env, "add-edge", "--flow", flow, "--from", "new", "--to", "done", "--label", "Again", "--color", "#0a0") == {"id": "new-done-2", "from": "new", "to": "done", "label": "Again", "color": "#0a0"}
 
 
 @pytest.mark.parametrize("args, message", [

@@ -1998,7 +1998,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const backView = () => ({
     nodes: S.backend.nodes.map((b) => ({ id: "b:" + b.id, width: 260, height: nodeHeight(b), x: b.x, y: b.y, join: b.join, b })),
-    edges: S.backend.wires.map((w) => ({ id: "w:" + w.id, from: "b:" + w.from, to: "b:" + w.to, label: [w.step, w.label].filter((v) => v != null && v !== "").join(" · ") })),
+    edges: S.backend.wires.map((w) => ({ id: "w:" + w.id, from: "b:" + w.from, to: "b:" + w.to, label: [w.step, w.label].filter((v) => v != null && v !== "").join(" · "), color: w.color || undefined })),
   });
 
   /**
