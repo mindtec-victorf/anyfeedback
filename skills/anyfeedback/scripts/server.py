@@ -273,7 +273,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     self.wfile.write(data)
                     return
                 if m := re.fullmatch(r"/c/([a-z0-9]+)", p):
-                    return self._file(ASSETS / "canvas.html", "text/html; charset=utf-8", csp="frame-ancestors 'self' http://127.0.0.1:* http://localhost:* http://[::1]:*")
+                    return self._file(ASSETS / "canvas.html", "text/html; charset=utf-8", csp="frame-ancestors 'self' http://127.0.0.1:* http://localhost:*")
                 if p == "/bridge.js":
                     return self._file(ASSETS / "anyfeedback-bridge.js", "text/javascript; charset=utf-8")
                 if p == "/anycanvas.js":

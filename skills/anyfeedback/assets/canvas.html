@@ -1310,10 +1310,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.iframe.setAttribute("sandbox", "allow-scripts");
       f.iframe.dataset.artboard = a.id;
       f.fr.classList.add("waiting");
-      f.iframe.addEventListener("load", (e) => requestAnimationFrame(() => requestAnimationFrame(() => {
-        e.target.style.transition = "none";
+      const ifr = f.iframe;
+      ifr.addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => {
+        ifr.style.transition = "none";
         f.fr.classList.remove("waiting");
-        requestAnimationFrame(() => { e.target.style.transition = ""; });
+        requestAnimationFrame(() => { ifr.style.transition = ""; });
       })), { once: true });
       f.fr.prepend(f.iframe);
     }

@@ -22,7 +22,7 @@ pub const MAX_HTML: usize = 20 * 1024 * 1024;
 pub const DEFAULT_PORT: u16 = 4780;
 const PRESENCE_TTL: f64 = 30.0;
 const VIEW_H: f64 = 900.0;
-const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* http://[::1]:*";
+const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*";
 const QUOTE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~').remove(b'/');
 const AGENT_COLORS: [&str; 8] = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"];
 

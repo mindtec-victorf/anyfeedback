@@ -167,7 +167,7 @@ Anything else can call the local HTTP API directly: the running server describes
 `http://127.0.0.1:4780/api/openapi.json`.
 
 A canvas can live inside another local page (Storybook, local docs, a dev server):
-`<iframe src="http://127.0.0.1:4780/c/<canvas id>"></iframe>`. Only pages on `127.0.0.1`, `localhost` or `[::1]` may
+`<iframe src="http://127.0.0.1:4780/c/<canvas id>"></iframe>`. Only pages on `127.0.0.1` or `localhost` may
 frame it; the files page cannot be framed.
 
 ## Works on
