@@ -110,7 +110,8 @@
    * 3 × `gap` apart, and screens of one column stack top to bottom in node order. A node whose `group` is another
    * node's id is a variant of that screen and sits right of it, in its row. A node with both `x` and `y` stays there.
    * Each edge is a blue line with right-angle, slightly rounded corners, drawn above the nodes, with a dot at its
-   * start and an arrowhead at its end. It leaves the right border of its source group, from the group's chosen
+   * start and an arrowhead at its end; `setLook` sets the colors and the symbol drawn where two or more edges meet a node
+   * marked `join`. It leaves the right border of its source group, from the group's chosen
    * variant (state "chosen") or the screen itself, and reaches the left border of its target screen at the start's
    * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
    * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
@@ -123,9 +124,9 @@
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, look, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * set, fit, look, setLook, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
    * @returns {Object} canvas handle
    */
@@ -148,6 +149,12 @@
     const ports = new Map();
     const heading = new Map();
     const arrival = new Map();
+    const merging = new Map();
+    const markers = new Set();
+    const joinLayer = document.createElementNS(SVG, "g");
+    joinLayer.setAttribute("class", "ac-joins");
+    svg.append(joinLayer);
+    let skin = { join: "uml", colors: "one", palette: null, words: { all: "AND", any: "OR" } };
     let nodes = [], edges = [], layoutKey = "", fitTimer = 0;
     const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
 
@@ -318,7 +325,8 @@
      * gets its own turn, so no two siblings share a line: going forward, the ones that climb turn further right the lower
      * they start and the ones that descend turn further left, 16 px apart (less when the gap is narrow); going back, each next
      * one runs 16 px lower. Edges leaving a node marked `diamond` all start at the middle of its border, its corner.
-     * An edge entering a `diamond` arrives at the middle of its left border, its corner. Edges arriving from the left at the same
+     * An edge entering a `diamond` arrives at the middle of its left border, its corner. An edge entering a node in `merging`
+     * ends JOIN px left of its left border at the height `merging` holds for it, where the join symbol sits. Edges arriving from the left at the same
      * height of one screen (their entry in `arrival`, set by `drawEdges`) are spread
      * the same way, kept 24 px inside its top and bottom: the one starting highest arrives at 1 / (n + 1) of the target's border, the next at 2 / (n + 1), and so on.
      * @param {{id: string, from: string, to: string}} e edge
@@ -344,18 +352,19 @@
       const p0 = at(right, a.y + labelHeight + a.h * frac);
       const inside = (y) => Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, y));
       const toDiamond = (nodes.find((x) => x.id === e.to) || {}).diamond;
-      const p3 = { x: tb.x, y: toDiamond ? b.y + labelHeight + b.h / 2 : inside(p0.y) };
+      const merge = merging.has(e.to);
+      const p3 = { x: merge ? tb.x - JOIN : tb.x, y: merge ? merging.get(e.to) : toDiamond ? b.y + labelHeight + b.h / 2 : inside(p0.y) };
       const mine = arrival.get(e.id);
-      if (mine && !toDiamond) {
+      if (mine && !toDiamond && !merge) {
         const inc = edges.filter((x) => x.to === e.to && arrival.has(x.id)).sort((m, n) => arrival.get(m.id).from - arrival.get(n.id).from || (m.id < n.id ? -1 : 1));
         if (inc.some((x) => x !== e && Math.abs(arrival.get(x.id).y - mine.y) < 2)) p3.y = inside(b.y + labelHeight + b.h * (inc.indexOf(e) + 1) / (inc.length + 1));
       }
-      const step = Math.min(16, Math.max(0, tb.x - right - 48) / n);
-      const mx = (right + tb.x) / 2 + step * ((p3.y < p0.y ? k : n - 1 - k) - (n - 1) / 2);
+      const step = Math.min(16, Math.max(0, p3.x - right - 48) / n);
+      const mx = (right + p3.x) / 2 + step * ((p3.y < p0.y ? k : n - 1 - k) - (n - 1) / 2);
       return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
     };
 
-    const GAP = 48, LANE = 40, BEND = 240;
+    const GAP = 48, LANE = 40, BEND = 240, JOIN = 56;
     let lane = 0;
 
     /**
@@ -515,6 +524,15 @@
     const drawEdges = () => {
       heading.clear();
       arrival.clear();
+      merging.clear();
+      const joined = joins();
+      if (["uml", "junction", "bpmn"].includes(skin.join)) {
+        for (const id of joined.keys()) {
+          const b = boxes.get(id), from = edges.filter((e) => e.to === id).map((e) => lead(e.from)).filter(Boolean);
+          const mean = from.reduce((t, a) => t + a.y + labelHeight + a.h / 2, 0) / from.length;
+          merging.set(id, Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, mean)));
+        }
+      }
       lane = 0;
       for (const e of edges) {
         const q = route(e);
@@ -566,9 +584,118 @@
         g.label.hidden = !e.label;
         g.label.style.left = mid.x + "px";
         g.label.style.top = mid.y + "px";
+        const color = colorOf(e, edges.indexOf(e));
+        const kind = joined.get(e.to);
+        for (const n of [g.path, g.dot]) n.style.setProperty("--ac-edge", color || "");
+        g.label.style.setProperty("--ac-edge", color || "");
+        const bare = merging.has(e.to) && skin.join !== "uml";
+        if (bare) g.path.removeAttribute("marker-end"); else g.path.setAttribute("marker-end", arrowFor(color));
+        g.path.style.strokeDasharray = kind === "any" && skin.join === "line" ? "calc(8px * var(--inv,1)) calc(6px * var(--inv,1))" : "";
       }
       const drawn = edges.filter((e) => curves.has(e.id));
       paths(drawn.map((e) => curves.get(e.id))).forEach((d, k) => edgeEls.get(drawn[k].id).path.setAttribute("d", d));
+      drawJoins(joined);
+    };
+
+    /**
+     * Return the nodes whose `join` is "all" or "any" and that at least two drawable edges enter from their left, mapped to
+     * that join.
+     * @returns {Map<string, ("all"|"any")>} join by node id
+     */
+    const joins = () => {
+      const out = new Map();
+      for (const n of nodes) {
+        if (n.join !== "all" && n.join !== "any") continue;
+        const b = boxes.get(n.id);
+        const inc = edges.filter((e) => e.to === n.id && lead(e.from) && b && rightOf(e.from) <= b.x);
+        if (inc.length >= 2) out.set(n.id, n.join);
+      }
+      return out;
+    };
+
+    /**
+     * Return the color of edge `e`, the `i`-th edge: its own `color`, else with a palette the palette's first color
+     * (colors "one") or its i-th color, wrapping around (colors "each"); null leaves the theme's edge color.
+     * @param {{color?: string}} e edge
+     * @param {number} i index of the edge
+     * @returns {(string|null)} CSS color
+     */
+    const colorOf = (e, i) => {
+      if (e.color) return e.color;
+      const p = skin.palette;
+      if (!p || !p.length) return null;
+      return skin.colors === "each" ? p[i % p.length] : p[0];
+    };
+
+    /**
+     * Return the marker reference of an arrowhead in `color`, creating the marker on first use; null gives the theme's arrow.
+     * @param {(string|null)} color CSS color
+     * @returns {string} url(#...) reference
+     */
+    const arrowFor = (color) => {
+      if (!color) return "url(#ac-arrow)";
+      const id = "ac-arrow-" + color.replace(/[^a-z0-9]/gi, "");
+      if (!markers.has(id)) {
+        markers.add(id);
+        const m = svg.querySelector("#ac-arrow").cloneNode(true);
+        m.id = id;
+        m.querySelector("path").setAttribute("fill", color);
+        svg.querySelector("defs").append(m);
+      }
+      return `url(#${id})`;
+    };
+
+    /**
+     * Redraw the join symbols for the nodes in `joined`, in the current `skin.join`: "uml" a bar 6 px wide where the edges
+     * end for "all" and an empty diamond for "any"; "junction" a diamond holding the word, filled for "all"; "bpmn" an empty
+     * diamond with a plus for "all" and a ring for "any"; those three end the edges JOIN px before the node and add a short
+     * arrow into it. "label" puts a pill with the word at the end of each entering edge, filled for "all"; "line" draws no
+     * symbol (edges into an "any" node are dashed). Words come from `skin.words`.
+     * @param {Map<string, ("all"|"any")>} joined join by node id
+     * @returns {void}
+     */
+    const drawJoins = (joined) => {
+      joinLayer.replaceChildren();
+      svg.append(joinLayer);
+      const shape = (tag, attrs) => {
+        const n = document.createElementNS(SVG, tag);
+        for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+        joinLayer.append(n);
+        return n;
+      };
+      const ink = "var(--ac-edge,#0d99ff)", paper = "var(--ac-bg,#fff)";
+      const word = (x, y, text, fill) => { const t = shape("text", { x, y: y + 3.5, "text-anchor": "middle", "font-size": 10, "font-weight": 700, "font-family": "system-ui,sans-serif", fill }); t.textContent = text; };
+      for (const [id, kind] of joined) {
+        const b = boxes.get(id);
+        if (!b) continue;
+        const y = merging.get(id) ?? b.y + labelHeight + b.h / 2, x0 = b.x - JOIN;
+        const text = skin.words[kind];
+        if (skin.join === "label") {
+          for (const e of edges.filter((x) => x.to === id && curves.has(x.id))) {
+            const q = curves.get(e.id), end = q[q.length - 1];
+            const w = Math.max(24, 7 * text.length + 12), cx = end.x - 14 - w / 2;
+            shape("rect", { x: cx - w / 2, y: end.y - 9, width: w, height: 18, rx: 9, fill: kind === "all" ? ink : paper, stroke: ink, "stroke-width": 1.5 });
+            word(cx, end.y, text, kind === "all" ? paper : ink);
+          }
+          continue;
+        }
+        if (!merging.has(id)) continue;
+        let exit;
+        if (skin.join === "uml" && kind === "all") {
+          shape("rect", { x: x0, y: y - 22, width: 6, height: 44, rx: 1, fill: ink });
+          exit = x0 + 6;
+        } else {
+          const r = skin.join === "uml" ? 14 : 16, cx = x0 + r;
+          shape("polygon", { points: `${x0},${y} ${cx},${y - r} ${cx + r},${y} ${cx},${y + r}`, fill: skin.join === "junction" && kind === "all" ? ink : paper, stroke: ink, "stroke-width": 1.5 });
+          if (skin.join === "junction") word(cx, y, text, kind === "all" ? paper : ink);
+          if (skin.join === "bpmn" && kind === "all") shape("path", { d: `M${cx - 7},${y}H${cx + 7}M${cx},${y - 7}V${y + 7}`, stroke: ink, "stroke-width": 2.5 });
+          if (skin.join === "bpmn" && kind === "any") shape("circle", { cx, cy: y, r: 6, fill: "none", stroke: ink, "stroke-width": 2 });
+          exit = cx + r;
+        }
+        const t = shape("path", { d: `M${exit},${y}H${b.x}`, class: "ac-edge", "marker-end": "url(#ac-arrow)" });
+        t.dataset.join = id;
+        joinLayer.lastChild.dataset.kind = kind;
+      }
     };
 
     /**
@@ -778,7 +905,20 @@
     };
     stage.addEventListener("pointerdown", startDrag);
 
-    Object.assign(c, { set, fit, look, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    /**
+     * Change how edges look and redraw them: `join` is the symbol where edges meet a node whose `join` is "all" or "any"
+     * ("uml" by default, "junction", "bpmn", "label" or "line", see `drawJoins`), `colors` "one" (every edge in the
+     * palette's first color, the default) or "each" (edge i in color i of the palette), `palette` a list of CSS colors
+     * (null keeps the theme's edge color) and `words` the {all, any} texts of the symbols. Keys left out keep their value.
+     * @param {{join?: string, colors?: string, palette?: (Array<string>|null), words?: {all: string, any: string}}} next look
+     * @returns {void}
+     */
+    const setLook = (next) => {
+      skin = Object.assign({}, skin, next);
+      drawEdges();
+    };
+
+    Object.assign(c, { set, fit, look, setLook, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };

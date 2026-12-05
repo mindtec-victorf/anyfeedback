@@ -383,6 +383,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .ctx button:hover span, .ctx button:hover em, .ctx button:hover kbd, .ctx button:focus-visible span, .ctx button:focus-visible em { color: #fff; }
 .ctx .layer .d { color: var(--menu-muted); font: 400 11px var(--f); }
 .ctx hr { border-top-color: rgba(255,255,255,.12); margin: 6px 0; }
+.ctx .swatch { margin-left: auto; display: flex; gap: 3px; }
+.ctx .swatch span { width: 9px; height: 9px; border-radius: 50%; }
 .ctx .act i { color: var(--menu-muted); }
 .ctx .phone { padding: 6px 12px 4px; }
 .ctx .phone p { margin: 0 0 8px; color: var(--menu-muted); font-size: 11px; line-height: 1.4; }
@@ -663,7 +665,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows", showArrows: "Show the arrows", eyeArrows: "Arrows", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -679,7 +681,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Released for development", relText: "Released for development: {list}" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas", showArrows: "Mostrar as setas", eyeArrows: "Setas", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -873,7 +875,71 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
-  let hideArrows = null;
+  let hideArrows = null, lookFile = null;
+  const PALETTES = {
+    theme: null,
+    vivid: ["#0d99ff", "#ff7a1a", "#0bb37a", "#e5484d", "#7c5cff", "#f2b705", "#ff4d8d", "#12b5cb"],
+    calm: ["#5b8def", "#4fb3bf", "#8e7cc3", "#6aa84f", "#7a8ca3", "#c27ba0"],
+    warm: ["#ff7a1a", "#e5484d", "#f2b705", "#ff4d8d", "#c2410c", "#a16207"],
+  };
+
+  /**
+   * Return the arrow look of this file, kept in this browser per file: the join symbol ("uml" by default), the colors
+   * ("one" by default or "each") and the palette (the theme's color by default; "each" with the theme uses the vivid one),
+   * with the words of the symbols in the page's language.
+   * @returns {{join: string, colors: string, palette: (Array<string>|null), words: {all: string, any: string}}} look for AnyCanvas
+   */
+  const edgeLook = () => {
+    const k = (name, d) => getPref(`anyfeedback.${name}.${S.file_id}`, d);
+    const colors = k("edgeColors", "one");
+    const palette = PALETTES[k("palette", "theme")] || (colors === "each" ? PALETTES.vivid : null);
+    return { join: k("join", "uml"), colors, palette, words: { all: L.joinAll, any: L.joinAny } };
+  };
+
+  /**
+   * Open the arrows menu above the arrows button: where arrows meet a node that waits for all or any of them (UML, a diamond
+   * with the word, BPMN, a word on each arrow, or solid and dashed lines), one color or a color per arrow, and the palette.
+   * A choice is kept in this browser for this file, redraws the arrows at once and moves the check, with the menu still open.
+   * @returns {void}
+   */
+  const arrowMenu = () => {
+    closeCtx();
+    const menu = el("div", "ctx");
+    const cur = (name, d) => getPref(`anyfeedback.${name}.${S.file_id}`, d);
+    const group = (title, name, d, items) => {
+      menu.append(el("h6", "", title));
+      for (const [value, label, extra] of items) {
+        const b = el("button", "act");
+        b.type = "button";
+        b.dataset.pref = name;
+        b.dataset.value = value;
+        b.setAttribute("aria-pressed", String(cur(name, d) === value));
+        b.append(el("i", "", cur(name, d) === value ? "✓" : ""), el("span", "", label));
+        if (extra) b.append(extra);
+        b.addEventListener("click", () => {
+          setPref(`anyfeedback.${name}.${S.file_id}`, value);
+          cv.setLook(edgeLook());
+          for (const o of menu.querySelectorAll(`[data-pref="${name}"]`)) {
+            o.setAttribute("aria-pressed", String(o === b));
+            o.querySelector("i").textContent = o === b ? "✓" : "";
+          }
+        });
+        menu.append(b);
+      }
+    };
+    const swatch = (p) => {
+      const w = el("span", "swatch");
+      for (const c of (PALETTES[p] || ["var(--ac-edge,#0d99ff)"]).slice(0, 6)) { const d = el("span"); d.style.background = c; w.append(d); }
+      return w;
+    };
+    group(L.joinTitle, "join", "uml", [["uml", L.joinUml], ["junction", L.joinJunction], ["bpmn", L.joinBpmn], ["label", L.joinLabel], ["line", L.joinLine]]);
+    menu.append(el("hr"));
+    group(L.colorsTitle, "edgeColors", "one", [["one", L.colorsOne], ["each", L.colorsEach]]);
+    menu.append(el("hr"));
+    group(L.paletteTitle, "palette", "theme", ["theme", "vivid", "calm", "warm"].map((p) => [p, L["pal" + p[0].toUpperCase() + p.slice(1)], swatch(p)]));
+    const r = $("t-arrows").getBoundingClientRect();
+    showMenu(menu, Math.min(r.left, innerWidth - 270), r.top);
+  };
   /**
    * Return the time window of the ruler last left on this canvas in this browser, as ages before now so it keeps meaning the same
    * span ("the last 10 min") later, or the whole span when there is none or it is unreadable.
@@ -1805,7 +1871,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {{nodes: Object[], edges: Object[]}} canvas nodes and edges
    */
   const backView = () => ({
-    nodes: S.backend.nodes.map((b) => ({ id: "b:" + b.id, width: 260, height: nodeHeight(b), x: b.x, y: b.y, b })),
+    nodes: S.backend.nodes.map((b) => ({ id: "b:" + b.id, width: 260, height: nodeHeight(b), x: b.x, y: b.y, join: b.join, b })),
     edges: S.backend.wires.map((w) => ({ id: "w:" + w.id, from: "b:" + w.from, to: "b:" + w.to, label: [w.step, w.label].filter((v) => v != null && v !== "").join(" · ") })),
   });
 
@@ -2047,6 +2113,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const b of $("t-mode").children) { b.textContent = L[b.dataset.m === "wire" ? "wireframes" : "backend"]; b.setAttribute("aria-pressed", String(b.dataset.m === mode)); }
     const { arts: all, edges } = view();
     const arts = mode === "backend" ? [] : all;
+    if (lookFile !== S.file_id) { lookFile = S.file_id; cv.setLook(edgeLook()); }
     if (mode === "backend") cv.set(backView());
     else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
       .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
@@ -2058,7 +2125,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
     if (hideArrows === null) hideArrows = getPref("anyfeedback.hideArrows." + S.file_id, "0") === "1";
     const tw = $("t-arrows");
-    tw.hidden = TOUCH || !edges.length;
+    tw.hidden = TOUCH || !(mode === "backend" ? S.backend.wires.length : edges.length);
     document.body.classList.toggle("hide-arrows", hideArrows);
     tw.setAttribute("aria-pressed", String(hideArrows));
     tw.dataset.tip = hideArrows ? L.showArrows : L.hideArrows;
@@ -3337,6 +3404,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     setPref("anyfeedback.hidePins", hidePins ? "1" : "0");
     render();
   });
+  $("t-arrows").addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); arrowMenu(); });
   $("t-arrows").addEventListener("click", () => {
     hideArrows = !hideArrows;
     setPref("anyfeedback.hideArrows." + S.file_id, hideArrows ? "1" : "0");

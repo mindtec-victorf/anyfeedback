@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from playwright.sync_api import expect
 
 from conftest import api
 from test_flow import write_flow
@@ -160,4 +161,43 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     page.wait_for_function("document.querySelectorAll('.canvas-pin').length === 2", timeout=10000)
     mine = [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "Rate limit here"][0]
     assert mine["anchor"]["kind"] == "node" and mine["anchor"]["node"] == "api" and mine["meta"]["via"] == "node"
+    page.close()
+
+
+def test_join_symbols_follow_the_arrow_menu_and_stay_per_file(browser, base, tmp_path):
+    data = write_flow(tmp_path)
+    data["backend"] = {
+        "nodes": [{"id": "pay", "kind": "service", "title": "Payment"}, {"id": "stock", "kind": "service", "title": "Stock"},
+                  {"id": "bill", "kind": "worker", "title": "Invoice", "join": "all"}],
+        "wires": [{"id": "p", "from": "pay", "to": "bill"}, {"id": "s", "from": "stock", "to": "bill"}],
+        "steps": [],
+    }
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('#t-mode button[data-m="backend"]').click()
+    page.locator('.bn[data-id="b:bill"]').wait_for()
+    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 1")
+    bar = page.evaluate("(() => { const r = document.querySelector('.ac-joins rect'); return [+r.getAttribute('width'), +r.getAttribute('height')]; })()")
+    assert bar == [6, 44]
+
+    def pick(value):
+        if not page.locator(".ctx:not(.closing)").count():
+            page.locator("#t-arrows").click(button="right")
+        page.locator(f'.ctx:not(.closing) button[data-value="{value}"]').click()
+        expect(page.locator(f'.ctx:not(.closing) button[data-value="{value}"]')).to_have_attribute("aria-pressed", "true")
+
+    pick("bpmn")
+    page.wait_for_function("document.querySelectorAll('.ac-joins polygon').length === 1 && !document.querySelector('.ac-joins rect')")
+    assert page.locator('.ac-edge[data-id="w:p"]').get_attribute("marker-end") is None
+    pick("label")
+    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 2")
+    assert page.locator(".ac-joins text").all_text_contents() == ["AND", "AND"]
+    pick("each")
+    colors = page.evaluate("['w:p','w:s'].map((id) => getComputedStyle(document.querySelector(`.ac-edge[data-id=\"${id}\"]`)).stroke)")
+    assert colors[0] != colors[1]
+    page.reload()
+    page.locator('.bn[data-id="b:bill"]').wait_for()
+    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 2")
     page.close()

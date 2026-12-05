@@ -3,7 +3,10 @@
 ## Unreleased
 
 - **AND/OR in the back end:** `add-node --join all|any` records whether a node waits for every incoming wire or for
-  any one; flow.json keeps it as `join` and the canvas receives it. The canvas does not draw it yet.
+  any one. The canvas draws it where the wires meet: a UML bar (AND) or empty diamond (OR) by default; right-click the
+  arrows button to switch to a diamond with the word, BPMN gateways, a word on each arrow, or solid and dashed lines.
+- **Arrow colors:** the same menu sets one color for every arrow (the default) or a color per arrow, and the palette
+  (theme, vivid, calm, warm). Both are kept per file in this browser.
 - **Screens no longer stay blank:** a screen whose first load finished could keep its loading state for good, so the
   canvas showed an empty frame; it now always shows once loaded.
 - **Embed a canvas locally:** pages on `127.0.0.1` or `localhost` can show a canvas in an iframe
