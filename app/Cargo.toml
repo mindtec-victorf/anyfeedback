@@ -4,7 +4,7 @@ version = "2.0.0"
 edition = "2021"
 rust-version = "1.89"
 description = "AnyFeedback as a desktop app: the files and canvases in their own window, with a tray icon"
-license = "PolyForm-Shield-1.0.0"
+license-file = "../LICENSE"
 repository = "https://github.com/mindtec-victorf/anyfeedback"
 
 [[bin]]
