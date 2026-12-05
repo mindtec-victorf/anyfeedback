@@ -21,8 +21,10 @@ jobs:
             got=$(sed -n 's/^version = "\(.*\)"/\1/p' "$f" | head -1)
             [ "$got" = "$want" ] || { echo "$f says $got, the tag says $want"; exit 1; }
           done
-          got=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' app/tauri.conf.json | head -1)
-          [ "$got" = "$want" ] || { echo "app/tauri.conf.json says $got, the tag says $want"; exit 1; }
+          for f in app/tauri.conf.json .claude-plugin/plugin.json; do
+            got=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$f" | head -1)
+            [ "$got" = "$want" ] || { echo "$f says $got, the tag says $want"; exit 1; }
+          done
 
   cli:
     needs: version
