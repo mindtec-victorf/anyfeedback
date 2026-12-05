@@ -272,8 +272,8 @@ def mcp(sub: argparse._SubParsersAction) -> None:
             sys.stdout.flush()
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Parse the command line and run one AnyFeedback verb, printing its JSON result on one line."""
+def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
+    """Build the command line of this CLI and return it with its verbs (the subparsers), one per AnyFeedback operation."""
     ap = argparse.ArgumentParser(prog="anyfeedback", description="AnyFeedback local engine: canvases, artboards and comments for the agent chat.")
     sub = ap.add_subparsers(dest="verb", required=True)
     s = sub.add_parser("serve"); s.add_argument("--port", type=int)
@@ -350,6 +350,12 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("wait", help="block until comments arrive for this chat and return them as JSON ([] after the timeout: call again)"); s.add_argument("--chat", required=True); s.add_argument("--timeout", type=int, default=600)
     sub.add_parser("agent-guide")
     sub.add_parser("mcp", help="serve the verbs of this CLI as MCP tools over stdio, for any agent that speaks MCP")
+    return ap, sub
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Parse the command line and run one AnyFeedback verb, printing its JSON result on one line."""
+    ap, sub = parser()
     a = ap.parse_args(argv)
     csv = lambda v: [x for x in v.split(",") if x]
     out: object

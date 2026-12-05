@@ -150,6 +150,9 @@ Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the sam
 Use the full path of the binary (`~/.anyfeedback/bin/anyfeedback`), or
 `python3 skills/anyfeedback/scripts/anyfeedback.py mcp` without it.
 
+Clients that connect by URL use the running server instead: `http://127.0.0.1:4780/mcp`
+(Streamable HTTP, JSON answers, local addresses only).
+
 Anything else can call the local HTTP API directly: the running server describes it at
 `http://127.0.0.1:4780/api/openapi.json`.
 

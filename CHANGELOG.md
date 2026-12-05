@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **MCP over HTTP:** the local server answers MCP at `http://127.0.0.1:4780/mcp`, with the same tools as
+  `anyfeedback mcp`; only local addresses and pages of the canvas's own origin reach it.
 - **`add-decision` in the flow skill:** declares where a flow splits (a diamond after a screen); `add-edge` takes
   decisions as ends for the branches.
 - **AnyFlow joins the plugin:** the `flow` skill (flows of screens and arrows kept in Git, with the back-end view's

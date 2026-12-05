@@ -288,3 +288,25 @@ def test_openapi_describes_the_routes_the_server_answers(base):
         head, _, alts = route.partition("/(")
         for one in [head + "/" + v for v in alts.rstrip(")").split("|")] if alts else [route]:
             assert one in doc["paths"], one
+
+
+def test_mcp_over_http_answers_on_the_local_address_only(base):
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def rpc(msg, origin=None):
+        h = {"Content-Type": "application/json"}
+        if origin:
+            h["Origin"] = origin
+        r = op.open(urllib.request.Request(base + "/mcp", data=json.dumps(msg).encode(), method="POST", headers=h), timeout=60)
+        return r.status, (json.loads(r.read() or b"null"))
+
+    code, init = rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+    assert code == 200 and init["result"]["capabilities"] == {"tools": {}}
+    assert rpc({"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
+    names = {t["name"] for t in rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})[1]["result"]["tools"]}
+    assert {"publish", "wait", "finish"} <= names
+    made = rpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "create_canvas", "arguments": {"title": "Over HTTP", "chat": "mcp-http"}}})[1]
+    assert made["result"]["isError"] is False and json.loads(made["result"]["content"][0]["text"])["id"]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        rpc({"jsonrpc": "2.0", "id": 4, "method": "tools/list"}, origin="http://evil.test")
+    assert e.value.code == 403

@@ -324,6 +324,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             p = urlparse(self.path).path
             try:
                 b = self._body(MAX_IMPORT if p == "/api/files/import" else MAX_BODY)
+                if p == "/mcp":
+                    import anyfeedback
+                    reply = anyfeedback.mcp_answer(anyfeedback.parser()[1], b)
+                    return self._json(200, reply) if reply is not None else self._send(202, b"", "application/json")
                 if p == "/api/canvas":
                     return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", ""), str(b.get("file") or "")))
                 if p == "/api/flows":

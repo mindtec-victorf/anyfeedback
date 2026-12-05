@@ -442,7 +442,29 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
             return match r { Ok(()) => js(200, &lan_info(&app, "/")), Err(e) => fail(e) };
         }
     }
+    if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
     serve(app, req, &nets).await
+}
+
+/// Answer one MCP message over HTTP (`POST /mcp`, JSON-RPC in the body, as `crate::mcp::answer` does over stdio): 403 for a
+/// request from a page of another origin, 415 for a non-JSON body, 202 with no body for a notification. Only the local
+/// addresses in `nets` reach it, never the phone's network link.
+async fn mcp(req: Request, nets: &[String]) -> Resp {
+    let (parts, body) = req.into_parts();
+    if let Some(o) = parts.headers.get(header::ORIGIN) {
+        let o = o.to_str().unwrap_or("");
+        if !nets.iter().any(|n| o.split_once("://").is_some_and(|(_, r)| r.split('/').next() == Some(n.as_str()))) { return js(403, &json!({"error": "bad origin"})); }
+    }
+    if !parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
+        return js(415, &json!({"error": "application/json required"}));
+    }
+    let Ok(raw) = to_bytes(body, MAX_BODY).await else { return fail(Error::TooLarge) };
+    let v: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return js(200, &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})) };
+    match tokio::task::spawn_blocking(move || crate::mcp::answer(&v)).await {
+        Ok(Some(r)) => js(200, &r),
+        Ok(None) => js(202, &json!({})),
+        Err(e) => fail(Error::Internal(e.to_string())),
+    }
 }
 
 /// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from another Origin (including

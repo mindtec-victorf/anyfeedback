@@ -1900,6 +1900,51 @@
      }
     }
    }
+  },
+  "/mcp": {
+   "post": {
+    "summary": "MCP over HTTP: one JSON-RPC message (initialize, tools/list, tools/call) per request; local addresses only.",
+    "tags": [
+     "server"
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "jsonrpc": {
+          "type": "string"
+         },
+         "id": {},
+         "method": {
+          "type": "string"
+         },
+         "params": {
+          "type": "object"
+         }
+        },
+        "required": [
+         "jsonrpc",
+         "method"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON-RPC answer"
+     },
+     "202": {
+      "description": "notification accepted"
+     },
+     "403": {
+      "description": "another origin"
+     }
+    }
+   }
   }
  }
 }
