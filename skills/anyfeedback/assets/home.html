@@ -216,12 +216,12 @@ body { padding-left: var(--rail, 0px); }
     rn.setAttribute("aria-label", L.rename);
     rn.innerHTML = ICON.pen;
     const bin = actBtn(ICON.bin, L.toTrash, async () => {
-      a.remove();
+      a.remove(); load.sig = null;
       if (await act(f, "trash")) toast(L.trashed(f.title), () => act(f, "restore"));
     }, "danger");
     if (binned) {
-      acts.append(actBtn(ICON.back, L.restore, async () => { a.remove(); if (await act(f, "restore")) toast(L.restored(f.title)); }),
-                  actBtn(ICON.x, L.purge, async () => { a.remove(); if (await act(f, "purge")) toast(L.purged(f.title)); }, "danger"));
+      acts.append(actBtn(ICON.back, L.restore, async () => { a.remove(); load.sig = null; if (await act(f, "restore")) toast(L.restored(f.title)); }),
+                  actBtn(ICON.x, L.purge, async () => { a.remove(); load.sig = null; if (await act(f, "purge")) toast(L.purged(f.title)); }, "danger"));
     } else acts.append(rn, dl, bin);
     const info = el("div", "info");
     const t = el("div", "t", f.title);
@@ -258,7 +258,7 @@ body { padding-left: var(--rail, 0px); }
    * Fetch the files and the trash matching the search box, draw the cards of the shown one (the trash while it is chosen) and
    * count both in their tabs, ignoring answers to older searches. The trash also lists the trashed canvases whose file is not
    * trashed, matched by title against the search. The Trash tab shows only while the trash holds something. Cards
-   * are rebuilt only when the lists, the view or the search changed, so a refresh on focus keeps the live thumbnails as they are.
+   * are rebuilt only when the lists, the view or the search changed, so a refresh on focus keeps the live thumbnails as they are; removing a card by hand clears that signature, so the next answer redraws even when it matches the list drawn before.
    * @returns {Promise<void>}
    */
   const load = async () => {
