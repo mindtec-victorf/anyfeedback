@@ -164,7 +164,8 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
     cx, cy = page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]")
     assert 150 <= cx <= 170 and 40 + 40 <= cy <= 40 + 80
-    assert page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
+    assert page.locator('.ab[data-id="new"]').count() == 0
+    assert page.locator('.ab[data-id="new-b"] .vn').text_content() == "2/2"
     assert page.locator('.ab[data-id="list"] .rev').text_content() == ""
     time.sleep(0.05)
     (tmp_path / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
@@ -236,6 +237,7 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
     page.click("#t-arch")
     page.locator('.ab[data-id="new"]').wait_for(state="detached")
@@ -276,12 +278,13 @@ def test_choose_button_on_an_archived_version(browser, base, tmp_path):
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
+    page.locator('.ab[data-id="new-b"]').hover()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
+    page.locator('.ab[data-id="new-b"] .vp').click()
+    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
-    page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')", timeout=10000)
-    assert page.evaluate("document.querySelector('.ab[data-id=\"new-b\"]').classList.contains('archived')")
+    page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('can-pick')", timeout=10000)
     assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
     page.close()
 
@@ -415,9 +418,32 @@ def test_arrows_button_hides_the_arrows_and_remembers_it(browser, base, tmp_path
     page.click("#t-arrows")
     expect(page.locator(".ac-edges").first).to_be_hidden()
     page.reload()
-    page.locator('.ab[data-id="new"]').wait_for()
+    page.locator('.ab[data-id="new-b"]').wait_for()
     expect(page.locator("#t-arrows")).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".ac-edges").first).to_be_hidden()
     page.click("#t-arrows")
     expect(page.locator(".ac-edges").first).to_be_visible()
+    page.close()
+
+
+def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    assert page.locator(".ab").count() == 2
+    page.locator('.ab[data-id="new-b"] .vx').click()
+    page.locator('.ab[data-id="new"]').wait_for()
+    assert page.locator('.ab[data-id="new-b"]').count() == 0
+    assert page.locator('.ab[data-id="new"] .vn').text_content() == "1/2"
+    assert not page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
+    page.wait_for_function("document.querySelectorAll('.ac-edge').length === 1")
+    page.locator('.ab[data-id="new"] .ve').click()
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    assert page.locator(".ab").count() == 3
+    assert page.locator('.ab[data-id="new"] .vp').is_hidden()
+    page.reload()
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    assert page.locator(".ab").count() == 3
     page.close()

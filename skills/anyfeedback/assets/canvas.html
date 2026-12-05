@@ -302,6 +302,17 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .ab-lab .pick { display: none; width: 18px; height: 18px; place-items: center; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0; cursor: pointer; }
 .ab.can-pick:hover .ab-lab .pick { display: inline-grid; }
 .ab-lab .pick svg { width: 12px; height: 12px; }
+.ab-lab .ver { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; }
+.ab-lab .ver[hidden] { display: none; }
+.ab-lab .ver button { height: 18px; min-width: 18px; padding: 0 4px; border: 1px solid var(--line, rgba(127,127,127,.35)); border-radius: 4px; background: transparent; color: inherit; font: 600 12px/1 var(--f); cursor: pointer; }
+.ab-lab .ver button[hidden] { display: none; }
+.ab-lab .ver button:hover { border-color: var(--accent); color: var(--accent); }
+.ab-lab .ver .vn { font: 600 11px var(--mono, monospace); padding: 0 4px; opacity: .8; }
+.ab.ver-r { animation: verR .38s cubic-bezier(.2,1.1,.35,1) both; }
+.ab.ver-l { animation: verL .38s cubic-bezier(.2,1.1,.35,1) both; }
+@keyframes verR { from { opacity: 0; transform: translateX(48px) scale(.97); } }
+@keyframes verL { from { opacity: 0; transform: translateX(-48px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .ab.ver-r, .ab.ver-l { animation: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
 .ab-lab .pick:hover { background: var(--accent); color: #fff; }
@@ -665,7 +676,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const STR = {
     en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -681,7 +692,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Released for development", relText: "Released for development: {list}" },
     "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -875,7 +886,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
-  let hideArrows = null, lookFile = null;
+  let hideArrows = null, lookFile = null, verIn = null;
+  const showing = new Map();
+  const expanded = new Set((() => { try { return JSON.parse(getPref("anyfeedback.expanded." + ID, "[]")); } catch (e) { return []; } })());
   const PALETTES = {
     theme: null,
     vivid: ["#0d99ff", "#ff7a1a", "#0bb37a", "#e5484d", "#7c5cff", "#f2b705", "#ff4d8d", "#12b5cb"],
@@ -1304,7 +1317,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         e.stopPropagation();
         fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id }) }).finally(() => refresh());
       });
-      lab.append(name, rev, tag, pick, pre);
+      const ver = el("span", "ver");
+      const verBtn = (cls, text, fn) => {
+        const b = el("button", cls, text);
+        b.type = "button";
+        b.addEventListener("pointerdown", (e) => e.stopPropagation());
+        b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+        ver.append(b);
+        return b;
+      };
+      const verPrev = verBtn("vp", "‹", () => cycleVersion(f.aid, -1));
+      const verN = el("span", "vn");
+      ver.append(verN);
+      const verNext = verBtn("vx", "›", () => cycleVersion(f.aid, 1));
+      const verExp = verBtn("ve", "", () => toggleVersions(f.aid));
+      lab.append(name, rev, ver, tag, pick, pre);
       const fr = el("div", "frame");
       const dither = el("canvas", "dither");
       dither.setAttribute("aria-hidden", "true");
@@ -1332,8 +1359,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, tag, pick, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       frames.set(a.id, f);
+      if (verIn && verIn.id === a.id) {
+        sec.classList.add(verIn.dir > 0 ? "ver-r" : "ver-l");
+        setTimeout(() => sec.classList.remove("ver-r", "ver-l"), 420);
+        verIn = null;
+      }
     }
     f.fr.style.width = widthOf(a) + "px";
     if (document.activeElement !== f.wl) f.wl.textContent = String(widthOf(a));
@@ -1345,8 +1377,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.fr.style.height = heightOf(a) + "px";
     f.name.textContent = a.label;
     f.rev.textContent = a.src ? "" : "v" + a.rev;
-    f.sec.classList.toggle("archived", a.state === "archived");
-    f.sec.classList.toggle("can-pick", a.state === "archived" && !!a.src);
+    const vg = verOf(a.id);
+    f.ver.hidden = !vg;
+    if (vg) {
+      const open = expanded.has(vg[0]);
+      f.verN.textContent = `${vg[1].findIndex((x) => x.id === a.id) + 1}/${vg[1].length}`;
+      f.verPrev.hidden = f.verNext.hidden = open;
+      f.verPrev.title = L.verPrev;
+      f.verNext.title = L.verNext;
+      f.verPrev.setAttribute("aria-label", L.verPrev);
+      f.verNext.setAttribute("aria-label", L.verNext);
+      f.verExp.textContent = open ? "⤡" : "⤢";
+      f.verExp.title = open ? L.verCollapse : L.verExpand;
+      f.verExp.setAttribute("aria-label", f.verExp.title);
+    }
+    f.sec.classList.toggle("archived", a.state === "archived" && !vg);
+    f.sec.classList.toggle("can-pick", (a.state === "archived" || (vg && a.state !== "chosen")) && !!a.src);
     f.pick.innerHTML = ICON.check;
     f.pick.title = L.choose;
     f.pick.setAttribute("aria-label", L.choose);
@@ -1356,11 +1402,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.sec.classList.toggle("dev", rel === "dev");
     f.sec.classList.toggle("shipped", rel === "done");
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
-    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: ["arc", L.archived] }[a.state];
+    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: vg ? null : ["arc", L.archived] }[a.state];
     f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
-    if (a.state === "archived") f.tag.innerHTML = ICON.box;
+    if (a.state === "archived" && !vg) f.tag.innerHTML = ICON.box;
     else f.tag.textContent = tags ? tags[1] : "";
-    f.tag.title = a.state === "archived" ? L.archived : "";
+    f.tag.title = a.state === "archived" && !vg ? L.archived : "";
     if (a.state === "generating") {
       if (!f.sk) {
         f.sk = el("div", "sk");
@@ -1796,12 +1842,92 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {{arts: Object[], edges: Object[]}} artboards and edges to draw
    */
   const view = () => {
-    if (!hideArchived) return { arts: S.artboards, edges: S.edges || [] };
-    const heir = new Map(S.artboards.filter((a) => a.state === "archived" && !a.group).map((a) => [a.id, leadOf(a.id)]).filter(([id, c]) => id !== c));
+    let arts = S.artboards, edges = S.edges || [];
+    const to = new Map();
+    for (const [h, list] of verGroups()) {
+      if (expanded.has(h)) continue;
+      const d = list[shownIndex(h, list)];
+      for (const m of list) to.set(m.id, d.id);
+    }
+    if (to.size) {
+      arts = arts.filter((a) => !to.has(a.id) || to.get(a.id) === a.id).map((a) => (to.has(a.id) && a.group ? Object.assign({}, a, { group: null }) : a));
+      edges = edges.map((e) => Object.assign({}, e, { from: to.get(e.from) || e.from, to: to.get(e.to) || e.to }));
+    }
+    if (!hideArchived) return { arts, edges };
+    const heir = new Map(arts.filter((a) => a.state === "archived" && !a.group && !to.has(a.id)).map((a) => [a.id, leadOf(a.id)]).filter(([id, c]) => id !== c));
     return {
-      arts: S.artboards.filter((a) => a.state !== "archived").map((a) => (heir.has(a.group) ? Object.assign({}, a, { group: null }) : a)),
-      edges: (S.edges || []).map((e) => Object.assign({}, e, { from: heir.get(e.from) || e.from, to: heir.get(e.to) || e.to })),
+      arts: arts.filter((a) => a.state !== "archived" || to.has(a.id)).map((a) => (heir.has(a.group) ? Object.assign({}, a, { group: null }) : a)),
+      edges: edges.map((e) => Object.assign({}, e, { from: heir.get(e.from) || e.from, to: heir.get(e.to) || e.to })),
     };
+  };
+
+  /**
+   * Return the screens that have versions: each screen id mapped to the screen followed by its variants, for screens with
+   * at least one variant.
+   * @returns {Map<string, Object[]>} versions by screen id
+   */
+  const verGroups = () => {
+    const g = new Map();
+    for (const a of S.artboards) {
+      const h = a.group && S.artboards.find((x) => x.id === a.group);
+      if (!h) continue;
+      if (!g.has(h.id)) g.set(h.id, [h]);
+      g.get(h.id).push(a);
+    }
+    return g;
+  };
+
+  /**
+   * Return the index, in `list`, of the version shown for screen `h` while its versions are folded: the one the person
+   * cycled to, else the chosen one, else the screen itself.
+   * @param {string} h screen id
+   * @param {Object[]} list the screen and its variants
+   * @returns {number} index into list
+   */
+  const shownIndex = (h, list) => {
+    if (showing.has(h)) return Math.min(showing.get(h), list.length - 1);
+    return Math.max(0, list.findIndex((a) => a.state === "chosen"));
+  };
+
+  /**
+   * Return the screen and versions that artboard `id` belongs to, or null when it has no versions.
+   * @param {string} id artboard id
+   * @returns {(Array|null)} [screen id, the screen and its variants] or null
+   */
+  const verOf = (id) => {
+    for (const [h, list] of verGroups()) if (list.some((a) => a.id === id)) return [h, list];
+    return null;
+  };
+
+  /**
+   * Show the next (`dir` 1) or previous (`dir` -1) version of the screen artboard `id` belongs to, in place, sliding in from
+   * that side; choosing stays a separate action.
+   * @param {string} id artboard id
+   * @param {number} dir 1 or -1
+   * @returns {void}
+   */
+  const cycleVersion = (id, dir) => {
+    const g = verOf(id);
+    if (!g) return;
+    const [h, list] = g;
+    const i = (list.findIndex((a) => a.id === id) + dir + list.length) % list.length;
+    showing.set(h, i);
+    verIn = { id: list[i].id, dir };
+    render();
+  };
+
+  /**
+   * Fold or unfold the versions of the screen artboard `id` belongs to: unfolded they sit side by side, folded one shows at a
+   * time; the choice is kept in this browser for this canvas.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const toggleVersions = (id) => {
+    const g = verOf(id);
+    if (!g) return;
+    if (expanded.has(g[0])) expanded.delete(g[0]); else expanded.add(g[0]);
+    setPref("anyfeedback.expanded." + ID, JSON.stringify([...expanded]));
+    render();
   };
 
   let mode = getPref("anyfeedback.mode." + ID, "wire"), walkTimer = 0, hotStep = 0, panelTab = "steps", panelOpen = getPref("anyfeedback.panel", "1") === "1";
