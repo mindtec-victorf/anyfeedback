@@ -3601,6 +3601,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (c.asking) a.append(el("span", "n ask", "?" + c.asking));
       if (c.open) a.append(el("span", "n", String(c.open)));
       a.dataset.id = c.id;
+      a.hidden = loadNav.gone.has(c.id);
       a.addEventListener("click", (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(c.id, true); });
       a.draggable = true;
       a.addEventListener("contextmenu", (e) => { e.preventDefault(); canvasMenu(a, c, f, e.clientX, e.clientY); });
@@ -3724,8 +3725,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         postJson(`/api/canvas/${c.id}/trash`, {}).then(() => { location.href = next ? "/c/" + next.id : "/"; });
         return;
       }
-      row.hidden = true;
-      later(L.trashed, () => {}, () => { loadNav.sig = null; return postJson(`/api/canvas/${c.id}/trash`, {}).then(loadNav); }, () => { row.hidden = false; });
+      const show = (v) => { if (v) loadNav.gone.delete(c.id); else loadNav.gone.add(c.id); const live = $("nav").querySelector(`a[data-id="${c.id}"]`); if (live) live.hidden = !v; };
+      show(false);
+      later(L.trashed, () => {}, () => { loadNav.sig = null; return postJson(`/api/canvas/${c.id}/trash`, {}).then(loadNav); }, () => show(true));
     });
     showMenu(menu, x, y);
   };
@@ -3749,6 +3751,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
     cv.fit();
   });
+  loadNav.gone = new Set();
   addEventListener("focus", () => { if (!$("nav").hidden) loadNav(); });
   labelKeys();
   $("t-com").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("com", e.currentTarget); });
