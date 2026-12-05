@@ -9,7 +9,7 @@ import flow
 BACKEND = {
     "nodes": [
         {"id": "req", "kind": "request", "title": "POST /orders", "rows": [["body", "{items}"]]},
-        {"id": "api", "kind": "server", "title": "orders-api", "code": "validate(body)"},
+        {"id": "api", "kind": "server", "title": "orders-api", "code": "validate(body)", "join": "all"},
         {"id": "db", "kind": "db", "title": "orders"},
     ],
     "wires": [{"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON"}, {"id": "w2", "from": "api", "to": "db", "step": 2}],
@@ -31,6 +31,7 @@ def test_load_reads_the_backend_section(tmp_path):
     assert b["nodes"][0]["rows"] == [["body", "{items}"]] and b["nodes"][1]["code"] == "validate(body)" and b["nodes"][2]["x"] is None
     assert b["wires"][0] == {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON"}
     assert b["steps"][1]["title"] == "Save"
+    assert [n["join"] for n in b["nodes"]] == [None, "all", None]
 
 
 def test_flow_without_backend_has_none(tmp_path):
@@ -44,6 +45,7 @@ def test_flow_without_backend_has_none(tmp_path):
     (lambda b: b["wires"][0].update(step=0), "positive integer"),
     (lambda b: b["nodes"][1].update(id="req"), "duplicate"),
     (lambda b: b["nodes"][0].update(rows=[["only-key"]]), "pairs"),
+    (lambda b: b["nodes"][1].update(join="both"), "join must be all or any"),
 ])
 def test_load_rejects_invalid_backends(tmp_path, change, message):
     data = backend_flow(tmp_path)
@@ -61,7 +63,7 @@ def test_moving_a_node_writes_flow_json_and_arrange_forgets_it(base, tmp_path):
     assert (data["backend"]["nodes"][1]["x"], data["backend"]["nodes"][1]["y"]) == (500, 80)
     assert data["backend"]["steps"][0]["text"] == "The app sends the order."
     node = api(base, "GET", f"/api/canvas/{c}")["backend"]["nodes"][1]
-    assert (node["x"], node["y"]) == (500, 80)
+    assert (node["x"], node["y"], node["join"]) == (500, 80, "all")
     api(base, "POST", f"/api/canvas/{c}/arrange", {})
     assert "x" not in json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["backend"]["nodes"][1]
 

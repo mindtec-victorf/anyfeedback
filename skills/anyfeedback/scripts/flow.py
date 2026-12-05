@@ -79,11 +79,12 @@ def _text(value: object, limit: int) -> str:
 
 def _backend(data: object) -> dict | None:
     """Validate the `backend` section of flow.json and return it as {"nodes", "wires", "steps"}, or None when the section is absent.
-    `nodes` lists {id, kind, title, rows, code, x, y}: `kind` is one of KINDS ("service" when missing), `rows` a list of
-    [key, value] text pairs, `code` a short text shown in monospace, and `x`/`y` the position or None. `wires` lists
+    `nodes` lists {id, kind, title, rows, code, join, x, y}: `kind` is one of KINDS ("service" when missing), `rows` a list of
+    [key, value] text pairs, `code` a short text shown in monospace, `join` how the node waits for its incoming wires ("all" of
+    them, "any" one of them, or None when unsaid) and `x`/`y` the position or None. `wires` lists
     {id, from, to, step, label} between nodes, `step` being the number (1 or more) of the step the wire belongs to, or None.
     `steps` lists {title, text}, step N being the N-th item. Raise ValueError naming the problem when the section is not an
-    object, an id is invalid or repeated, a kind is unknown, a row is not a pair, a step is not a positive integer or a wire
+    object, an id is invalid or repeated, a kind is unknown, a join is not "all" or "any", a row is not a pair, a step is not a positive integer or a wire
     names a node that does not exist."""
     if data is None:
         return None
@@ -98,8 +99,11 @@ def _backend(data: object) -> dict | None:
         rows = n.get("rows") or []
         if not isinstance(rows, list) or not all(isinstance(r, list) and len(r) == 2 for r in rows):
             raise ValueError(f"backend node {nid} rows must be [key, value] pairs")
+        join = n.get("join")
+        if join not in (None, "all", "any"):
+            raise ValueError(f"backend node {nid} join must be all or any: {join!r}")
         nodes.append({"id": nid, "kind": kind, "title": _text(n.get("title") or nid, 120), "rows": [[_text(k, 80), _text(v, 200)] for k, v in rows[:40]],
-                      "code": _text(n.get("code"), 2000), "x": _coord(n.get("x")), "y": _coord(n.get("y"))})
+                      "code": _text(n.get("code"), 2000), "join": join, "x": _coord(n.get("x")), "y": _coord(n.get("y"))})
     wires, wseen = [], set()
     for w in data.get("wires") or []:
         wid = _id(w.get("id"), wseen, "backend wire")

@@ -160,10 +160,11 @@ fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 }
 
 /// Validate the `backend` section of flow.json and return it as {nodes, wires, steps}, or null when absent. `nodes` lists
-/// {id, kind, title, rows, code, x, y}: `kind` is one of KINDS ("service" when missing), `rows` up to 40 [key, value] text
-/// pairs, `code` a short text shown in monospace and `x`/`y` the position or null. `wires` lists {id, from, to, step, label},
+/// {id, kind, title, rows, code, join, x, y}: `kind` is one of KINDS ("service" when missing), `rows` up to 40 [key, value] text
+/// pairs, `code` a short text shown in monospace, `join` how the node waits for its incoming wires ("all" of them, "any" one
+/// of them, or null when unsaid) and `x`/`y` the position or null. `wires` lists {id, from, to, step, label},
 /// `step` being the number (1 or more) of the step the wire belongs to, or null. `steps` lists {title, text}. Fail with `Bad`
-/// when the section is not an object, an id is invalid or repeated, a kind is unknown, a row is not a pair, a step is not a
+/// when the section is not an object, an id is invalid or repeated, a kind is unknown, a join is not "all" or "any", a row is not a pair, a step is not a
 /// positive integer or a wire names a node that does not exist.
 fn backend(data: Option<&Value>) -> Result<Value> {
     let b = match data {
@@ -184,8 +185,13 @@ fn backend(data: Option<&Value>) -> Result<Value> {
             _ => return Err(Error::Bad(format!("backend node {nid} rows must be [key, value] pairs"))),
         };
         let rows: Vec<Value> = rows.iter().take(40).map(|p| json!([text(p.get(0), 80), text(p.get(1), 200)])).collect();
+        let join = match n.get("join") {
+            None | Some(Value::Null) => Value::Null,
+            Some(j) if j == "all" || j == "any" => j.clone(),
+            Some(j) => return Err(Error::Bad(format!("backend node {nid} join must be all or any: {j}"))),
+        };
         let title: String = str_or(n, "title", &nid).chars().take(120).collect();
-        nodes.push(json!({"id": nid, "kind": kind, "title": title, "rows": rows, "code": text(n.get("code"), 2000),
+        nodes.push(json!({"id": nid, "kind": kind, "title": title, "rows": rows, "code": text(n.get("code"), 2000), "join": join,
                           "x": coord(n.get("x"))?, "y": coord(n.get("y"))?}));
     }
     let (mut wires, mut wseen) = (Vec::new(), HashSet::new());

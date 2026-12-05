@@ -202,10 +202,10 @@ def _backend(data: dict) -> dict:
     return b
 
 
-def add_node(folder: Path, nid: str, kind: str, title: str, rows: list[str], code: str | None) -> dict:
+def add_node(folder: Path, nid: str, kind: str, title: str, rows: list[str], code: str | None, join: str | None = None) -> dict:
     """Add the back-end node `nid` of `kind` (one of KINDS) titled `title` to the flow in `folder` and return it: each item of `rows`
     is "key=value" and becomes a [key, value] pair, and `code` is shown in monospace; raise Fail for an unknown kind, a row without
-    "=", or an invalid or taken id."""
+    "=", or an invalid or taken id. `join` says how the node waits for its incoming wires: "all" of them or "any" one."""
     if kind not in KINDS:
         raise Fail(f"kind must be one of {', '.join(KINDS)}: {kind!r}")
     if any("=" not in r for r in rows):
@@ -217,6 +217,8 @@ def add_node(folder: Path, nid: str, kind: str, title: str, rows: list[str], cod
     node = {"id": nid, "kind": kind, "title": title, "rows": [r.split("=", 1) for r in rows]}
     if code:
         node["code"] = code
+    if join:
+        node["join"] = join
     b["nodes"].append(node)
     _write(folder, data)
     return node
@@ -297,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("add-node", help="add a back-end node (request, server, service, queue, worker, db or external)")
     s.add_argument("--flow", required=True); s.add_argument("--id", required=True); s.add_argument("--kind", required=True, choices=KINDS)
     s.add_argument("--title", required=True); s.add_argument("--row", action="append", default=[], help="key=value, repeatable"); s.add_argument("--code")
+    s.add_argument("--join", choices=("all", "any"), help="the node waits for all incoming wires (AND) or any one (OR)")
     s = sub.add_parser("add-wire", help="add a back-end wire between two nodes")
     s.add_argument("--flow", required=True); s.add_argument("--from", dest="src", required=True); s.add_argument("--to", dest="dst", required=True)
     s.add_argument("--label", default=""); s.add_argument("--step", type=int); s.add_argument("--id")
@@ -322,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.verb == "add-decision":
             out = add_decision(folder, a.id, a.label, a.src, a.selector)
         elif a.verb == "add-node":
-            out = add_node(folder, a.id, a.kind, a.title, a.row, a.code)
+            out = add_node(folder, a.id, a.kind, a.title, a.row, a.code, a.join)
         elif a.verb == "add-wire":
             out = add_wire(folder, a.src, a.dst, a.label, a.step, a.id)
         elif a.verb == "add-step":

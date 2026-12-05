@@ -95,12 +95,13 @@ def test_builds_a_backend_that_checks(env, tmp_path, pages):
     flow = tmp_path / "f"
     build(env, flow, pages)
     run(env, "add-node", "--flow", flow, "--id", "api", "--kind", "server", "--title", "orders-api", "--row", "runtime=Rust", "--code", "validate(body)")
-    run(env, "add-node", "--flow", flow, "--id", "db", "--kind", "db", "--title", "orders", "--row", "id=uuid", "--row", "url=a=b")
+    run(env, "add-node", "--flow", flow, "--id", "db", "--kind", "db", "--title", "orders", "--row", "id=uuid", "--row", "url=a=b", "--join", "any")
     assert run(env, "add-step", "--flow", flow, "--title", "Save", "--text", "One INSERT")["number"] == 1
     wire = run(env, "add-wire", "--flow", flow, "--from", "api", "--to", "db", "--label", "INSERT", "--step", 1)
     assert wire == {"id": "api-db", "from": "api", "to": "db", "label": "INSERT", "step": 1}
     b = json.loads((flow / "flow.json").read_text(encoding="utf-8"))["backend"]
     assert b["nodes"][1]["rows"] == [["id", "uuid"], ["url", "a=b"]] and b["nodes"][0]["code"] == "validate(body)"
+    assert b["nodes"][1]["join"] == "any" and "join" not in b["nodes"][0]
     assert run(env, "check", "--flow", flow)["ok"]
     assert "no node" in run(env, "add-wire", "--flow", flow, "--from", "api", "--to", "nope", ok=False)["error"]
     assert "taken" in run(env, "add-node", "--flow", flow, "--id", "db", "--kind", "db", "--title", "x", ok=False)["error"]

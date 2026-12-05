@@ -45,7 +45,7 @@ $AF add-step --flow flows/import --title "Save the rows" --text "One INSERT per 
 $AF add-wire --flow flows/import --from api --to db --label INSERT --step 2
 ```
 
-Kinds: request, server, service, queue, worker, db, external. `add-step` prints the step's `number`; give it to the wires of that step. When a decision about the back end is yours to ask, post it on the node or wire with AnyFeedback's `ask --node`/`--wire`, with `--option` for the known answers.
+Kinds: request, server, service, queue, worker, db, external. When a node has more than one incoming wire, say how it waits for them: `--join all` (every one must arrive, AND) or `--join any` (one is enough, OR). `add-step` prints the step's `number`; give it to the wires of that step. When a decision about the back end is yours to ask, post it on the node or wire with AnyFeedback's `ask --node`/`--wire`, with `--option` for the known answers.
 
 ## 2. Versions
 
