@@ -3580,7 +3580,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     let f = null;
     try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
     const nav = $("nav"), sig = JSON.stringify(f);
-    if (sig === loadNav.sig && nav.childElementCount) return;
+    if ((sig === loadNav.sig && nav.childElementCount) || nav.querySelector(".ren")) return;
     loadNav.sig = sig;
     const back = el("a", "back", "← " + L.allFiles);
     back.href = "/";
@@ -3697,11 +3697,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       menu.append(b);
     };
     item("rename", L.rename, () => {
-      const t = row.querySelector(".t b"), input = el("input", "ren");
+      const live = $("nav").querySelector(`a[data-id="${c.id}"]`) || row;
+      const t = live.querySelector(".t b"), input = el("input", "ren");
       input.value = c.title;
       input.setAttribute("aria-label", L.rename);
       t.replaceWith(input);
-      row.draggable = false;
+      live.draggable = false;
       input.focus();
       input.select();
       let done = false;
@@ -3709,9 +3710,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (done) return;
         done = true;
         const title = input.value.trim();
-        if (save && title && title !== c.title) { t.textContent = title; loadNav.sig = null; postJson(`/api/canvas/${c.id}/rename`, { title }).then(loadNav); }
+        if (save && title && title !== c.title) { t.textContent = title; loadNav.sig = null; postJson(`/api/canvas/${c.id}/rename`, { title }).then(loadNav); } else setTimeout(loadNav);
         input.replaceWith(t);
-        row.draggable = true;
+        live.draggable = true;
       };
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") end(true); else if (e.key === "Escape") end(false); e.stopPropagation(); });
       input.addEventListener("click", (e) => e.preventDefault());
