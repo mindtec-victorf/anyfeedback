@@ -201,7 +201,7 @@ fn waiting() -> usize {
         return 0;
     }
     anyfeedback::store::Store::open(&db)
-        .and_then(|s| s.list_files(""))
+        .and_then(|s| s.list_files("", false))
         .ok()
         .and_then(|v| v.as_array().map(|a| a.iter().map(|f| f["asking"].as_u64().unwrap_or(0) as usize).sum()))
         .unwrap_or(0)
