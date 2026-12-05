@@ -22,12 +22,12 @@ Send it with `POST /api/canvas/{id}/artboards` (see `/api/openapi.json`), the `p
 
 ## What "self-contained" means
 
-The screen runs in a sandboxed iframe with no network and no same-origin access. Everything it shows must be inside the
-document:
+The screen runs in a sandboxed iframe with an opaque origin: no cookies, no storage of the canvas, and no `localhost`.
+It must not depend on the network. Everything it shows must be inside the document:
 
 - Stylesheets, fonts and images inlined (`<style>`, `data:` URIs). The server inlines what it can reach from `base` and
   lists what it could not in `warnings`.
-- Scripts may stay. They run, but cannot reach the network, cookies or storage of the canvas.
+- Scripts may stay. They run with the opaque origin above.
 - No `localhost` addresses. Use `127.0.0.1`; the sandbox blocks `localhost`.
 - Canvases (including WebGL) as images, fixed elements where they show in the first screen, form values as attributes.
   AnySnap already does this.
