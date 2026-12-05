@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **AnyFlow joins the plugin:** the `flow` skill (flows of screens and arrows kept in Git, with the back-end view's
+  `add-node`, `add-wire` and `add-step`) now ships inside AnyFeedback and uses its engine directly; no second plugin.
 - **Smooth while screens update:** a new revision of a screen loads only once the camera has been still for 250 ms,
   so panning and zooming stay smooth while the agent republishes (3 screens every 0.5 s: 31 to 57 fps while panning).
 - **OpenAPI:** the local server describes its API at `/api/openapi.json` (OpenAPI 3.1): files, canvases, flows,

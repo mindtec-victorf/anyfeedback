@@ -120,6 +120,12 @@ Reply in a comment's thread to ask for more; the agent gets your answer with the
 When the session resumes, the SessionStart hook tells the chat its id and any comments still
 pending, so nothing is lost across `/clear` or a restart.
 
+## Flows
+
+The `flow` skill (formerly AnyFlow) keeps a user flow in the repo: `flows/<name>/flow.json`, one HTML file
+per screen and version, and arrows with their condition. The canvas reads the folder live, so people comment
+on screens and arrows while the agent edits the files. Ask for it in plain words ("map the import flow").
+
 ## Works with other agents
 
 The engine is the CLI; nothing in it is specific to Claude Code. Add the portable guide to the
@@ -158,6 +164,7 @@ Requires Python 3.10 or newer, standard library only. Node.js and AnySnap are ne
 - [SKILL.md](skills/anyfeedback/SKILL.md): the full agent reference — every verb, the watcher
   line, comment anchors, versions, real screens, rules.
 - `python3 skills/anyfeedback/scripts/anyfeedback.py agent-guide`: the short guide for any agent.
+- [skills/flow/SKILL.md](skills/flow/SKILL.md): flows of screens and arrows kept in Git.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to help.
 
 [PolyForm Shield 1.0.0](LICENSE): free to use and change, including at work; selling it or offering a competing product is not allowed.
