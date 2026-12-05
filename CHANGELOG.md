@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Your own tools may write:** `ANYFEEDBACK_ORIGINS` lists exact origins (a browser extension of your own, for example)
+  allowed to write to the API; it is empty unless set, so only pages served by AnyFeedback write.
 - **Versions fold into their screen:** a screen with versions shows one at a time with `1/3` in its label; ‹ › cycle
   through them in place with a slide, and ⤢ unfolds them side by side on a shared backdrop (⤡ folds them back, remembered per canvas). The
   versions not chosen are no longer shown as archived; the check still chooses one.

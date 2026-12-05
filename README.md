@@ -108,6 +108,10 @@ You open the link and comment:
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
 
+Only pages served by AnyFeedback itself may write to its API. To let a tool of your own write too (a browser
+extension, for example), list its exact origins in `ANYFEEDBACK_ORIGINS`, separated by commas:
+`ANYFEEDBACK_ORIGINS=chrome-extension://<id>,moz-extension://<uuid>`. Anything listed can create canvases and comments.
+
 The home page of the server (`http://127.0.0.1:4780/`) lists the files: each chat keeps its canvases in one file, with a
 live preview, its open comments and the agent's questions, a search over files, screens and comments, and a button to
 download it as `.anyc`. Import a `.anyc` with the button or by dropping it on the page.

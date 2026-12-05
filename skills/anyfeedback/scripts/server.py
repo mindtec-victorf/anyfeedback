@@ -166,14 +166,15 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             self._json(code, {"error": error})
 
         def _guard(self, write: bool) -> bool:
-            """Answer 403 for a foreign Host, 403 for a write from another Origin (including the opaque 'null'), 415 for a non-JSON write; return True when the request may proceed."""
+            """Answer 403 for a foreign Host, 403 for a write from another Origin (including the opaque 'null') unless that origin is listed exactly in ANYFEEDBACK_ORIGINS (comma-separated, empty unless set), 415 for a non-JSON write; return True when the request may proceed."""
             if self.headers.get("Host") not in self._allowed():
                 self._reject(403, "bad host")
                 return False
             if not write:
                 return True
             origin = self.headers.get("Origin")
-            if origin is not None and urlparse(origin).netloc not in self._allowed():
+            extra = {x.strip() for x in os.environ.get("ANYFEEDBACK_ORIGINS", "").split(",") if x.strip()}
+            if origin is not None and urlparse(origin).netloc not in self._allowed() and origin not in extra:
                 self._reject(403, "bad origin")
                 return False
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):

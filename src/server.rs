@@ -473,8 +473,16 @@ async fn mcp(req: Request, nets: &[String]) -> Resp {
     }
 }
 
-/// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from another Origin (including
-/// the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
+/// Return whether a write from page origin `o` (the Origin header) may reach the API: its host is one of `nets`, or `o` is
+/// listed exactly in `ANYFEEDBACK_ORIGINS` (comma-separated, for example `chrome-extension://<id>` of an extension the user
+/// trusts). The list is empty unless set.
+fn origin_ok(o: &str, nets: &[String]) -> bool {
+    let net = o.split_once("://").map(|(_, r)| r.split('/').next().unwrap_or("")).unwrap_or("");
+    nets.iter().any(|n| n == net) || std::env::var("ANYFEEDBACK_ORIGINS").unwrap_or_default().split(',').any(|x| !x.trim().is_empty() && x.trim() == o)
+}
+
+/// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
+/// refuses (including the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
 /// other methods get 404.
 async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
     let (parts, body) = req.into_parts();
@@ -483,9 +491,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
     if !nets.iter().any(|n| n == host) { return js(403, &json!({"error": "bad host"})); }
     if parts.method == Method::POST {
         if let Some(o) = parts.headers.get(header::ORIGIN) {
-            let o = o.to_str().unwrap_or("");
-            let net = o.split_once("://").map(|(_, r)| r.split('/').next().unwrap_or("")).unwrap_or("");
-            if !nets.iter().any(|n| n == net) {
+            if !origin_ok(o.to_str().unwrap_or(""), nets) {
                 return js(403, &json!({"error": "bad origin"}));
             }
         }

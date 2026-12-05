@@ -124,6 +124,23 @@ def test_rejects_foreign_origin_host_and_non_json(base):
     assert _raw_post(base, path, body, {**json_ct, "Origin": base}) == 200
 
 
+@pytest.fixture
+def ext_origin(monkeypatch):
+    monkeypatch.setenv("ANYFEEDBACK_ORIGINS", " chrome-extension://abcdef , moz-extension://1234")
+    return "chrome-extension://abcdef"
+
+
+def test_origins_listed_in_anyfeedback_origins_may_write(ext_origin, base):
+    c = _canvas(base)
+    body = {"artboard_id": None, "anchor": {}, "text": "from my extension", "author": "x"}
+    path = f"/api/canvas/{c}/comments"
+    json_ct = {"Content-Type": "application/json"}
+    assert _raw_post(base, path, body, {**json_ct, "Origin": ext_origin}) == 200
+    assert _raw_post(base, path, body, {**json_ct, "Origin": "moz-extension://1234"}) == 200
+    assert _raw_post(base, path, body, {**json_ct, "Origin": "chrome-extension://other"}) == 403
+    assert _raw_post(base, path, body, {**json_ct, "Origin": "chrome-extension://abcdef.evil"}) == 403
+
+
 def test_artboard_served_with_sandbox_csp(base):
     c = _canvas(base)
     a = _post(base, f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p/>"})
