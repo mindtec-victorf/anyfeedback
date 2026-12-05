@@ -51,6 +51,10 @@ pub enum Verb {
            #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
     #[command(about = "List the files (groups of canvases), most recent first.")]
     Files { #[arg(long, default_value = "")] q: String },
+    #[command(about = "List the folders of the home page.")]
+    Folders,
+    #[command(about = "Put a file in a folder of the home page (by id or name, created when missing), or in Drafts when --folder is empty.")]
+    MoveFile { #[arg(long, help = "file id")] file: String, #[arg(long, default_value = "", help = "folder id or name; empty for Drafts")] folder: String },
     #[command(about = "Save a file as .anyc.")]
     Export { #[arg(long)] file: String, #[arg(long)] out: PathBuf },
     #[command(about = "Load an .anyc file as a new file.")]
@@ -539,6 +543,16 @@ pub fn run(cli: Cli) {
             out
         }
         Verb::Files { q } => call("GET", &format!("/api/files?q={}", enc(&q)), None, 15),
+        Verb::Folders => call("GET", "/api/folders", None, 15),
+        Verb::MoveFile { file, folder } => {
+            let want = folder.trim().to_string();
+            let id = if want.is_empty() { Value::Null } else {
+                let list = call("GET", "/api/folders", None, 15);
+                let hit = list.as_array().and_then(|l| l.iter().find(|f| f["id"] == want.as_str() || f["name"].as_str().is_some_and(|n| n.to_lowercase() == want.to_lowercase())).cloned());
+                match hit { Some(f) => f["id"].clone(), None => call("POST", "/api/folders", Some(json!({"name": want})), 15)["id"].clone() }
+            };
+            call("POST", &format!("/api/files/{}/move", enc(&file)), Some(json!({"folder_id": id})), 15)
+        }
         Verb::Export { file, out } => {
             let url = format!("{}/api/files/{}/download", ensure(), enc(&file));
             let data = match agent(120).get(&url).call() {

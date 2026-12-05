@@ -4,7 +4,8 @@
 
 - **Folders on the home page:** a side list with All files, Drafts and your folders. Create, rename and delete folders
   (deleting one sends its files back to Drafts); move a file with Move to… or by dragging its card onto a folder. New
-  files start in Drafts, or in the folder an agent names with `--folder` on `create-canvas` or `open`. Routes: `GET/POST /api/folders`, `/api/folders/{id}/rename|delete`, `/api/files/{id}/move`.
+  files start in Drafts, or in the folder an agent names with `--folder` on `create-canvas` or `open`; `folders` and `move-file` (CLI and
+  MCP) list folders and move a file by folder name. Routes: `GET/POST /api/folders`, `/api/folders/{id}/rename|delete`, `/api/files/{id}/move`.
 - **Zoomed-out canvases stay light:** on a canvas with more than 24 screens, a screen narrower than 240 px on screen
   shows its picture instead of the live page, and the page comes back when you zoom in.
 - **Lighter on the phone:** on a touch screen this holds for any canvas, so a phone loads only the screens it can read

@@ -295,6 +295,17 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     assert r.returncode != 0
 
 
+def test_folders_and_move_file_by_folder_name(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-m", "--label", "m")
+    assert cli(env, "folders") == []
+    moved = cli(env, "move-file", "--file", c["file_id"], "--folder", "Client Z")
+    folders = cli(env, "folders")
+    assert [f["name"] for f in folders] == ["Client Z"] and moved["folder_id"] == folders[0]["id"]
+    assert cli(env, "move-file", "--file", c["file_id"], "--folder", "client z")["folder_id"] == folders[0]["id"]
+    assert cli(env, "move-file", "--file", c["file_id"])["folder_id"] is None
+    assert len(cli(env, "folders")) == 1
+
+
 def test_files_export_and_import(env, anyfeedback_home, tmp_path):
     page = tmp_path / "p.html"
     page.write_text("<p>hello</p>", encoding="utf-8")

@@ -187,6 +187,8 @@ canvases, screens and comments. The left menu of a canvas lists only the canvase
   separate topic apart or to share one file between chats.
 - `--folder "<name>"` on `create-canvas` or `open` puts a file that is still in Drafts into that folder of the home page
   (created when missing), for example the repo or client name; a file the person already filed stays where it is.
+  `$RF folders` lists the folders and `$RF move-file --file <file id> --folder <name>` moves a file when the person asks
+  (an empty `--folder` puts it back in Drafts).
 - `$RF files [--q <text>]` lists the files; `$RF export --file <file id> --out <name>.anyc` saves one as `.anyc`;
   `$RF import --path <name>.anyc [--chat <chat-id>]` loads one as a new file. People do the same from the home page
   (download button on each file, Import .anyc or drop the file on the page).

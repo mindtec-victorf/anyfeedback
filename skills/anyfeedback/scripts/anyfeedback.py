@@ -286,6 +286,9 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--file", default="", help="file (id or title) a new canvas goes into; default: this chat's file")
     s.add_argument("--folder", default="", help="folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")
     s = sub.add_parser("files", help="list the files (groups of canvases), most recent first"); s.add_argument("--q", default="", help="only files matching this text")
+    sub.add_parser("folders", help="list the folders of the home page")
+    s = sub.add_parser("move-file", help="put a file in a folder of the home page (by id or name, created when missing), or in Drafts when --folder is empty"); s.add_argument("--file", required=True, help="file id")
+    s.add_argument("--folder", default="", help="folder id or name; empty for Drafts")
     s = sub.add_parser("export", help="save a file as .anyc"); s.add_argument("--file", required=True, help="file id"); s.add_argument("--out", required=True)
     s = sub.add_parser("import", help="load an .anyc file as a new file"); s.add_argument("--path", required=True); s.add_argument("--chat", default="")
     s.add_argument("--title", default="")
@@ -428,6 +431,14 @@ def main(argv: list[str] | None = None) -> None:
         out["url"] = ensure() + "/c/" + out["id"]
     elif a.verb == "files":
         out = call("GET", "/api/files?q=" + urllib.parse.quote(a.q))
+    elif a.verb == "folders":
+        out = call("GET", "/api/folders")
+    elif a.verb == "move-file":
+        want, folder = a.folder.strip(), None
+        if want:
+            hit = [f for f in call("GET", "/api/folders") if f["id"] == want or f["name"].lower() == want.lower()]
+            folder = hit[0]["id"] if hit else call("POST", "/api/folders", {"name": want})["id"]
+        out = call("POST", f"/api/files/{a.file}/move", {"folder_id": folder})
     elif a.verb == "export":
         base = ensure()
         try:
