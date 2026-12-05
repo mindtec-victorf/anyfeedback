@@ -4,6 +4,6 @@
  * @returns {Promise<void>}
  */
 const toggle = async (tab) => {
-  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib.js", "content.js"] }).catch(() => null);
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib.js", "noter.js", "content.js"] }).catch(() => null);
 };
 chrome.action.onClicked.addListener(toggle);
