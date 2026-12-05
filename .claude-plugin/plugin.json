@@ -6,7 +6,7 @@
     "name": "AnyFeedback contributors"
   },
   "repository": "https://github.com/mindtec-victorf/anyfeedback",
-  "license": "PolyForm-Shield-1.0.0",
+  "license": "AGPL-3.0-only",
   "keywords": [
     "feedback",
     "canvas",

@@ -55,4 +55,4 @@ It drives the real canvas and CLI against a demo screen and needs `ffmpeg`.
 
 ## Pull requests
 
-Small and focused, with tests. By contributing you agree to license your work under the PolyForm Shield License 1.0.0.
+Small and focused, with tests. Opening a pull request means you accept the [CLA](CLA.md).
