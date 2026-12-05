@@ -108,12 +108,13 @@ fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
         None => {
             std::fs::create_dir_all(&dir)?;
             let _ = std::fs::remove_file(&file);
-            Command::new(exe)
+            let child = Command::new(exe)
                 .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg("about:blank")
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
                 .spawn()?;
+            tie(&child);
             let start = Instant::now();
             loop {
                 if let Some(p) = read() { break p; }
@@ -126,6 +127,27 @@ fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
     CLOSER.call_once(|| { std::thread::spawn(close_when_idle); });
     Ok((port, path))
 }
+
+/// On Windows, put `child` in a job object that kills it when this process ends, however it ends; elsewhere do nothing, so
+/// a browser left by a server that was killed is used again (or closed when idle) by the next server on the same home.
+#[cfg(windows)]
+fn tie(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::*;
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() { return; }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
+        AssignProcessToJobObject(job, child.as_raw_handle() as _);
+    }
+}
+
+/// On Windows, put `child` in a job object that kills it when this process ends, however it ends; elsewhere do nothing, so
+/// a browser left by a server that was killed is used again (or closed when idle) by the next server on the same home.
+#[cfg(not(windows))]
+fn tie(_child: &std::process::Child) {}
 
 /// Every 15 s, close the browser kept for pictures once it has been idle for two minutes.
 fn close_when_idle() {
