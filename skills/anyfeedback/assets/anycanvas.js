@@ -4,6 +4,7 @@
     + ".ac-label{font:600 14px system-ui,sans-serif;color:var(--ac-muted,#6b7280);height:26px;margin:0 0 12px 4px;white-space:nowrap}"
     + ".ac-handle{cursor:grab;user-select:none}"
     + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}"
+    + ".ac-group{position:absolute;z-index:0;border-radius:14px;background:var(--ac-group,rgba(127,127,127,.09));border:1px dashed var(--ac-group-line,rgba(127,127,127,.35));pointer-events:none}"
     + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2}"
     + ".ac-edge{fill:none;stroke:var(--ac-edge,#0d99ff);stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
     + ".ac-edge-dot{r:calc(5px * var(--inv,1));fill:var(--ac-edge,#0d99ff);stroke:#fff;stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
@@ -699,6 +700,26 @@
     };
 
     /**
+     * Draw one `.ac-group` box behind every screen that has variants on the canvas (nodes whose `group` is its id), covering
+     * the screen, its variants and their labels with 20 px to spare, and remove the boxes of groups that are gone.
+     * @returns {void}
+     */
+    const drawGroups = () => {
+      const heads = new Set(nodes.filter((n) => n.group && boxes.has(n.group)).map((n) => n.group));
+      for (const el of world.querySelectorAll(":scope > .ac-group")) if (!heads.has(el.dataset.id)) el.remove();
+      for (const h of heads) {
+        const bs = nodes.filter((n) => n.id === h || n.group === h).map((n) => boxes.get(n.id)).filter(Boolean);
+        let el = [...world.querySelectorAll(":scope > .ac-group")].find((g) => g.dataset.id === h);
+        if (!el) { el = document.createElement("div"); el.className = "ac-group"; el.dataset.id = h; world.prepend(el); }
+        const x = Math.min(...bs.map((b) => b.x)) - 20, y = Math.min(...bs.map((b) => b.y)) - 20;
+        el.style.left = x + "px";
+        el.style.top = y + "px";
+        el.style.width = Math.max(...bs.map((b) => b.x + b.w)) + 20 - x + "px";
+        el.style.height = Math.max(...bs.map((b) => b.y + labelHeight + b.h)) + 20 - y + "px";
+      }
+    };
+
+    /**
      * Fit the camera so every node and its label is visible with 60 px side margins and 55 px top and bottom
      * margins, never above 100%, animating the move.
      * @returns {void}
@@ -727,6 +748,7 @@
       for (const [id, el] of els) if (!keep.has(id)) { el.remove(); els.delete(id); boxes.delete(id); }
       const pos = layout();
       for (const n of nodes) draw(n, pos.get(n.id));
+      drawGroups();
       drawEdges();
       const key = nodes.map((n) => { const b = boxes.get(n.id); return `${n.id}:${b.x},${b.y},${b.w}x${b.h}`; }).join("|");
       if (key !== layoutKey) {

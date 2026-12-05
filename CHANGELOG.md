@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Versions fold into their screen:** a screen with versions shows one at a time with `1/3` in its label; ‹ › cycle
-  through them in place with a slide, and ⤢ unfolds them side by side (⤡ folds them back, remembered per canvas). The
+  through them in place with a slide, and ⤢ unfolds them side by side on a shared backdrop (⤡ folds them back, remembered per canvas). The
   versions not chosen are no longer shown as archived; the check still chooses one.
 - **AND/OR in the back end:** `add-node --join all|any` records whether a node waits for every incoming wire or for
   any one. The canvas draws it where the wires meet: a UML bar (AND) or empty diamond (OR) by default; right-click the

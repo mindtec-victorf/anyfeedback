@@ -432,7 +432,7 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, tm
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"]').wait_for()
-    assert page.locator(".ab").count() == 2
+    assert page.locator(".ab").count() == 2 and page.locator(".ac-group").count() == 0
     page.locator('.ab[data-id="new-b"] .vx').click()
     page.locator('.ab[data-id="new"]').wait_for()
     assert page.locator('.ab[data-id="new-b"]').count() == 0
@@ -443,6 +443,7 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, tm
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 3
     assert page.locator('.ab[data-id="new"] .vp').is_hidden()
+    assert page.locator(".ac-group").count() == 1
     page.reload()
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 3
