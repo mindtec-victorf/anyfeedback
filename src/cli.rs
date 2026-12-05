@@ -554,7 +554,7 @@ pub fn run(cli: Cli) {
             out
         }
         Verb::Shot { url, out, width, height } => {
-            crate::shot::shot(&home(), &url, width, height, &out).unwrap_or_else(|e| die(e));
+            crate::shot::shot(&home(), &url, width, height, &out, false).unwrap_or_else(|e| die(e));
             json!({"file": out.display().to_string()})
         }
         Verb::Snapshot { url, out, width, wait, before, state, click, css_dir } => {
