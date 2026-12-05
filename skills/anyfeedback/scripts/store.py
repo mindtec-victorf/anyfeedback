@@ -850,7 +850,8 @@ class Store:
 
     def file_to_folder(self, file_id: str, name: str) -> str | None:
         """Put file `file_id`, when it is in Drafts and `name` is not empty, in the folder named `name` (case ignored), created when
-        missing; return the folder id the file is in afterwards (None for Drafts). A file already in a folder stays there."""
+        missing, so an agent can file what it creates; return the folder id the file is in afterwards (None for Drafts). A file
+        already in a folder stays there. Raise KeyError for an unknown file."""
         cur = self._one("SELECT folder_id FROM files WHERE id=?", (file_id,))["folder_id"]
         name = name.strip()[:120]
         if cur or not name:

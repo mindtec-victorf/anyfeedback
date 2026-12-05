@@ -1015,7 +1015,8 @@ impl Store {
     }
 
     /// Put file `file_id`, when it is in Drafts and `name` is not empty, in the folder named `name` (case ignored), created when
-    /// missing; return the folder id the file is in afterwards (null for Drafts). A file already in a folder stays there.
+    /// missing, so an agent can file what it creates; return the folder id the file is in afterwards (null for Drafts). A file
+    /// already in a folder stays there. Fail with `NotFound` for an unknown file.
     pub fn file_to_folder(&self, file_id: &str, name: &str) -> Result<Value> {
         let cur = self.one("SELECT folder_id FROM files WHERE id=?", params![file_id], file_id)?.remove("folder_id").unwrap_or(Value::Null);
         let name: String = name.trim().chars().take(120).collect();
