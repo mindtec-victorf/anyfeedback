@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Zoomed-out canvases stay light:** on a canvas with more than 24 screens, a screen narrower than 240 px on screen
+  shows its picture instead of the live page, and the page comes back when you zoom in.
 - **Faster canvas pictures:** the Rust engine takes `/api/shot` pictures in a browser it keeps running (about 1 s for
   the first, then about 0.25 s); the browser closes after two idle minutes. `anyfeedback shot` still starts its own.
 - **`anyflow refresh`:** screens and variants taken from a URL remember how (`source` in flow.json), and `refresh`

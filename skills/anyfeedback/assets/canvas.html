@@ -1078,7 +1078,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
-  const LAZY_FROM = 24, LAZY_MARGIN = 1;
+  const LAZY_FROM = 24, LAZY_MARGIN = 1, LAZY_MIN_W = 240;
   let lazyTimer = 0, zoomS = 0, zoomEnd = 0;
 
   /**
@@ -1175,7 +1175,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens, otherwise when its
-   * box on screen reaches into the stage grown by LAZY_MARGIN (one stage size) on every side.
+   * box on screen is at least LAZY_MIN_W px wide and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side.
    * @param {string} id artboard id
    * @returns {boolean} whether its page stays loaded
    */
@@ -1184,12 +1184,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!S || S.artboards.length <= LAZY_FROM || !b) return true;
     const r = stage.getBoundingClientRect(), mx = r.width * LAZY_MARGIN, my = r.height * LAZY_MARGIN;
     const p = cv.toScreen(null, b.x, b.y), q = cv.toScreen(null, b.x + b.w, b.y + b.h);
-    return p.x < r.right + mx && q.x > r.left - mx && p.y < r.bottom + my && q.y > r.top - my;
+    return q.x - p.x >= LAZY_MIN_W && p.x < r.right + mx && q.x > r.left - mx && p.y < r.bottom + my && q.y > r.top - my;
   };
 
   /**
-   * Unload the pages of artboards that moved away from the view (their frame, label, pins and size stay, and in a browser the frame shows a picture of its page, see `shotStill`) and reload, through a
-   * render, the ones that came near it again.
+   * Unload the pages of artboards that moved away from the view or became too small to read (their frame, label, pins and size stay, and in a browser the frame shows a picture of its page, see `shotStill`) and reload, through a
+   * render, the ones that came near it again at a readable size.
    * @returns {void}
    */
   const lazyCheck = () => {

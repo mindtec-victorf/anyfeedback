@@ -863,7 +863,7 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
     expect(page.locator("#nav")).to_be_visible()
 
 
-def test_pages_far_from_the_view_unload_and_come_back(browser, base):
+def test_pages_far_from_the_view_or_too_small_unload_and_come_back(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Many", "chat_id": "chat-lazy", "chat_label": "p"})["id"]
     for i in range(25):
         api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<p id='p'>screen {i}</p>", "width": 1440, "height": 900})
@@ -874,9 +874,9 @@ def test_pages_far_from_the_view_unload_and_come_back(browser, base):
     if shot.browser():
         page.wait_for_function("document.querySelector('.frame.stilled img.still[src^=\"blob:\"]')", timeout=30000)
     page.keyboard.press("Shift+Digit1")
-    expect(page.locator(".ab iframe")).to_have_count(25, timeout=10000)
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=10000)
     page.keyboard.press("Shift+Digit0")
-    page.wait_for_function("document.querySelectorAll('.ab iframe').length < 25", timeout=5000)
+    page.wait_for_function("(n => n > 0 && n < 25)(document.querySelectorAll('.ab iframe').length)", timeout=10000)
     assert page.locator(".ab").count() == 25
     page.close()
 
