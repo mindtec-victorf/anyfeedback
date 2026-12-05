@@ -22,6 +22,7 @@ pub const MAX_HTML: usize = 20 * 1024 * 1024;
 pub const DEFAULT_PORT: u16 = 4780;
 const PRESENCE_TTL: f64 = 30.0;
 const VIEW_H: f64 = 900.0;
+const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* http://[::1]:*";
 const QUOTE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~').remove(b'/');
 const AGENT_COLORS: [&str; 8] = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"];
 
@@ -262,7 +263,7 @@ impl App {
             r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"file.anyc\"; filename*=UTF-8''{enc}")).unwrap());
             return Ok(r);
         }
-        if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", page)); }
+        if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", Some(EMBED))); }
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if path == "/rail.js" { return Ok(asset("rail.js", "text/javascript; charset=utf-8", None)); }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Embed a canvas locally:** pages on `127.0.0.1`, `localhost` or `[::1]` can show a canvas in an iframe
+  (`/c/<id>`); other sites still cannot frame it, nor the files page.
 - **Noter 0.1 (MIT):** `packages/noter`, pinned comments on any web page from one script tag: comment mode (C),
   threads with replies, Resolve and Reopen, pins that follow their elements, and a store in localStorage or over HTTP.
   The canvas does not use it yet.
