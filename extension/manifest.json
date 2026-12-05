@@ -7,5 +7,5 @@
   "permissions": ["activeTab", "scripting", "storage", "clipboardWrite"],
   "background": { "service_worker": "background.js", "scripts": ["background.js"] },
   "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+C" } } },
-  "browser_specific_settings": { "gecko": { "id": "extension@anyfeedback.dev", "strict_min_version": "128.0" } }
+  "browser_specific_settings": { "gecko": { "id": "extension@anyfeedback.dev", "strict_min_version": "128.0", "data_collection_permissions": { "required": ["none"] } } }
 }
