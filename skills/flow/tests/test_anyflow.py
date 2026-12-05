@@ -177,3 +177,20 @@ def test_a_second_chat_joins_the_same_file_and_takes_over_a_page(env: dict, tmp_
     assert second["file_id"] == first["file_id"] and second["chat_id"] == "chat-module"
     again = run(env, "open", "--flow", one, "--chat", "chat-module", "--label", "module")
     assert (again["id"], again["file_id"], again["chat_id"]) == (first["id"], first["file_id"], "chat-module")
+
+
+def test_refresh_freezes_again_the_screens_taken_from_a_url(env: dict, tmp_path: Path) -> None:
+    page = tmp_path / "live.html"
+    page.write_text("<p>Old text</p>", encoding="utf-8")
+    flow = tmp_path / "flow"
+    run(env, "init", "--flow", flow, "--title", "Live")
+    screen = run(env, "add-screen", "--flow", flow, "--id", "home", "--label", "Home", "--url", page.as_uri(), "--width", 800)
+    assert screen["source"] == {"url": page.as_uri(), "width": 800}
+    page.write_text("<p>New text</p>", encoding="utf-8")
+    out = run(env, "refresh", "--flow", flow)
+    assert out == {"refreshed": ["home"], "failed": []}
+    html = (flow / "screens" / "home.html").read_text(encoding="utf-8")
+    assert "New text" in html and "Old text" not in html
+    assert not list((flow / "screens").glob("*.refresh.html"))
+    run(env, "check", "--flow", flow)
+    assert "taken from a URL" in run(env, "refresh", "--flow", flow, "--id", "nope", ok=False)["error"]

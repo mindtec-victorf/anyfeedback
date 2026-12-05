@@ -111,6 +111,43 @@ def _place(folder: Path, sub: str, vid: str, file: str | None, url: str | None, 
     return rel
 
 
+def _source(url: str | None, args: argparse.Namespace) -> dict:
+    """Return how a version frozen from `url` was taken, for `refresh`: the url, the width and the before, click, state and wait
+    options that were given; an empty dict for a version copied from a file."""
+    if not url:
+        return {}
+    src = {"url": url, "width": args.width}
+    for k in ("before", "click", "state", "wait"):
+        v = getattr(args, k, None)
+        if v:
+            src[k] = v
+    return {"source": src}
+
+
+def refresh(folder: Path, only: str | None) -> dict:
+    """Freeze again every screen and variant of the flow in `folder` that was taken from a URL (only version `only` when given),
+    with the options it was first taken with, and return {refreshed: [ids], failed: [{id, error}]}; a version that fails keeps
+    its old file. Raise Fail when `only` names no version taken from a URL."""
+    data = _read(folder)
+    todo = [v for v in _versions(data) if v.get("source") and (only is None or v.get("id") == only)]
+    if only is not None and not todo:
+        raise Fail(f"no version {only!r} taken from a URL")
+    done, failed = [], []
+    for v in todo:
+        src = v["source"]
+        ns = argparse.Namespace(width=src.get("width", 1440), before=src.get("before", []), click=src.get("click", []), state=src.get("state"), wait=src.get("wait"))
+        sub, name = v["file"].rsplit("/", 1)
+        tmp = name[:-5] + ".refresh"
+        try:
+            _place(folder, sub, tmp, None, src["url"], ns)
+        except Fail as e:
+            failed.append({"id": v["id"], "error": str(e)})
+            continue
+        (folder / sub / f"{tmp}.html").replace(folder / v["file"])
+        done.append(v["id"])
+    return {"refreshed": done, "failed": failed}
+
+
 def init(folder: Path, title: str) -> dict:
     """Create `folder` with an empty flow.json titled `title` and return {flow, title}; raise Fail when it already has a flow.json."""
     if (folder / "flow.json").exists():
@@ -126,7 +163,7 @@ def add_screen(folder: Path, sid: str, label: str, file: str | None, url: str | 
     data = _read(folder)
     if any(v.get("id") == _id(sid, "screen") for v in _versions(data)):
         raise Fail(f"id {sid!r} is taken")
-    screen = {"id": sid, "label": label, "file": _place(folder, "screens", sid, file, url, args), "width": args.width, "height": args.height}
+    screen = {"id": sid, "label": label, "file": _place(folder, "screens", sid, file, url, args), "width": args.width, "height": args.height, **_source(url, args)}
     data.setdefault("screens", []).append(screen)
     _write(folder, data)
     return screen
@@ -142,7 +179,7 @@ def add_variant(folder: Path, screen_id: str, vid: str, label: str, file: str | 
         raise Fail(f"no screen {screen_id!r}")
     if any(v.get("id") == _id(vid, "variant") for v in _versions(data)):
         raise Fail(f"id {vid!r} is taken")
-    variant = {"id": vid, "label": label, "file": _place(folder, "variants", vid, file, url, args)}
+    variant = {"id": vid, "label": label, "file": _place(folder, "variants", vid, file, url, args), **_source(url, args)}
     screen.setdefault("variants", []).append(variant)
     _write(folder, data)
     return variant
@@ -279,7 +316,7 @@ def check(folder: Path) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Parse `argv` (init, add-screen, add-variant, add-edge, add-node, add-wire, add-step, check or open), run the verb, print its answer as one JSON line and
+    """Parse `argv` (init, add-screen, add-variant, add-edge, add-node, add-wire, add-step, check, refresh or open), run the verb, print its answer as one JSON line and
     return 0; on a Fail, print {"error": message} and return 1."""
     ap = argparse.ArgumentParser(prog="anyflow", description="Build a flow folder and open it on an AnyFeedback canvas.")
     sub = ap.add_subparsers(dest="verb", required=True)
@@ -311,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--color", help="fixed color of this wire, #rgb or #rrggbb")
     s = sub.add_parser("add-step", help="append a step to the back-end step-by-step")
     s.add_argument("--flow", required=True); s.add_argument("--title", required=True); s.add_argument("--text", default="")
+    s = sub.add_parser("refresh", help="freeze again the screens and variants taken from a URL")
+    s.add_argument("--flow", required=True); s.add_argument("--id", help="only this screen or variant")
     s = sub.add_parser("check", help="validate flow.json and its files")
     s.add_argument("--flow", required=True)
     s = sub.add_parser("open", help="open the flow on an AnyFeedback canvas linked to a chat and print its URL")
@@ -339,6 +378,8 @@ def main(argv: list[str] | None = None) -> int:
             out = add_step(folder, a.title, a.text)
         elif a.verb == "check":
             out = check(folder)
+        elif a.verb == "refresh":
+            out = refresh(folder, a.id)
         else:
             check(folder)
             out = _engine("open", "--flow", str(folder.resolve()), "--chat", a.chat, "--label", a.label, *(["--file", a.file] if a.file else []))

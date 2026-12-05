@@ -31,6 +31,8 @@ $AF check --flow flows/import
 - **Arrows:** `--selector` names the element of the source screen the arrow leaves from (the button or link the person uses); `--logic` is the condition, shown on hover.
 - **Sizes:** `--width` and `--height` in px (defaults 1440 × 900).
 
+- **After the app changes:** `$AF refresh --flow flows/import` freezes again every screen and variant taken with `--url`, with the options it was first taken with (`--id list` for one). A screen that fails keeps its old file and is listed under `failed`.
+
 ## 1a. How the back end works (optional)
 
 When the flow needs the back end explained, describe it in the same folder; the canvas gets a **Wireframes | Back-end** switch with the nodes as cards, the wires numbered by step and a step-by-step panel:
