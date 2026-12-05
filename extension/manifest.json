@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "AnyFeedback",
+  "version": "0.1.0",
+  "description": "Comment on any web page and hand the comments to your coding agent.",
+  "action": { "default_title": "Comment on this page" },
+  "permissions": ["activeTab", "scripting", "storage", "clipboardWrite"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+C" } } },
+  "browser_specific_settings": { "gecko": { "id": "extension@anyfeedback.dev", "strict_min_version": "128.0", "data_collection_permissions": { "required": ["none"] } } }
+}

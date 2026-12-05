@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Browser extension (Chrome, Edge, Firefox):** comment on any web page with pins, keep the comments per page and
+  copy them as a prompt for the agent, with e-mails, CPF, CNPJ, phone and card numbers masked. The pins are Noter's
+  threads (reply, resolve, reopen), and comments from earlier builds open as threads. See `extension/README.md`.
+
 ## 1.3.0
 
 - **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot
