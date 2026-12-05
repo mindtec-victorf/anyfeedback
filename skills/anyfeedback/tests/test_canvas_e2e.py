@@ -1353,6 +1353,7 @@ def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
     card.locator('button[aria-label="Move to…"]').click()
     page.locator("#menu button", has_text="Project X").click()
     expect(page.locator("#toast")).to_contain_text("moved to Project X")
+    expect(cards.filter(has_text="shop")).to_contain_text("Project X")
     folder.locator(".nm").click()
     expect(page.locator("#h")).to_have_text("Project X")
     expect(cards).to_have_count(1)

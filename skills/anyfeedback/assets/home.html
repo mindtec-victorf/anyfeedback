@@ -371,7 +371,7 @@ body { padding-left: var(--rail, 0px); }
 
   /**
    * Build the card of file `f`: a reduced live view of its first screen (loaded when the card comes near the view), its badges of
-   * open comments and agent questions, its title (renamed in place), chat, canvas count and age, and buttons to download it as
+   * open comments and agent questions, its title (renamed in place), its folder (in the All files list), chat, canvas count and age, and buttons to download it as
    * .anyc, to rename it and to move it to the trash (it leaves the list at once, with Undo in the notice); clicking the card
    * opens its first canvas. A file in the trash (`deleted_at` set) gets a grey cover, the days left before it is deleted for
    * good, and buttons to restore it or delete it now, and does not open. A trashed canvas (`kind` "canvas") shows the same way,
@@ -426,7 +426,8 @@ body { padding-left: var(--rail, 0px); }
     const info = el("div", "info");
     const t = el("div", "t", f.title);
     const left = binned ? Math.max(1, Math.ceil(14 - (Date.now() / 1000 - f.deleted_at) / 86400)) : 0;
-    const m = el("div", "m", [f.kind === "canvas" ? f.file_title : f.chat_label, f.kind === "canvas" ? "" : L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
+    const fo = !binned && view === "all" && f.folder_id ? (folders.find((x) => x.id === f.folder_id) || {}).name : "";
+    const m = el("div", "m", [fo, f.kind === "canvas" ? f.file_title : f.chat_label, f.kind === "canvas" ? "" : L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
     info.append(t, m);
     rn.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
