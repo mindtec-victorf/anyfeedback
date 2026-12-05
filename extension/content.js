@@ -34,10 +34,14 @@
   const save = () => chrome.storage.local.set({ [KEY]: notes });
 
   /**
-   * Draw one numbered pin per comment at its element's spot; a comment whose element is gone keeps no pin.
+   * Draw one numbered pin per comment at its element's spot (a comment whose element is gone keeps no pin) and publish the
+   * comments on the layer element for agents that read the page: `data-notes` holds them as JSON ({selector, quote, text})
+   * and `data-prompt` the prompt "Copy prompt" would copy. Both exist only while the layer is open.
    * @returns {void}
    */
   const draw = () => {
+    host.dataset.notes = JSON.stringify(notes.map(({ selector, quote, text }) => ({ selector, quote, text })));
+    host.dataset.prompt = notes.length ? N.prompt({ title: document.title, url: location.href }, notes) : "";
     pins.replaceChildren(...notes.flatMap((n, i) => {
       const el = document.querySelector(n.selector);
       if (!el) return [];
