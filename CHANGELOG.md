@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Release workflow:** a `v*` tag builds the CLI for Windows, Linux (x86_64, arm64) and macOS (Intel, Apple),
+  the app installers (Windows setup, macOS dmg, Linux AppImage) and `SHA256SUMS`, and opens a draft release with them;
+  the asset names are the ones `install.ps1` and `install.sh` download. A tag that differs from the crate version stops it.
 - **MCP over HTTP:** the local server answers MCP at `http://127.0.0.1:4780/mcp`, with the same tools as
   `anyfeedback mcp`; only local addresses and pages of the canvas's own origin reach it.
 - **`add-decision` in the flow skill:** declares where a flow splits (a diamond after a screen); `add-edge` takes
