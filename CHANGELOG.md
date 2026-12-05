@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **OpenAPI:** the local server describes its API at `/api/openapi.json` (OpenAPI 3.1): files, canvases, flows,
+  comments, agent status, cursors, questions and notes, with the body of every POST.
 - **MCP:** `anyfeedback mcp` serves every verb of the CLI as an MCP tool over stdio (`create_canvas`, `publish`,
   `wait`, `start`, `finish`, `note`...), with the agent guide as the server's instructions, so Claude Desktop, Cursor,
   Codex or any MCP client drives the canvas without a shell. Every verb now has a description in `--help`.

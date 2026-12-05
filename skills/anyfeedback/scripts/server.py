@@ -307,6 +307,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._inbox(qs)
                 if p == "/api/health":
                     return self._json(200, {"ok": True, "pid": os.getpid()})
+                if p == "/api/openapi.json":
+                    return self._file(ASSETS / "openapi.json", "application/json")
                 if p == "/api/config":
                     return self._json(200, {"lang": os.environ.get("ANYFEEDBACK_LANG", "en"), "dither": os.environ.get("ANYFEEDBACK_DITHER", "scan")})
                 self._json(404, {"error": "not found"})

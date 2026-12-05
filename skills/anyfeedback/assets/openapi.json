@@ -1,0 +1,1905 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "AnyFeedback local API",
+  "version": "2.0.0",
+  "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (screen HTML)."
+ },
+ "servers": [
+  {
+   "url": "http://127.0.0.1:4780"
+  }
+ ],
+ "paths": {
+  "/api/health": {
+   "get": {
+    "summary": "Health check: {ok, pid}.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/config": {
+   "get": {
+    "summary": "Interface language and loading style: {lang, dither}.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/openapi.json": {
+   "get": {
+    "summary": "This description.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/files": {
+   "get": {
+    "summary": "Files (groups of canvases), most recent first, or the trashed ones.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "trash",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/files/{id}": {
+   "get": {
+    "summary": "A file with its canvases in order.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/files/{id}/download": {
+   "get": {
+    "summary": "The file as an .anyc archive.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": ".anyc bytes"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/files/import": {
+   "post": {
+    "summary": "Load an .anyc archive (base64) as a new file.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "data": {
+          "type": "string"
+         },
+         "chat_id": {
+          "type": "string"
+         },
+         "title": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "data"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/files/{id}/rename": {
+   "post": {
+    "summary": "Rename a file.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "title"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/files/{id}/trash": {
+   "post": {
+    "summary": "Move a file to the trash (deleted for good after 14 days).",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/files/{id}/restore": {
+   "post": {
+    "summary": "Take a file out of the trash.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/files/{id}/purge": {
+   "post": {
+    "summary": "Delete a file for good.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvases/trash": {
+   "get": {
+    "summary": "Trashed canvases whose file is not trashed, newest first.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas": {
+   "post": {
+    "summary": "Create a canvas for a chat, in its file or in `file` (title or id).",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "chat_id": {
+          "type": "string"
+         },
+         "chat_label": {
+          "type": "string"
+         },
+         "file": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "title",
+         "chat_id"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/flows": {
+   "post": {
+    "summary": "Open (or reopen) the canvas of a flow folder holding flow.json.",
+    "tags": [
+     "flows"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "dir": {
+          "type": "string"
+         },
+         "chat_id": {
+          "type": "string"
+         },
+         "chat_label": {
+          "type": "string"
+         },
+         "file": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "dir",
+         "chat_id"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}": {
+   "get": {
+    "summary": "The whole state of a canvas: artboards, edges, decisions, comments, status, flow.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/events": {
+   "get": {
+    "summary": "Server-sent events: artboard, comment, status, link, presence.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "text/event-stream"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/artboards": {
+   "post": {
+    "summary": "Publish or republish a screen (HTML is frozen: assets inlined, scripts kept); returns warnings.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     },
+     "413": {
+      "description": "HTML larger than 20 MB"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "label": {
+          "type": "string"
+         },
+         "html": {
+          "type": "string"
+         },
+         "base": {
+          "type": "string"
+         },
+         "artboard_id": {
+          "type": "string"
+         },
+         "width": {
+          "type": "integer"
+         },
+         "height": {
+          "type": "integer"
+         },
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         },
+         "viewport_height": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "label"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/positions": {
+   "post": {
+    "summary": "Place an artboard at a world position.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         },
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "artboard_id",
+         "x",
+         "y"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/arrange": {
+   "post": {
+    "summary": "Forget every position and arrange the screens again.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/width": {
+   "post": {
+    "summary": "Set the width of an artboard (320 to 1920, or null for its own).",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         },
+         "width": {}
+        },
+        "required": [
+         "artboard_id",
+         "width"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/choose": {
+   "post": {
+    "summary": "Mark the chosen version of a screen; the others stay.",
+    "tags": [
+     "flows"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "artboard_id"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/artboards/{id}/state": {
+   "post": {
+    "summary": "Set an artboard's state.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "state": {
+          "type": "string",
+          "enum": [
+           "chosen",
+           "archived",
+           "active"
+          ]
+         }
+        },
+        "required": [
+         "state"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/links": {
+   "post": {
+    "summary": "Link the same element across screens under one key.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "key": {
+          "type": "string"
+         },
+         "pairs": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "artboard": {
+             "type": "string"
+            },
+            "selector": {
+             "type": "string"
+            }
+           }
+          }
+         }
+        },
+        "required": [
+         "key",
+         "pairs"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/rename": {
+   "post": {
+    "summary": "Rename a canvas (a flow canvas renames its flow.json too).",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "title"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/move": {
+   "post": {
+    "summary": "Move a canvas to another file and/or to place `position` (1 = first).",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string"
+         },
+         "position": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/trash": {
+   "post": {
+    "summary": "Move a canvas to the trash (14 days).",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/restore": {
+   "post": {
+    "summary": "Take a canvas out of the trash.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/purge": {
+   "post": {
+    "summary": "Delete a canvas for good.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/adopt": {
+   "post": {
+    "summary": "Give a canvas to another chat; its pending comments move there.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "chat_id": {
+          "type": "string"
+         },
+         "chat_label": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "chat_id"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/notes": {
+   "get": {
+    "summary": "The notes the agent left on a canvas.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "post": {
+    "summary": "Leave a note (1 to 2000 characters) or remove note `drop`.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "artboard_id": {
+          "type": "string"
+         },
+         "drop": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/status": {
+   "post": {
+    "summary": "Show (or clear with empty text) the agent's live status for `ttl` seconds.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "artboards": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "ttl": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/presence": {
+   "get": {
+    "summary": "Agent cursors reported lately.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "post": {
+    "summary": "Move or remove (`leave`) an agent's named cursor.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agent": {
+          "type": "string"
+         },
+         "artboard": {
+          "type": "string"
+         },
+         "selector": {
+          "type": "string"
+         },
+         "action": {
+          "type": "string",
+          "enum": [
+           "point",
+           "click",
+           "select",
+           "type"
+          ]
+         },
+         "text": {
+          "type": "string"
+         },
+         "leave": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "agent"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/ask": {
+   "post": {
+    "summary": "Post an agent question on an element, arrow, node, wire or the canvas; answers come back as comments.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "artboard_id": {
+          "type": "string"
+         },
+         "selector": {
+          "type": "string"
+         },
+         "edge": {
+          "type": "string"
+         },
+         "t": {
+          "type": "number"
+         },
+         "node": {
+          "type": "string"
+         },
+         "wire": {
+          "type": "string"
+         },
+         "options": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "suggest": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "text"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/agents": {
+   "get": {
+    "summary": "The agents (one per chat): label, activity, status, files, questions, pending, color, avatar.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/agents/avatar": {
+   "post": {
+    "summary": "Set an agent's picture: a letter or emoji, or a base64 data:image URI up to 128 KB; empty for initials.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "chat_id": {
+          "type": "string"
+         },
+         "avatar": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "chat_id"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/comments": {
+   "post": {
+    "summary": "Add a comment (held ones wait until released).",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         },
+         "anchor": {
+          "type": "object"
+         },
+         "text": {
+          "type": "string"
+         },
+         "author": {
+          "type": "string"
+         },
+         "held": {
+          "type": "boolean"
+         },
+         "meta": {
+          "type": "object"
+         }
+        },
+        "required": [
+         "text"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/release": {
+   "post": {
+    "summary": "Send the held comments of a canvas (or of one artboard) to the agent.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/inbox": {
+   "get": {
+    "summary": "Pending and claimed comments of a chat; `wait` seconds blocks until one arrives.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "chat",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "since",
+      "in": "query",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "wait",
+      "in": "query",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/api/comments/{id}": {
+   "get": {
+    "summary": "A comment with its thread.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/comments/{id}/claim": {
+   "post": {
+    "summary": "Claim a comment for a chat.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     },
+     "409": {
+      "description": "claimed by someone else"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "chat_id": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/reply": {
+   "post": {
+    "summary": "Reply on a comment's thread.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "files": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "text"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/resolve": {
+   "post": {
+    "summary": "Resolve a comment.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "answered": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/fail": {
+   "post": {
+    "summary": "Give a comment back with a reason.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "reason": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/delete": {
+   "post": {
+    "summary": "Delete a comment.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/comments/{id}/answer": {
+   "post": {
+    "summary": "Answer an agent question.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "author": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "text"
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

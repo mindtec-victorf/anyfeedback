@@ -1,9 +1,11 @@
 import json
+import re
 import socket
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -275,3 +277,14 @@ def test_screens_show_vh_as_pixels_of_a_window_sized_viewport(base):
     got = _get(base, f"/a/{wide}")
     assert "height:900px" in got and "calc(450px - 10px)" in got and "margin:4.5px" in got and "100vh in text" in got
     assert "height:844px" in _get(base, f"/a/{phone}")
+
+
+def test_openapi_describes_the_routes_the_server_answers(base):
+    doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
+    assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "server.py").read_text(encoding="utf-8")
+    for raw in re.findall(r'"(/api/[^"]+)"', src):
+        route = re.sub(r"\(?\[a-z0-9\]\+\)?|\(?\\d\+\)?", "{id}", raw)
+        head, _, alts = route.partition("/(")
+        for one in [head + "/" + v for v in alts.rstrip(")").split("|")] if alts else [route]:
+            assert one in doc["paths"], one
