@@ -404,3 +404,14 @@ def test_shot_takes_a_png_of_a_url_with_the_installed_browser(env: dict, tmp_pat
     r = subprocess.run([*CMD, "shot", "--url", page.as_uri(), "--out", str(out)], env={**env, "ANYFEEDBACK_CHROME": str(tmp_path / "none.exe")},
                        capture_output=True, text=True, timeout=20)
     assert r.returncode == 1
+
+
+def test_snapshot_warns_about_resources_left_on_the_network(env: dict, tmp_path: Path) -> None:
+    """A frozen page whose stylesheet, icon or image still points at an http(s) address gets one warning naming the first;
+    canonical and alternate links do not count."""
+    page = tmp_path / "net.html"
+    page.write_text('<html><head><link rel="canonical" href="https://example.com/x"><link rel="stylesheet" href="http://127.0.0.1:9/a.css">'
+                    '<link rel="icon" href="http://127.0.0.1:9/i.png"></head><body><img src="http://127.0.0.1:9/b.png" alt=""></body></html>', encoding="utf-8")
+    out = cli(env, "snapshot", "--url", page.as_uri(), "--out", str(tmp_path / "o.html"))
+    net = [w for w in out["warnings"] if "from the network" in w]
+    assert net == ["3 resource(s) still load from the network (http://127.0.0.1:9/a.css): the screen shows without them when that server is off; freeze again with it reachable"]

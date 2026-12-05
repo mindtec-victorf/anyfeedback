@@ -5,6 +5,7 @@
 - **Versions fold into their screen:** a screen with versions shows one at a time with `1/3` in its label; ‹ › cycle
   through them in place with a slide, and ⤢ unfolds them side by side on a shared backdrop (⤡ folds them back, remembered per canvas). The
   versions not chosen are no longer shown as archived; the check still chooses one.
+- **Warns about resources left on the network:** `snapshot`, `publish --url` and `finish` say how many stylesheets, icons or images still load from an http(s) address, naming the first.
 - **One file, many chats:** `anyflow open --file <id>` adds a flow page to an existing file; opening a page from another chat moves it, with its comments, to that chat.
 - **Pictures with the installed browser:** `shot --url --out` takes a PNG with the Chrome or Edge already installed (`ANYFEEDBACK_CHROME` overrides). The server serves `/api/shot` the same way, cached per revision, and in a browser the canvas shows that picture on screens unloaded far from the view.
 - **Fixed arrow color:** `add-edge` and `add-wire` take `--color #rgb|#rrggbb`; that arrow keeps its color whatever the palette.

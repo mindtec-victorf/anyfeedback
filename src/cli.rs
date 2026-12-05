@@ -334,8 +334,9 @@ fn folder(file: &Path) -> String {
 
 /// Return what can make the screen `html` look wrong on the canvas, one sentence each: `url` names the host localhost (it can
 /// resolve to ::1 and miss a server listening on IPv4 only, so styles are not inlined); viewport-height lengths in its CSS (shown
-/// as pixels of a `view_h`-pixel viewport, 900 or 844 below 768 px wide when None, and left as `vh` when `view_h` is 0, so they grow with the frame); a page `height` at
-/// AnySnap's 12000 px cap (the bottom is cut).
+/// as pixels of a `view_h`-pixel viewport, 900 or 844 below 768 px wide when None, and left as `vh` when `view_h` is 0, so they grow with the frame); stylesheets,
+/// icons, images or CSS urls of a page frozen from `url` still pointing at http(s) addresses (counted, the first named); a page `height` at AnySnap's 12000 px
+/// cap (the bottom is cut).
 pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<String> {
     let mut out = Vec::new();
     if Regex::new(r"(?i)^https?://localhost(?:[:/]|$)").unwrap().is_match(url) {
@@ -349,6 +350,15 @@ pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<
             v => format!("the page uses vh: the canvas shows it with a {} viewport (--viewport-height to change it, --keep-vh to leave vh)",
                          v.map_or("900 px (844 px below 768 px wide)".to_string(), |v| format!("{v} px"))),
         });
+    }
+    let rel = Regex::new(r#"(?i)\brel\s*=\s*["']?[^"'>]*\b(stylesheet|icon)\b"#).unwrap();
+    let href = Regex::new(r#"(?i)\bhref\s*=\s*["']?(https?://[^"'\s>]+)"#).unwrap();
+    let mut left: Vec<String> = Regex::new(r"(?is)<link\b[^>]*>").unwrap().find_iter(html).map(|t| t.as_str()).filter(|t| rel.is_match(t))
+        .flat_map(|t| href.captures_iter(t).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
+    let media = Regex::new(r#"(?i)<(?:img|source|video|image|input)\b[^>]*?\s(?:src|poster|href)\s*=\s*["']?(https?://[^"'\s>]+)|url\(\s*["']?(https?://[^"')\s]+)"#).unwrap();
+    left.extend(media.captures_iter(html).filter_map(|c| c.get(1).or(c.get(2)).map(|m| m.as_str().to_string())));
+    if let Some(first) = left.first().filter(|_| !url.is_empty()) {
+        out.push(format!("{} resource(s) still load from the network ({first}): the screen shows without them when that server is off; freeze again with it reachable", left.len()));
     }
     if height >= 12000 { out.push("the page height reached AnySnap's 12000 px cap: the bottom of the page is cut".to_string()); }
     out
