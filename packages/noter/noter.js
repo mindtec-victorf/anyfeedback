@@ -340,7 +340,11 @@
 
     const ready = store.load(key).then((ts) => { threads = Array.isArray(ts) ? ts : []; place(); if (o.onChange) o.onChange(threads); });
 
-    /** Remove the overlay and every listener Noter added, and forget this mount. */
+    /**
+     * Remove the overlay and every listener Noter added and clear `Noter.current`, leaving the page as it was before the mount,
+     * so it can be mounted again.
+     * @returns {void}
+     */
     const unmount = () => {
       document.removeEventListener("mousemove", onMove, true);
       document.removeEventListener("click", onClick, true);
