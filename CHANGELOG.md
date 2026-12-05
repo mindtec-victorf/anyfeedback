@@ -33,7 +33,8 @@
 - **Embed a canvas locally:** pages on `127.0.0.1` or `localhost` can show a canvas in an iframe
   (`/c/<id>`); other sites still cannot frame it, nor the files page.
 - **Noter 0.1 (MIT):** `packages/noter`, pinned comments on any web page from one script tag: comment mode (C),
-  threads with replies, Resolve and Reopen, pins that follow their elements, and a store in localStorage or over HTTP.
+  threads with replies, Resolve and Reopen, pins that follow their elements, and a store in localStorage or over HTTP;
+  `onChange` reports the threads after every change and `unmount()` takes Noter off the page.
   The canvas does not use it yet.
 - **Release workflow:** a `v*` tag builds the CLI for Windows, Linux (x86_64, arm64) and macOS (Intel, Apple),
   the app installers (Windows setup, macOS dmg, Linux AppImage) and `SHA256SUMS`, and opens a draft release with them;

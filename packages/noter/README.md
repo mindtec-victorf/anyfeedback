@@ -31,6 +31,9 @@ same tag with the same text is used; when nothing matches, the pin hides until t
 </script>
 ```
 
+`onChange: (threads) => …` in the options is called once the threads are loaded and after every change, and
+`noter.unmount()` removes Noter and its listeners from the page (mount it again later if you like).
+
 A store is any object with `load(key)`, returning a Promise of the threads, and `save(key, threads)`, returning a
 Promise. `Noter.local()` is the localStorage one; `Noter.http(base)` GETs and PUTs `base/<key>` as JSON (a 404 on GET
 means no threads yet).

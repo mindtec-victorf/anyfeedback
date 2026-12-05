@@ -98,9 +98,12 @@
    * Mount Noter on the page and return its handle; mounting twice returns the first handle. It adds a Comment button
    * (or the C key) that enters comment mode, where a click on an element opens a composer pinned to that point; pins
    * open their thread with replies and Resolve or Reopen, and follow their elements on scroll, resize and DOM changes.
-   * @param {{key?: string, store?: Object, author?: string}} [opts] key of the page's threads (default the path),
-   *   store with load(key) and save(key, threads) (default localStorage) and the author of new messages (default "You")
-   * @returns {{threads: function(): Array, setMode: function(boolean): void, ready: Promise<void>}} handle
+   * `onChange` receives the threads once they are loaded and after every change; `unmount()` removes the overlay and
+   * every listener, and lets the page mount Noter again.
+   * @param {{key?: string, store?: Object, author?: string, onChange?: function(Array): void}} [opts] key of the page's
+   *   threads (default the path), store with load(key) and save(key, threads) (default localStorage), the author of new
+   *   messages (default "You") and the change callback
+   * @returns {{threads: function(): Array, setMode: function(boolean): void, ready: Promise<void>, unmount: function(): void}} handle
    */
   const mount = (opts) => {
     if (window.Noter.current) return window.Noter.current;
@@ -156,7 +159,7 @@
      * Write the threads to the store.
      * @returns {Promise<void>} done
      */
-    const persist = () => store.save(key, threads);
+    const persist = () => { if (o.onChange) o.onChange(threads); return store.save(key, threads); };
 
     /**
      * Move a card next to a viewport point, kept inside the window.
@@ -301,14 +304,14 @@
 
     modeBtn.onclick = () => setMode(!picking);
     doneBtn.onclick = () => { doneBtn.setAttribute("aria-pressed", String(doneBtn.getAttribute("aria-pressed") !== "true")); place(); };
-    document.addEventListener("mousemove", (e) => {
+    const onMove = (e) => {
       if (!picking) return;
       const el = targetOf(e);
       if (!el) { hover.style.display = "none"; return; }
       const r = el.getBoundingClientRect();
       Object.assign(hover.style, { display: "block", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
-    }, true);
-    document.addEventListener("click", (e) => {
+    };
+    const onClick = (e) => {
       if (!picking) return;
       const el = targetOf(e);
       if (!el) return;
@@ -316,23 +319,40 @@
       e.stopPropagation();
       setMode(false);
       compose(anchorOf(el, e.clientX, e.clientY));
-    }, true);
-    document.addEventListener("keydown", (e) => {
+    };
+    const onKey = (e) => {
       const t = e.composedPath()[0];
       const typing = t && t.closest && t.closest("input, textarea, select, [contenteditable]");
       if (e.key === "Escape") { if (picking) setMode(false); else close(); }
       else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "c" || e.key === "C")) setMode(!picking);
-    });
+    };
+    document.addEventListener("mousemove", onMove, true);
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("keydown", onKey);
     let frame = 0;
 
     /** Redraw the pins on the next animation frame, once per frame. */
     const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; place(); }); };
     addEventListener("scroll", later, true);
     addEventListener("resize", later);
-    new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "style"] });
+    const watch = new MutationObserver(later);
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "style"] });
 
-    const ready = store.load(key).then((ts) => { threads = Array.isArray(ts) ? ts : []; place(); });
-    window.Noter.current = { threads: () => threads, setMode, ready };
+    const ready = store.load(key).then((ts) => { threads = Array.isArray(ts) ? ts : []; place(); if (o.onChange) o.onChange(threads); });
+
+    /** Remove the overlay and every listener Noter added, and forget this mount. */
+    const unmount = () => {
+      document.removeEventListener("mousemove", onMove, true);
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKey);
+      removeEventListener("scroll", later, true);
+      removeEventListener("resize", later);
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+      host.remove();
+      window.Noter.current = null;
+    };
+    window.Noter.current = { threads: () => threads, setMode, ready, unmount };
     return window.Noter.current;
   };
 

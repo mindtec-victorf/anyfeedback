@@ -41,6 +41,19 @@ def comment_on(page: Page, selector: str, text: str) -> None:
     page.keyboard.press("Control+Enter")
 
 
+def test_on_change_reports_the_threads_and_unmount_leaves_the_page_clean(page):
+    page.evaluate("""() => { window.Noter.current.unmount();
+      window.seen = []; window.Noter.mount({ key: "t2", store: window.Noter.local(), onChange: (t) => window.seen.push(t.length) }); }""")
+    page.wait_for_function("window.seen.length === 1")
+    comment_on(page, "#pay button", "Bigger")
+    page.wait_for_function("window.seen[window.seen.length - 1] === 1")
+    page.evaluate("window.Noter.current.unmount()")
+    assert page.locator("noter-overlay").count() == 0 and page.evaluate("window.Noter.current") is None
+    page.keyboard.press("c")
+    page.click("#pay button")
+    assert page.locator("noter-overlay").count() == 0
+
+
 def test_a_comment_pins_to_the_element_and_survives_a_reload(page):
     comment_on(page, "#pay button", "Make it green")
     expect(page.locator("noter-overlay .pin")).to_have_count(1)
