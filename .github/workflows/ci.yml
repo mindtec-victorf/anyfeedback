@@ -29,6 +29,7 @@ jobs:
       - run: npx playwright@1.61.0 install chromium
       - run: python -m pytest skills/anyfeedback/tests hooks/tests -q
       - run: python -m pytest skills/flow/tests -q
+      - run: python -m pytest packages/noter/tests -q
       - if: failure()
         shell: bash
         run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'

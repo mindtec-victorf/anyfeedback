@@ -1,0 +1,9 @@
+{
+  "name": "@anyfeedback/noter",
+  "version": "0.1.0",
+  "description": "Figma-style pinned comments on any web page, from one script tag",
+  "main": "noter.js",
+  "files": ["noter.js", "README.md", "LICENSE"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/mindtec-victorf/anyfeedback", "directory": "packages/noter" }
+}

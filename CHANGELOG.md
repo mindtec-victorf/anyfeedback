@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Noter 0.1 (MIT):** `packages/noter`, pinned comments on any web page from one script tag: comment mode (C),
+  threads with replies, Resolve and Reopen, pins that follow their elements, and a store in localStorage or over HTTP.
+  The canvas does not use it yet.
 - **Release workflow:** a `v*` tag builds the CLI for Windows, Linux (x86_64, arm64) and macOS (Intel, Apple),
   the app installers (Windows setup, macOS dmg, Linux AppImage) and `SHA256SUMS`, and opens a draft release with them;
   the asset names are the ones `install.ps1` and `install.sh` download. A tag that differs from the crate version stops it.
