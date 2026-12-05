@@ -367,3 +367,26 @@ def test_publish_file_inlines_its_stylesheets_scripts_images_and_css_files(env, 
     html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
     assert "<link" not in html and "css/base.css" not in html and 'src="app.js"' not in html
     assert "rgb(1,2,3)" in html and "window.ok = 1;" in html and html.count("data:image/png;base64,") == 3
+
+
+def test_mcp_lists_the_verbs_as_tools_and_runs_them(env):
+    lines = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "create_canvas", "arguments": {"title": "Via MCP", "chat": "mcp-chat", "label": "m"}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "claim", "arguments": {"comment": 999999, "chat": "mcp-chat"}}},
+        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "serve", "arguments": {}}},
+    ]
+    r = subprocess.run([*CMD, "mcp"], env=env, input="\n".join(json.dumps(x) for x in lines) + "\nnot json\n", capture_output=True, text=True, timeout=60)
+    out = {m["id"]: m for m in map(json.loads, r.stdout.splitlines())}
+    assert sorted(out, key=str) == [1, 2, 3, 4, 5, None]
+    assert out[1]["result"]["capabilities"] == {"tools": {}} and "start" in out[1]["result"]["instructions"]
+    tools = {t["name"]: t for t in out[2]["result"]["tools"]}
+    assert {"create_canvas", "publish", "wait", "start", "finish", "note"} <= set(tools) and not {"serve", "watch", "mcp"} & set(tools)
+    assert tools["finish"]["description"] and set(tools["finish"]["inputSchema"]["required"]) == {"comment", "text"}
+    assert tools["finish"]["inputSchema"]["properties"]["publish"]["type"] == "array"
+    made = json.loads(out[3]["result"]["content"][0]["text"])
+    assert out[3]["result"]["isError"] is False and made["id"]
+    assert out[4]["result"]["isError"] is True
+    assert out[5]["error"]["code"] == -32602 and out[None]["error"]["code"] == -32700

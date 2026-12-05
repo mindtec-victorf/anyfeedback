@@ -133,6 +133,17 @@ The agent picks a chat id (for example `codex-customers`) and loops on
 `anyfeedback.py wait --chat <id>`, a blocking call that returns as soon as comments arrive. It
 needs no background watcher and no hook.
 
+Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the same verbs as tools:
+`anyfeedback mcp` serves them over stdio, one tool per verb (`create_canvas`, `publish`, `wait`,
+`start`, `finish`...), with the guide as the server's instructions.
+
+```json
+{ "mcpServers": { "anyfeedback": { "command": "anyfeedback", "args": ["mcp"] } } }
+```
+
+Use the full path of the binary (`~/.anyfeedback/bin/anyfeedback`), or
+`python3 skills/anyfeedback/scripts/anyfeedback.py mcp` without it.
+
 ## Works on
 
 Linux, Windows, macOS and WSL. CI tests Linux and Windows.

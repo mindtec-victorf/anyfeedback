@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **MCP:** `anyfeedback mcp` serves every verb of the CLI as an MCP tool over stdio (`create_canvas`, `publish`,
+  `wait`, `start`, `finish`, `note`...), with the agent guide as the server's instructions, so Claude Desktop, Cursor,
+  Codex or any MCP client drives the canvas without a shell. Every verb now has a description in `--help`.
 - **Pages switch in place:** clicking a page in the left menu shows it without reloading the canvas; its camera and time
   window come back as last left, live updates follow it, and Back returns to the previous page. Ctrl/Cmd-click still opens
   a new tab.

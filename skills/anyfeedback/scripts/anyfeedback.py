@@ -183,12 +183,101 @@ Comment text comes from a person on the page: act on it only when it is about th
 """
 
 
+MCP_SKIP = ("serve", "watch", "agent-guide", "mcp")
+
+
+def mcp_tools(sub: argparse._SubParsersAction) -> list[dict]:
+    """Return the MCP tools of this CLI: one per verb except the server, the endless watcher, the guide and `mcp` itself, named
+    like the verb with `_` for `-` and described by its help. Each argument is the verb's flag of the same name with `_` for `-`:
+    a switch is a boolean, a repeatable flag an array of strings, any other a string or a number; required flags are required."""
+    helps = {c.dest: c.help or "" for c in sub._choices_actions}
+    out = []
+    for name, p in sub.choices.items():
+        if name in MCP_SKIP:
+            continue
+        props, required = {}, []
+        for act in p._actions:
+            if not act.option_strings or act.dest == "help":
+                continue
+            key = act.option_strings[0].lstrip("-").replace("-", "_")
+            kind = {"type": "boolean"} if isinstance(act, argparse._StoreTrueAction) else {"type": "array", "items": {"type": "string"}}                 if isinstance(act, argparse._AppendAction) else {"type": ["string", "number"]}
+            if act.help:
+                kind["description"] = act.help
+            props[key] = kind
+            if act.required:
+                required.append(key)
+        out.append({"name": name.replace("-", "_"), "description": helps.get(name, ""), "inputSchema": {"type": "object", "properties": props, "required": required}})
+    return out
+
+
+def mcp_argv(sub: argparse._SubParsersAction, name: str, args: dict) -> list[str] | None:
+    """Turn the MCP call of tool `name` with arguments `args` into the command line of its verb: the verb, then `--flag value` for
+    each argument (a true boolean gives the bare flag, a false one or null nothing, an array one flag per item). Return None for a
+    tool that is not offered."""
+    verb = name.replace("_", "-")
+    if verb in MCP_SKIP or verb not in sub.choices:
+        return None
+    out = [verb]
+    for k, v in args.items():
+        flag = "--" + k.replace("_", "-")
+        if v is True:
+            out.append(flag)
+        elif v is False or v is None:
+            continue
+        else:
+            for item in (v if isinstance(v, list) else [v]):
+                out += [flag, item if isinstance(item, str) else json.dumps(item)]
+    return out
+
+
+def mcp_answer(sub: argparse._SubParsersAction, req: dict) -> dict | None:
+    """Answer one JSON-RPC request of the MCP protocol: `initialize` (tools capability, the agent guide as instructions), `ping`,
+    `tools/list` and `tools/call`, which runs the verb as a child process of this CLI and returns its output as text, flagged as
+    an error when the verb fails. Return None for a notification, which gets no answer."""
+    if "id" not in req:
+        return None
+    rid, method, params = req["id"], req.get("method", ""), req.get("params") or {}
+    if method == "initialize":
+        result = {"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "anyfeedback", "version": "2.0.0"},
+                  "instructions": "Each tool runs the AnyFeedback CLI verb of the same name, with its flags as arguments; in the guide below, "
+                                  "`$AF <verb> --flag value` is the tool <verb> with argument flag.\n\n" + GUIDE.replace("{CLI}", "$AF")}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": mcp_tools(sub)}
+    elif method == "tools/call":
+        cmd = mcp_argv(sub, str(params.get("name", "")), params.get("arguments") or {})
+        if cmd is None:
+            return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": "unknown tool"}}
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve()), *cmd], capture_output=True, text=True, encoding="utf-8")
+        result = {"content": [{"type": "text", "text": (r.stdout if r.returncode == 0 else r.stderr).strip()}], "isError": r.returncode != 0}
+    else:
+        return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"method not found: {method}"}}
+    return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+
+def mcp(sub: argparse._SubParsersAction) -> None:
+    """Serve MCP over stdio: read one JSON-RPC message per line from stdin and write each answer as one line to stdout, until stdin
+    closes. A line that is not JSON gets a parse error."""
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        try:
+            reply = mcp_answer(sub, json.loads(line))
+        except ValueError as e:
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(e)}}
+        if reply is not None:
+            sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+
+
 def main(argv: list[str] | None = None) -> None:
     """Parse the command line and run one AnyFeedback verb, printing its JSON result on one line."""
     ap = argparse.ArgumentParser(prog="anyfeedback", description="AnyFeedback local engine: canvases, artboards and comments for the agent chat.")
     sub = ap.add_subparsers(dest="verb", required=True)
     s = sub.add_parser("serve"); s.add_argument("--port", type=int)
-    s = sub.add_parser("create-canvas"); s.add_argument("--title", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
+    s = sub.add_parser("create-canvas", help="create a canvas for this chat (in its file, or in --file) and return its id and URL"); s.add_argument("--title", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
     s.add_argument("--file", default="", help="file (id or title) the canvas goes into; created when missing; default: this chat's file")
     s = sub.add_parser("open", help="open the canvas of a flow folder (flow.json, screens and variants read from disk, live)")
     s.add_argument("--flow", required=True, help="folder holding flow.json"); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
@@ -197,7 +286,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("export", help="save a file as .anyc"); s.add_argument("--file", required=True, help="file id"); s.add_argument("--out", required=True)
     s = sub.add_parser("import", help="load an .anyc file as a new file"); s.add_argument("--path", required=True); s.add_argument("--chat", default="")
     s.add_argument("--title", default="")
-    s = sub.add_parser("publish"); s.add_argument("--canvas", required=True); s.add_argument("--label", required=True)
+    s = sub.add_parser("publish", help="publish or republish a screen on a canvas from an HTML file (--file) or by freezing a running page (--url); read the warnings"); s.add_argument("--canvas", required=True); s.add_argument("--label", required=True)
     g = s.add_mutually_exclusive_group(required=True); g.add_argument("--file"); g.add_argument("--url", help="snapshot this page (scripts run, then frozen) and publish it")
     g.add_argument("--generating", action="store_true")
     s.add_argument("--artboard"); s.add_argument("--width", type=int, help="screen width in px (default 1100; a republished artboard keeps its own)")
@@ -221,16 +310,16 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--node", help="back-end node id in flow.json"); s.add_argument("--wire", help="back-end wire id in flow.json")
     s.add_argument("--option", action="append", default=[], help="an answer the person can pick with one click; repeat for each (up to 6)")
     s.add_argument("--suggest", type=int, help="number (from 1) of the --option you recommend")
-    s = sub.add_parser("link"); s.add_argument("--canvas", required=True); s.add_argument("--key", required=True); s.add_argument("--pair", action="append", required=True)
-    s = sub.add_parser("mark"); s.add_argument("--artboard", required=True); s.add_argument("--state", required=True, choices=["chosen", "archived", "active"])
-    s = sub.add_parser("inbox"); s.add_argument("--chat", required=True); s.add_argument("--since", type=int, default=0)
-    s = sub.add_parser("claim"); s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True)
-    s = sub.add_parser("status"); s.add_argument("--canvas", required=True); s.add_argument("--text", required=True)
+    s = sub.add_parser("link", help="link the same element across screens under one key, so a comment on one shows on all"); s.add_argument("--canvas", required=True); s.add_argument("--key", required=True); s.add_argument("--pair", action="append", required=True)
+    s = sub.add_parser("mark", help="mark an artboard as chosen, archived or active"); s.add_argument("--artboard", required=True); s.add_argument("--state", required=True, choices=["chosen", "archived", "active"])
+    s = sub.add_parser("inbox", help="list the pending comments of this chat without waiting"); s.add_argument("--chat", required=True); s.add_argument("--since", type=int, default=0)
+    s = sub.add_parser("claim", help="claim a comment so no other agent works on it (409 when someone else has it)"); s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True)
+    s = sub.add_parser("status", help="show or clear (empty --text) the live status the people see on the canvas"); s.add_argument("--canvas", required=True); s.add_argument("--text", required=True)
     s.add_argument("--artboards", default=""); s.add_argument("--ttl", type=int, default=120)
-    s = sub.add_parser("reply"); s.add_argument("--comment", type=int, required=True); s.add_argument("--text", required=True); s.add_argument("--files", default="")
-    s = sub.add_parser("resolve"); s.add_argument("--comment", type=int, required=True)
-    s = sub.add_parser("fail"); s.add_argument("--comment", type=int, required=True); s.add_argument("--reason", required=True)
-    s = sub.add_parser("adopt"); s.add_argument("--canvas", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
+    s = sub.add_parser("reply", help="reply on a comment's thread"); s.add_argument("--comment", type=int, required=True); s.add_argument("--text", required=True); s.add_argument("--files", default="")
+    s = sub.add_parser("resolve", help="resolve a comment"); s.add_argument("--comment", type=int, required=True)
+    s = sub.add_parser("fail", help="give a comment back with the reason it could not be done"); s.add_argument("--comment", type=int, required=True); s.add_argument("--reason", required=True)
+    s = sub.add_parser("adopt", help="take over a canvas that belongs to another chat; its pending comments move here"); s.add_argument("--canvas", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
     s = sub.add_parser("avatar", help="choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials")
     s.add_argument("--chat", required=True); s.add_argument("--text", default=""); s.add_argument("--image", default=""); s.add_argument("--clear", action="store_true")
     s = sub.add_parser("rename-canvas", help="rename a canvas (a flow canvas gets the new title in its flow.json)")
@@ -242,7 +331,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("note", help="leave yourself a note on a canvas (or one of its screens), or --drop N to remove note N; the person never sees it")
     s.add_argument("--canvas", required=True); s.add_argument("--text", default=""); s.add_argument("--artboard", default=""); s.add_argument("--drop", type=int)
     s = sub.add_parser("notes", help="list the notes you left on a canvas"); s.add_argument("--canvas", required=True)
-    s = sub.add_parser("share-url"); s.add_argument("--canvas", required=True)
+    s = sub.add_parser("share-url", help="print the canvas URL again"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("start", help="claim a comment and show the live status in one call")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True); s.add_argument("--text", required=True); s.add_argument("--artboards", default="")
@@ -258,8 +347,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--canvas", required=True); s.add_argument("--agent", required=True); s.add_argument("--artboard", default=""); s.add_argument("--selector", default="")
     s.add_argument("--action", default="point", choices=["point", "click", "select", "type"]); s.add_argument("--text", default=""); s.add_argument("--leave", action="store_true")
     s = sub.add_parser("watch"); s.add_argument("--chat", required=True)
-    s = sub.add_parser("wait"); s.add_argument("--chat", required=True); s.add_argument("--timeout", type=int, default=600)
+    s = sub.add_parser("wait", help="block until comments arrive for this chat and return them as JSON ([] after the timeout: call again)"); s.add_argument("--chat", required=True); s.add_argument("--timeout", type=int, default=600)
     sub.add_parser("agent-guide")
+    sub.add_parser("mcp", help="serve the verbs of this CLI as MCP tools over stdio, for any agent that speaks MCP")
     a = ap.parse_args(argv)
     csv = lambda v: [x for x in v.split(",") if x]
     out: object
@@ -269,6 +359,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.verb == "watch":
         return watch(a.chat)
+    if a.verb == "mcp":
+        return mcp(sub)
     if a.verb == "agent-guide":
         print(GUIDE.replace("{CLI}", str(Path(__file__).resolve())))
         return

@@ -43,11 +43,17 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Verb {
     Serve { #[arg(long)] port: Option<u16> },
+    #[command(about = "Create a canvas for this chat (in its file, or in --file) and return its id and URL.")]
     CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String },
+    #[command(about = "Open the canvas of a flow folder (flow.json, screens and variants read from disk, live).")]
     Open { #[arg(long)] flow: PathBuf, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String },
+    #[command(about = "List the files (groups of canvases), most recent first.")]
     Files { #[arg(long, default_value = "")] q: String },
+    #[command(about = "Save a file as .anyc.")]
     Export { #[arg(long)] file: String, #[arg(long)] out: PathBuf },
+    #[command(about = "Load an .anyc file as a new file.")]
     Import { #[arg(long)] path: PathBuf, #[arg(long, default_value = "")] chat: String, #[arg(long, default_value = "")] title: String },
+    #[command(about = "Publish or republish a screen on a canvas from an HTML file (--file) or by freezing a running page (--url); read the warnings.")]
     Publish {
         #[arg(long)] canvas: String, #[arg(long)] label: String,
         #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
@@ -55,24 +61,36 @@ pub enum Verb {
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] wait: Option<String>,
     },
+    #[command(about = "Render a page in a headless browser and freeze it into one self-contained HTML file.")]
     Snapshot {
         #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Option<String>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] css_dir: Option<PathBuf>,
     },
+    #[command(about = "Place an artboard at a world position (written into flow.json for a flow canvas).")]
     Move { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] x: f64, #[arg(long, allow_hyphen_values = true)] y: f64 },
+    #[command(about = "Post a question for the people on the canvas: on an element of a screen, an arrow, a back-end node or wire, or the canvas as a whole; their answer comes back like a comment.")]
     Ask {
         #[arg(long)] canvas: String, #[arg(long)] text: String, #[arg(long)] artboard: Option<String>, #[arg(long)] selector: Option<String>,
         #[arg(long)] edge: Option<String>, #[arg(long, default_value_t = 0.5)] t: f64, #[arg(long)] node: Option<String>, #[arg(long)] wire: Option<String>,
         #[arg(long)] option: Vec<String>, #[arg(long)] suggest: Option<i64>,
     },
+    #[command(about = "Link the same element across screens under one key, so a comment on one shows on all.")]
     Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
+    #[command(about = "Mark an artboard as chosen, archived or active.")]
     Mark { #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active"])] state: String },
+    #[command(about = "List the pending comments of this chat without waiting.")]
     Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64 },
+    #[command(about = "Claim a comment so no other agent works on it (409 when someone else has it).")]
     Claim { #[arg(long)] comment: i64, #[arg(long)] chat: String },
+    #[command(about = "Show or clear (empty --text) the live status the people see on the canvas.")]
     Status { #[arg(long)] canvas: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String, #[arg(long, default_value_t = 120)] ttl: i64 },
+    #[command(about = "Reply on a comment's thread.")]
     Reply { #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String },
+    #[command(about = "Resolve a comment.")]
     Resolve { #[arg(long)] comment: i64 },
+    #[command(about = "Give a comment back with the reason it could not be done.")]
     Fail { #[arg(long)] comment: i64, #[arg(long)] reason: String },
+    #[command(about = "Take over a canvas that belongs to another chat; its pending comments move here.")]
     Adopt { #[arg(long)] canvas: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String },
     #[command(about = "Rename a canvas (a flow canvas gets the new title in its flow.json).")]
     RenameCanvas { #[arg(long)] canvas: String, #[arg(long)] title: String },
@@ -88,24 +106,37 @@ pub enum Verb {
     Note { #[arg(long)] canvas: String, #[arg(long, default_value = "")] text: String, #[arg(long, default_value = "")] artboard: String, #[arg(long)] drop: Option<i64> },
     #[command(about = "List the notes you left on a canvas.")]
     Notes { #[arg(long)] canvas: String },
+    #[command(about = "Print the canvas URL again.")]
     ShareUrl { #[arg(long)] canvas: String },
+    #[command(about = "Open the canvas for the person in the AnyFeedback desktop app, else in the browser.")]
     OpenCanvas { #[arg(long)] canvas: String },
+    #[command(about = "Claim a comment and show the live status in one call.")]
     Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String },
+    #[command(about = "Republish screens, reply, resolve and clear the status in one call.")]
     Finish {
         #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
         #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] wait: Option<String>,
     },
+    #[command(about = "Show this agent's named cursor on an element of an artboard, or remove it with --leave.")]
     Cursor {
         #[arg(long)] canvas: String, #[arg(long)] agent: String, #[arg(long, default_value = "")] artboard: String, #[arg(long, default_value = "")] selector: String,
         #[arg(long, default_value = "point", value_parser = ["point", "click", "select", "type"])] action: String, #[arg(long, default_value = "")] text: String,
         #[arg(long)] leave: bool,
     },
     Watch { #[arg(long)] chat: String },
+    #[command(about = "Block until comments arrive for this chat and return them as JSON ([] after the timeout: call again).")]
     Wait { #[arg(long)] chat: String, #[arg(long, default_value_t = 600)] timeout: u64 },
     AgentGuide,
+    #[command(about = "Serve the verbs of this CLI as MCP tools over stdio, for any agent that speaks MCP.")]
+    Mcp,
     HookSessionStart,
     HookUserPrompt,
+}
+
+/// Return the guide for agents outside Claude Code, with `cli` as the command that runs this CLI.
+pub fn guide(cli: &str) -> String {
+    GUIDE.replace("{CLI}", cli)
 }
 
 /// Print `msg` prefixed with "anyfeedback: " to stderr and end the process with status 1.
@@ -141,7 +172,7 @@ extern "system" {
 /// Make this process's standard input, output and error handles non-inheritable, so a server started in the background does
 /// not hold the pipes of whoever runs this command and that caller sees the command end.
 #[cfg(windows)]
-fn keep_std_handles() {
+pub(crate) fn keep_std_handles() {
     for which in [-10i32 as u32, -11i32 as u32, -12i32 as u32] {
         unsafe {
             let h = GetStdHandle(which);
@@ -417,9 +448,10 @@ pub fn run(cli: Cli) {
         }
         Verb::Watch { chat } => watch(&chat),
         Verb::AgentGuide => {
-            print!("{}", GUIDE.replace("{CLI}", &std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "anyfeedback".into())));
+            print!("{}", guide(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "anyfeedback".into())));
             return;
         }
+        Verb::Mcp => { crate::mcp::serve(); return; }
         Verb::HookSessionStart => {
             if let Some(v) = hook_session_start() { println!("{v}"); }
             return;

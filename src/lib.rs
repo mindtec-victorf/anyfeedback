@@ -2,6 +2,7 @@ pub mod anyc;
 pub mod cli;
 pub mod flow;
 pub mod freeze;
+pub mod mcp;
 pub mod server;
 pub mod store;
 
