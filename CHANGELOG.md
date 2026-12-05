@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Smooth while screens update:** a new revision of a screen loads only once the camera has been still for 250 ms,
+  so panning and zooming stay smooth while the agent republishes (3 screens every 0.5 s: 31 to 57 fps while panning).
 - **OpenAPI:** the local server describes its API at `/api/openapi.json` (OpenAPI 3.1): files, canvases, flows,
   comments, agent status, cursors, questions and notes, with the body of every POST.
 - **MCP:** `anyfeedback mcp` serves every verb of the CLI as an MCP tool over stdio (`create_canvas`, `publish`,

@@ -868,6 +868,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return c && [c.x, c.y, c.s].every(Number.isFinite) && c.s > 0 ? c : { x: 60, y: 100, s: 1 };
   };
   let camSave = 0;
+  let camAt = 0, lateSwap = 0;
+  cv.on("camera", () => { camAt = performance.now(); });
   cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
@@ -1183,7 +1185,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Fill or update the canvas section of one artboard: label, revision, tag, skeleton or iframe, working state.
+   * Fill or update the canvas section of one artboard: label, revision, tag, skeleton or iframe, working state. A new revision
+   * of a screen already shown loads only once the camera has been still for 250 ms, so panning and zooming stay smooth while
+   * screens are republished; until then the previous revision stays.
    * @param {Object} a artboard from the API
    * @param {HTMLElement} sec section the canvas created for the artboard
    * @returns {void}
@@ -1313,7 +1317,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       })), { once: true });
       f.fr.prepend(f.iframe);
     }
-    if (f.rev0 !== a.rev) {
+    if (f.rev0 !== a.rev && f.rev0 !== 0 && performance.now() - camAt < 250) {
+      clearTimeout(lateSwap);
+      lateSwap = setTimeout(render, 260);
+    } else if (f.rev0 !== a.rev) {
       const first = f.rev0 === 0;
       f.rev0 = a.rev;
       if (first) {

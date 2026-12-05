@@ -320,6 +320,19 @@ def test_republish_crossfades_without_blank(setup):
     assert page.evaluate("window.__max") == 2
 
 
+def test_a_new_revision_waits_until_the_camera_stops(setup):
+    page, base, c, a = setup
+    page.evaluate("""window.__pan = true; void (async () => { while (window.__pan) {
+        document.querySelector('#stage').dispatchEvent(new WheelEvent('wheel', { deltaX: 30, deltaY: 0, clientX: 800, clientY: 450, bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 40)); } })()""")
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">New label<")})
+    page.wait_for_timeout(900)
+    assert page.locator(f'.ab[data-id="{a}"] .frame iframe.next').count() == 0
+    expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export")
+    page.evaluate("window.__pan = false")
+    expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("New label", timeout=4000)
+
+
 def test_dither_style_param(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
