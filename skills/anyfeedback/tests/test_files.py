@@ -295,3 +295,26 @@ def test_agent_notes_stay_on_the_canvas_and_out_of_the_inbox(base):
     with pytest.raises(urllib.error.HTTPError) as e:
         api(base, "GET", "/api/canvas/nope000/notes")
     assert e.value.code == 404
+
+
+def test_folders_hold_files_and_deleting_one_sends_its_files_back_to_drafts(base):
+    a = api(base, "POST", "/api/canvas", {"title": "A", "chat_id": "chat-f1", "chat_label": "one"})["file_id"]
+    b = api(base, "POST", "/api/canvas", {"title": "B", "chat_id": "chat-f2", "chat_label": "two"})["file_id"]
+    assert api(base, "GET", "/api/folders") == []
+    p = api(base, "POST", "/api/folders", {"name": "  Project X  "})
+    assert p["name"] == "Project X"
+    q = api(base, "POST", "/api/folders", {"name": "Archive"})
+    assert [x["name"] for x in api(base, "GET", "/api/folders")] == ["Archive", "Project X"]
+    api(base, "POST", f"/api/files/{a}/move", {"folder_id": p["id"]})
+    folder = {f["id"]: f["folder_id"] for f in api(base, "GET", "/api/files")}
+    assert folder == {a: p["id"], b: None}
+    assert api(base, "POST", f"/api/folders/{p['id']}/rename", {"name": "Project Y"})["name"] == "Project Y"
+    for path, body in ((f"/api/files/{a}/move", {"folder_id": "nope"}), ("/api/folders", {"name": " "}), ("/api/folders/nope/rename", {"name": "Z"})):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            api(base, "POST", path, body)
+        assert e.value.code in (400, 404)
+    api(base, "POST", f"/api/files/{b}/move", {"folder_id": q["id"]})
+    api(base, "POST", f"/api/files/{b}/move", {"folder_id": None})
+    api(base, "POST", f"/api/folders/{p['id']}/delete", {})
+    assert [x["id"] for x in api(base, "GET", "/api/folders")] == [q["id"]]
+    assert {f["id"]: f["folder_id"] for f in api(base, "GET", "/api/files")} == {a: None, b: None}

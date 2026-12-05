@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS comments (
   state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
 CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT, created_at REAL);
 ";
 
 pub struct Store {
@@ -90,6 +91,7 @@ impl Store {
         if !cols("canvases")?.contains(&"file_id".into()) { db.execute("ALTER TABLE canvases ADD COLUMN file_id TEXT", [])?; }
         if !cols("artboards")?.contains(&"view_h".into()) { db.execute("ALTER TABLE artboards ADD COLUMN view_h REAL", [])?; }
         if !cols("files")?.contains(&"deleted_at".into()) { db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL", [])?; }
+        if !cols("files")?.contains(&"folder_id".into()) { db.execute("ALTER TABLE files ADD COLUMN folder_id TEXT", [])?; }
         if !cols("canvases")?.contains(&"deleted_at".into()) {
             db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL", [])?;
             db.execute("ALTER TABLE canvases ADD COLUMN pos REAL", [])?;
@@ -714,8 +716,8 @@ impl Store {
         Ok(rows.first().map(|r| json!({"src": format!("/a/{}", s(r, "id")), "width": r["width"], "height": r["height"]})).unwrap_or(Value::Null))
     }
 
-    /// Return the files, most recently changed first, as {id, title, chat_id, chat_label, canvases, first_canvas, open, asking,
-    /// updated_at, cover}: `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a
+    /// Return the files, most recently changed first, as {id, title, chat_id, folder_id, chat_label, canvases, first_canvas, open,
+    /// asking, updated_at, cover}: `folder_id` is the folder holding the file (null for Drafts), `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a
     /// person, `updated_at` is the latest change to the file, its screens or its comments, and `cover` the first screen of its
     /// first canvas, or null. With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
     /// (case ignored) are returned. Files in the trash are left out; with `trash`, only they are returned, each with the
@@ -735,7 +737,7 @@ impl Store {
         };
         let where_ = format!("WHERE {cond} {search}");
         let rows = self.all(&format!(
-            "SELECT f.id, f.title, f.chat_id, f.deleted_at, \
+            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, \
              (SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1) chat_label, \
              (SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, \
              (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, \
@@ -976,6 +978,51 @@ impl Store {
         for r in self.all("SELECT id FROM files WHERE deleted_at < ?", params![now() - TRASH_TTL])? { self.purge_file(&s(&r, "id"))?; }
         for r in self.all("SELECT id FROM canvases WHERE deleted_at < ?", params![now() - TRASH_TTL])? { self.purge_canvas(&s(&r, "id"))?; }
         Ok(())
+    }
+
+    /// Return the folders as {id, name}, by name (case ignored).
+    pub fn list_folders(&self) -> Result<Value> {
+        Ok(Value::Array(self.all("SELECT id, name FROM folders ORDER BY lower(name), created_at", [])?.into_iter().map(Value::Object).collect()))
+    }
+
+    /// Create a folder named `name` (trimmed, at most 120 characters) and return {id, name}; fail with `Bad` for an empty name.
+    pub fn create_folder(&self, name: &str) -> Result<Value> {
+        let name: String = name.trim().chars().take(120).collect();
+        if name.is_empty() { return Err(Error::Bad("name is empty".into())); }
+        let id = new_id();
+        self.write("INSERT INTO folders (id, name, created_at) VALUES (?,?,?)", params![id, name, now()])?;
+        Ok(json!({"id": id, "name": name}))
+    }
+
+    /// Name folder `folder_id` `name` (trimmed, at most 120 characters) and return {id, name}; fail with `Bad` for an empty name
+    /// and `NotFound` for an unknown folder.
+    pub fn rename_folder(&self, folder_id: &str, name: &str) -> Result<Value> {
+        let name: String = name.trim().chars().take(120).collect();
+        if name.is_empty() { return Err(Error::Bad("name is empty".into())); }
+        if self.write("UPDATE folders SET name=? WHERE id=?", params![name, folder_id])?.0 != 1 {
+            return Err(Error::NotFound(folder_id.into()));
+        }
+        Ok(json!({"id": folder_id, "name": name}))
+    }
+
+    /// Delete folder `folder_id`, sending its files back to Drafts, and return {id}; fail with `NotFound` for an unknown folder.
+    pub fn delete_folder(&self, folder_id: &str) -> Result<Value> {
+        if self.write("DELETE FROM folders WHERE id=?", params![folder_id])?.0 != 1 {
+            return Err(Error::NotFound(folder_id.into()));
+        }
+        self.write("UPDATE files SET folder_id=NULL WHERE folder_id=?", params![folder_id])?;
+        Ok(json!({"id": folder_id}))
+    }
+
+    /// Put file `file_id` in folder `folder_id`, or in Drafts when it is empty, and return {id, folder_id}; fail with `NotFound`
+    /// for an unknown file or folder.
+    pub fn move_file(&self, file_id: &str, folder_id: &str) -> Result<Value> {
+        let folder = (!folder_id.is_empty()).then_some(folder_id);
+        if let Some(f) = folder { self.one("SELECT id FROM folders WHERE id=?", params![f], f)?; }
+        if self.write("UPDATE files SET folder_id=? WHERE id=?", params![folder, file_id])?.0 != 1 {
+            return Err(Error::NotFound(file_id.into()));
+        }
+        Ok(json!({"id": file_id, "folder_id": folder}))
     }
 
     /// Set the title of file `file_id` to `title` (trimmed, at most 200 characters) and return {id, title}; fail with `Bad` for an

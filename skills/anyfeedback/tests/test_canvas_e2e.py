@@ -1335,6 +1335,46 @@ def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash
     expect(cards).to_have_count(2)
 
 
+def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
+    page, base, c, a = setup
+    api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "shop"})
+    page.goto(base + "/")
+    cards = page.locator("#grid .card")
+    expect(cards).to_have_count(2)
+    page.locator("#side .add").click()
+    name = page.locator("#side input.ren")
+    expect(name).to_be_focused()
+    name.fill("Project X")
+    name.press("Enter")
+    folder = page.locator("#side .it", has_text="Project X")
+    expect(folder).to_be_visible()
+    card = cards.filter(has_text="shop")
+    card.hover()
+    card.locator('button[aria-label="Move to…"]').click()
+    page.locator("#menu button", has_text="Project X").click()
+    expect(page.locator("#toast")).to_contain_text("moved to Project X")
+    folder.locator(".nm").click()
+    expect(page.locator("#h")).to_have_text("Project X")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("shop")
+    page.locator('#side [data-view="drafts"] .nm').click()
+    expect(cards).to_have_count(1)
+    expect(page.locator("#toast")).to_be_hidden(timeout=8000)
+    cards.first.hover()
+    page.mouse.down()
+    box = folder.bounding_box()
+    page.mouse.move(box["x"] + 40, box["y"] + box["height"] / 2, steps=8)
+    page.mouse.up()
+    expect(page.locator("#toast")).to_contain_text("moved to Project X")
+    expect(cards).to_have_count(0)
+    folder.hover()
+    folder.locator('button[aria-label="Delete folder"]').click()
+    expect(page.locator("#toast")).to_contain_text("went to Drafts")
+    expect(page.locator("#h")).to_have_text("Drafts")
+    expect(cards).to_have_count(2)
+    assert [f["folder_id"] for f in api(base, "GET", "/api/files")] == [None, None]
+
+
 def test_send_on_one_canvas_releases_the_held_comments_of_the_whole_file(setup):
     page, base, c, a = setup
     other = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-x", "chat_label": "proto"})["id"]

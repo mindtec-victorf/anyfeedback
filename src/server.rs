@@ -193,7 +193,8 @@ fn param(q: &str, key: &str) -> String {
 
 static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
-     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge)$"),
+     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"),
+     ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/state$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete)$")]
@@ -243,6 +244,7 @@ impl App {
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
+        if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
             for a in list.as_array_mut().into_iter().flatten() {
@@ -326,6 +328,11 @@ impl App {
         }
         if path == "/api/agents/avatar" { return st.set_avatar(&need(b, "chat_id")?, &text(b, "avatar")); }
         if let Some(m) = route("rename", path) { return st.rename_file(m[0], &need(b, "title")?); }
+        if let Some(m) = route("fmove", path) { return st.move_file(m[0], &text(b, "folder_id")); }
+        if path == "/api/folders" { return st.create_folder(&text(b, "name")); }
+        if let Some(m) = route("folder", path) {
+            return if m[1] == "rename" { st.rename_folder(m[0], &text(b, "name")) } else { st.delete_folder(m[0]) };
+        }
         if let Some(m) = route("fbin", path) {
             return match m[1] { "trash" => st.trash_file(m[0]), "restore" => st.restore_file(m[0]), _ => st.purge_file(m[0]) };
         }

@@ -335,6 +335,171 @@
     ]
    }
   },
+  "/api/files/{id}/move": {
+   "post": {
+    "summary": "Put a file in a folder, or in Drafts when folder_id is null or empty.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "folder_id": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/folders": {
+   "get": {
+    "summary": "List the folders as {id, name}, by name.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     }
+    }
+   },
+   "post": {
+    "summary": "Create a folder.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/folders/{id}/rename": {
+   "post": {
+    "summary": "Rename a folder.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/folders/{id}/delete": {
+   "post": {
+    "summary": "Delete a folder; its files go back to Drafts.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
   "/api/canvases/trash": {
    "get": {
     "summary": "Trashed canvases whose file is not trashed, newest first.",

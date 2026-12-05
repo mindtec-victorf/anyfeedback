@@ -258,6 +258,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.list_files(qs.get("q", [""])[0], qs.get("trash", [""])[0] == "1"))
                 if p == "/api/canvases/trash":
                     return self._json(200, store.trashed_canvases())
+                if p == "/api/folders":
+                    return self._json(200, store.list_folders())
                 if p == "/api/agents":
                     return self._json(200, [{**a, "color": agent_color(a["chat_id"]), "listening": listening(a["chat_id"]), "avatar": store.avatar(a["chat_id"])}
                                             for a in store.agents()])
@@ -365,6 +367,12 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/rename", p):
                     return self._json(200, store.rename_file(m[1], str(b["title"])))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)/move", p):
+                    return self._json(200, store.move_file(m[1], str(b.get("folder_id") or "")))
+                if p == "/api/folders":
+                    return self._json(200, store.create_folder(str(b.get("name") or "")))
+                if m := re.fullmatch(r"/api/folders/([a-z0-9]+)/(rename|delete)", p):
+                    return self._json(200, store.rename_folder(m[1], str(b.get("name") or "")) if m[2] == "rename" else store.delete_folder(m[1]))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/(trash|restore|purge)", p):
                     return self._json(200, {"trash": store.trash_file, "restore": store.restore_file, "purge": store.purge_file}[m[2]](m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards", p):

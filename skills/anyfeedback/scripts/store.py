@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS comments (
   state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
 CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT, created_at REAL);
 """
 
 
@@ -78,6 +79,8 @@ class Store:
                 db.execute("ALTER TABLE artboards ADD COLUMN view_h REAL")
             if "deleted_at" not in [r[1] for r in db.execute("PRAGMA table_info(files)")]:
                 db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL")
+            if "folder_id" not in [r[1] for r in db.execute("PRAGMA table_info(files)")]:
+                db.execute("ALTER TABLE files ADD COLUMN folder_id TEXT")
             if "deleted_at" not in [r[1] for r in db.execute("PRAGMA table_info(canvases)")]:
                 db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL")
                 db.execute("ALTER TABLE canvases ADD COLUMN pos REAL")
@@ -563,8 +566,8 @@ class Store:
         return {"src": f"/a/{rows[0]['id']}", "width": rows[0]["width"], "height": rows[0]["height"]} if rows else None
 
     def list_files(self, q: str = "", trash: bool = False) -> list[dict]:
-        """Return the files, most recently changed first, as {id, title, chat_id, chat_label, canvases, first_canvas, open, asking,
-        updated_at, cover}: `canvases` counts those outside the trash and `first_canvas` is the first of them (see `ordered`); `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a person,
+        """Return the files, most recently changed first, as {id, title, chat_id, folder_id, chat_label, canvases, first_canvas, open,
+        asking, updated_at, cover}: `folder_id` is the folder holding the file (None for Drafts), `canvases` counts those outside the trash and `first_canvas` is the first of them (see `ordered`); `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a person,
         `updated_at` is the latest change to the file, its screens or its comments, and `cover` is the first screen of its first canvas (see `ordered`)
         ({src, width, height}, or None). With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
         (case ignored) are returned. Files in the trash are left out; with `trash`, only they are returned, each with the `deleted_at`
@@ -580,7 +583,7 @@ class Store:
                      f"OR EXISTS (SELECT 1 FROM comments c WHERE c.canvas_id=v.id AND lower(c.text) LIKE ? {e}))))")
             args = (like,) * 4
         rows = self._all(
-            "SELECT f.id, f.title, f.chat_id, f.deleted_at, "
+            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, "
             "(SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1) chat_label, "
             "(SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, "
             "(SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, "
@@ -814,6 +817,46 @@ class Store:
             self.purge_file(r["id"])
         for r in self._all("SELECT id FROM canvases WHERE deleted_at < ?", (self.now() - TRASH_TTL,)):
             self.purge_canvas(r["id"])
+
+    def list_folders(self) -> list[dict]:
+        """Return the folders as {id, name}, by name (case ignored)."""
+        return [dict(r) for r in self._all("SELECT id, name FROM folders ORDER BY lower(name), created_at")]
+
+    def create_folder(self, name: str) -> dict:
+        """Create a folder named `name` (stripped, at most 120 characters) and return {id, name}; raise ValueError for an empty name."""
+        name = name.strip()[:120]
+        if not name:
+            raise ValueError("name is empty")
+        fid = _id()
+        self._write("INSERT INTO folders (id, name, created_at) VALUES (?,?,?)", (fid, name, self.now()))
+        return {"id": fid, "name": name}
+
+    def rename_folder(self, folder_id: str, name: str) -> dict:
+        """Name folder `folder_id` `name` (stripped, at most 120 characters) and return {id, name}; raise ValueError for an empty
+        name and KeyError for an unknown folder."""
+        name = name.strip()[:120]
+        if not name:
+            raise ValueError("name is empty")
+        if self._write("UPDATE folders SET name=? WHERE id=?", (name, folder_id)).rowcount != 1:
+            raise KeyError(folder_id)
+        return {"id": folder_id, "name": name}
+
+    def delete_folder(self, folder_id: str) -> dict:
+        """Delete folder `folder_id`, sending its files back to Drafts, and return {id}; raise KeyError for an unknown folder."""
+        if self._write("DELETE FROM folders WHERE id=?", (folder_id,)).rowcount != 1:
+            raise KeyError(folder_id)
+        self._write("UPDATE files SET folder_id=NULL WHERE folder_id=?", (folder_id,))
+        return {"id": folder_id}
+
+    def move_file(self, file_id: str, folder_id: str | None) -> dict:
+        """Put file `file_id` in folder `folder_id`, or in Drafts when it is empty or None, and return {id, folder_id}; raise KeyError
+        for an unknown file or folder."""
+        folder_id = folder_id or None
+        if folder_id is not None:
+            self._one("SELECT id FROM folders WHERE id=?", (folder_id,))
+        if self._write("UPDATE files SET folder_id=? WHERE id=?", (folder_id, file_id)).rowcount != 1:
+            raise KeyError(file_id)
+        return {"id": file_id, "folder_id": folder_id}
 
     def rename_file(self, file_id: str, title: str) -> dict:
         """Set the title of file `file_id` to `title` (stripped, at most 200 characters) and return {id, title}; raise ValueError for an
