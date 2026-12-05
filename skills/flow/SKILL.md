@@ -25,7 +25,7 @@ $AF add-edge --flow flows/import --from list --to new --label "Clicked New impor
 $AF check --flow flows/import
 ```
 
-- **Screens of a running app:** `--url` freezes the page with AnySnap (personal data replaced, scripts removed). Screens of one flow share one stylesheet in `shared/`: fix the CSS there once and every screen follows. A state with no URL of its own (open menu, dialog): add `--click "<text or selector>"` and `--wait "<selector>"`.
+- **Screens of a running app:** `--url` freezes the page with AnySnap (personal data replaced, scripts removed). Screens of one flow share one stylesheet in `shared/`: fix the CSS there once and every screen follows. A state with no URL of its own (open menu, dialog): add `--click "<text or selector>"` and `--wait "<selector>"`. A screen behind a login only a person can do (SSO, two-factor): ask them to sign in on a Chrome started with `--remote-debugging-port=9222` and set `ANYSNAP_CDP=http://127.0.0.1:9222` before `add-screen` or `refresh`; AnySnap then freezes in a tab of that session (AnySnap with `--cdp`).
 - **Screens that do not exist yet:** write one self-contained HTML file and add it with `--file`. Start from a frozen screen of the same app and edit it, so the look matches.
 - **Where the flow splits:** declare it, so the canvas draws a diamond: `$AF add-decision --flow flows/import --id valid --label "File valid?" --from new`, then one arrow per branch from the decision (`add-edge --from valid --to done --label "yes"`). Only add one when the flow really branches on a condition.
 - **Arrows:** `--selector` names the element of the source screen the arrow leaves from (the button or link the person uses); `--logic` is the condition, shown on hover.
