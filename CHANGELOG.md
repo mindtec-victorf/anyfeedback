@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **License:** changed from PolyForm Shield 1.0.0 to AGPL-3.0, with a commercial license available.
+
 ## 1.3.0
 
 - **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot
