@@ -848,6 +848,18 @@ class Store:
         self._write("UPDATE files SET folder_id=NULL WHERE folder_id=?", (folder_id,))
         return {"id": folder_id}
 
+    def file_to_folder(self, file_id: str, name: str) -> str | None:
+        """Put file `file_id`, when it is in Drafts and `name` is not empty, in the folder named `name` (case ignored), created when
+        missing; return the folder id the file is in afterwards (None for Drafts). A file already in a folder stays there."""
+        cur = self._one("SELECT folder_id FROM files WHERE id=?", (file_id,))["folder_id"]
+        name = name.strip()[:120]
+        if cur or not name:
+            return cur
+        rows = self._all("SELECT id FROM folders WHERE lower(name)=lower(?) ORDER BY created_at LIMIT 1", (name,))
+        folder = rows[0]["id"] if rows else self.create_folder(name)["id"]
+        self._write("UPDATE files SET folder_id=? WHERE id=?", (folder, file_id))
+        return folder
+
     def move_file(self, file_id: str, folder_id: str | None) -> dict:
         """Put file `file_id` in folder `folder_id`, or in Drafts when it is empty or None, and return {id, folder_id}; raise KeyError
         for an unknown file or folder."""

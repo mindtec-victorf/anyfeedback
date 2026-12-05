@@ -44,9 +44,11 @@ pub struct Cli {
 pub enum Verb {
     Serve { #[arg(long)] port: Option<u16> },
     #[command(about = "Create a canvas for this chat (in its file, or in --file) and return its id and URL.")]
-    CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String },
+    CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
+                   #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
     #[command(about = "Open the canvas of a flow folder (flow.json, screens and variants read from disk, live).")]
-    Open { #[arg(long)] flow: PathBuf, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String },
+    Open { #[arg(long)] flow: PathBuf, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
+           #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
     #[command(about = "List the files (groups of canvases), most recent first.")]
     Files { #[arg(long, default_value = "")] q: String },
     #[command(about = "Save a file as .anyc.")]
@@ -525,14 +527,14 @@ pub fn run(cli: Cli) {
             let body = if leave { json!({"agent": agent, "leave": true}) } else { json!({"agent": agent, "artboard": artboard, "selector": selector, "action": action, "text": text}) };
             call("POST", &format!("/api/canvas/{canvas}/presence"), Some(body), 15)
         }
-        Verb::CreateCanvas { title, chat, label, file } => {
-            let mut out = call("POST", "/api/canvas", Some(json!({"title": title, "chat_id": chat, "chat_label": label, "file": file})), 15);
+        Verb::CreateCanvas { title, chat, label, file, folder } => {
+            let mut out = call("POST", "/api/canvas", Some(json!({"title": title, "chat_id": chat, "chat_label": label, "file": file, "folder": folder})), 15);
             out["url"] = json!(format!("{}/c/{}", ensure(), out["id"].as_str().unwrap_or("")));
             out
         }
-        Verb::Open { flow, chat, label, file } => {
+        Verb::Open { flow, chat, label, file, folder } => {
             let dir = crate::flow::canon(&flow).to_string_lossy().into_owned();
-            let mut out = call("POST", "/api/flows", Some(json!({"dir": dir, "chat_id": chat, "chat_label": label, "file": file})), 15);
+            let mut out = call("POST", "/api/flows", Some(json!({"dir": dir, "chat_id": chat, "chat_label": label, "file": file, "folder": folder})), 15);
             out["url"] = json!(format!("{}/c/{}", ensure(), out["id"].as_str().unwrap_or("")));
             out
         }

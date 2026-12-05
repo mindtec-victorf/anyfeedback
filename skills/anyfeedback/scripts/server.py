@@ -341,10 +341,13 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     import anyfeedback
                     reply = anyfeedback.mcp_answer(anyfeedback.parser()[1], b)
                     return self._json(200, reply) if reply is not None else self._send(202, b"", "application/json")
-                if p == "/api/canvas":
-                    return self._json(200, store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", ""), str(b.get("file") or "")))
-                if p == "/api/flows":
-                    return self._json(200, store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", ""), str(b.get("file") or "")))
+                if p in ("/api/canvas", "/api/flows"):
+                    if p == "/api/canvas":
+                        r = store.create_canvas(b["title"], b["chat_id"], b.get("chat_label", ""), str(b.get("file") or ""))
+                    else:
+                        r = store.open_flow(str(b["dir"]), b["chat_id"], b.get("chat_label", ""), str(b.get("file") or ""))
+                    r["folder_id"] = store.file_to_folder(r["file_id"], str(b.get("folder") or ""))
+                    return self._json(200, r)
                 if p == "/api/files/import":
                     try:
                         data = base64.b64decode(str(b["data"]), validate=True)

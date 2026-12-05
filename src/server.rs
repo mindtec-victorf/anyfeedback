@@ -315,11 +315,14 @@ impl App {
     /// Answer a POST that changes state at `path` with the JSON body `b`, emitting the matching live event after each write.
     fn post(&self, path: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
-        if path == "/api/canvas" {
-            return st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"));
-        }
-        if path == "/api/flows" {
-            return st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"));
+        if path == "/api/canvas" || path == "/api/flows" {
+            let mut r = if path == "/api/canvas" {
+                st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"))?
+            } else {
+                st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"))?
+            };
+            r["folder_id"] = st.file_to_folder(r["file_id"].as_str().unwrap_or(""), &text(b, "folder"))?;
+            return Ok(r);
         }
         if path == "/api/files/import" {
             let data = base64::engine::general_purpose::STANDARD.decode(need(b, "data")?.as_bytes())

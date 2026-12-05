@@ -318,3 +318,16 @@ def test_folders_hold_files_and_deleting_one_sends_its_files_back_to_drafts(base
     api(base, "POST", f"/api/folders/{p['id']}/delete", {})
     assert [x["id"] for x in api(base, "GET", "/api/folders")] == [q["id"]]
     assert {f["id"]: f["folder_id"] for f in api(base, "GET", "/api/files")} == {a: None, b: None}
+
+
+def test_a_new_file_goes_into_the_folder_the_agent_names_and_a_filed_one_stays(base):
+    a = api(base, "POST", "/api/canvas", {"title": "A", "chat_id": "chat-g", "chat_label": "g", "folder": "Client Y"})
+    folders = api(base, "GET", "/api/folders")
+    assert [x["name"] for x in folders] == ["Client Y"] and a["folder_id"] == folders[0]["id"]
+    b = api(base, "POST", "/api/canvas", {"title": "B", "chat_id": "chat-h", "chat_label": "h", "folder": "client y"})
+    assert b["folder_id"] == a["folder_id"] and len(api(base, "GET", "/api/folders")) == 1
+    other = api(base, "POST", "/api/folders", {"name": "Mine"})
+    api(base, "POST", f"/api/files/{a['file_id']}/move", {"folder_id": other["id"]})
+    again = api(base, "POST", "/api/canvas", {"title": "C", "chat_id": "chat-g", "chat_label": "g", "folder": "Client Y"})
+    assert again["file_id"] == a["file_id"] and again["folder_id"] == other["id"]
+    assert api(base, "POST", "/api/canvas", {"title": "D", "chat_id": "chat-i", "chat_label": "i"})["folder_id"] is None

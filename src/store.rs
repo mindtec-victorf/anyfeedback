@@ -1014,6 +1014,18 @@ impl Store {
         Ok(json!({"id": folder_id}))
     }
 
+    /// Put file `file_id`, when it is in Drafts and `name` is not empty, in the folder named `name` (case ignored), created when
+    /// missing; return the folder id the file is in afterwards (null for Drafts). A file already in a folder stays there.
+    pub fn file_to_folder(&self, file_id: &str, name: &str) -> Result<Value> {
+        let cur = self.one("SELECT folder_id FROM files WHERE id=?", params![file_id], file_id)?.remove("folder_id").unwrap_or(Value::Null);
+        let name: String = name.trim().chars().take(120).collect();
+        if !cur.is_null() || name.is_empty() { return Ok(cur); }
+        let rows = self.all("SELECT id FROM folders WHERE lower(name)=lower(?) ORDER BY created_at LIMIT 1", params![name])?;
+        let folder = match rows.first() { Some(r) => s(r, "id"), None => s(self.create_folder(&name)?.as_object().unwrap_or(&Map::new()), "id") };
+        self.write("UPDATE files SET folder_id=? WHERE id=?", params![folder, file_id])?;
+        Ok(json!(folder))
+    }
+
     /// Put file `file_id` in folder `folder_id`, or in Drafts when it is empty, and return {id, folder_id}; fail with `NotFound`
     /// for an unknown file or folder.
     pub fn move_file(&self, file_id: &str, folder_id: &str) -> Result<Value> {

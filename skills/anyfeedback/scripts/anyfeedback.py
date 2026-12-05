@@ -280,9 +280,11 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("serve"); s.add_argument("--port", type=int)
     s = sub.add_parser("create-canvas", help="create a canvas for this chat (in its file, or in --file) and return its id and URL"); s.add_argument("--title", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
     s.add_argument("--file", default="", help="file (id or title) the canvas goes into; created when missing; default: this chat's file")
+    s.add_argument("--folder", default="", help="folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")
     s = sub.add_parser("open", help="open the canvas of a flow folder (flow.json, screens and variants read from disk, live)")
     s.add_argument("--flow", required=True, help="folder holding flow.json"); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
     s.add_argument("--file", default="", help="file (id or title) a new canvas goes into; default: this chat's file")
+    s.add_argument("--folder", default="", help="folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")
     s = sub.add_parser("files", help="list the files (groups of canvases), most recent first"); s.add_argument("--q", default="", help="only files matching this text")
     s = sub.add_parser("export", help="save a file as .anyc"); s.add_argument("--file", required=True, help="file id"); s.add_argument("--out", required=True)
     s = sub.add_parser("import", help="load an .anyc file as a new file"); s.add_argument("--path", required=True); s.add_argument("--chat", default="")
@@ -419,10 +421,10 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(call("POST", f"/api/canvas/{a.canvas}/presence", body), ensure_ascii=False))
         return
     if a.verb == "create-canvas":
-        out = call("POST", "/api/canvas", {"title": a.title, "chat_id": a.chat, "chat_label": a.label, "file": a.file})
+        out = call("POST", "/api/canvas", {"title": a.title, "chat_id": a.chat, "chat_label": a.label, "file": a.file, "folder": a.folder})
         out["url"] = ensure() + "/c/" + out["id"]
     elif a.verb == "open":
-        out = call("POST", "/api/flows", {"dir": str(Path(a.flow).resolve()), "chat_id": a.chat, "chat_label": a.label, "file": a.file})
+        out = call("POST", "/api/flows", {"dir": str(Path(a.flow).resolve()), "chat_id": a.chat, "chat_label": a.label, "file": a.file, "folder": a.folder})
         out["url"] = ensure() + "/c/" + out["id"]
     elif a.verb == "files":
         out = call("GET", "/api/files?q=" + urllib.parse.quote(a.q))
