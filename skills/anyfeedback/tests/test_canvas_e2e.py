@@ -1145,6 +1145,15 @@ def test_phone_pans_with_one_finger_and_pinches_with_two(phone):
     assert "scale(2)" in cam()
 
 
+def test_phone_shows_a_picture_of_a_screen_too_small_to_read(phone):
+    page, base, c, a = phone
+    frame = page.locator(f'iframe[data-artboard="{a}"]')
+    _touch(page, ("pointerdown", 1, 100, 500), ("pointerdown", 2, 300, 500), ("pointermove", 1, 150, 500), ("pointermove", 2, 250, 500), ("pointerup", 1, 150, 500), ("pointerup", 2, 250, 500))
+    expect(frame).to_have_count(0, timeout=5000)
+    _touch(page, ("pointerdown", 1, 150, 500), ("pointerdown", 2, 250, 500), ("pointermove", 1, 100, 500), ("pointermove", 2, 300, 500), ("pointerup", 1, 100, 500), ("pointerup", 2, 300, 500))
+    expect(frame).to_have_count(1, timeout=5000)
+
+
 def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
     page, base, c, a = phone
     box = page.locator(f'.ab[data-id="{a}"]').bounding_box()

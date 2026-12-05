@@ -1078,7 +1078,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
-  const LAZY_FROM = 24, LAZY_MARGIN = 1, LAZY_MIN_W = 240;
+  const LAZY_FROM = TOUCH ? 0 : 24, LAZY_MARGIN = 1, LAZY_MIN_W = 240;
   let lazyTimer = 0, zoomS = 0, zoomEnd = 0;
 
   /**
@@ -1174,7 +1174,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   if (NATIVE) NATIVE.addEventListener("message", (e) => { takeCapture(e.data); });
 
   /**
-   * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens, otherwise when its
+   * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens (24, or none on a
+   * touch screen, so a phone keeps only the pages it can read), otherwise when its
    * box on screen is at least LAZY_MIN_W px wide and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side.
    * @param {string} id artboard id
    * @returns {boolean} whether its page stays loaded
