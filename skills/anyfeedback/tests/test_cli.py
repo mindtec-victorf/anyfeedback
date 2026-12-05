@@ -390,3 +390,17 @@ def test_mcp_lists_the_verbs_as_tools_and_runs_them(env):
     assert out[3]["result"]["isError"] is False and made["id"]
     assert out[4]["result"]["isError"] is True
     assert out[5]["error"]["code"] == -32602 and out[None]["error"]["code"] == -32700
+
+
+@pytest.mark.skipif(__import__("shot").browser() is None, reason="no Chrome or Edge installed")
+def test_shot_takes_a_png_of_a_url_with_the_installed_browser(env: dict, tmp_path: Path) -> None:
+    """`shot` writes a PNG of the asked size and prints its path; a browser path that does not exist fails with exit 1."""
+    page = tmp_path / "p.html"
+    page.write_text("<body style='margin:0;background:#0a0'>hi</body>", encoding="utf-8")
+    out = tmp_path / "out" / "p.png"
+    assert cli(env, "shot", "--url", page.as_uri(), "--out", str(out), "--width", "300", "--height", "180") == {"file": str(out)}
+    png = out.read_bytes()
+    assert png[:4] == bytes.fromhex("89504e47") and int.from_bytes(png[16:20], "big") == 300 and int.from_bytes(png[20:24], "big") == 180
+    r = subprocess.run([*CMD, "shot", "--url", page.as_uri(), "--out", str(out)], env={**env, "ANYFEEDBACK_CHROME": str(tmp_path / "none.exe")},
+                       capture_output=True, text=True, timeout=20)
+    assert r.returncode == 1

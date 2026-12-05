@@ -237,7 +237,7 @@ impl App {
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
     /// files, the canvas page, the bridge, canvas and agent rail scripts, artboard HTML, files of a flow folder (screens get the bridge),
-    /// canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health and config.
+    /// canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config and `/api/shot` (a PNG of a page of this server taken with the installed Chrome or Edge, see `crate::shot::cached`).
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
@@ -296,6 +296,11 @@ impl App {
         }
         if let Some(m) = route("comment", path) {
             return Ok(js(200, &self.store.comment(m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?)?));
+        }
+        if path == "/api/shot" {
+            let size = |k: &str, d: u32| param(q, k).parse().unwrap_or(d);
+            let p = crate::shot::cached(&crate::home(), self.port, &param(q, "src"), &param(q, "r"), size("w", 1280), size("h", 800))?;
+            return Ok(reusable(std::fs::read(p)?, "image/png", None));
         }
         if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id()}))); }
         if path == "/api/config" {

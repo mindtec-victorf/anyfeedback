@@ -4,6 +4,7 @@ import time
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
+import shot
 from conftest import api
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
@@ -870,6 +871,8 @@ def test_pages_far_from_the_view_unload_and_come_back(browser, base):
     page.goto(f"{base}/c/{c}")
     expect(page.locator(".ab")).to_have_count(25, timeout=10000)
     page.wait_for_function("document.querySelectorAll('.ab iframe').length < 25", timeout=5000)
+    if shot.browser():
+        page.wait_for_function("document.querySelector('.frame.stilled img.still[src^=\"blob:\"]')", timeout=30000)
     page.keyboard.press("Shift+Digit1")
     expect(page.locator(".ab iframe")).to_have_count(25, timeout=10000)
     page.keyboard.press("Shift+Digit0")

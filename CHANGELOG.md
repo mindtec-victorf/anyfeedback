@@ -5,6 +5,7 @@
 - **Versions fold into their screen:** a screen with versions shows one at a time with `1/3` in its label; ‹ › cycle
   through them in place with a slide, and ⤢ unfolds them side by side on a shared backdrop (⤡ folds them back, remembered per canvas). The
   versions not chosen are no longer shown as archived; the check still chooses one.
+- **Pictures with the installed browser:** `shot --url --out` takes a PNG with the Chrome or Edge already installed (`ANYFEEDBACK_CHROME` overrides). The server serves `/api/shot` the same way, cached per revision, and in a browser the canvas shows that picture on screens unloaded far from the view.
 - **Fixed arrow color:** `add-edge` and `add-wire` take `--color #rgb|#rrggbb`; that arrow keeps its color whatever the palette.
 - **AND/OR in the back end:** `add-node --join all|any` records whether a node waits for every incoming wire or for
   any one. The canvas draws it where the wires meet: a UML bar (AND) or empty diamond (OR) by default; right-click the

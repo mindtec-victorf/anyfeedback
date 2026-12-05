@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shot
 import snapshot
 from store import home
 
@@ -302,6 +303,8 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
     s.add_argument("--click", action="append", default=[], help="click this visible text or CSS selector before freezing (repeatable, in order)")
     s.add_argument("--css-dir", help="write the head CSS to one shared file in this folder, linked from the page (screens of one app share it)")
+    s = sub.add_parser("shot", help="take a PNG picture of a page (URL) with the Chrome or Edge installed here, in a --width x --height window")
+    s.add_argument("--url", required=True); s.add_argument("--out", required=True); s.add_argument("--width", type=int, default=1280); s.add_argument("--height", type=int, default=800)
     s = sub.add_parser("move", help="place an artboard at a world position (written into flow.json for a flow canvas)")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True); s.add_argument("--x", type=float, required=True); s.add_argument("--y", type=float, required=True)
     s = sub.add_parser("ask", help="post a question for the people on the canvas: on an element of a screen, an arrow, a back-end node or wire, or the canvas as a whole; their answer comes back like a comment")
@@ -435,6 +438,12 @@ def main(argv: list[str] | None = None) -> None:
     elif a.verb == "import":
         out = call("POST", "/api/files/import", {"data": base64.b64encode(Path(a.path).read_bytes()).decode(), "chat_id": a.chat, "title": a.title}, timeout=120)
         out["url"] = ensure() + "/"
+    elif a.verb == "shot":
+        try:
+            shot.shot(home(), a.url, a.width, a.height, Path(a.out))
+        except (FileNotFoundError, RuntimeError) as e:
+            sys.exit(str(e))
+        out = {"file": str(Path(a.out))}
     elif a.verb == "snapshot":
         out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state, click=a.click, css_dir=a.css_dir)
         out["warnings"] = snapshot.warnings(Path(out["file"]).read_text(encoding="utf-8"), a.url, out.get("height") or 0)

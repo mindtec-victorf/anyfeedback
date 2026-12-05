@@ -1945,6 +1945,59 @@
      }
     }
    }
+  },
+  "/api/shot": {
+   "get": {
+    "summary": "PNG of a page of this server (/a/... or /f/...) taken with the installed Chrome or Edge, cached per revision and size.",
+    "parameters": [
+     {
+      "name": "src",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "r",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "w",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "h",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "PNG",
+      "content": {
+       "image/png": {}
+      }
+     },
+     "400": {
+      "description": "src is not a page of this server"
+     },
+     "404": {
+      "description": "no Chrome or Edge installed"
+     }
+    }
+   }
   }
  }
 }

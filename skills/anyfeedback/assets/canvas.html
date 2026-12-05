@@ -1099,6 +1099,29 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   const NATIVE = window.chrome && window.chrome.webview;
+
+  /**
+   * In a browser, give frame `f` of artboard `a` a still of its whole page at the artboard's revision, taken by the server with
+   * the installed Chrome or Edge (`/api/shot`), when it has none at that revision yet; the frame shows it while its page is
+   * unloaded away from the view. Does nothing in the desktop app, which cuts stills from its own window, and keeps the frame
+   * as it is when the server cannot take the picture.
+   * @param {Object} f frame record
+   * @param {Object} a artboard
+   * @returns {void}
+   */
+  const shotStill = (f, a) => {
+    const b = a && cv.box(a.id);
+    if (NATIVE || !b || a.state === "generating" || f.stillRev === a.rev) return;
+    f.stillRev = a.rev;
+    fetch(`/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}`)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (!blob || f.stillRev !== a.rev) return;
+        setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 });
+        if (!f.iframe) f.fr.classList.add("stilled");
+      })
+      .catch(() => {});
+  };
   let capTimer = 0, capSeq = 0, capCam = "";
 
   /**
@@ -1165,7 +1188,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Unload the pages of artboards that moved away from the view (their frame, label, pins and size stay) and reload, through a
+   * Unload the pages of artboards that moved away from the view (their frame, label, pins and size stay, and in a browser the frame shows a picture of its page, see `shotStill`) and reload, through a
    * render, the ones that came near it again.
    * @returns {void}
    */
@@ -1175,6 +1198,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const near = nearView(id);
       if (f.iframe && !near) {
         if (f.still) f.fr.classList.add("stilled");
+        shotStill(f, S.artboards.find((x) => x.id === id));
         f.iframe.remove();
         if (f.next) f.next.remove();
         Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0 });
@@ -1416,7 +1440,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       return;
     }
     if (f.sk) { f.sk.remove(); f.sk = null; }
-    if (!f.iframe && !nearView(a.id)) return;
+    if (!f.iframe && !nearView(a.id)) { shotStill(f, a); return; }
     if (!f.iframe) {
       f.iframe = el("iframe");
       f.iframe.setAttribute("sandbox", "allow-scripts");

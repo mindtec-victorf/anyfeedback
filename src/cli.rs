@@ -66,6 +66,8 @@ pub enum Verb {
         #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Option<String>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] css_dir: Option<PathBuf>,
     },
+    #[command(about = "Take a PNG picture of a page (URL) with the Chrome or Edge installed here, in a --width x --height window.")]
+    Shot { #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1280)] width: u32, #[arg(long, default_value_t = 800)] height: u32 },
     #[command(about = "Place an artboard at a world position (written into flow.json for a flow canvas).")]
     Move { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] x: f64, #[arg(long, allow_hyphen_values = true)] y: f64 },
     #[command(about = "Post a question for the people on the canvas: on an element of a screen, an arrow, a back-end node or wire, or the canvas as a whole; their answer comes back like a comment.")]
@@ -540,6 +542,10 @@ pub fn run(cli: Cli) {
             let mut out = call("POST", "/api/files/import", Some(json!({"data": base64::engine::general_purpose::STANDARD.encode(data), "chat_id": chat, "title": title})), 120);
             out["url"] = json!(format!("{}/", ensure()));
             out
+        }
+        Verb::Shot { url, out, width, height } => {
+            crate::shot::shot(&home(), &url, width, height, &out).unwrap_or_else(|e| die(e));
+            json!({"file": out.display().to_string()})
         }
         Verb::Snapshot { url, out, width, wait, before, state, click, css_dir } => {
             let mut r = snapshot(&url, &out, width, wait.as_deref(), &before, state.as_deref(), &click, css_dir.as_deref());

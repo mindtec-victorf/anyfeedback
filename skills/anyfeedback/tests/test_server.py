@@ -4,12 +4,14 @@ import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 import pytest
 
 import server
+import shot
 from store import Store, home
 
 
@@ -136,6 +138,27 @@ def test_canvas_page_frames_only_in_local_pages_and_home_never(base):
     assert csp == "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*"
     with urllib.request.urlopen(base + "/", timeout=5) as r:
         assert "frame-ancestors 'none'" in r.headers.get("Content-Security-Policy", "")
+
+
+@pytest.mark.skipif(shot.browser() is None, reason="no Chrome or Edge installed")
+def test_shot_takes_a_cached_png_of_a_local_page_with_the_installed_browser(base: str, anyfeedback_home: Path) -> None:
+    """A page of the server comes back as a PNG of the asked size, kept on disk per revision; other sources are refused."""
+    c = _canvas(base)
+    a = _post(base, f"/api/canvas/{c}/artboards", {"label": "A", "html": "<html><body style='margin:0;background:#f00'></body></html>"})
+    url = base + f"/api/shot?src=/a/{a['id']}&r=1&w=320&h=200"
+    with urllib.request.urlopen(url, timeout=60) as r:
+        png = r.read()
+        assert r.headers["Content-Type"] == "image/png"
+    assert png[:8] == bytes.fromhex("89504e470d0a1a0a") and int.from_bytes(png[16:20], "big") == 320 and int.from_bytes(png[20:24], "big") == 200
+    assert len(list((anyfeedback_home / "shots").glob("*.png"))) == 1
+    t = time.time()
+    with urllib.request.urlopen(url, timeout=60) as r:
+        assert r.read() == png
+    assert time.time() - t < 1
+    for bad in ("https://example.com/", "/api/files", "/a/../x"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/api/shot?src=" + urllib.parse.quote(bad, safe=""), timeout=10)
+        assert e.value.code == 400
 
 
 def test_expired_claim_emits_comment_event(anyfeedback_home, clock):

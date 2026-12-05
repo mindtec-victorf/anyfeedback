@@ -4,6 +4,7 @@ pub mod flow;
 pub mod freeze;
 pub mod mcp;
 pub mod server;
+pub mod shot;
 pub mod store;
 
 use std::fmt;
