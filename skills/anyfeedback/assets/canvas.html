@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>AnyFeedback</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
 <style>
@@ -42,6 +42,24 @@ button { font: inherit; }
 .chip.recv .d { background: var(--rf-2); animation: dotp .7s ease-in-out infinite; }
 .chip.wait small, .chip.recv small { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
 .chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
+.release { display: flex; align-items: center; gap: 7px; margin-right: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 99px; padding: 6px 14px; font: 600 13px var(--f); white-space: nowrap; cursor: pointer; }
+.release { margin: 0 0 0 4px; transition: transform .18s cubic-bezier(.2,1.4,.4,1), box-shadow .2s, background .2s, color .2s, border-color .2s; }
+.release svg { width: 15px; height: 15px; flex: none; transition: transform .25s cubic-bezier(.2,1.4,.4,1); }
+.release:not(.sent):not(.busy):not(.done):hover { transform: translateY(-1px); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.release:not(.sent):not(.busy):not(.done):hover svg { transform: translate(2px, -2px) rotate(-8deg); }
+.release:active { transform: scale(.96); box-shadow: none; }
+.release:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.release.busy svg { display: none; }
+.chip.off .d { background: var(--muted); box-shadow: none; opacity: .6; }
+.release.sent, .release.busy { background: transparent; color: var(--text); border-color: var(--line); }
+.release.busy::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: dotp .9s ease-in-out infinite; }
+.release.done { background: transparent; color: var(--ok); border-color: var(--ok); }
+.release { position: relative; }
+.release.stamp { animation: stamp .62s cubic-bezier(.2,1.5,.35,1); }
+.release.stamp::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--accent); animation: stampring .7s ease-out forwards; pointer-events: none; }
+@keyframes stamp { 0% { transform: scale(1.45) rotate(-9deg); opacity: .4; } 45% { transform: scale(.9) rotate(-2deg); opacity: 1; } 70% { transform: scale(1.05) rotate(1deg); } 100% { transform: none; } }
+@keyframes stampring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.55, 2.1); opacity: 0; } }
+.shot { position: fixed; left: 0; top: 0; z-index: 90; border: 2px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; transform-origin: 0 0; }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(143,187,25,.25); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px rgba(143,187,25,.3), 0 0 18px rgba(143,187,25,.8); pointer-events: none; }
@@ -76,15 +94,22 @@ button { font: inherit; }
 .ab.archived.can-pick:hover { opacity: 1; filter: none; }
 .frame { position: relative; border-radius: 14px; background: #fff; box-shadow: 0 1px 3px rgba(5,47,65,.08), 0 18px 50px rgba(5,47,65,.12); transition: box-shadow .4s; }
 .frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: #fff; transition: opacity .38s ease, filter .38s ease; }
+.frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
+.frame.waiting iframe { opacity: 0; }
 .frame iframe.next { position: absolute; inset: 0; opacity: 0; z-index: 1; transition: none; }
 .frame iframe.next.in { opacity: 1; }
-.whiteout { position: absolute; inset: 0; border-radius: 14px; background: #fff; z-index: 4; pointer-events: none; opacity: 0; }
+.frame img.still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; pointer-events: none; user-select: none; }
+.frame.stilled img.still, .zooming .frame img.still { display: block; }
+.zooming .frame.has-still iframe, .zooming .frame.has-still .pin, .zooming .frame.has-still .pin-sub, .zooming .frame.has-still .area { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
+@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: 0; padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ab.dev .frame::before { background: conic-gradient(from var(--ang), transparent 0deg, var(--accent) 80deg, #8fd0ff 120deg, transparent 200deg, transparent 360deg); animation: orbit 1.6s linear infinite, blinkb 1.3s ease-in-out infinite; }
+.ab.shipped .frame::before { background: var(--ok); }
+@keyframes orbit { to { --ang: 360deg; } }
+@keyframes blinkb { 50% { opacity: .5; } }
 .ab.working .frame { box-shadow: 0 0 0 3px var(--rf), 0 0 0 10px rgba(114,150,20,.15), 0 18px 50px rgba(114,150,20,.25); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { box-shadow: 0 0 0 3px var(--rf-2), 0 0 0 14px rgba(143,187,25,.16), 0 18px 50px rgba(114,150,20,.25); } }
-.breath { position: absolute; inset: 0; border-radius: 14px; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
-.ab.working .breath { animation: breath 2.8s ease-in-out infinite; }
-@keyframes breath { 0%, 100% { opacity: 0; } 50% { opacity: .5; } }
 .dither { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; pointer-events: none; image-rendering: pixelated; opacity: 0; transition: opacity .35s; z-index: 6; }
 .dither.on { opacity: 1; }
 #status-dither { width: 72px; height: 10px; image-rendering: pixelated; border-radius: 2px; display: none; flex: none; }
@@ -175,6 +200,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .composer .err { color: var(--red); font-size: 12.5px; padding: 6px 16px 0; }
 
 .ctx { position: absolute; width: 340px; background: rgba(5,47,65,.97); backdrop-filter: blur(10px); color: #e9f3f5; border-radius: 14px; box-shadow: 0 30px 70px rgba(5,47,65,.45), 0 0 0 1px rgba(143,187,25,.28), inset 0 1px 0 rgba(255,255,255,.06); pointer-events: auto; padding: 6px; font: 500 13px var(--f); transform-origin: var(--ox, 0) var(--oy, 0); animation: ctxIn .26s cubic-bezier(.2,1.25,.35,1) both; }
+.ctx .rebind { padding: 10px 12px; }
 .ctx > * { animation: itemIn .28s cubic-bezier(.2,.9,.3,1) both; }
 .ctx.closing { animation: ctxOut .14s ease-in forwards; pointer-events: none; }
 @keyframes ctxIn { from { opacity: 0; transform: scale(.88) translateY(-6px); filter: blur(4px); } }
@@ -276,12 +302,23 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .ab-lab .pick { display: none; width: 18px; height: 18px; place-items: center; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0; cursor: pointer; }
 .ab.can-pick:hover .ab-lab .pick { display: inline-grid; }
 .ab-lab .pick svg { width: 12px; height: 12px; }
+.ab-lab .ver { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; }
+.ab-lab .ver[hidden] { display: none; }
+.ab-lab .ver button { height: 18px; min-width: 18px; padding: 0 4px; border: 1px solid var(--line, rgba(127,127,127,.35)); border-radius: 4px; background: transparent; color: inherit; font: 600 12px/1 var(--f); cursor: pointer; }
+.ab-lab .ver button[hidden] { display: none; }
+.ab-lab .ver button:hover { border-color: var(--accent); color: var(--accent); }
+.ab-lab .ver .vn { font: 600 11px var(--mono, monospace); padding: 0 4px; opacity: .8; }
+.ab.ver-r { animation: verR .38s cubic-bezier(.2,1.1,.35,1) both; }
+.ab.ver-l { animation: verL .38s cubic-bezier(.2,1.1,.35,1) both; }
+@keyframes verR { from { opacity: 0; transform: translateX(48px) scale(.97); } }
+@keyframes verL { from { opacity: 0; transform: translateX(-48px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .ab.ver-r, .ab.ver-l { animation: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
 .ab-lab .pick:hover { background: var(--accent); color: #fff; }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 :root[data-theme="dark"] .frame { box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
-.frame iframe, .sk, .breath, .whiteout, .dither { border-radius: 0; }
+.frame iframe, .sk, .dither { border-radius: 0; }
 .picking .frame { box-shadow: 0 0 0 1px var(--accent); }
 .ab.working .frame { box-shadow: 0 0 0 2px var(--accent); animation: none; }
 .presets { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 1px; }
@@ -357,7 +394,14 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .ctx button:hover span, .ctx button:hover em, .ctx button:hover kbd, .ctx button:focus-visible span, .ctx button:focus-visible em { color: #fff; }
 .ctx .layer .d { color: var(--menu-muted); font: 400 11px var(--f); }
 .ctx hr { border-top-color: rgba(255,255,255,.12); margin: 6px 0; }
+.ctx .swatch { margin-left: auto; display: flex; gap: 3px; }
+.ctx .swatch span { width: 9px; height: 9px; border-radius: 50%; }
 .ctx .act i { color: var(--menu-muted); }
+.ctx .phone { padding: 6px 12px 4px; }
+.ctx .phone p { margin: 0 0 8px; color: var(--menu-muted); font-size: 11px; line-height: 1.4; }
+.ctx .phone .qr { background: #fff; border-radius: 8px; padding: 6px; width: 188px; margin: 0 auto 8px; }
+.ctx .phone .qr svg { display: block; width: 100%; height: auto; }
+.ctx .phone code { display: block; font: 500 10px var(--f); color: var(--menu-text); word-break: break-all; user-select: all; margin-bottom: 4px; }
 .ctx .act b { background: rgba(255,255,255,.14); color: var(--menu-text); font: 500 10px var(--f); }
 .log { left: 50%; bottom: 64px; transform: translateX(-50%); align-items: center; font: 500 11px var(--f); }
 .log div { background: var(--menu); color: var(--menu-text); border-radius: 6px; padding: 6px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
@@ -379,6 +423,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin-sub { position: absolute; z-index: 5; transform: translate(-50%, -50%); height: 18px; min-width: 18px; padding: 0 5px; border: 2px solid #fff; border-radius: 9px; background: #1e1e1e; color: #fff; font: 600 10px/14px var(--f); cursor: pointer; box-shadow: var(--shadow); }
 .pin-sub.ok { background: var(--ok); } .pin-sub.held { background: var(--amber); }
 .pin.ok:not(.burst), .pin-sub.ok, .area.ok { opacity: .4; }
+.hide-arrows .ac-edges { display: none; }
 .hide-arch .pin.ok:not(.burst), .hide-arch .pin-sub.ok, .hide-arch .area.ok { display: none; }
 .hide-pins .pin, .hide-pins .pin-sub, .hide-pins .area, .pin.aged, .pin-sub.aged, .area.aged { display: none; }
 #t-pins .caret { position: absolute; right: 3px; bottom: 3px; border-left: 4px solid transparent; border-bottom: 4px solid currentColor; opacity: .45; }
@@ -393,8 +438,17 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .track .base { position: absolute; left: 0; right: 0; top: 19px; height: 1px; background: var(--line); }
 .track .tick { position: absolute; top: 15px; width: 1px; height: 9px; background: var(--line); }
 .track .tl { position: absolute; top: 23px; font: 400 9px var(--f); color: var(--muted); transform: translateX(-50%); white-space: nowrap; pointer-events: none; }
-.track .dot { position: absolute; top: 15px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--accent); transition: background .12s, transform .12s; }
+.track .dot { position: absolute; top: 15px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--k); transition: background .12s, transform .12s; }
+.k-comment { --k: var(--accent); }
+.k-reply { --k: var(--ok); }
+.k-question { --k: var(--amber); }
 .track .dot.out { background: var(--line); }
+.ruler .kinds { display: flex; gap: 2px; flex: none; }
+.dock .ruler .kind { display: inline-flex; width: auto; height: 26px; align-items: center; gap: 5px; padding: 0 7px; font: 500 11px var(--f); color: var(--muted); background: transparent; white-space: nowrap; }
+.dock .ruler .kind:hover { background: var(--hover); }
+.dock .ruler .kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
+.dock .ruler .kind[aria-pressed="true"] { color: var(--text); background: transparent; }
+.dock .ruler .kind[aria-pressed="false"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--k); }
 .track .dot:hover { transform: scale(1.5); }
 .track .shade { position: absolute; top: 4px; bottom: 4px; background: repeating-linear-gradient(135deg, rgba(128,128,128,.12) 0 4px, transparent 4px 8px); border-radius: 4px; pointer-events: none; }
 .track .hand { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
@@ -416,20 +470,141 @@ html, body { overscroll-behavior: none; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: 40px 0 0; z-index: 40; display: none; }
 .pan-shield.on { display: block; }
+.touch, .touch body { overscroll-behavior: none; }
+.touch body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.touch input, .touch textarea, .touch [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: manipulation; }
+.touch .composer textarea, .touch .thread textarea { font-size: 16px; }
+.touch .thread, .touch .composer, .touch .nav, .touch .ctx { touch-action: pan-y; }
+.touch .stage { touch-action: none; }
+.touch .frame iframe { pointer-events: none; }
+.touch .dock button[data-tip]:hover::after { display: none; }
+.touch .dock { left: 0; right: 0; bottom: 0; transform: none; max-width: none; border-radius: 18px 18px 0 0; padding: 7px 12px calc(7px + env(safe-area-inset-bottom, 0px)); gap: 4px; justify-content: center; touch-action: none; }
+.touch .thread, .touch .composer { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: var(--kb, 0px) !important; width: auto !important; max-height: calc(85dvh - var(--kb, 0px)); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -12px 40px rgba(0,0,0,.2); font-size: 15px; animation: sheetIn .3s cubic-bezier(.2,.9,.3,1) both; will-change: transform; }
+.touch .thread::before, .touch .composer::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .22; margin: 8px auto 4px; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.3); pointer-events: auto; animation: scrimIn .25s ease-out both; }
+.touch .composer kbd, .touch .thread kbd { display: none; }
+@keyframes sheetIn { from { transform: translateY(100%); } }
+@keyframes scrimIn { from { opacity: 0; } }
+.touch-only { display: none !important; }
+.touch .dock .touch-only { display: grid !important; }
+.touch .dock #t-com, .touch .dock #t-text, .touch .dock [data-dev], .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-theme, .touch .dock #t-arch { display: none !important; }
+.touch .dock #t-move { order: 1; }
+.touch .dock #t-size { order: 2; }
+.touch .dock #t-pins { order: 3; }
+.touch .dock #t-more { order: 4; }
+.touch .dock #t-q, .touch .dock #t-send { order: 5; }
+.touch .dock #t-pins .caret { display: none; }
+.touch .dock > * { flex: none; }
+.touch .dock button { width: 52px; height: 52px; border-radius: 14px; }
+.touch .dock button svg { width: 25px; height: 25px; }
+.touch .dock #t-zoom { min-width: 64px; font-size: 15px; }
+.touch .dock #t-send { font-size: 15px; padding: 0 14px; }
+.touch .dock .sep2 { height: 30px; }
+.touch .dock #t-move, .touch .dock #t-size, .touch .dock #t-pins, .touch .dock #t-more { touch-action: none; }
+.touch .dock, .touch .dock * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.radial { position: fixed; inset: 0; z-index: 70; background: radial-gradient(circle at 50% 100%, rgba(0,0,0,.18), rgba(0,0,0,.08)); }
+.radial .r-opt { position: fixed; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 0; background: var(--panel); color: var(--text); box-shadow: var(--shadow); display: grid; place-items: center; padding: 0; animation: rIn .24s cubic-bezier(.2,1.3,.4,1) both; transition: transform .12s, background .12s; }
+.radial .r-opt svg { width: 26px; height: 26px; }
+.radial .r-opt span { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 600 11px var(--f); color: #fff; background: rgba(0,0,0,.6); padding: 2px 7px; border-radius: 99px; }
+.radial .r-opt.on { background: var(--accent); color: #fff; }
+.radial .r-opt.hot { transform: scale(1.18); box-shadow: 0 0 0 3px var(--accent), var(--shadow); }
+@keyframes rIn { from { transform: translate(var(--dx), var(--dy)) scale(.3); opacity: 0; } }
+.touch-area { position: fixed; border: 1.5px dashed var(--accent); background: rgba(13,153,255,.08); pointer-events: none; z-index: 45; display: none; }
+.touch-area.on { display: block; }
+.ctx .act.sel::after { content: "✓"; margin-left: auto; }
+.stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: auto; min-width: 48px; padding: 0 8px; font: 500 11px var(--f); }
 .nav-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .nav-btn:hover, .nav-btn[aria-expanded="true"] { background: var(--hover); }
 .nav-btn svg { width: 18px; height: 18px; }
-.nav { position: fixed; left: 0; top: 40px; bottom: 0; width: 248px; z-index: 56; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; font: 400 12px var(--f); color: var(--text); }
+.top, .stage { left: var(--rail, 0px); }
+@view-transition { navigation: auto; }
+.top { view-transition-name: af-top; }
+.nav { view-transition-name: af-nav; }
+.dock { view-transition-name: af-dock; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
+.nav { position: fixed; left: var(--rail, 0px); top: 40px; bottom: 0; width: 248px; z-index: 56; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; font: 400 12px var(--f); color: var(--text); }
 .nav-open .stage { left: 248px; }
 .nav h2 { font: 600 11px var(--f); color: var(--muted); margin: 4px 8px 8px; }
 .nav a { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
 .nav a:hover { background: var(--hover); }
 .nav a.on { background: var(--accent-soft); color: var(--accent); }
+.nav a.drag { opacity: .45; }
+.nav a .ren { flex: 1; min-width: 0; font: 500 13px var(--f); color: inherit; background: transparent; border: 1px solid var(--accent); border-radius: 4px; padding: 2px 5px; }
 .nav a .t { flex: 1; min-width: 0; }
 .nav a .t b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav a .t small { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .back { color: var(--muted); font-size: 11.5px; }
+.nav .fh { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.nav .fh b { flex: 1; min-width: 0; font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .fh .dl { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; flex: none; }
+.nav .fh .dl svg { width: 15px; height: 15px; }
+.nav a .n.ask { background: var(--amber); color: #1a1200; }
+.dock .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); margin-right: 4px; }
+.dock .seg button { width: auto; height: 28px; padding: 0 10px; font: 500 11px var(--f); }
+.dock .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dock #t-q b:not(:empty) { position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--amber); color: #1a1200; font: 700 9px/14px var(--f); padding: 0 3px; }
+body.be .dock [data-dev], body.be #t-arch { display: none; }
+body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
+.bn { width: 260px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--k); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.06); overflow: hidden; font: 400 12px var(--f); color: var(--text); transition: box-shadow .2s; }
+.dn { width: 168px; padding-top: 40px; position: relative; }
+.dn .dn-h { position: absolute; left: 0; right: 0; top: 0; height: 40px; cursor: grab; }
+.dn svg { display: block; width: 168px; height: 104px; overflow: visible; }
+.dn polygon { fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; }
+.dn p { position: absolute; left: 30px; right: 30px; top: 40px; height: 104px; margin: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; font: 600 12px/1.25 var(--f); color: var(--text); overflow: hidden; pointer-events: none; }
+.bn-hd { height: 37px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.bn-hd b { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn-k { flex: none; font: 600 10px var(--f); color: var(--k); background: color-mix(in srgb, var(--k) 12%, transparent); border-radius: 4px; padding: 2px 6px; }
+.bn-b { padding: 7px 12px; overflow: hidden; box-sizing: border-box; }
+.bn-r { display: flex; justify-content: space-between; gap: 10px; height: 22px; align-items: center; }
+.bn-r span { color: var(--muted); white-space: nowrap; }
+.bn-r code { font: 11px ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn-c { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--hover); font: 11px/16px ui-monospace, monospace; white-space: pre; overflow: hidden; }
+.bn.hot { box-shadow: 0 0 0 3px var(--accent), 0 8px 24px rgba(13,153,255,.25); }
+.ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
+:root[data-theme="dark"] body.be .stage { background: #0b1b2b; background-image: radial-gradient(rgba(125,190,255,.16) 1px, transparent 1px); background-size: 22px 22px; }
+:root[data-theme="dark"] .bn { background: #102538; border-color: #22415f; border-top-color: var(--k); color: #e3efff; box-shadow: none; }
+:root[data-theme="dark"] .bn-hd { border-color: #22415f; }
+:root[data-theme="dark"] .bn-c { background: #0b1b2b; color: #9fd0ff; }
+.bp { position: fixed; top: 40px; right: 0; bottom: 0; width: 300px; z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
+.bp-open .stage { right: 300px; }
+.bp-tabs { display: flex; align-items: center; gap: 2px; padding: 8px; border-bottom: 1px solid var(--line); }
+.bp-tabs button { border: 0; background: transparent; color: var(--muted); font: 500 12px var(--f); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.bp-tabs button.on { color: var(--text); background: var(--hover); }
+.bp-tabs button b { margin-left: 5px; background: var(--amber); color: #1a1200; border-radius: 7px; font: 700 9px/14px var(--f); padding: 0 4px; display: inline-block; }
+.bp-tabs .x { margin-left: auto; font-size: 16px; line-height: 1; padding: 4px 8px; }
+.bp-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.bp-walk { align-self: flex-start; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 6px 12px; font: 500 12px var(--f); cursor: pointer; }
+.bp-walk.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bp-step { display: flex; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; }
+.bp-step:hover { background: var(--hover); }
+.bp-step.on { background: var(--accent-soft); }
+.bp-step i { flex: none; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font: 700 10px/20px var(--f); font-style: normal; text-align: center; }
+.bp-step b { display: block; font-weight: 600; margin-bottom: 2px; }
+.bp-step p { margin: 0; color: var(--muted); line-height: 1.45; }
+.bp-q { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.bp-q.asking { border-color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
+.bp-q .w { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
+.bp-q .tx { line-height: 1.45; white-space: pre-wrap; }
+.bp-q .got { color: var(--muted); }
+.bp-q textarea, .thread .opts + .answer textarea { width: 100%; box-sizing: border-box; }
+.bp-q textarea { resize: none; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: 400 12px var(--f); padding: 6px 8px; }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.thread .opts { padding: 0 14px 8px; }
+.opts button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 14px; padding: 5px 11px; font: 500 12px var(--f); cursor: pointer; }
+.opts button:hover { border-color: var(--accent); color: var(--accent); }
+.opts button.sug { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.opts button small { margin-left: 6px; font-size: 10px; opacity: .8; }
+.bp-empty { color: var(--muted); padding: 16px 6px; text-align: center; }
 .nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
+@media (max-width: 600px) {
+  .top { gap: 6px; padding: 0 6px; }
+  .top .logo, .top .sep, .roster, .chip { display: none; }
+  .release { padding: 4px 10px; font-size: 11px; margin-right: 0; }
+  .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
+  .ctx { max-width: calc(100vw - 16px); }
+}
 </style>
 </head>
 <body>
@@ -443,67 +618,104 @@ html, body { overscroll-behavior: none; }
   </div>
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
+  <button id="t-phone" class="nav-btn" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg></button>
+  <button id="t-release" class="release" type="button" hidden></button>
 </header>
 <nav class="nav" id="nav" hidden></nav>
+<script>
+(() => {
+  try {
+    if (localStorage.getItem("anyfeedback.nav") !== "1") return;
+    const nav = document.getElementById("nav"), id = location.pathname.split("/").pop();
+    nav.hidden = false;
+    document.body.classList.add("nav-open");
+    const box = document.createElement("div");
+    box.innerHTML = sessionStorage.getItem("anyfeedback.navHtml") || "";
+    if (!box.querySelector(`a[href="/c/${id}"]`)) return;
+    for (const a of box.querySelectorAll('a[href^="/c/"]')) a.classList.toggle("on", a.getAttribute("href") === "/c/" + id);
+    nav.replaceChildren(...box.childNodes);
+    document.getElementById("title").textContent = nav.querySelector("a.on b").textContent;
+  } catch (e) { return; }
+})();
+</script>
 <div class="dock" id="dock" role="toolbar" aria-label="Tools">
+  <div class="seg" id="t-mode" role="group" hidden><button type="button" data-m="wire"></button><button type="button" data-m="backend"></button></div>
   <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
-  <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  ⌥⇧C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
+  <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
+  <button id="t-text" type="button" aria-pressed="false" data-tip="Edit text  T"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
   <span class="sep2"></span>
   <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
   <button type="button" data-dev="1440" data-icon="laptop" data-tip="Laptop · 1440"></button>
   <button type="button" data-dev="768" data-icon="tablet" data-tip="Tablet · 768"></button>
   <button type="button" data-dev="390" data-icon="phone" data-tip="Phone · 390"></button>
   <span class="sep2"></span>
+  <button id="t-size" class="touch-only" type="button"></button>
   <button id="t-arch" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
+  <button id="t-arrows" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c6 0 6-12 14-12M14 3l4 3-4 3"/></svg></button>
   <button id="t-pins" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="caret"></span></button>
+  <button id="t-q" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01"/></svg><b></b></button>
   <button id="t-arrange" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></button>
   <button id="t-zoom" type="button" data-tip="Fit  ⇧1">100%</button>
+  <button id="t-more" class="touch-only" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
   <button id="t-theme" type="button" data-tip="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
   <button id="t-send" type="button" hidden></button>
   <div class="ruler" id="ruler"></div>
 </div>
 <div class="stage" id="stage"><div class="world ac-world" id="world"></div></div>
 <div class="pan-shield" id="pan-shield"></div>
+<div class="touch-area" id="touch-area"></div>
+<aside class="bp" id="bp" hidden></aside>
 <div class="ov" id="ov"></div>
 <div class="hint" id="hint"></div>
 <div class="log" id="log" aria-live="polite"></div>
 <div class="empty" id="empty" hidden></div>
 <script src="/anycanvas.js"></script>
+<script src="/rail.js"></script>
 <script>
 (() => {
   const STR = {
-    en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
+    en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", area: "area", intent: "chosen layer",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Canvases", flowTag: "flow", arrange: "Auto-arrange", hintEsc: "{key} exits",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", dark: "Dark mode", light: "Light mode", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
-          waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…" },
-    "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
+          waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…",
+          wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
+          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", otherAnswer: "Another answer… (Enter sends)",
+          k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
+          release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
+          relNotice: "Released for development", relText: "Released for development: {list}" },
+    "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Canvases", flowTag: "fluxo", arrange: "Organizar automaticamente", hintEsc: "{key} sai",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", dark: "Modo escuro", light: "Modo claro", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
-          waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…" },
+          waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…",
+          wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
+          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", otherAnswer: "Outra resposta… (Enter envia)",
+          k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
+          release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
+          relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}" },
   };
   let L = STR.en;
-  const ID = location.pathname.split("/").filter(Boolean).pop();
+  let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
-  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => drawArtboard(n.a, sec) });
+  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
-    const a = S && S.artboards.find((x) => x.id === m.id);
+    const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
     fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: m.id, x: m.x, y: m.y }) }).catch(() => refresh());
   });
@@ -512,10 +724,11 @@ html, body { overscroll-behavior: none; }
   const subPos = new Map();
   const canvasPins = new Map();
   const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-  const KEY = MAC ? { com: "⌥⇧C", move: "⌥⇧V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "Alt+Shift+C", move: "Alt+Shift+V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
+  const KEY = MAC ? { com: "C", move: "V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "C", move: "V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
   const snapped = new Set();
   let group = [], shiftHeld = false;
-  let S = null, prev = null, picking = false, composer = null, ctx = null, openId = null, camFrame = 0;
+  const TOUCH = matchMedia("(pointer: coarse)").matches;
+  let S = null, prev = null, picking = false, texting = false, composer = null, ctx = null, openId = null, camFrame = 0;
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -549,6 +762,115 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
+
+  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" }, text: { code: "KeyT" } };
+  const binds = (() => { try { return Object.assign({}, BINDS, JSON.parse(getPref("anyfeedback.keys", "{}"))); } catch (e) { return Object.assign({}, BINDS); } })();
+
+  /**
+   * Return the label of shortcut `k` for this system: its modifiers (⌘ ⌥ ⇧ on macOS, Ctrl+ Alt+ Shift+ elsewhere) and then the
+   * key, C for KeyC and 1 for Digit1.
+   * @param {{code: string, ctrl?: boolean, alt?: boolean, shift?: boolean}} k shortcut
+   * @returns {string} label
+   */
+  const comboLabel = (k) => (k.ctrl ? (MAC ? "⌘" : "Ctrl+") : "") + (k.alt ? (MAC ? "⌥" : "Alt+") : "") + (k.shift ? (MAC ? "⇧" : "Shift+") : "") + k.code.replace(/^(Key|Digit)/, "");
+
+  /**
+   * Tell whether a key press is shortcut `k`: same key and exactly the same modifiers. Takes a keyboard event or a key message
+   * from a screen ({code, ctrl, alt, shift}); Cmd counts as Ctrl.
+   * @param {Object} e keyboard event or key message
+   * @param {{code: string, ctrl?: boolean, alt?: boolean, shift?: boolean}} k shortcut
+   * @returns {boolean} whether they match
+   */
+  const isCombo = (e, k) => e.code === k.code && !!(e.altKey || e.alt) === !!k.alt && !!(e.shiftKey || e.shift) === !!k.shift && !!(e.ctrlKey || e.metaKey || e.ctrl) === !!k.ctrl;
+
+  /**
+   * Run the comment, text or move shortcut when the key press `e` is one of them: the comment shortcut toggles comment mode (not
+   * while a comment is being written), the text shortcut toggles text mode, and the move shortcut leaves both.
+   * @param {Object} e keyboard event or key message from a screen
+   * @returns {boolean} whether it was a shortcut
+   */
+  const onCombo = (e) => {
+    if (isCombo(e, binds.move)) { setPick(false); setText(false); return true; }
+    if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
+    if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
+    return false;
+  };
+
+  /**
+   * Show the current shortcuts in the toolbar tips and wherever KEY is read.
+   * @returns {void}
+   */
+  const labelKeys = () => {
+    KEY.com = comboLabel(binds.com);
+    KEY.move = comboLabel(binds.move);
+    KEY.text = comboLabel(binds.text);
+    $("t-text").dataset.tip = `${L.tipText}  ${KEY.text}`;
+    $("t-com").dataset.tip = `${L.tipComment}  ${KEY.com}`;
+    $("t-move").dataset.tip = `${L.tipMove}  ${KEY.move}`;
+  };
+
+  /**
+   * Let the person change shortcut `name` ("com" or "move") from its toolbar button `btn`: a menu asks for the new key, the next
+   * letter or digit pressed, with any modifiers, becomes the shortcut and is kept in this browser; Escape, or closing the menu,
+   * keeps the old one.
+   * @param {string} name shortcut name
+   * @param {HTMLElement} btn toolbar button
+   * @returns {void}
+   */
+  const rebind = (name, btn) => {
+    closeCtx();
+    const menu = el("div", "ctx");
+    menu.append(el("div", "rebind", L.rebind));
+    const r = btn.getBoundingClientRect();
+    showMenu(menu, r.left, r.top);
+    const grab = (e) => {
+      if (ctx !== menu) { removeEventListener("keydown", grab, true); return; }
+      if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      removeEventListener("keydown", grab, true);
+      if (e.key !== "Escape" && /^(Key[A-Z]|Digit\d)$/.test(e.code)) {
+        binds[name] = { code: e.code, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
+        setPref("anyfeedback.keys", JSON.stringify(binds));
+        labelKeys();
+      }
+      closeCtx();
+    };
+    addEventListener("keydown", grab, true);
+  };
+  /**
+   * Open the phone menu under the phone button: turns the local network access on when it is off, then shows the QR code and
+   * the address of this canvas for a device on the same network, with a button that turns the access off.
+   * @returns {Promise<void>}
+   */
+  const phoneMenu = async () => {
+    closeCtx();
+    const json = (r) => r.ok ? r.json() : Promise.reject(new Error(r.status));
+    const ask = () => fetch("/api/lan?path=" + encodeURIComponent(location.pathname)).then(json).catch(() => null);
+    let info = await ask();
+    if (info && !info.on) {
+      await fetch("/api/lan", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"on":true}' }).catch(() => null);
+      info = await ask();
+    }
+    const menu = el("div", "ctx");
+    menu.append(el("h6", "", L.phone));
+    const box = el("div", "phone");
+    if (info && info.on) {
+      const qr = el("div", "qr");
+      qr.innerHTML = info.qr;
+      box.append(el("p", "", L.phoneHint), qr, el("code", "", info.url));
+    } else box.append(el("p", "", L.phoneFail));
+    menu.append(box);
+    if (info && info.on) {
+      const off = el("button", "act", L.phoneOff);
+      off.type = "button";
+      off.onclick = () => { fetch("/api/lan", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"on":false}' }); closeCtx(); };
+      menu.append(off);
+    }
+    const r = $("t-phone").getBoundingClientRect();
+    showMenu(menu, Math.min(r.left, innerWidth - 270), r.bottom);
+  };
+
   /**
    * Return the camera last left on this canvas in this browser, or 100% with the first screen at the top left when there is none or it is unreadable.
    * @returns {{x: number, y: number, s: number}} camera
@@ -559,34 +881,141 @@ html, body { overscroll-behavior: none; }
     return c && [c.x, c.y, c.s].every(Number.isFinite) && c.s > 0 ? c : { x: 60, y: 100, s: 1 };
   };
   let camSave = 0;
+  let camAt = 0, lateSwap = 0;
+  cv.on("camera", () => { camAt = performance.now(); });
   cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
+  let hideArrows = null, lookFile = null, verIn = null;
+  const showing = new Map();
+  const expanded = new Set((() => { try { return JSON.parse(getPref("anyfeedback.expanded." + ID, "[]")); } catch (e) { return []; } })());
+  const PALETTES = {
+    theme: null,
+    vivid: ["#0d99ff", "#ff7a1a", "#0bb37a", "#e5484d", "#7c5cff", "#f2b705", "#ff4d8d", "#12b5cb"],
+    calm: ["#5b8def", "#4fb3bf", "#8e7cc3", "#6aa84f", "#7a8ca3", "#c27ba0"],
+    warm: ["#ff7a1a", "#e5484d", "#f2b705", "#ff4d8d", "#c2410c", "#a16207"],
+  };
+
   /**
-   * Return the time window of the ruler last left on this canvas in this browser, or the whole span when there is none or it is unreadable.
-   * @returns {{lo: (number|null), hi: (number|null)}} window bounds in seconds, null for an open end
+   * Return the arrow look of this file, kept in this browser per file: the join symbol ("uml" by default), the colors
+   * ("one" by default or "each") and the palette (the theme's color by default; "each" with the theme uses the vivid one),
+   * with the words of the symbols in the page's language.
+   * @returns {{join: string, colors: string, palette: (Array<string>|null), words: {all: string, any: string}}} look for AnyCanvas
+   */
+  const edgeLook = () => {
+    const k = (name, d) => getPref(`anyfeedback.${name}.${S.file_id}`, d);
+    const colors = k("edgeColors", "one");
+    const palette = PALETTES[k("palette", "theme")] || (colors === "each" ? PALETTES.vivid : null);
+    return { join: k("join", "uml"), colors, palette, words: { all: L.joinAll, any: L.joinAny } };
+  };
+
+  /**
+   * Open the arrows menu above the arrows button: where arrows meet a node that waits for all or any of them (UML, a diamond
+   * with the word, BPMN, a word on each arrow, or solid and dashed lines), one color or a color per arrow, and the palette.
+   * A choice is kept in this browser for this file, redraws the arrows at once and moves the check, with the menu still open.
+   * @returns {void}
+   */
+  const arrowMenu = () => {
+    closeCtx();
+    const menu = el("div", "ctx");
+    const cur = (name, d) => getPref(`anyfeedback.${name}.${S.file_id}`, d);
+    const group = (title, name, d, items) => {
+      menu.append(el("h6", "", title));
+      for (const [value, label, extra] of items) {
+        const b = el("button", "act");
+        b.type = "button";
+        b.dataset.pref = name;
+        b.dataset.value = value;
+        b.setAttribute("aria-pressed", String(cur(name, d) === value));
+        b.append(el("i", "", cur(name, d) === value ? "✓" : ""), el("span", "", label));
+        if (extra) b.append(extra);
+        b.addEventListener("click", () => {
+          setPref(`anyfeedback.${name}.${S.file_id}`, value);
+          cv.setLook(edgeLook());
+          for (const o of menu.querySelectorAll(`[data-pref="${name}"]`)) {
+            o.setAttribute("aria-pressed", String(o === b));
+            o.querySelector("i").textContent = o === b ? "✓" : "";
+          }
+        });
+        menu.append(b);
+      }
+    };
+    const swatch = (p) => {
+      const w = el("span", "swatch");
+      for (const c of (PALETTES[p] || ["var(--ac-edge,#0d99ff)"]).slice(0, 6)) { const d = el("span"); d.style.background = c; w.append(d); }
+      return w;
+    };
+    group(L.joinTitle, "join", "uml", [["uml", L.joinUml], ["junction", L.joinJunction], ["bpmn", L.joinBpmn], ["label", L.joinLabel], ["line", L.joinLine]]);
+    menu.append(el("hr"));
+    group(L.colorsTitle, "edgeColors", "one", [["one", L.colorsOne], ["each", L.colorsEach]]);
+    menu.append(el("hr"));
+    group(L.paletteTitle, "palette", "theme", ["theme", "vivid", "calm", "warm"].map((p) => [p, L["pal" + p[0].toUpperCase() + p.slice(1)], swatch(p)]));
+    const r = $("t-arrows").getBoundingClientRect();
+    showMenu(menu, Math.min(r.left, innerWidth - 270), r.top);
+  };
+  /**
+   * Return the time window of the ruler last left on this canvas in this browser, as ages before now so it keeps meaning the same
+   * span ("the last 10 min") later, or the whole span when there is none or it is unreadable.
+   * @returns {{old: (number|null), young: (number|null)}} oldest and youngest age shown in seconds, null for an open end
    */
   const savedRange = () => {
     let r = null;
-    try { r = JSON.parse(getPref("anyfeedback.range." + ID, "null")); } catch (e) { r = null; }
+    try { r = JSON.parse(getPref("anyfeedback.window." + ID, "null")); } catch (e) { r = null; }
     const ok = (v) => v === null || Number.isFinite(v);
-    return r && ok(r.lo) && ok(r.hi) ? { lo: r.lo, hi: r.hi } : { lo: null, hi: null };
+    return r && ok(r.old) && ok(r.young) ? { old: r.old, young: r.young } : { old: null, young: null };
   };
   let range = savedRange();
   /**
    * Set the time window of the ruler and remember it for this canvas in this browser.
-   * @param {(number|null)} lo earliest creation time shown in seconds, null for any
-   * @param {(number|null)} hi latest creation time shown in seconds, null for up to now
+   * @param {(number|null)} old oldest age shown in seconds, null for any
+   * @param {(number|null)} young youngest age shown in seconds, null for up to now
    * @returns {void}
    */
-  const setRange = (lo, hi) => { range = { lo, hi }; setPref("anyfeedback.range." + ID, JSON.stringify(range)); };
+  const setRange = (old, young) => { range = { old, young }; setPref("anyfeedback.window." + ID, JSON.stringify(range)); };
+  const KINDS = ["comment", "reply", "question"];
   /**
-   * Tell whether comment `c` falls inside the time window of the ruler: created at or after `range.lo` (any time when null) and at
-   * or before `range.hi` (up to now, new comments included, when null).
-   * @param {{created_at: number}} c comment with its creation time in seconds
+   * Return the kinds of item the ruler shows, as left in this browser: every kind when none was chosen or it is unreadable.
+   * @returns {Set<string>} kinds among "comment", "reply" and "question"
+   */
+  const savedKinds = () => {
+    let k = null;
+    try { k = JSON.parse(getPref("anyfeedback.kinds", "null")); } catch (e) { k = null; }
+    return new Set(Array.isArray(k) ? k.filter((x) => KINDS.includes(x)) : KINDS);
+  };
+  let kinds = savedKinds();
+  /**
+   * Show or hide the items of kind `k` and remember the choice in this browser.
+   * @param {string} k "comment", "reply" or "question"
+   * @returns {void}
+   */
+  const toggleKind = (k) => {
+    if (kinds.has(k)) kinds.delete(k); else kinds.add(k);
+    setPref("anyfeedback.kinds", JSON.stringify([...kinds]));
+  };
+  /**
+   * List the items of thread `c` on the time ruler: the thread itself, a "question" when the agent asked it and a "comment"
+   * otherwise, then each reply as a "reply".
+   * @param {{author: string, created_at: number, replies: Array}} c top-level comment
+   * @returns {Array<{kind: string, at: number}>} items with their creation time in seconds
+   */
+  const items = (c) => [{ kind: c.author === "agent" ? "question" : "comment", at: c.created_at }, ...(c.replies || []).map((r) => ({ kind: "reply", at: r.created_at }))];
+  /**
+   * Tell whether creation time `at` falls inside the time window: at most `range.old` seconds ago (any age when null) and at least
+   * `range.young` seconds ago (up to now when null).
+   * @param {number} at creation time in seconds
+   * @returns {boolean} whether it is inside
+   */
+  const inWindow = (at) => {
+    const age = Date.now() / 1000 - at;
+    return (range.old == null || age <= range.old) && (range.young == null || age >= range.young);
+  };
+  /**
+   * Tell whether the pin of thread `c` shows: one of its items is of a kind shown and inside the time window.
+   * @param {{author: string, created_at: number, replies: Array}} c top-level comment
    * @returns {boolean} whether its pin shows
    */
-  const shown = (c) => (range.lo == null || c.created_at >= range.lo) && (range.hi == null || c.created_at <= range.hi);
+  const shown = (c) => items(c).some((i) => kinds.has(i.kind) && inWindow(i.at));
+  setInterval(() => { if (range.old != null || range.young != null) drawPins(); }, 30000);
   let undoable = null;
 
   const author = () => getPref("anyfeedback.name", L.you);
@@ -649,12 +1078,105 @@ html, body { overscroll-behavior: none; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
-  const LAZY_FROM = 6, LAZY_MARGIN = 0.3;
-  let lazyTimer = 0;
+  const LAZY_FROM = TOUCH ? 0 : 24, LAZY_MARGIN = 1, LAZY_MIN_W = 240;
+  let lazyTimer = 0, zoomS = 0, zoomEnd = 0;
 
   /**
-   * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens, otherwise when its
-   * box on screen reaches into the stage grown by LAZY_MARGIN (30%) of the stage size on every side.
+   * Keep `blob`, a picture of frame `f` as the window showed it, as that frame's still: an image laid over the frame while the
+   * camera zooms (the live page is hidden then, so it is not redrawn at every step) and while the page is unloaded away from the
+   * view. `box` places the picture over the part of the frame it shows, in fractions of the frame (x, y, w, h).
+   * @param {Object} f frame record
+   * @param {Blob} blob picture
+   * @param {{x: number, y: number, w: number, h: number}} box part of the frame it covers
+   * @returns {void}
+   */
+  const setStill = (f, blob, box) => {
+    if (!f.still) { f.still = el("img", "still"); f.still.alt = ""; f.still.decoding = "async"; f.fr.append(f.still); }
+    else URL.revokeObjectURL(f.still.src);
+    f.still.src = URL.createObjectURL(blob);
+    Object.assign(f.still.style, { left: box.x * 100 + "%", top: box.y * 100 + "%", width: box.w * 100 + "%", height: box.h * 100 + "%" });
+    f.fr.classList.add("has-still");
+  };
+
+  const NATIVE = window.chrome && window.chrome.webview;
+
+  /**
+   * In a browser, give frame `f` of artboard `a` a still of its whole page at the artboard's revision, taken by the server with
+   * the installed Chrome or Edge (`/api/shot`), when it has none at that revision yet; the frame shows it while its page is
+   * unloaded away from the view. Does nothing in the desktop app, which cuts stills from its own window, and keeps the frame
+   * as it is when the server cannot take the picture.
+   * @param {Object} f frame record
+   * @param {Object} a artboard
+   * @returns {void}
+   */
+  const shotStill = (f, a) => {
+    const b = a && cv.box(a.id);
+    if (NATIVE || !b || a.state === "generating" || f.stillRev === a.rev) return;
+    f.stillRev = a.rev;
+    fetch(`/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}`)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (!blob || f.stillRev !== a.rev) return;
+        setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 });
+        if (!f.iframe) f.fr.classList.add("stilled");
+      })
+      .catch(() => {});
+  };
+  let capTimer = 0, capSeq = 0, capCam = "";
+
+  /**
+   * In the desktop app, ask it for a picture of the window as it is drawn now; the answer becomes the stills of the screens in
+   * view (see `takeCapture`). Does nothing in a browser, while the camera zooms, while a menu, thread or composer is open, or while
+   * activity lines are on screen (it tries again 2 s later).
+   * @returns {void}
+   */
+  const captureView = () => {
+    if (!NATIVE || stage.classList.contains("zooming") || composer || ctx || openId) return;
+    if ($("log").children.length) { scheduleCapture(2000); return; }
+    capCam = `${cv.cam.x},${cv.cam.y},${cv.cam.s}`;
+    NATIVE.postMessage(JSON.stringify({ anyfeedback: "capture", id: ++capSeq }));
+  };
+
+  /**
+   * Ask for a picture of the window `ms` milliseconds from now, replacing a request still waiting.
+   * @param {number} ms delay
+   * @returns {void}
+   */
+  const scheduleCapture = (ms) => { if (NATIVE) { clearTimeout(capTimer); capTimer = setTimeout(captureView, ms); } };
+
+  /**
+   * Cut the picture of the window `m` (base64 JPEG in `m.data`, answer to request `m.id`) into the stills of the loaded screens
+   * in view, each the part of the screen visible between the top bar, the side panel and the dock, at the resolution the window
+   * showed it. Drops an answer that is not to the latest request, or that arrives after the camera moved or while it zooms.
+   * @param {Object} m answer of the desktop app
+   * @returns {Promise<void>}
+   */
+  const takeCapture = async (m) => {
+    if (!m || m.anyfeedback !== "capture" || m.id !== capSeq || !m.data) return;
+    if (stage.classList.contains("zooming") || capCam !== `${cv.cam.x},${cv.cam.y},${cv.cam.s}`) return;
+    const bmp = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + m.data)).blob());
+    const k = bmp.width / innerWidth, nav = $("nav");
+    const safe = { l: nav.hidden ? 0 : nav.getBoundingClientRect().right, t: document.querySelector(".top").getBoundingClientRect().bottom, r: innerWidth, b: $("dock").getBoundingClientRect().top - 8 };
+    for (const f of frames.values()) {
+      if (!f.iframe || !f.ready || f.next) continue;
+      const r = f.fr.getBoundingClientRect();
+      const x0 = Math.max(r.left, safe.l), y0 = Math.max(r.top, safe.t), x1 = Math.min(r.right, safe.r), y1 = Math.min(r.bottom, safe.b);
+      if (x1 - x0 < 8 || y1 - y0 < 8) continue;
+      const c = document.createElement("canvas");
+      c.width = Math.round((x1 - x0) * k);
+      c.height = Math.round((y1 - y0) * k);
+      c.getContext("2d").drawImage(bmp, x0 * k, y0 * k, c.width, c.height, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.9));
+      if (blob) setStill(f, blob, { x: (x0 - r.left) / r.width, y: (y0 - r.top) / r.height, w: (x1 - x0) / r.width, h: (y1 - y0) / r.height });
+    }
+    bmp.close();
+  };
+  if (NATIVE) NATIVE.addEventListener("message", (e) => { takeCapture(e.data); });
+
+  /**
+   * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens (24, or none on a
+   * touch screen, so a phone keeps only the pages it can read), otherwise when its
+   * box on screen is at least LAZY_MIN_W px wide and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side.
    * @param {string} id artboard id
    * @returns {boolean} whether its page stays loaded
    */
@@ -663,12 +1185,12 @@ html, body { overscroll-behavior: none; }
     if (!S || S.artboards.length <= LAZY_FROM || !b) return true;
     const r = stage.getBoundingClientRect(), mx = r.width * LAZY_MARGIN, my = r.height * LAZY_MARGIN;
     const p = cv.toScreen(null, b.x, b.y), q = cv.toScreen(null, b.x + b.w, b.y + b.h);
-    return p.x < r.right + mx && q.x > r.left - mx && p.y < r.bottom + my && q.y > r.top - my;
+    return q.x - p.x >= LAZY_MIN_W && p.x < r.right + mx && q.x > r.left - mx && p.y < r.bottom + my && q.y > r.top - my;
   };
 
   /**
-   * Unload the pages of artboards that moved away from the view (their frame, label, pins and size stay) and reload, through a
-   * render, the ones that came near it again.
+   * Unload the pages of artboards that moved away from the view or became too small to read (their frame, label, pins and size stay, and in a browser the frame shows a picture of its page, see `shotStill`) and reload, through a
+   * render, the ones that came near it again at a readable size.
    * @returns {void}
    */
   const lazyCheck = () => {
@@ -676,6 +1198,8 @@ html, body { overscroll-behavior: none; }
     for (const [id, f] of frames) {
       const near = nearView(id);
       if (f.iframe && !near) {
+        if (f.still) f.fr.classList.add("stilled");
+        shotStill(f, S.artboards.find((x) => x.id === id));
         f.iframe.remove();
         if (f.next) f.next.remove();
         Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0 });
@@ -702,6 +1226,13 @@ html, body { overscroll-behavior: none; }
    */
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
+    if (cv.cam.s !== zoomS) {
+      zoomS = cv.cam.s;
+      stage.classList.add("zooming");
+      clearTimeout(zoomEnd);
+      zoomEnd = setTimeout(() => stage.classList.remove("zooming"), 220);
+    }
+    scheduleCapture(450);
     kick();
     clearTimeout(lazyTimer);
     lazyTimer = setTimeout(lazyCheck, 150);
@@ -727,13 +1258,15 @@ html, body { overscroll-behavior: none; }
   const leadOf = (sid) => (S.artboards.find((a) => a.group === sid && a.state === "chosen") || { id: sid }).id;
 
   /**
-   * Send the anchors of every comment placed on artboard `id`, of the agent cursors on it and of the elements its edges leave from, so the iframe answers with positions.
+   * Send artboard `id` its text suggestions not yet resolved, and the anchors of every comment placed on it, of the agent cursors on it and of the elements its edges leave from, so the iframe answers with positions.
    * @param {string} id artboard id
    * @returns {void}
    */
   const askPositions = (id) => {
     const f = frames.get(id);
     if (!f || !f.ready) return;
+    post(f, { type: "edits", items: S.comments.filter((c) => c.artboard_id === id && c.meta && c.meta.edit && c.state !== "resolved")
+      .map((c) => ({ id: c.id, anchor: c.anchor, before: c.meta.edit.before, after: c.meta.edit.after })) });
     const items = S.comments.filter((c) => c.artboard_id === id).map((c) => ({ id: c.id, anchor: c.anchor }));
     for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
     for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
@@ -756,7 +1289,9 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Fill or update the canvas section of one artboard: label, revision, tag, skeleton or iframe, working state.
+   * Fill or update the canvas section of one artboard: label, revision, tag, skeleton or iframe, working state. A new revision
+   * of a screen already shown loads only once the camera has been still for 250 ms, so panning and zooming stay smooth while
+   * screens are republished; until then the previous revision stays.
    * @param {Object} a artboard from the API
    * @param {HTMLElement} sec section the canvas created for the artboard
    * @returns {void}
@@ -807,9 +1342,22 @@ html, body { overscroll-behavior: none; }
         e.stopPropagation();
         fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id }) }).finally(() => refresh());
       });
-      lab.append(name, rev, tag, pick, pre);
+      const ver = el("span", "ver");
+      const verBtn = (cls, text, fn) => {
+        const b = el("button", cls, text);
+        b.type = "button";
+        b.addEventListener("pointerdown", (e) => e.stopPropagation());
+        b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+        ver.append(b);
+        return b;
+      };
+      const verPrev = verBtn("vp", "‹", () => cycleVersion(f.aid, -1));
+      const verN = el("span", "vn");
+      ver.append(verN);
+      const verNext = verBtn("vx", "›", () => cycleVersion(f.aid, 1));
+      const verExp = verBtn("ve", "", () => toggleVersions(f.aid));
+      lab.append(name, rev, ver, tag, pick, pre);
       const fr = el("div", "frame");
-      fr.append(el("div", "breath"));
       const dither = el("canvas", "dither");
       dither.setAttribute("aria-hidden", "true");
       fr.append(dither);
@@ -836,8 +1384,13 @@ html, body { overscroll-behavior: none; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, tag, pick, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       frames.set(a.id, f);
+      if (verIn && verIn.id === a.id) {
+        sec.classList.add(verIn.dir > 0 ? "ver-r" : "ver-l");
+        setTimeout(() => sec.classList.remove("ver-r", "ver-l"), 420);
+        verIn = null;
+      }
     }
     f.fr.style.width = widthOf(a) + "px";
     if (document.activeElement !== f.wl) f.wl.textContent = String(widthOf(a));
@@ -849,19 +1402,36 @@ html, body { overscroll-behavior: none; }
     f.fr.style.height = heightOf(a) + "px";
     f.name.textContent = a.label;
     f.rev.textContent = a.src ? "" : "v" + a.rev;
-    f.sec.classList.toggle("archived", a.state === "archived");
-    f.sec.classList.toggle("can-pick", a.state === "archived" && !!a.src);
+    const vg = verOf(a.id);
+    f.ver.hidden = !vg;
+    if (vg) {
+      const open = expanded.has(vg[0]);
+      f.verN.textContent = `${vg[1].findIndex((x) => x.id === a.id) + 1}/${vg[1].length}`;
+      f.verPrev.hidden = f.verNext.hidden = open;
+      f.verPrev.title = L.verPrev;
+      f.verNext.title = L.verNext;
+      f.verPrev.setAttribute("aria-label", L.verPrev);
+      f.verNext.setAttribute("aria-label", L.verNext);
+      f.verExp.textContent = open ? "⤡" : "⤢";
+      f.verExp.title = open ? L.verCollapse : L.verExpand;
+      f.verExp.setAttribute("aria-label", f.verExp.title);
+    }
+    f.sec.classList.toggle("archived", a.state === "archived" && !vg);
+    f.sec.classList.toggle("can-pick", (a.state === "archived" || (vg && a.state !== "chosen")) && !!a.src);
     f.pick.innerHTML = ICON.check;
     f.pick.title = L.choose;
     f.pick.setAttribute("aria-label", L.choose);
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
+    const rel = releaseOf(a.id);
+    f.sec.classList.toggle("dev", rel === "dev");
+    f.sec.classList.toggle("shipped", rel === "done");
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
-    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: ["arc", L.archived] }[a.state];
+    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: vg ? null : ["arc", L.archived] }[a.state];
     f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
-    if (a.state === "archived") f.tag.innerHTML = ICON.box;
+    if (a.state === "archived" && !vg) f.tag.innerHTML = ICON.box;
     else f.tag.textContent = tags ? tags[1] : "";
-    f.tag.title = a.state === "archived" ? L.archived : "";
+    f.tag.title = a.state === "archived" && !vg ? L.archived : "";
     if (a.state === "generating") {
       if (!f.sk) {
         f.sk = el("div", "sk");
@@ -871,14 +1441,24 @@ html, body { overscroll-behavior: none; }
       return;
     }
     if (f.sk) { f.sk.remove(); f.sk = null; }
-    if (!f.iframe && !nearView(a.id)) return;
+    if (!f.iframe && !nearView(a.id)) { shotStill(f, a); return; }
     if (!f.iframe) {
       f.iframe = el("iframe");
       f.iframe.setAttribute("sandbox", "allow-scripts");
       f.iframe.dataset.artboard = a.id;
+      f.fr.classList.add("waiting");
+      const ifr = f.iframe;
+      ifr.addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => {
+        ifr.style.transition = "none";
+        f.fr.classList.remove("waiting");
+        requestAnimationFrame(() => { ifr.style.transition = ""; });
+      })), { once: true });
       f.fr.prepend(f.iframe);
     }
-    if (f.rev0 !== a.rev) {
+    if (f.rev0 !== a.rev && f.rev0 !== 0 && performance.now() - camAt < 250) {
+      clearTimeout(lateSwap);
+      lateSwap = setTimeout(render, 260);
+    } else if (f.rev0 !== a.rev) {
       const first = f.rev0 === 0;
       f.rev0 = a.rev;
       if (first) {
@@ -938,7 +1518,8 @@ html, body { overscroll-behavior: none; }
       }
     }
     for (const c of S.comments) {
-      if (c.artboard_id || !c.anchor || (c.anchor.kind !== "canvas" && c.anchor.kind !== "edge")) continue;
+      const k = c.anchor && c.anchor.kind;
+      if (c.artboard_id || !["canvas", "edge", "node", "wire"].includes(k)) continue;
       let pin = canvasPins.get(c.id);
       if (!pin) {
         pin = el("button", "pin canvas-pin");
@@ -950,8 +1531,13 @@ html, body { overscroll-behavior: none; }
       const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
       pin.className = "pin canvas-pin" + st + (shown(c) ? "" : " aged");
       pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
-      const at = (c.anchor.kind === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
-      Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
+      const here = k === "node" || k === "wire" ? mode === "backend" : k === "canvas" ? (c.anchor.mode || "wire") === mode : mode === "wire";
+      let at = null;
+      if (here && k === "node") { const b = cv.box("b:" + c.anchor.node); at = b && { x: b.x + b.w - 6, y: b.y + 6 }; }
+      else if (here && k === "wire") at = cv.edgePoint("w:" + c.anchor.wire, c.anchor.t);
+      else if (here) at = (k === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
+      pin.style.display = at ? "" : "none";
+      if (at) Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
     }
     for (const [key, p] of subPos) {
       const [, cid, i] = key.split(":");
@@ -1005,10 +1591,11 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent. The card pops in when a comment opens and appears without animation when the same comment is redrawn.
+   * Build the conversation card of the open comment, with its technical meta line and a box to answer the agent; all text goes through textContent. The card pops in when a comment opens and appears without animation when the same comment is redrawn; while a finger drags it as a drawer it is left as it is.
    * @returns {void}
    */
   const drawThread = () => {
+    if (sheetDrag) return;
     kick();
     const keep = ov.querySelector(".thread .answer textarea");
     const draft = keep ? keep.value : "";
@@ -1023,7 +1610,7 @@ html, body { overscroll-behavior: none; }
     th.dataset.id = c.id;
     if (wasId === String(c.id)) th.style.animation = "none";
     const hd = el("div", "th-hd");
-    const where = art ? art.label : c.anchor && c.anchor.kind === "edge" ? `${L.edge} · ${arrowName(c.anchor.from, c.anchor.to)}` : L.canvas;
+    const where = whereOf(c);
     const x = el("button", "th-x", "×");
     x.type = "button";
     x.setAttribute("aria-label", L.close);
@@ -1051,6 +1638,7 @@ html, body { overscroll-behavior: none; }
     const last = replies[replies.length - 1];
     if (c.state === "claimed" && (!last || last.author !== "agent")) msgs.append(msg("agent", null, []));
     th.append(hd, meta, msgs);
+    if (c.state === "asking" && c.meta && c.meta.options && c.meta.options.length) th.append(optionsOf(c));
     if (c.state !== "held") {
       if (c.state === "open") {
         const w = el("div", "waitline");
@@ -1077,6 +1665,8 @@ html, body { overscroll-behavior: none; }
     ans.append(ta);
     th.append(ans);
     ov.append(th);
+    const p = wasId !== String(c.id) && pos.get(c.id);
+    sheet(th, p && frames.get(c.artboard_id) ? toScreen(c.artboard_id, p.x, p.y) : undefined);
     msgs.scrollTop = msgs.scrollHeight;
     if (hadFocus) ta.focus();
     follow();
@@ -1187,7 +1777,9 @@ html, body { overscroll-behavior: none; }
 
     /**
      * Return frame `i` of the 4-second loop of `mode` (240 × 150 dots, or 120 × 240 for a portrait screen), painting it the first
-     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens.
+     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens. Every mode but "build"
+     * also breathes: a white veil under the dots rises to half opacity and back once per loop, the sign that the screen is being
+     * worked on.
      * @param {string} mode effect mode
      * @param {boolean} portrait whether the screen is taller than wide
      * @param {number} i frame index, 0 to FRAMES - 1
@@ -1197,7 +1789,15 @@ html, body { overscroll-behavior: none; }
       const key = mode + (portrait ? ":p" : ":l");
       if (!sprites.has(key)) sprites.set(key, []);
       const frames = sprites.get(key);
-      return frames[i] || (frames[i] = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS));
+      if (frames[i]) return frames[i];
+      const c = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS);
+      if (mode !== "build") {
+        const g = c.getContext("2d");
+        g.globalCompositeOperation = "destination-over";
+        g.fillStyle = `rgba(255,255,255,${(0.25 - 0.25 * Math.cos(2 * Math.PI * i / FRAMES)).toFixed(3)})`;
+        g.fillRect(0, 0, c.width, c.height);
+      }
+      return (frames[i] = c);
     };
 
     /**
@@ -1267,19 +1867,381 @@ html, body { overscroll-behavior: none; }
    * @returns {{arts: Object[], edges: Object[]}} artboards and edges to draw
    */
   const view = () => {
-    if (!hideArchived) return { arts: S.artboards, edges: S.edges || [] };
-    const heir = new Map(S.artboards.filter((a) => a.state === "archived" && !a.group).map((a) => [a.id, leadOf(a.id)]).filter(([id, c]) => id !== c));
+    let arts = S.artboards, edges = S.edges || [];
+    const to = new Map();
+    for (const [h, list] of verGroups()) {
+      if (expanded.has(h)) continue;
+      const d = list[shownIndex(h, list)];
+      for (const m of list) to.set(m.id, d.id);
+    }
+    if (to.size) {
+      arts = arts.filter((a) => !to.has(a.id) || to.get(a.id) === a.id).map((a) => (to.has(a.id) && a.group ? Object.assign({}, a, { group: null }) : a));
+      edges = edges.map((e) => Object.assign({}, e, { from: to.get(e.from) || e.from, to: to.get(e.to) || e.to }));
+    }
+    if (!hideArchived) return { arts, edges };
+    const heir = new Map(arts.filter((a) => a.state === "archived" && !a.group && !to.has(a.id)).map((a) => [a.id, leadOf(a.id)]).filter(([id, c]) => id !== c));
     return {
-      arts: S.artboards.filter((a) => a.state !== "archived").map((a) => (heir.has(a.group) ? Object.assign({}, a, { group: null }) : a)),
-      edges: (S.edges || []).map((e) => Object.assign({}, e, { from: heir.get(e.from) || e.from, to: heir.get(e.to) || e.to })),
+      arts: arts.filter((a) => a.state !== "archived" || to.has(a.id)).map((a) => (heir.has(a.group) ? Object.assign({}, a, { group: null }) : a)),
+      edges: edges.map((e) => Object.assign({}, e, { from: heir.get(e.from) || e.from, to: heir.get(e.to) || e.to })),
     };
   };
+
+  /**
+   * Return the screens that have versions: each screen id mapped to the screen followed by its variants, for screens with
+   * at least one variant.
+   * @returns {Map<string, Object[]>} versions by screen id
+   */
+  const verGroups = () => {
+    const g = new Map();
+    for (const a of S.artboards) {
+      const h = a.group && S.artboards.find((x) => x.id === a.group);
+      if (!h) continue;
+      if (!g.has(h.id)) g.set(h.id, [h]);
+      g.get(h.id).push(a);
+    }
+    return g;
+  };
+
+  /**
+   * Return the index, in `list`, of the version shown for screen `h` while its versions are folded: the one the person
+   * cycled to, else the chosen one, else the screen itself.
+   * @param {string} h screen id
+   * @param {Object[]} list the screen and its variants
+   * @returns {number} index into list
+   */
+  const shownIndex = (h, list) => {
+    if (showing.has(h)) return Math.min(showing.get(h), list.length - 1);
+    return Math.max(0, list.findIndex((a) => a.state === "chosen"));
+  };
+
+  /**
+   * Return the screen and versions that artboard `id` belongs to, or null when it has no versions.
+   * @param {string} id artboard id
+   * @returns {(Array|null)} [screen id, the screen and its variants] or null
+   */
+  const verOf = (id) => {
+    for (const [h, list] of verGroups()) if (list.some((a) => a.id === id)) return [h, list];
+    return null;
+  };
+
+  /**
+   * Show the next (`dir` 1) or previous (`dir` -1) version of the screen artboard `id` belongs to, in place, sliding in from
+   * that side; choosing stays a separate action.
+   * @param {string} id artboard id
+   * @param {number} dir 1 or -1
+   * @returns {void}
+   */
+  const cycleVersion = (id, dir) => {
+    const g = verOf(id);
+    if (!g) return;
+    const [h, list] = g;
+    const i = (list.findIndex((a) => a.id === id) + dir + list.length) % list.length;
+    showing.set(h, i);
+    verIn = { id: list[i].id, dir };
+    render();
+  };
+
+  /**
+   * Fold or unfold the versions of the screen artboard `id` belongs to: unfolded they sit side by side, folded one shows at a
+   * time; the choice is kept in this browser for this canvas.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const toggleVersions = (id) => {
+    const g = verOf(id);
+    if (!g) return;
+    if (expanded.has(g[0])) expanded.delete(g[0]); else expanded.add(g[0]);
+    setPref("anyfeedback.expanded." + ID, JSON.stringify([...expanded]));
+    render();
+  };
+
+  let mode = getPref("anyfeedback.mode." + ID, "wire"), walkTimer = 0, hotStep = 0, panelTab = "steps", panelOpen = getPref("anyfeedback.panel", "1") === "1";
+  const drafts = new Map();
+  const KIND_COLOR = { request: "#0d99ff", server: "#8b5cf6", service: "#14ae5c", queue: "#f59e0b", worker: "#f24822", db: "#0e9384", external: "#8c8c8c" };
+
+  /**
+   * Return the title of back-end node `id`, or the id itself when the node is gone.
+   * @param {string} id node id
+   * @returns {string} title
+   */
+  const nodeName = (id) => ((S.backend && S.backend.nodes.find((n) => n.id === id)) || { title: id }).title;
+
+  /**
+   * Return the height in px of the body of back-end node `b` (below its 40 px header): 22 px per row plus the code lines, at least 36.
+   * @param {{rows: Array, code: string}} b node
+   * @returns {number} height in px
+   */
+  const nodeHeight = (b) => Math.max(36, 14 + b.rows.length * 22 + (b.code ? 18 + b.code.split("\n").length * 16 : 0));
+
+  /**
+   * Fill the canvas section of back-end node `b` with its kind, title, rows and code, tinted by its kind; the header drags the
+   * node, and in comment mode a click opens the composer for a comment on the node.
+   * @param {{id: string, kind: string, title: string, rows: Array<Array<string>>, code: string}} b node
+   * @param {HTMLElement} sec section the canvas created for the node
+   * @returns {void}
+   */
+  const drawNode = (b, sec) => {
+    sec.className = "ac-node bn" + (sec.classList.contains("hot") ? " hot" : "");
+    sec.style.setProperty("--k", KIND_COLOR[b.kind] || KIND_COLOR.service);
+    const hd = el("div", "bn-hd ac-handle");
+    hd.append(el("span", "bn-k", L["k_" + b.kind] || b.kind), el("b", "", b.title));
+    const body = el("div", "bn-b");
+    body.style.height = nodeHeight(b) + "px";
+    for (const [k, v] of b.rows) { const r = el("div", "bn-r"); r.append(el("span", "", k), el("code", "", v)); body.append(r); }
+    if (b.code) body.append(el("pre", "bn-c", b.code));
+    sec.replaceChildren(hd, body);
+    sec.onclick = (e) => {
+      if (!picking || composer) return;
+      e.stopPropagation();
+      const bx = cv.box("b:" + b.id), x = bx.x + bx.w / 2, y = bx.y + 20;
+      openComposer(null, { kind: "node", anchor: { kind: "node", node: b.id, x, y }, x, y, label: b.title });
+    };
+  };
+
+  /**
+   * Fill the canvas section of decision `d` with a 168 × 104 px diamond holding its question, under a 40 px strip that drags
+   * the node like the label of a screen; its left and right corners sit where edges arrive and leave.
+   * @param {{id: string, label: string}} d decision
+   * @param {HTMLElement} sec section the canvas created for the node
+   * @returns {void}
+   */
+  const drawDecision = (d, sec) => {
+    sec.className = "ac-node dn";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 168 104");
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    poly.setAttribute("points", "1,52 84,1 167,52 84,103");
+    svg.append(poly);
+    sec.replaceChildren(el("div", "dn-h ac-handle"), svg, el("p", "", d.label));
+    sec.title = d.label;
+  };
+
+  /**
+   * Return the nodes and edges of the back-end view: each node as a 260 px card with id "b:<node>", each wire as an edge with
+   * id "w:<wire>" labelled with its step number and label.
+   * @returns {{nodes: Object[], edges: Object[]}} canvas nodes and edges
+   */
+  const backView = () => ({
+    nodes: S.backend.nodes.map((b) => ({ id: "b:" + b.id, width: 260, height: nodeHeight(b), x: b.x, y: b.y, join: b.join, b })),
+    edges: S.backend.wires.map((w) => ({ id: "w:" + w.id, from: "b:" + w.from, to: "b:" + w.to, label: [w.step, w.label].filter((v) => v != null && v !== "").join(" · "), color: w.color || undefined })),
+  });
+
+  /**
+   * Switch between the wireframes and the back-end view (back-end only when the flow has one), remember the choice for this
+   * canvas, stop a running walk-through and fit the camera to the new view.
+   * @param {("wire"|"backend")} m view
+   * @returns {void}
+   */
+  const setMode = (m) => {
+    mode = m === "backend" && S && S.backend ? "backend" : "wire";
+    setPref("anyfeedback.mode." + ID, mode);
+    walk(false);
+    if (mode === "backend") panelTab = "steps";
+    render();
+    cv.fit();
+  };
+
+  /**
+   * Highlight step `i` of the back-end view: its wires, the nodes they join and its item in the panel; 0 clears the highlight.
+   * @param {number} i step number from 1, or 0
+   * @returns {void}
+   */
+  const lightStep = (i) => {
+    hotStep = i;
+    for (const n of document.querySelectorAll(".hot")) n.classList.remove("hot");
+    if (!i || mode !== "backend" || !S.backend) return;
+    for (const w of S.backend.wires.filter((x) => x.step === i)) {
+      for (const n of document.querySelectorAll(`.ac-edge[data-id="w:${CSS.escape(w.id)}"]`)) n.classList.add("hot");
+      for (const id of [w.from, w.to]) { const n = cv.nodeEl("b:" + id); if (n) n.classList.add("hot"); }
+    }
+    const it = document.querySelector(`.bp-step[data-i="${i}"]`);
+    if (it) it.classList.add("hot", "on");
+  };
+
+  /**
+   * Start or stop walking through the steps of the back-end view, one every 2.2 s, starting over after the last.
+   * @param {boolean} on start when true
+   * @returns {void}
+   */
+  const walk = (on) => {
+    clearInterval(walkTimer);
+    walkTimer = 0;
+    const n = on && S && S.backend ? S.backend.steps.length : 0;
+    if (!n) { lightStep(0); if (S) drawPanel(); return; }
+    let i = 0;
+    const next = () => { i = (i % n) + 1; lightStep(i); drawPanel(); };
+    walkTimer = setInterval(next, 2200);
+    next();
+  };
+
+  /**
+   * Return the agent's questions of this canvas that are not closed, those waiting for an answer first.
+   * @returns {Object[]} comments
+   */
+  const questions = () => S.comments.filter((c) => c.meta && c.meta.via === "agent" && c.state !== "resolved")
+    .sort((a, b) => (a.state === "asking" ? 0 : 1) - (b.state === "asking" ? 0 : 1) || b.id - a.id);
+
+  /**
+   * Return where comment `c` sits, for its card and the questions panel: a screen, an arrow, a back-end node or wire, or the canvas.
+   * @param {Object} c comment
+   * @returns {string} place name
+   */
+  const whereOf = (c) => {
+    const a = c.anchor || {};
+    if (a.kind === "node") return `${L.node} · ${nodeName(a.node)}`;
+    if (a.kind === "wire") return `${L.wire} · ${nodeName(a.from)} → ${nodeName(a.to)}`;
+    if (a.kind === "edge") return `${L.edge} · ${arrowName(a.from, a.to)}`;
+    if (a.kind === "question") return L.general;
+    const art = S.artboards.find((x) => x.id === c.artboard_id);
+    return art ? art.label : L.canvas;
+  };
+
+  /**
+   * Send `text` as the person's answer to the agent's question `c` and reload the state.
+   * @param {Object} c comment
+   * @param {string} text answer
+   * @returns {Promise<boolean>} true when the server took it
+   */
+  const answerWith = async (c, text) => {
+    const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author() }) });
+    if (r.ok) { drafts.delete(c.id); log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
+    return r.ok;
+  };
+
+  /**
+   * Build the buttons of the answers the agent offered for question `c`, the recommended one marked; a click sends it as the answer.
+   * @param {Object} c comment with meta.options and optional meta.suggest
+   * @returns {HTMLElement} the buttons
+   */
+  const optionsOf = (c) => {
+    const box = el("div", "opts");
+    c.meta.options.forEach((o, i) => {
+      const sug = c.meta.suggest === i + 1;
+      const b = el("button", sug ? "sug" : "", o);
+      b.type = "button";
+      if (sug) b.append(el("small", "", L.suggested));
+      b.addEventListener("click", (e) => { e.stopPropagation(); b.disabled = true; answerWith(c, o).then((ok) => { b.disabled = ok; }); });
+      box.append(b);
+    });
+    return box;
+  };
+
+  /**
+   * Draw the right panel: the step-by-step list of the back-end view (with the walk-through button) and the agent's questions,
+   * each with its place, its offered answers and a box for another answer; the dock button shows how many questions wait. The
+   * panel shows while it is open and there is something to show, and keeps a half-typed answer and its focus across redraws.
+   * @returns {void}
+   */
+  const drawPanel = () => {
+    const p = $("bp"), tq = $("t-q");
+    const qs = questions(), waiting = qs.filter((c) => c.state === "asking").length;
+    const steps = mode === "backend" && S.backend ? S.backend.steps : [];
+    tq.hidden = !qs.length && !steps.length;
+    tq.querySelector("b").textContent = waiting ? String(waiting) : "";
+    tq.dataset.tip = L.questions;
+    tq.setAttribute("aria-label", L.questions);
+    tq.setAttribute("aria-pressed", String(panelOpen && !tq.hidden));
+    const show = panelOpen && !tq.hidden;
+    p.hidden = !show;
+    document.body.classList.toggle("bp-open", show);
+    if (!show) return;
+    if (!steps.length) panelTab = "q";
+    const focus = document.activeElement && document.activeElement.closest("#bp textarea") ? Number(document.activeElement.dataset.id) : null;
+    const tabs = el("div", "bp-tabs");
+    const tab = (key, text, n) => {
+      const b = el("button", panelTab === key ? "on" : "", text);
+      b.type = "button";
+      if (n) b.append(el("b", "", String(n)));
+      b.addEventListener("click", () => { panelTab = key; drawPanel(); });
+      tabs.append(b);
+    };
+    if (steps.length) tab("steps", L.steps, 0);
+    tab("q", L.questions, waiting);
+    const x = el("button", "x", "×");
+    x.type = "button";
+    x.setAttribute("aria-label", L.close);
+    x.addEventListener("click", () => { panelOpen = false; setPref("anyfeedback.panel", "0"); drawPanel(); });
+    tabs.append(x);
+    const body = el("div", "bp-body");
+    if (panelTab === "steps") {
+      const w = el("button", "bp-walk" + (walkTimer ? " on" : ""), walkTimer ? "■ " + L.stop : "▶ " + L.walk);
+      w.type = "button";
+      w.addEventListener("click", () => walk(!walkTimer));
+      body.append(w);
+      steps.forEach((st, i) => {
+        const it = el("div", "bp-step" + (hotStep === i + 1 ? " on" : ""));
+        it.dataset.i = String(i + 1);
+        const t = el("div");
+        t.append(el("b", "", st.title), el("p", "", st.text));
+        it.append(el("i", "", String(i + 1)), t);
+        it.addEventListener("click", () => { walk(false); lightStep(hotStep === i + 1 ? 0 : i + 1); drawPanel(); });
+        body.append(it);
+      });
+    } else if (!qs.length) body.append(el("div", "bp-empty", L.noQuestions));
+    for (const c of panelTab === "q" ? qs : []) {
+      const q = el("div", "bp-q " + c.state);
+      q.dataset.id = c.id;
+      const w = el("div", "w");
+      w.append(el("span", "", whereOf(c)), el("span", "", L[c.state] || c.state));
+      if (c.anchor && c.anchor.kind !== "question") w.addEventListener("click", () => {
+        const k = c.anchor.kind;
+        if ((k === "node" || k === "wire") !== (mode === "backend")) setMode(k === "node" || k === "wire" ? "backend" : "wire");
+        openId = c.id;
+        drawThread();
+      });
+      q.append(w, el("div", "tx", c.text));
+      const last = (c.replies || []).filter((r) => r.author !== "agent").pop();
+      if (c.state !== "asking") { if (last) q.append(el("div", "got", "↳ " + last.text)); }
+      else {
+        if (c.meta.options && c.meta.options.length) q.append(optionsOf(c));
+        const ta = el("textarea");
+        ta.rows = 1;
+        ta.dataset.id = c.id;
+        ta.placeholder = L.otherAnswer;
+        ta.value = drafts.get(c.id) || "";
+        ta.addEventListener("input", () => drafts.set(c.id, ta.value));
+        ta.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.shiftKey) return;
+          e.preventDefault();
+          if (ta.value.trim()) answerWith(c, ta.value.trim());
+        });
+        q.append(ta);
+      }
+      body.append(q);
+    }
+    const top = p.querySelector(".bp-body") ? p.querySelector(".bp-body").scrollTop : 0;
+    p.replaceChildren(tabs, body);
+    body.scrollTop = top;
+    if (focus != null) { const t = p.querySelector(`textarea[data-id="${focus}"]`); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
+  };
+  $("t-mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); });
+  $("t-q").addEventListener("click", () => { panelOpen = !panelOpen; setPref("anyfeedback.panel", panelOpen ? "1" : "0"); drawPanel(); });
+
+  /**
+   * Show on the chat chip whether an agent of this canvas's chat is listening now (it runs `watch`), from `S.listening` and the
+   * agent list the rail reads every 5 seconds: a green dot when it listens, a grey one when it is offline; the note says that
+   * comments wait for the agent, that it received them, or that it listens or is offline.
+   * @returns {void}
+   */
+  const drawListening = () => {
+    if (!S) return;
+    const on = !!S.listening;
+    const waiting = S.comments.some((c) => c.state === "open" && !c.delivered_at);
+    const received = S.comments.some((c) => c.state === "open" && c.delivered_at);
+    document.querySelector(".chip").classList.toggle("off", !on);
+    $("chat-note").textContent = "· " + (waiting ? L.waitAgent : received ? L.agentGot : on ? L.listening : L.offline);
+  };
+  addEventListener("af-agents", (e) => {
+    const a = S && e.detail.find((x) => x.chat_id === S.chat_id);
+    if (a) { S.listening = a.listening; drawListening(); }
+  });
 
   /**
    * Render the whole canvas from the latest API state.
    * @returns {void}
    */
   const render = () => {
+    if (!S) return;
     document.title = S.title + " · AnyFeedback";
     $("title").textContent = S.title;
     $("chat").textContent = S.chat_label || S.chat_id;
@@ -1288,7 +2250,7 @@ html, body { overscroll-behavior: none; }
     const chip = document.querySelector(".chip");
     chip.classList.toggle("wait", waiting);
     chip.classList.toggle("recv", !waiting && received);
-    $("chat-note").textContent = waiting ? "· " + L.waitAgent : received ? "· " + L.agentGot : L.linked;
+    drawListening();
     const busy = !!S.status.text;
     $("title").className = busy ? "thinking" : "";
     $("tw").classList.toggle("busy-on", busy);
@@ -1296,31 +2258,109 @@ html, body { overscroll-behavior: none; }
     const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && c.state !== "answered" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     Dither.set($("status-dither"), busy ? "bar" : null);
-    const { arts, edges } = view();
-    cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a })), edges });
+    if (mode === "backend" && !S.backend) mode = "wire";
+    document.body.classList.toggle("be", mode === "backend");
+    $("t-mode").hidden = !S.backend;
+    for (const b of $("t-mode").children) { b.textContent = L[b.dataset.m === "wire" ? "wireframes" : "backend"]; b.setAttribute("aria-pressed", String(b.dataset.m === mode)); }
+    const { arts: all, edges } = view();
+    const arts = mode === "backend" ? [] : all;
+    if (lookFile !== S.file_id) { lookFile = S.file_id; cv.setLook(edgeLook()); }
+    if (mode === "backend") cv.set(backView());
+    else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
+      .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) frames.delete(id);
     const ta = $("t-arch");
     ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");
     document.body.classList.toggle("hide-arch", hideArchived);
     ta.setAttribute("aria-pressed", String(hideArchived));
     ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
+    if (hideArrows === null) hideArrows = getPref("anyfeedback.hideArrows." + S.file_id, "0") === "1";
+    const tw = $("t-arrows");
+    tw.hidden = TOUCH || !(mode === "backend" ? S.backend.wires.length : edges.length);
+    document.body.classList.toggle("hide-arrows", hideArrows);
+    tw.setAttribute("aria-pressed", String(hideArrows));
+    tw.dataset.tip = hideArrows ? L.showArrows : L.hideArrows;
     const tp = $("t-pins");
-    tp.hidden = S.comments.length === 0;
+    tp.hidden = !TOUCH && S.comments.length === 0;
     document.body.classList.toggle("hide-pins", hidePins);
     tp.setAttribute("aria-pressed", String(hidePins));
     tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
     tp.setAttribute("aria-label", tp.dataset.tip);
-    tp.setAttribute("aria-pressed", String(hidePins || range.lo != null || range.hi != null));
+    tp.setAttribute("aria-pressed", String(hidePins || range.old != null || range.young != null || kinds.size < KINDS.length));
     if ($("dock").classList.contains("rul")) drawRuler();
-    $("empty").hidden = S.artboards.length > 0;
+    $("empty").hidden = S.artboards.length > 0 || mode === "backend";
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
-    const held = S.comments.filter((c) => c.state === "held").length;
+    const held = Math.max(heldCount(null), S.file_held || 0);
     const ts = $("t-send");
     ts.hidden = held === 0;
+    ts.dataset.tip = L.sendN + "  Ctrl+Enter";
     ts.replaceChildren(document.createTextNode(L.sendN + " "), el("b", "", String(held)), document.createTextNode(" ↗"));
+    drawRelease();
     drawPins();
     drawThread();
+    drawPanel();
+    if (hotStep) lightStep(hotStep);
+  };
+
+  /**
+   * Return where screen `id` stands in development: "dev" from the moment it is released until the agent finishes, "done" once
+   * the agent finished, or null when it was never released, the release failed, or a person commented on it after its latest
+   * release.
+   * @param {string} id artboard id
+   * @returns {("dev"|"done"|null)} development state of the screen
+   */
+  const releaseOf = (id) => {
+    const r = S.comments.filter((c) => c.anchor && c.anchor.kind === "release" && (c.anchor.artboards || []).includes(id)).pop();
+    if (!r || r.state === "failed") return null;
+    if (r.number && S.comments.some((c) => c.artboard_id === id && c.number > r.number && !(c.meta && c.meta.via === "agent"))) return null;
+    return r.state === "resolved" || r.state === "answered" ? "done" : "dev";
+  };
+
+  /**
+   * Return the screens a release hands over: the chosen version of each screen that has one and every other screen that is
+   * neither archived nor still generating.
+   * @returns {Array<{id: string, label: string}>} released screens in canvas order
+   */
+  const releasedScreens = () => {
+    const live = S.artboards.filter((a) => a.state !== "archived" && a.state !== "generating");
+    const chosen = new Set(live.filter((a) => a.state === "chosen").map((a) => a.group || a.id));
+    return live.filter((a) => a.state === "chosen" || !chosen.has(a.group || a.id)).map((a) => ({ id: a.id, label: a.label }));
+  };
+
+  /**
+   * Show the release button in the top bar while the canvas has screens: "Release for development" before any release, then
+   * the state of the latest release (sent and waiting, in development while the agent works on it, developed once it is
+   * resolved or answered), each click releasing again.
+   * @returns {void}
+   */
+  const drawRelease = () => {
+    const b = $("t-release");
+    b.hidden = !S.artboards.length;
+    const last = S.comments.filter((c) => c.anchor && c.anchor.kind === "release").pop();
+    const st = !last ? "" : last.state === "claimed" ? "busy" : last.state === "resolved" || last.state === "answered" ? "done" : "sent";
+    b.className = "release" + (st ? " " + st : "");
+    const icon = { "": '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 13l-3-3 3.5-4.5C12 2.5 16 2 21 3c1 5 .5 9-2.5 11.5L14 18l-3-3M9 13l2 2M15 9a1.5 1.5 0 1 0 0-.01"/>',
+      sent: '<path d="M4 12l16-8-6 16-3-7z"/>', busy: "", done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>' }[st];
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`;
+    b.append(document.createTextNode({ "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st]));
+    b.title = last ? L.relAgain : "";
+  };
+
+  /**
+   * Release the canvas for development: after 5 s with Undo, send the agent of this chat a comment anchored as a release that
+   * names the released screens (see `releasedScreens`) by label and id.
+   * @returns {void}
+   */
+  const releaseForDev = () => {
+    const screens = releasedScreens();
+    if (!screens.length) return;
+    const text = L.relText.replace("{list}", screens.map((s) => `${s.label} (${s.id})`).join(", "));
+    const anchor = { kind: "release", artboards: screens.map((s) => s.id) };
+    celebrate(screens.map((s) => s.id));
+    later(L.relNotice, (d) => { if (!d.comments.some((c) => c.id === -1)) d.comments.push({ id: -1, anchor, state: "open", replies: [] }); },
+      () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ artboard_id: null, anchor, text, author: author(), held: false, meta: { via: "release" } }) }));
   };
 
   /**
@@ -1343,9 +2383,10 @@ html, body { overscroll-behavior: none; }
    * @param {string} text notice text
    * @param {function(object): void} mask applies the change to a canvas state in place
    * @param {function(): (Promise|void)} commit sends the change to the server
+   * @param {function(): void} [back] runs on Undo, before the state reloads
    * @returns {void}
    */
-  const later = (text, mask, commit) => {
+  const later = (text, mask, commit, back) => {
     settle();
     const box = el("div", "undo");
     const b = el("button", "", L.undo);
@@ -1354,7 +2395,7 @@ html, body { overscroll-behavior: none; }
     box.append(el("span", "", text), b);
     document.body.append(box);
     const u = { mask, commit, box, timer: setTimeout(settle, 5000) };
-    u.undo = () => { clearTimeout(u.timer); box.remove(); undoable = null; refresh(); };
+    u.undo = () => { clearTimeout(u.timer); box.remove(); undoable = null; if (back) back(); refresh(); };
     b.addEventListener("click", u.undo);
     undoable = u;
     mask(S);
@@ -1372,6 +2413,21 @@ html, body { overscroll-behavior: none; }
    * Fetch the canvas state and re-render, coalescing bursts of live events.
    * @returns {void}
    */
+  /**
+   * Open the comment named by `?comment=<id>` in the page address: pan the camera, at its current zoom, so the comment's
+   * screen is centered in the stage, and open its conversation. Does nothing without the parameter or for an unknown comment.
+   * @returns {void}
+   */
+  const openFromLink = () => {
+    const id = Number(new URLSearchParams(location.search).get("comment"));
+    const c = id ? S.comments.find((x) => x.id === id) : null;
+    if (!c) return;
+    const b = c.artboard_id ? cv.box(c.artboard_id) : null, sr = stage.getBoundingClientRect(), s = cv.cam.s;
+    if (b) cv.look({ x: sr.width / 2 - (b.x + b.w / 2) * s, y: sr.height / 2 - (b.y + b.h / 2) * s, s });
+    openId = c.id;
+    drawThread();
+  };
+
   const refresh = () => {
     if (pending) return;
     pending = setTimeout(async () => {
@@ -1384,7 +2440,9 @@ html, body { overscroll-behavior: none; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        if (!prev && TOUCH && innerWidth < 600) widthAll(390);
         if (!prev && !$("nav").hidden) loadNav();
+        if (!prev) openFromLink();
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -1395,16 +2453,50 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const setPick = (on) => {
+    if (on && texting) setText(false);
     picking = on;
     $("t-com").classList.toggle("on", on);
     $("t-com").setAttribute("aria-pressed", String(on));
     $("t-move").setAttribute("aria-pressed", String(!on));
+    if (TOUCH) $("t-move").innerHTML = RICON[on ? lastTool : "move"];
     document.body.classList.toggle("picking", on);
     $("hint").classList.toggle("on", on);
     for (const f of frames.values()) post(f, { type: "pick", on });
     if (on && hidePins) { hidePins = false; setPref("anyfeedback.hidePins", "0"); if (S) render(); }
     if (on) { openId = null; drawThread(); }
     else { closeCtx(); clearGroup(); }
+  };
+
+  /**
+   * Turn text mode on or off in the toolbar and in every artboard: while it is on, a click on a text of a screen edits it in
+   * place, and each change becomes a held comment suggesting the new text (see the "edited" message). Turning it on leaves
+   * comment mode.
+   * @param {boolean} on new mode
+   * @returns {void}
+   */
+  const setText = (on) => {
+    if (on && picking) setPick(false);
+    texting = on;
+    $("t-text").classList.toggle("on", on);
+    $("t-text").setAttribute("aria-pressed", String(on));
+    $("t-move").setAttribute("aria-pressed", String(!on && !picking));
+    for (const f of frames.values()) post(f, { type: "text", on });
+  };
+
+  /**
+   * Keep the text change `m` made on artboard `id` as a held comment pinned on the edited element: its text reads
+   * `Text: "before" → "after"` and its meta carries {via: "edit", edit: {before, after}} for the agent.
+   * @param {string} id artboard id
+   * @param {{anchor: Object, before: string, after: string}} m "edited" message from the screen
+   * @returns {Promise<void>}
+   */
+  const suggestText = async (id, m) => {
+    try {
+      await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ artboard_id: id, anchor: m.anchor, text: `${L.editText}: "${m.before}" → "${m.after}"`, author: author(), held: true,
+          meta: { via: "edit", edit: { before: m.before, after: m.after } } }) });
+    } catch (e) { return; }
+    refresh();
   };
 
   /**
@@ -1416,6 +2508,69 @@ html, body { overscroll-behavior: none; }
   const placeComposer = (node, sp) => {
     node.style.left = Math.min(sp.x + 18, innerWidth - 410) + "px";
     node.style.top = Math.max(70, Math.min(sp.y - 20, innerHeight - 220)) + "px";
+  };
+
+  let sheetDrag = false;
+
+  /**
+   * Make `node`, the conversation card or the composer, a bottom drawer on a touch screen: it follows a finger dragged down
+   * from anywhere on it while its content is scrolled to the top, springs back when let go early, and slides away and
+   * closes, through the same path as Escape, when dragged past a third of its height or flicked down (a finger that rests
+   * 80 ms before lifting is no flick). When it opens about the point `sp` and that point would sit under the drawer or the
+   * top bar, the canvas pans it to the middle of the space left above the drawer.
+   * @param {HTMLElement} node drawer
+   * @param {{x: number, y: number}} [sp] screen point the drawer is about
+   * @returns {void}
+   */
+  const sheet = (node, sp) => {
+    if (!TOUCH) return;
+    if (sp) requestAnimationFrame(() => {
+      const top = innerHeight - node.offsetHeight;
+      if (sp.y > top - 48 || sp.y < 80) cv.panBy(0, (top + 60) / 2 - sp.y);
+    });
+    let y0 = 0, last = null, prev = null, drag = false, armed = false;
+    const scrolled = (t) => { for (let n = t; n && n !== node.parentNode; n = n.parentNode) if (n.scrollTop > 0) return true; return false; };
+    node.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      y0 = e.touches[0].clientY;
+      last = prev = { y: y0, t: performance.now() };
+      armed = !scrolled(e.target);
+      drag = false;
+    }, { passive: true });
+    node.addEventListener("touchmove", (e) => {
+      if (!armed) return;
+      const y = e.touches[0].clientY, dy = y - y0;
+      if (!drag) {
+        if (dy < -4) { armed = false; return; }
+        if (dy < 6) return;
+        drag = sheetDrag = true;
+        node.style.transition = "none";
+        node.style.animation = "none";
+      }
+      e.preventDefault();
+      prev = last;
+      last = { y, t: performance.now() };
+      node.style.transform = `translateY(${Math.max(0, dy)}px)`;
+      const scrim = ov.querySelector(".scrim");
+      if (scrim) scrim.style.opacity = String(Math.max(0, 1 - dy / node.offsetHeight));
+    }, { passive: false });
+    const end = () => {
+      if (!drag) return;
+      drag = sheetDrag = armed = false;
+      const dy = last.y - y0, v = performance.now() - last.t > 80 ? 0 : (last.y - prev.y) / Math.max(16, last.t - prev.t);
+      const scrim = ov.querySelector(".scrim");
+      node.style.transition = "transform .22s cubic-bezier(.2,.9,.3,1)";
+      if (dy > node.offsetHeight / 3 || v > 0.5) {
+        node.style.transform = "translateY(100%)";
+        if (scrim) { scrim.style.transition = "opacity .22s"; scrim.style.opacity = "0"; }
+        setTimeout(onEscape, 200);
+      } else {
+        node.style.transform = "";
+        if (scrim) { scrim.style.transition = "opacity .22s"; scrim.style.opacity = ""; }
+      }
+    };
+    node.addEventListener("touchend", end);
+    node.addEventListener("touchcancel", end);
   };
 
   /**
@@ -1513,11 +2668,11 @@ html, body { overscroll-behavior: none; }
     if (many) {
       const boards = [...new Set(many.map((g) => frames.get(g.id).name.textContent))].join(", ");
       tgt.append(el("code", "", `${L.group} · ${many.length} ${L.targets}`), el("span", "", L.on + " " + boards));
-    } else if (t.kind === "edge") tgt.append(el("code", "", L.edge), el("span", "", t.label));
+    } else if (t.kind === "edge" || t.kind === "node" || t.kind === "wire") tgt.append(el("code", "", L[t.kind]), el("span", "", t.label));
     else if (!f) tgt.append(el("code", "", L.canvas), el("span", "", L.canvasHint));
     else tgt.append(el("code", "", t.kind === "area" ? `${L.area} · ${t.label}` : t.label || ""), el("b", "", t.name), el("span", "", L.on + " " + f.name.textContent));
     const meta = many ? { via: "group", targets: many.map((g) => ({ artboard_id: g.id, artboard_label: frames.get(g.id).name.textContent, kind: g.t.kind, anchor: g.t.anchor, label: g.t.label, name: g.t.name })) }
-      : t.meta || { via: t.kind === "area" ? "area" : t.kind === "canvas" ? "canvas" : t.kind === "edge" ? "edge" : "click" };
+      : t.meta || { via: ["area", "canvas", "edge", "node", "wire"].includes(t.kind) ? t.kind : "click" };
     const ta = el("textarea");
     ta.placeholder = L.placeholder;
     const ft = el("div", "ft");
@@ -1533,6 +2688,7 @@ html, body { overscroll-behavior: none; }
     node.append(tgt, ta, ft);
     placeComposer(node, sp);
     ov.append(node);
+    sheet(node, sp);
     composer = { node, id, at: { x: t.x, y: t.y } };
     const submit = composer.submit = async (now) => {
       const text = ta.value.trim();
@@ -1664,6 +2820,7 @@ html, body { overscroll-behavior: none; }
 
   /**
    * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
+   * Halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
    * @param {string} id artboard id
    * @param {Object} m ready message from the new frame
    * @returns {void}
@@ -1672,6 +2829,7 @@ html, body { overscroll-behavior: none; }
     const f = frames.get(id), next = f.next, old = f.iframe;
     if (!next) return;
     f.next = null;
+    f.fr.classList.remove("waiting");
     old.removeAttribute("data-artboard");
     next.dataset.artboard = id;
     f.iframe = next;
@@ -1680,11 +2838,9 @@ html, body { overscroll-behavior: none; }
     post(f, { type: "pick", on: picking });
     sendLinks(id);
     askPositions(id);
-    const white = el("div", "whiteout");
-    f.fr.append(white);
-    white.animate([{ opacity: 0 }, { opacity: 0.35, offset: 0.45 }, { opacity: 0 }], { duration: 700, easing: "ease-in-out", fill: "forwards" });
-    const fade = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" });
-    fade.onfinish = () => { old.remove(); white.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); };
+    old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
+    const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });
+    fade.onfinish = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); scheduleCapture(300); };
   };
 
   /**
@@ -1709,8 +2865,51 @@ html, body { overscroll-behavior: none; }
   };
 
   /**
-   * Deliver held comments to the agent: all of them, or only those of artboard `artboardId`.
-   * @param {(string|null)} artboardId artboard to release, or null for the whole canvas
+   * Play the release animation unless the system asks for reduced motion: the release button lands like a stamp, and an outline
+   * of each released screen on view (up to 8) flies in an arc into the chat chip, one after another, the chip pulsing when the
+   * last one arrives.
+   * @param {string[]} ids released artboard ids
+   * @returns {void}
+   */
+  const celebrate = (ids) => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const b = $("t-release");
+    b.classList.remove("stamp"); void b.offsetWidth; b.classList.add("stamp");
+    setTimeout(() => b.classList.remove("stamp"), 800);
+    const chip = document.querySelector(".chip").getBoundingClientRect();
+    const tx = chip.left + 14, ty = chip.top + chip.height / 2;
+    const boxes = ids.map((id) => frames.get(id) && frames.get(id).sec && frames.get(id).sec.getBoundingClientRect())
+      .filter((r) => r && r.width > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight).slice(0, 8);
+    boxes.forEach((r, i) => {
+      const s = el("div", "shot");
+      Object.assign(s.style, { width: r.width + "px", height: r.height + "px" });
+      document.body.append(s);
+      const k = 16 / Math.max(r.width, r.height), mx = (r.left + tx) / 2, my = Math.min(r.top, ty) - 140;
+      const a = s.animate([
+        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 0 },
+        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 1, offset: 0.12 },
+        { transform: `translate(${mx}px, ${my}px) scale(${Math.min(1, k * 6)}) rotate(-6deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${tx - 8}px, ${ty - 8}px) scale(${k})`, opacity: 0.2 },
+      ], { duration: 900, delay: 220 + i * 90, easing: "cubic-bezier(.55,0,.25,1)", fill: "backwards" });
+      a.onfinish = () => {
+        s.remove();
+        if (i !== boxes.length - 1) return;
+        const c = document.querySelector(".chip");
+        c.classList.remove("hit"); void c.offsetWidth; c.classList.add("hit");
+      };
+    });
+  };
+
+  /**
+   * Deliver every held comment of the file, in this canvas and its sibling canvases, to the agent, as the send button does
+   * (Ctrl+Enter or Cmd+Enter outside a text field); does nothing when no comment is held.
+   * @returns {void}
+   */
+  const sendHeld = () => { if (S && (heldCount(null) || S.file_held)) release(null); };
+
+  /**
+   * Deliver held comments to the agent: those of every canvas of the file, or only those of artboard `artboardId`.
+   * @param {(string|null)} artboardId artboard to release, or null for the whole file
    * @returns {Promise<void>} resolves after the server answered
    */
   const release = async (artboardId) => {
@@ -1719,6 +2918,7 @@ html, body { overscroll-behavior: none; }
     if (r.ok) {
       const d = await r.json();
       log(String(d.released), L.logReleased + " " + (S.chat_label || ""));
+      S.file_held = artboardId ? Math.max(0, (S.file_held || 0) - d.released) : 0;
       for (const c of S.comments) if (c.state === "held" && (!artboardId || c.artboard_id === artboardId)) {
         c.state = "open";
         const f = frames.get(c.artboard_id), pin = f && f.pins.get(c.id);
@@ -1849,10 +3049,16 @@ html, body { overscroll-behavior: none; }
     }
     if (m.type === "ready") {
       f.ready = true;
+      f.fr.classList.remove("waiting");
+      f.fr.classList.remove("stilled");
+      scheduleCapture(700);
       if (m.height && m.height !== f.h) { f.h = m.height; render(); }
       post(f, { type: "pick", on: picking });
+      post(f, { type: "text", on: texting });
       sendLinks(id);
       askPositions(id);
+    } else if (m.type === "touched") {
+      scheduleCapture(500);
     } else if (m.type === "resized") {
       if (m.height && m.height !== f.h) { f.h = m.height; f.fr.style.height = heightOf(S.artboards.find((x) => x.id === id)) + "px"; }
       askPositions(id);
@@ -1860,8 +3066,11 @@ html, body { overscroll-behavior: none; }
       if (m.shift) { addToGroup(id, m); if (!shiftHeld) commitGroup(); }
       else if (group.length) { addToGroup(id, m); commitGroup(); }
       else openComposer(id, m);
+    } else if (m.type === "edited") {
+      suggestText(id, m);
     } else if (m.type === "wheel") {
       const r = f.iframe.getBoundingClientRect();
+      wheeling();
       cv.wheel(m.dx, m.dy, m.zoom, r.left + m.x * cv.cam.s, r.top + m.y * cv.cam.s);
     } else if (m.type === "context") {
       openCtx(id, m);
@@ -1877,28 +3086,42 @@ html, body { overscroll-behavior: none; }
       for (const [k, g] of frames) if (k !== id) post(g, { type: "twin", key: m.key, on: m.on });
     } else if (m.type === "key") {
       if (m.key === "Escape") onEscape();
-      else if (m.key === "toggle" && !composer) setPick(!picking);
-      else if (m.key === "move") setPick(false);
+      else if (m.key === "combo") onCombo(m);
       else if (m.key === "shift-up") shiftUp();
       else if (m.key === "shift-down") shiftHeld = true;
       else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
       else if (m.key === "space") setShield(m.on);
+      else if (m.key === "send") sendHeld();
     }
   });
 
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") { onEscape(); return; }
-    if (e.altKey && e.shiftKey && e.code === "KeyV" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(false); }
-    if (e.altKey && e.shiftKey && e.code === "KeyC" && !composer && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); setPick(!picking); }
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); sendHeld(); return; }
+    if (!e.repeat && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && onCombo(e)) e.preventDefault();
   });
   addEventListener("keyup", (e) => { if (e.key === "Shift") shiftUp(); if (e.code === "Space") setShield(false); });
   addEventListener("wheel", (e) => {
     if (e.ctrlKey || e.metaKey || stage.contains(e.target) || e.target === $("pan-shield")) {
       e.preventDefault();
       const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+      wheeling();
       cv.wheel(e.deltaX * k, e.deltaY * k, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
     }
   }, { passive: false });
+
+  let wheelTimer = 0;
+
+  /**
+   * Let the wheel reach the canvas instead of the screens for 300 ms after each wheel step, so a zoom or pan gesture keeps going
+   * over screens that reload or are still loading under the pointer.
+   * @returns {void}
+   */
+  const wheeling = () => {
+    stage.classList.add("wheeling");
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => stage.classList.remove("wheeling"), 300);
+  };
   addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
     const w = AnyCanvas.shortcut({ code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
@@ -1919,6 +3142,7 @@ html, body { overscroll-behavior: none; }
    * @returns {void}
    */
   const dragPan = (target) => target.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return;
     const bg = e.target === stage || e.target === world || target.id === "pan-shield";
     if (!(e.button === 1 || (e.button === 0 && bg))) return;
     e.preventDefault();
@@ -1936,6 +3160,272 @@ html, body { overscroll-behavior: none; }
   });
   dragPan(stage);
   dragPan($("pan-shield"));
+
+  let touchArea = false, touchMulti = false;
+  document.body.classList.toggle("touch", TOUCH);
+
+  /**
+   * Turn a touch on the canvas into its action. In comment mode a tap pins the element under the finger, or, with Area chosen,
+   * a drag marks an area; with Several at once each pick joins one group. Out of comment mode a tap zooms to the width of the
+   * screen under the finger. In both modes one finger drags the canvas (except while marking an area) and two fingers pinch to
+   * zoom and drag together. Screens never receive touches directly: their pages get the pick as a `tap` message.
+   * @param {number} x viewport x where the touch ended
+   * @param {number} y viewport y where the touch ended
+   * @param {?{x: number, y: number}} from start of an area drag, or null for a tap
+   * @returns {void}
+   */
+  const touchAt = (x, y, from) => {
+    const p = from || { x, y };
+    const node = document.elementsFromPoint(p.x, p.y).find((n) => n.classList && n.classList.contains("ac-node"));
+    const f = node && frames.get(node.dataset.id);
+    if (!f || !f.iframe) return;
+    if (!picking) {
+      const b = cv.box(node.dataset.id), sr = stage.getBoundingClientRect();
+      if (!b) return;
+      const s = Math.max(0.02, Math.min(8, (sr.width - 24) / b.w));
+      cv.look({ x: 12 - b.x * s, y: 12 - b.y * s, s });
+      return;
+    }
+    const r = f.iframe.getBoundingClientRect(), k = r.width / (f.iframe.offsetWidth || r.width);
+    const local = (q) => ({ x: (q.x - r.left) / k, y: (q.y - r.top) / k });
+    const a = local(p), b = local({ x, y });
+    post(f, { type: "tap", x: a.x, y: a.y, x2: b.x, y2: b.y, area: !!from, shift: touchMulti });
+  };
+
+  const fingers = new Map();
+  let gest = null;
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || e.target.closest("button, a, input, textarea, select, .ac-handle")) return;
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { }
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 1) gest = { x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0, two: false };
+    else if (gest) { gest.two = true; $("touch-area").classList.remove("on"); }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    const was = fingers.get(e.pointerId);
+    if (!was || !gest) return;
+    const pts = [...fingers.values()];
+    const now = { x: e.clientX, y: e.clientY };
+    if (fingers.size >= 2) {
+      const other = pts.find((q) => q !== was);
+      const d0 = Math.hypot(was.x - other.x, was.y - other.y), d1 = Math.hypot(now.x - other.x, now.y - other.y);
+      const c0 = { x: (was.x + other.x) / 2, y: (was.y + other.y) / 2 }, c1 = { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 };
+      if (d0 > 0) cv.zoomAt(d1 / d0, c1.x, c1.y);
+      cv.panBy(c1.x - c0.x, c1.y - c0.y);
+    } else if (!gest.two) {
+      gest.moved += Math.abs(now.x - was.x) + Math.abs(now.y - was.y);
+      if (picking && touchArea) {
+        const ta = $("touch-area");
+        Object.assign(ta.style, { left: Math.min(gest.x0, now.x) + "px", top: Math.min(gest.y0, now.y) + "px", width: Math.abs(now.x - gest.x0) + "px", height: Math.abs(now.y - gest.y0) + "px" });
+        ta.classList.toggle("on", gest.moved > 8);
+      } else cv.panBy(now.x - was.x, now.y - was.y);
+    }
+    fingers.set(e.pointerId, now);
+  });
+  const lift = (e) => {
+    if (!fingers.delete(e.pointerId) || !gest || fingers.size) return;
+    const g = gest;
+    gest = null;
+    $("touch-area").classList.remove("on");
+    if (g.two || e.type === "pointercancel") return;
+    if (picking && touchArea && g.moved > 8) touchAt(e.clientX, e.clientY, { x: g.x0, y: g.y0 });
+    else if (g.moved < 10 && performance.now() - g.t0 < 600) touchAt(e.clientX, e.clientY, null);
+  };
+  stage.addEventListener("pointerup", lift);
+  stage.addEventListener("pointercancel", lift);
+
+  const RICON = {
+    move: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/></svg>',
+    time: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 16h18M6 16v-3M10 16v-6M14 16v-4M18 16v-8"/></svg>',
+    center: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.5"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg>',
+    area: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.4"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg>',
+    multi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="17" r="3"/></svg>',
+  };
+
+  /**
+   * Show a radial menu around the toolbar button `btn`: its options sit on an arc above the button, each a round icon with its
+   * label, the chosen ones highlighted. Sliding the finger that holds the button onto an option and lifting it there picks
+   * that option; lifting it elsewhere after sliding closes the menu; lifting it without sliding leaves the menu open, where a
+   * tap on an option picks it and a tap anywhere else closes it.
+   * @param {HTMLElement} btn toolbar button held
+   * @param {{icon?: string, svg?: string, label: string, on: boolean, pick: function(): void}[]} items options in arc order, left to right; each shows `svg`, or the `RICON` named by `icon`
+   * @param {number} pointerId pointer that holds the button
+   * @returns {void}
+   */
+  const radial = (btn, items, pointerId) => {
+    closeCtx();
+    const R = items.length > 3 ? 145 : 120, M = 36, SPREAD = (items.length > 3 ? 30 : 40) * Math.max(1, items.length - 1) * Math.PI / 180;
+    const b = btn.getBoundingClientRect();
+    const cx = b.left + b.width / 2, cy = b.top + b.height / 2 - 8;
+    const angles = (turn) => items.map((_, k) => 1.5 * Math.PI + turn + (items.length > 1 ? (k / (items.length - 1) - 0.5) * SPREAD : 0));
+    let turn = 0;
+    for (let t = 0; t <= Math.PI / 2; t += Math.PI / 36) {
+      const fits = (a) => angles(a).every((g) => { const x = cx + R * Math.cos(g); return x >= M && x <= innerWidth - M; });
+      if (fits(t)) { turn = t; break; }
+      if (fits(-t)) { turn = -t; break; }
+    }
+    const wrap = el("div", "radial");
+    const spots = items.map((it, k) => {
+      const ang = angles(turn)[k];
+      const x = cx + R * Math.cos(ang), y = cy + R * Math.sin(ang);
+      const o = el("button", "r-opt" + (it.on ? " on" : ""));
+      o.type = "button";
+      o.innerHTML = it.svg || RICON[it.icon];
+      o.append(el("span", "", it.label));
+      o.style.left = x + "px";
+      o.style.top = y + "px";
+      o.style.setProperty("--dx", (cx - x) + "px");
+      o.style.setProperty("--dy", (cy - y) + "px");
+      o.style.animationDelay = (k * 30) + "ms";
+      o.addEventListener("click", (e) => { e.stopPropagation(); done(it); });
+      wrap.append(o);
+      return { it, o, x, y };
+    });
+    document.body.append(wrap);
+    let hot = null, slid = false;
+    const x0 = b.left + b.width / 2, y0 = b.top + b.height / 2;
+    const near = (px, py) => spots.find((sp) => Math.hypot(sp.x - px, sp.y - py) < 40) || null;
+    const move = (e) => {
+      if (e.pointerId !== pointerId) return;
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 12) slid = true;
+      const n = near(e.clientX, e.clientY);
+      if (n !== hot) { if (hot) hot.o.classList.remove("hot"); hot = n; if (hot) hot.o.classList.add("hot"); }
+    };
+    const up = (e) => {
+      if (e.pointerId !== pointerId) return;
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", up, true);
+      if (hot) done(hot.it);
+      else if (slid) done(null);
+    };
+    const done = (it) => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", up, true);
+      wrap.remove();
+      if (it) it.pick();
+    };
+    wrap.addEventListener("click", () => done(null));
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", up, true);
+  };
+
+  if (TOUCH) {
+    for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    stage.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("selectstart", (e) => { if (!e.target.closest || !e.target.closest("input, textarea, [contenteditable='true']")) e.preventDefault(); });
+    const kb = () => document.documentElement.style.setProperty("--kb", Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + "px");
+    if (window.visualViewport) { visualViewport.addEventListener("resize", kb); visualViewport.addEventListener("scroll", kb); }
+    new MutationObserver(() => {
+      const open = ov.querySelector(".thread, .composer"), scrim = ov.querySelector(".scrim");
+      if (open && !scrim) {
+        const n = el("div", "scrim");
+        n.addEventListener("click", (e) => { e.stopPropagation(); onEscape(); });
+        ov.prepend(n);
+      } else if (!open && scrim) scrim.remove();
+    }).observe(ov, { childList: true });
+  }
+  let lastTool = "pin";
+
+  /**
+   * Choose the tool of the touch toolbar's cursor button: "move" drags the canvas, "pin" pins an element with a tap, "area"
+   * marks an area with a drag, and "multi" gathers each pick into one grouped comment, sent when another tool is chosen.
+   * Every tool but "move" turns comment mode on and becomes the one a tap on the button returns to.
+   * @param {string} name move, pin, area or multi
+   * @returns {void}
+   */
+  const setTool = (name) => {
+    if (touchMulti && name !== "multi") { touchMulti = false; shiftUp(); }
+    if (name !== "move") {
+      lastTool = name;
+      touchArea = name === "area";
+      if (name === "multi") { touchMulti = true; shiftHeld = true; }
+    }
+    setPick(name !== "move");
+  };
+
+  /**
+   * Open the radial menu of the cursor button: Move, Comment, Area and Several at once, the current one highlighted.
+   * @param {number} pointerId pointer that holds the button
+   * @returns {void}
+   */
+  const toolRadial = (pointerId) => radial($("t-move"), [["move", L.tipMove], ["pin", L.touchPin], ["area", L.touchArea], ["multi", L.touchMulti]]
+    .map(([k, label]) => ({ icon: k, label, on: (picking ? lastTool : "move") === k, pick: () => setTool(k) })), pointerId);
+
+  /**
+   * Open the radial menu of the screen button: the width presets, the one every screen shows highlighted.
+   * @param {number} pointerId pointer that holds the button, or -1 after a tap
+   * @returns {void}
+   */
+  const sizeRadial = (pointerId) => radial($("t-size"), DEVICES.map(([w, icon]) => ({ svg: ICON[icon], label: String(w),
+    on: !!S && S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === w),
+    pick: () => { widthAll(w); $("t-size").innerHTML = ICON[icon]; } })), pointerId);
+
+  /**
+   * Open the radial menu of the eye button: hide or show every comment, show or hide archived screens and resolved
+   * comments, show or hide the arrows (when the canvas has any), and the time ruler.
+   * @param {number} pointerId pointer that holds the button
+   * @returns {void}
+   */
+  const eyeRadial = (pointerId) => radial($("t-pins"), [
+    { icon: "eyeOff", label: hidePins ? L.eyeShow : L.eyeHide, on: hidePins, pick: () => $("t-pins").click() },
+    { svg: ICON.box, label: L.eyeArch, on: !hideArchived, pick: () => $("t-arch").click() },
+    ...(view().edges.length ? [{ svg: $("t-arrows").innerHTML, label: L.eyeArrows, on: !hideArrows, pick: () => $("t-arrows").click() }] : []),
+    { icon: "time", label: L.eyeTime, on: false, pick: () => setRuler(true) },
+  ], pointerId);
+
+  /**
+   * Open the radial menu of the three-dots button: dark or light theme, center the screens, and auto-arrange.
+   * @param {number} pointerId pointer that holds the button, or -1 after a tap
+   * @returns {void}
+   */
+  const moreRadial = (pointerId) => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    radial($("t-more"), [
+      { svg: $("t-theme").innerHTML, label: dark ? L.light : L.dark, on: dark, pick: () => $("t-theme").click() },
+      { icon: "center", label: L.center, on: false, pick: () => cv.key("fit") },
+      { svg: $("t-arrange").innerHTML, label: L.arrange, on: false, pick: () => $("t-arrange").click() },
+    ], pointerId);
+  };
+
+  /**
+   * Give toolbar button `btn` its touch behavior: holding it 350 ms calls `open` with the pointer (a radial menu), a quick
+   * tap calls `tap`, and a finger that slides away before the hold cancels both. The browser's own press handling is off on
+   * the button, so holding never selects text or shows a callout, and no click event follows a touch.
+   * @param {HTMLElement} btn toolbar button
+   * @param {function(number): void} open called with the pointer id when the button is held
+   * @param {function(): void} tap called on a quick tap
+   * @returns {void}
+   */
+  const holdable = (btn, open, tap) => {
+    let timer = 0, held = false, at = null;
+    btn.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch") return;
+      held = false;
+      at = { x: e.clientX };
+      timer = setTimeout(() => { held = true; at = null; open(e.pointerId); }, 350);
+    });
+    btn.addEventListener("pointermove", (e) => {
+      if (!at || e.pointerType !== "touch") return;
+      if (Math.abs(e.clientX - at.x) > 8) clearTimeout(timer);
+    });
+    btn.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+    btn.addEventListener("pointerup", (e) => {
+      const quick = e.pointerType === "touch" && at && !held && Math.abs(e.clientX - at.x) <= 8;
+      clearTimeout(timer);
+      at = null;
+      if (quick) tap();
+    });
+    btn.addEventListener("pointercancel", () => { clearTimeout(timer); at = null; });
+  };
+  if (TOUCH) {
+    holdable($("t-move"), toolRadial, () => setTool(picking ? "move" : lastTool));
+    holdable($("t-size"), sizeRadial, () => sizeRadial(-1));
+    holdable($("t-pins"), eyeRadial, () => $("t-pins").click());
+    holdable($("t-more"), moreRadial, () => moreRadial(-1));
+    $("t-size").innerHTML = ICON.phone;
+  }
   $("t-zoom").addEventListener("click", () => cv.key("fit"));
   /**
    * Format an age in seconds as "now", minutes, hours or days in the page language.
@@ -1946,8 +3436,9 @@ html, body { overscroll-behavior: none; }
 
   /**
    * Fill the time ruler that replaces the toolbar: a log scale from the oldest comment (left) to now (right) with a dot per
-   * comment, two handles that bound the window of comments shown (drag a handle, or the band between them to slide the
-   * window), the count shown, and Done. Hovering a dot highlights its pin.
+   * item of each kind shown (comments blue, replies green, the agent's questions amber), two handles that bound the window
+   * of items shown as ages before now (drag a handle, or the band between them to slide the window), a toggle per kind,
+   * the count of threads shown, and Done. Hovering a dot highlights its pin.
    * @returns {void}
    */
   const drawRuler = () => {
@@ -1955,13 +3446,13 @@ html, body { overscroll-behavior: none; }
     const span = Math.max(3600, ...S.comments.map((c) => now - c.created_at)) * 1.08;
     const X = (sec) => 1 - Math.log1p(Math.max(0, sec) / 60) / Math.log1p(span / 60);
     const AGE = (x) => Math.expm1((1 - x) * Math.log1p(span / 60)) * 60;
-    const lo = range.lo == null ? 0 : X(now - range.lo), hi = range.hi == null ? 1 : X(now - range.hi);
+    const lo = range.old == null ? 0 : X(range.old), hi = range.young == null ? 1 : X(range.young);
     const r = $("ruler");
     const all = el("button");
     all.type = "button";
     all.innerHTML = $("t-pins").querySelector("svg").outerHTML;
     all.dataset.tip = L.showAll;
-    all.addEventListener("click", () => { setRange(null, null); hidePins = false; render(); });
+    all.addEventListener("click", () => { setRange(null, null); kinds = new Set(KINDS); setPref("anyfeedback.kinds", JSON.stringify(KINDS)); hidePins = false; render(); drawRuler(); });
     const tr = el("div", "track");
     const shade = (l, w) => { const d = el("div", "shade"); Object.assign(d.style, { left: l * 100 + "%", width: w * 100 + "%" }); return d; };
     tr.append(shade(0, lo), shade(hi, 1 - hi), el("div", "base"));
@@ -1973,13 +3464,16 @@ html, body { overscroll-behavior: none; }
       tr.append(t, l);
     }
     for (const c of S.comments) {
-      const d = el("div", "dot" + (shown(c) ? "" : " out"));
-      d.style.left = X(now - c.created_at) * 100 + "%";
-      d.title = `#${c.number} · ${ago(now - c.created_at)}`;
       const pinOf = () => canvasPins.get(c.id) || (frames.get(c.artboard_id) || { pins: new Map() }).pins.get(c.id);
-      d.addEventListener("pointerenter", () => { const p = pinOf(); if (p) p.classList.add("hl"); });
-      d.addEventListener("pointerleave", () => { const p = pinOf(); if (p) p.classList.remove("hl"); });
-      tr.append(d);
+      for (const i of items(c)) {
+        if (!kinds.has(i.kind)) continue;
+        const d = el("div", "dot k-" + i.kind + (inWindow(i.at) ? "" : " out"));
+        d.style.left = X(now - i.at) * 100 + "%";
+        d.title = `#${c.number} · ${ago(now - i.at)}`;
+        d.addEventListener("pointerenter", () => { const p = pinOf(); if (p) p.classList.add("hl"); });
+        d.addEventListener("pointerleave", () => { const p = pinOf(); if (p) p.classList.remove("hl"); });
+        tr.append(d);
+      }
     }
     for (const [k, x] of [["lo", lo], ["hi", hi]]) {
       const h = el("div", "hand");
@@ -1996,7 +3490,7 @@ html, body { overscroll-behavior: none; }
       const slide = x0 > lo + 0.03 && x0 < hi - 0.03 && !e.target.classList.contains("hand");
       const k = Math.abs(x0 - lo) <= Math.abs(x0 - hi) ? "lo" : "hi";
       const put = (l, h) => {
-        setRange(l <= 0.001 ? null : now - AGE(l), h >= 0.999 ? null : now - AGE(h));
+        setRange(l <= 0.001 ? null : AGE(l), h >= 0.999 ? null : AGE(h));
         const open = S.comments.find((c) => c.id === openId);
         if (open && !shown(open)) { openId = null; drawThread(); }
         drawPins();
@@ -2017,6 +3511,20 @@ html, body { overscroll-behavior: none; }
     const n = S.comments.filter(shown).length;
     const count = el("span", "count");
     count.append(el("b", "", String(n)), document.createTextNode(` ${L.ofN} ${S.comments.length}`));
+    const kb = el("div", "kinds");
+    for (const [k, label] of [["comment", L.kComment], ["reply", L.kReply], ["question", L.kQuestion]]) {
+      const b = el("button", "kind k-" + k, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(kinds.has(k)));
+      b.addEventListener("click", () => {
+        toggleKind(k);
+        const open = S.comments.find((c) => c.id === openId);
+        if (open && !shown(open)) { openId = null; drawThread(); }
+        render();
+        drawRuler();
+      });
+      kb.append(b);
+    }
     const done = el("button", "done", L.done);
     done.type = "button";
     done.addEventListener("click", () => setRuler(false));
@@ -2026,7 +3534,7 @@ html, body { overscroll-behavior: none; }
       r.querySelector(".count").replaceWith(count);
       return;
     }
-    r.replaceChildren(all, el("span", "sep2"), tr, count, el("span", "esc", "esc"), done);
+    r.replaceChildren(all, el("span", "sep2"), tr, kb, count, el("span", "esc", "esc"), done);
   };
 
   /**
@@ -2047,6 +3555,12 @@ html, body { overscroll-behavior: none; }
     setPref("anyfeedback.hidePins", hidePins ? "1" : "0");
     render();
   });
+  $("t-arrows").addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); arrowMenu(); });
+  $("t-arrows").addEventListener("click", () => {
+    hideArrows = !hideArrows;
+    setPref("anyfeedback.hideArrows." + S.file_id, hideArrows ? "1" : "0");
+    render();
+  });
   $("t-arch").addEventListener("click", () => {
     hideArchived = !hideArchived;
     const open = S.comments.find((c) => c.id === openId);
@@ -2055,23 +3569,168 @@ html, body { overscroll-behavior: none; }
     render();
   });
   /**
-   * Fill the left menu with the canvases of this canvas's chat (title, a flow tag and its open comment count), marking this one.
+   * Fill the left menu with a link back to every file, the title of this canvas's file with a button to download it as .anyc, and
+   * its canvases (title, a flow tag, open comments and agent questions), marking this one. A canvas row drags to a new place in
+   * the file's order; right-click on it renames it in place or moves it to the trash with Undo (the trashed current canvas
+   * leaves for the next one, or for the home). The menu is redrawn only when the file changed since the last fill, so
+   * refreshing on focus never flashes it.
    * @returns {Promise<void>}
    */
   const loadNav = async () => {
-    let list = [];
-    try { list = await (await fetch("/api/canvases?chat=" + encodeURIComponent(S ? S.chat_id || "" : ""))).json(); } catch (e) { return; }
-    const nav = $("nav");
-    nav.replaceChildren(el("h2", "", L.canvases));
-    for (const c of list) {
+    if (!S || !S.file_id) return;
+    let f = null;
+    try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
+    const nav = $("nav"), sig = JSON.stringify(f);
+    if ((sig === loadNav.sig && nav.childElementCount) || nav.querySelector(".ren")) return;
+    loadNav.sig = sig;
+    const back = el("a", "back", "← " + L.allFiles);
+    back.href = "/";
+    const head = el("div", "fh");
+    const dl = el("a", "dl");
+    dl.href = `/api/files/${f.id}/download`;
+    dl.title = L.download;
+    dl.setAttribute("aria-label", L.download);
+    dl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5"/></svg>';
+    head.append(el("b", "", f.title), dl);
+    nav.replaceChildren(back, head, el("h2", "", L.canvases));
+    for (const c of f.canvases) {
       const a = el("a", c.id === ID ? "on" : "");
       a.href = "/c/" + c.id;
       const t = el("span", "t");
       t.append(el("b", "", c.title), el("small", "", [c.chat_label, c.flow ? L.flowTag : ""].filter(Boolean).join(" · ")));
       a.append(t);
-      if (c.pending) a.append(el("span", "n", String(c.pending)));
+      if (c.asking) a.append(el("span", "n ask", "?" + c.asking));
+      if (c.open) a.append(el("span", "n", String(c.open)));
+      a.dataset.id = c.id;
+      a.hidden = loadNav.gone.has(c.id);
+      a.addEventListener("click", (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(c.id, true); });
+      a.draggable = true;
+      a.addEventListener("contextmenu", (e) => { e.preventDefault(); canvasMenu(a, c, f, e.clientX, e.clientY); });
       nav.append(a);
     }
+    nav.ondragstart = (e) => { const a = e.target.closest("a[data-id]"); if (a) { a.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } };
+    nav.ondragover = (e) => {
+      const a = nav.querySelector("a.drag"), o = e.target.closest("a[data-id]");
+      if (!a) return;
+      e.preventDefault();
+      if (!o || o === a) return;
+      const r = o.getBoundingClientRect();
+      o.parentNode.insertBefore(a, e.clientY > r.top + r.height / 2 ? o.nextSibling : o);
+    };
+    nav.ondragend = () => {
+      const a = nav.querySelector("a.drag");
+      if (!a) return;
+      a.classList.remove("drag");
+      const ids = [...nav.querySelectorAll("a[data-id]")].map((x) => x.dataset.id), at = ids.indexOf(a.dataset.id);
+      if (at === f.canvases.findIndex((c) => c.id === a.dataset.id)) return;
+      loadNav.sig = null;
+      postJson(`/api/canvas/${a.dataset.id}/move`, { position: at + 1 }).then(loadNav);
+    };
+    try { sessionStorage.setItem("anyfeedback.navHtml", nav.innerHTML); } catch (e) { return; }
+  };
+
+  /**
+   * Show canvas `id` in place of this one without reloading the page: hold changes are sent, the thread and menus close, the
+   * camera, time window and view mode come back as last left on that canvas, live events follow it, the left menu marks it,
+   * and the address changes (pushed to the history when `push`, so Back returns here).
+   * @param {string} id canvas to show
+   * @param {boolean} push whether to add the address to the browser history
+   * @returns {void}
+   */
+  const go = (id, push) => {
+    if (!id || id === ID) return;
+    settle();
+    closeCtx();
+    openId = null;
+    drawThread();
+    clearTimeout(camSave);
+    ID = id;
+    S = null;
+    prev = null;
+    range = savedRange();
+    mode = getPref("anyfeedback.mode." + ID, "wire");
+    cv.look(savedCam());
+    if (push) history.pushState(null, "", "/c/" + id);
+    listen();
+    for (const a of $("nav").querySelectorAll("a[data-id]")) a.classList.toggle("on", a.dataset.id === id);
+    refresh();
+  };
+  addEventListener("popstate", () => go(location.pathname.split("/").filter(Boolean).pop(), false));
+
+  /**
+   * Follow the live events of the canvas on screen: changes to its screens, comments, status and links reload its state, and
+   * agent presence reloads the agent cursors. A previous stream is closed first.
+   * @returns {void}
+   */
+  const listen = () => {
+    if (es) es.close();
+    es = new EventSource(`/api/canvas/${ID}/events`);
+    for (const ev of ["artboard", "comment", "status", "link"]) es.addEventListener(ev, refresh);
+    es.addEventListener("presence", fetchAgents);
+  };
+
+  /**
+   * POST a JSON body to the server.
+   * @param {string} url route
+   * @param {object} body JSON body
+   * @returns {Promise<Response>} the response
+   */
+  const postJson = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true });
+
+  /**
+   * Show the right-click menu of a canvas row in the left menu: Rename turns the title into a field (Enter saves, Escape or
+   * leaving the field without change cancels); Move to trash hides the row with Undo for 5 s, or, for the canvas on screen,
+   * trashes it at once and opens the file's next canvas, or the home when it was the last.
+   * @param {HTMLElement} row the canvas row
+   * @param {object} c the canvas, as the file lists it
+   * @param {object} f the file
+   * @param {number} x menu x in viewport px
+   * @param {number} y menu y in viewport px
+   * @returns {void}
+   */
+  const canvasMenu = (row, c, f, x, y) => {
+    closeCtx();
+    const menu = el("div", "ctx");
+    const item = (key, label, fn) => {
+      const b = el("button", "", label);
+      b.type = "button";
+      b.dataset.act = key;
+      b.addEventListener("click", () => { closeCtx(); fn(); });
+      menu.append(b);
+    };
+    item("rename", L.rename, () => {
+      const live = $("nav").querySelector(`a[data-id="${c.id}"]`) || row;
+      const t = live.querySelector(".t b"), input = el("input", "ren");
+      input.value = c.title;
+      input.setAttribute("aria-label", L.rename);
+      t.replaceWith(input);
+      live.draggable = false;
+      input.focus();
+      input.select();
+      let done = false;
+      const end = (save) => {
+        if (done) return;
+        done = true;
+        const title = input.value.trim();
+        if (save && title && title !== c.title) { t.textContent = title; loadNav.sig = null; postJson(`/api/canvas/${c.id}/rename`, { title }).then(loadNav); } else setTimeout(loadNav);
+        input.replaceWith(t);
+        live.draggable = true;
+      };
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") end(true); else if (e.key === "Escape") end(false); e.stopPropagation(); });
+      input.addEventListener("click", (e) => e.preventDefault());
+      input.addEventListener("blur", () => end(true));
+    });
+    item("trash", L.toTrash, () => {
+      if (c.id === ID) {
+        const next = f.canvases.find((o) => o.id !== c.id);
+        postJson(`/api/canvas/${c.id}/trash`, {}).then(() => { location.href = next ? "/c/" + next.id : "/"; });
+        return;
+      }
+      const show = (v) => { if (v) loadNav.gone.delete(c.id); else loadNav.gone.add(c.id); const live = $("nav").querySelector(`a[data-id="${c.id}"]`); if (live) live.hidden = !v; };
+      show(false);
+      later(L.trashed, () => {}, () => { loadNav.sig = null; return postJson(`/api/canvas/${c.id}/trash`, {}).then(loadNav); }, () => show(true));
+    });
+    showMenu(menu, x, y);
   };
 
   /**
@@ -2087,18 +3746,26 @@ html, body { overscroll-behavior: none; }
     if (open) loadNav();
   };
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+  $("t-release").addEventListener("click", releaseForDev);
   $("t-arrange").addEventListener("click", () => {
-    later(L.arranged, (d) => { for (const a of d.artboards) { a.x = null; a.y = null; } },
+    later(L.arranged, (d) => { for (const a of [...d.artboards, ...(d.backend ? d.backend.nodes : [])]) { a.x = null; a.y = null; } },
       () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
     cv.fit();
   });
+  loadNav.gone = new Set();
   addEventListener("focus", () => { if (!$("nav").hidden) loadNav(); });
-  $("t-com").dataset.tip = "Comment  " + KEY.com;
-  $("t-move").dataset.tip = "Move  " + KEY.move;
+  labelKeys();
+  $("t-com").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("com", e.currentTarget); });
+  $("t-phone").title = L.phone;
+  $("t-phone").onclick = phoneMenu;
+  fetch("/api/lan").then((r) => { if (r.ok) $("t-phone").hidden = false; }).catch(() => {});
+  $("t-move").addEventListener("contextmenu", (e) => { e.preventDefault(); rebind("move", e.currentTarget); });
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });
   $("t-com").addEventListener("click", () => setPick(!picking));
-  $("t-move").addEventListener("click", () => setPick(false));
+  $("t-move").addEventListener("click", () => { setPick(false); setText(false); });
+  $("t-text").addEventListener("click", () => setText(!texting));
+  $("t-text").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("text", e.currentTarget); });
   for (const b of document.querySelectorAll("[data-icon]")) b.innerHTML = ICON[b.dataset.icon];
   for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => widthAll(Number(b.dataset.dev)));
   /**
@@ -2114,13 +3781,20 @@ html, body { overscroll-behavior: none; }
     closeCtx();
     if (picking && !composer && (e.target === stage || e.target === world)) {
       const { x, y } = cv.toWorld(e.clientX, e.clientY);
-      openComposer(null, { kind: "canvas", anchor: { kind: "canvas", x, y }, x, y });
+      openComposer(null, { kind: "canvas", anchor: Object.assign({ kind: "canvas", x, y }, mode === "backend" ? { mode } : {}), x, y });
       return;
     }
     if (openId != null) { openId = null; drawThread(); }
   });
   stage.addEventListener("contextmenu", openStageMenu);
   cv.on("edge-click", (m) => {
+    if (m.id.startsWith("w:")) {
+      const w = S.backend && S.backend.wires.find((x) => "w:" + x.id === m.id), p = cv.edgePoint(m.id, m.t);
+      if (!picking || composer || !w || !p) return;
+      const label = `${nodeName(w.from)} → ${nodeName(w.to)}` + (w.label ? ` · ${w.label}` : "");
+      openComposer(null, { kind: "wire", anchor: { kind: "wire", wire: w.id, t: Math.round(m.t * 1000) / 1000, from: w.from, to: w.to, x: p.x, y: p.y }, x: p.x, y: p.y, label });
+      return;
+    }
     const e = (S.edges || []).find((x) => x.id === m.id), p = cv.edgePoint(m.id, m.t);
     if (!picking || composer || !e || !p) return;
     const label = arrowName(e.from, e.to) + (e.label ? ` · ${e.label}` : "");
@@ -2144,10 +3818,8 @@ html, body { overscroll-behavior: none; }
     $("t-com-l").textContent = L.comment;
     $("chat-note").textContent = L.linked;
     $("empty").textContent = L.empty;
-    $("hint").replaceChildren(el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move)));
-    const es = new EventSource(`/api/canvas/${ID}/events`);
-    for (const ev of ["artboard", "comment", "status", "link"]) es.addEventListener(ev, refresh);
-    es.addEventListener("presence", fetchAgents);
+    $("hint").replaceChildren(...(TOUCH ? [el("span", "", L.touchHint)] : [el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move))]));
+    listen();
     setInterval(fetchAgents, 10000);
     fetchAgents();
     setInterval(refresh, 30000);

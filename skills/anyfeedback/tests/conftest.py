@@ -40,6 +40,24 @@ def free_port():
 
 @pytest.fixture
 def base(anyfeedback_home):
+    import os
+    import subprocess
+    import time
+    import urllib.request
+    if os.environ.get("ANYFEEDBACK_BIN"):
+        port = free_port()
+        p = subprocess.Popen([os.environ["ANYFEEDBACK_BIN"], "serve", "--port", str(port)], env=dict(os.environ))
+        url = f"http://127.0.0.1:{port}"
+        for _ in range(100):
+            try:
+                urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url + "/api/health", timeout=1).read()
+                break
+            except OSError:
+                time.sleep(0.05)
+        yield url
+        p.kill()
+        p.wait()
+        return
     import threading
     import server
     from store import Store, home

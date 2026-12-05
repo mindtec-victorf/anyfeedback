@@ -41,6 +41,8 @@ chat, no "the second button from the left".
 - **Any agent.** A small CLI that answers in JSON. Claude Code gets a plugin with a skill and a
   SessionStart hook; Codex, Cursor or anything with a shell uses the same commands.
 - **Local.** One Python process on `127.0.0.1`, standard library only. Nothing leaves your machine.
+- **On your phone.** The phone button shows a QR code: a phone on the same Wi-Fi opens the canvas with
+  a secret link, pans and pinches with the fingers and pins comments with a tap.
 
 ## Install
 
@@ -56,6 +58,19 @@ Or run it from a clone:
 ```bash
 git clone https://github.com/mindtec-victorf/anyfeedback
 claude --plugin-dir ./anyfeedback
+```
+
+The plugin runs on Python 3 as it is. For the native binary (faster start, no Python), run the installer from the
+plugin folder once; it checks the download against the release's `SHA256SUMS` and installs to `~/.anyfeedback/bin`.
+The hook and the skill use it from then on. On Windows it also installs the AnyFeedback desktop app (checked the same
+way) and starts it in the tray, so agents open canvases in the app; add `-NoApp` to skip it.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+```bash
+sh install.sh
 ```
 
 For `publish --url`, also install AnySnap:
@@ -75,7 +90,7 @@ You open the link and comment:
 
 | Action | How |
 | --- | --- |
-| Comment mode on/off | **Alt+Shift+C**, or the bubble in the toolbar |
+| Comment mode on/off | **C**, or the bubble in the toolbar (right-click the button to change the key) |
 | Comment on an element | click it |
 | Comment on an area | drag a rectangle |
 | Pick the exact layer | right-click, then choose from the layer list |
@@ -87,15 +102,33 @@ You open the link and comment:
 | Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
 | Close the open comment | **Esc**, or the × on the comment (comment mode stays on) |
-| Leave comment mode | **Alt+Shift+V**, or the arrow in the toolbar |
+| Leave comment mode | **V**, or the arrow in the toolbar (right-click the button to change the key) |
 | Arrange every screen again | the grid button in the toolbar |
 
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
 
+Only pages served by AnyFeedback itself may write to its API. To let a tool of your own write too (a browser
+extension, for example), list its exact origins in `ANYFEEDBACK_ORIGINS`, separated by commas:
+`ANYFEEDBACK_ORIGINS=chrome-extension://<id>,moz-extension://<uuid>`. Anything listed can create canvases and comments.
+
+The home page of the server (`http://127.0.0.1:4780/`) lists the files: each chat keeps its canvases in one file, with a
+live preview, its open comments and the agent's questions, a search over files, screens and comments, and a button to
+download it as `.anyc`. Import a `.anyc` with the button or by dropping it on the page.
+
+A flow can also explain its back end: the **Back-end** switch shows requests, servers, queues, workers and databases
+as cards joined by numbered wires, with a step-by-step panel that walks through them. The agent posts its doubts on
+the canvas, on a screen, a node, a wire or the canvas as a whole, usually with options to answer in one click.
+
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
 When the session resumes, the SessionStart hook tells the chat its id and any comments still
 pending, so nothing is lost across `/clear` or a restart.
+
+## Flows
+
+The `flow` skill (formerly AnyFlow) keeps a user flow in the repo: `flows/<name>/flow.json`, one HTML file
+per screen and version, and arrows with their condition. The canvas reads the folder live, so people comment
+on screens and arrows while the agent edits the files. Ask for it in plain words ("map the import flow").
 
 ## Works with other agents
 
@@ -110,6 +143,37 @@ The agent picks a chat id (for example `codex-customers`) and loops on
 `anyfeedback.py wait --chat <id>`, a blocking call that returns as soon as comments arrive. It
 needs no background watcher and no hook.
 
+Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the same verbs as tools:
+`anyfeedback mcp` serves them over stdio, one tool per verb (`create_canvas`, `publish`, `wait`,
+`start`, `finish`...), with the guide as the server's instructions.
+
+```json
+{ "mcpServers": { "anyfeedback": { "command": "anyfeedback", "args": ["mcp"] } } }
+```
+
+| Client | Where the entry goes |
+|---|---|
+| Claude Desktop | Settings > Developer > Edit Config (`claude_desktop_config.json`), the JSON above |
+| Cursor | `~/.cursor/mcp.json` or `.cursor/mcp.json` in the project, the JSON above |
+| Codex | `~/.codex/config.toml`: `[mcp_servers.anyfeedback]`, `command = "anyfeedback"`, `args = ["mcp"]` |
+| Claude Code | `claude mcp add anyfeedback -- anyfeedback mcp`, or the plugin, which needs no MCP |
+
+Use the full path of the binary (`~/.anyfeedback/bin/anyfeedback`), or
+`python3 skills/anyfeedback/scripts/anyfeedback.py mcp` without it.
+
+AnyFeedback has no AI inside and no account. The agent you already use does the work, on your own AI plan;
+AnyFeedback only carries the screens and the comments between it and the people.
+
+Clients that connect by URL use the running server instead: `http://127.0.0.1:4780/mcp`
+(Streamable HTTP, JSON answers, local addresses only).
+
+Anything else can call the local HTTP API directly: the running server describes it at
+`http://127.0.0.1:4780/api/openapi.json`.
+
+A canvas can live inside another local page (Storybook, local docs, a dev server):
+`<iframe src="http://127.0.0.1:4780/c/<canvas id>"></iframe>`. Only pages on `127.0.0.1` or `localhost` may
+frame it; the files page cannot be framed.
+
 ## Works on
 
 Linux, Windows, macOS and WSL. CI tests Linux and Windows.
@@ -121,6 +185,7 @@ Requires Python 3.10 or newer, standard library only. Node.js and AnySnap are ne
 - [SKILL.md](skills/anyfeedback/SKILL.md): the full agent reference — every verb, the watcher
   line, comment anchors, versions, real screens, rules.
 - `python3 skills/anyfeedback/scripts/anyfeedback.py agent-guide`: the short guide for any agent.
+- [skills/flow/SKILL.md](skills/flow/SKILL.md): flows of screens and arrows kept in Git.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to help.
 
 [PolyForm Shield 1.0.0](LICENSE): free to use and change, including at work; selling it or offering a competing product is not allowed.

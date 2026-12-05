@@ -1,13 +1,17 @@
 import json
+import re
 import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from pathlib import Path
 
 import pytest
 
 import server
+import shot
 from store import Store, home
 
 
@@ -120,6 +124,23 @@ def test_rejects_foreign_origin_host_and_non_json(base):
     assert _raw_post(base, path, body, {**json_ct, "Origin": base}) == 200
 
 
+@pytest.fixture
+def ext_origin(monkeypatch):
+    monkeypatch.setenv("ANYFEEDBACK_ORIGINS", " chrome-extension://abcdef , moz-extension://1234")
+    return "chrome-extension://abcdef"
+
+
+def test_origins_listed_in_anyfeedback_origins_may_write(ext_origin, base):
+    c = _canvas(base)
+    body = {"artboard_id": None, "anchor": {}, "text": "from my extension", "author": "x"}
+    path = f"/api/canvas/{c}/comments"
+    json_ct = {"Content-Type": "application/json"}
+    assert _raw_post(base, path, body, {**json_ct, "Origin": ext_origin}) == 200
+    assert _raw_post(base, path, body, {**json_ct, "Origin": "moz-extension://1234"}) == 200
+    assert _raw_post(base, path, body, {**json_ct, "Origin": "chrome-extension://other"}) == 403
+    assert _raw_post(base, path, body, {**json_ct, "Origin": "chrome-extension://abcdef.evil"}) == 403
+
+
 def test_artboard_served_with_sandbox_csp(base):
     c = _canvas(base)
     a = _post(base, f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p/>"})
@@ -127,10 +148,34 @@ def test_artboard_served_with_sandbox_csp(base):
         assert "sandbox allow-scripts" in r.headers.get("Content-Security-Policy", "")
 
 
-def test_canvas_page_denies_framing(base):
+def test_canvas_page_frames_only_in_local_pages_and_home_never(base):
     c = _canvas(base)
     with urllib.request.urlopen(base + f"/c/{c}", timeout=5) as r:
+        csp = r.headers.get("Content-Security-Policy", "")
+    assert csp == "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*"
+    with urllib.request.urlopen(base + "/", timeout=5) as r:
         assert "frame-ancestors 'none'" in r.headers.get("Content-Security-Policy", "")
+
+
+@pytest.mark.skipif(shot.browser() is None, reason="no Chrome or Edge installed")
+def test_shot_takes_a_cached_png_of_a_local_page_with_the_installed_browser(base: str, anyfeedback_home: Path) -> None:
+    """A page of the server comes back as a PNG of the asked size, kept on disk per revision; other sources are refused."""
+    c = _canvas(base)
+    a = _post(base, f"/api/canvas/{c}/artboards", {"label": "A", "html": "<html><body style='margin:0;background:#f00'></body></html>"})
+    url = base + f"/api/shot?src=/a/{a['id']}&r=1&w=320&h=200"
+    with urllib.request.urlopen(url, timeout=60) as r:
+        png = r.read()
+        assert r.headers["Content-Type"] == "image/png"
+    assert png[:8] == bytes.fromhex("89504e470d0a1a0a") and int.from_bytes(png[16:20], "big") == 320 and int.from_bytes(png[20:24], "big") == 200
+    assert len(list((anyfeedback_home / "shots").glob("*.png"))) == 1
+    t = time.time()
+    with urllib.request.urlopen(url, timeout=60) as r:
+        assert r.read() == png
+    assert time.time() - t < 1
+    for bad in ("https://example.com/", "/api/files", "/a/../x"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/api/shot?src=" + urllib.parse.quote(bad, safe=""), timeout=10)
+        assert e.value.code == 400
 
 
 def test_expired_claim_emits_comment_event(anyfeedback_home, clock):
@@ -196,3 +241,115 @@ def test_presence_post_get_and_leave(base):
     assert all(p["color"].startswith("#") for p in got)
     _post(base, f"/api/canvas/{c}/presence", {"agent": "Ada", "leave": True})
     assert [p["agent"] for p in json.loads(_get(base, f"/api/canvas/{c}/presence"))] == ["Linus"]
+
+
+def test_screen_revisions_are_cached_and_the_rest_is_not(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "l"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
+    rev = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["rev"]
+    cache = lambda path: urllib.request.urlopen(base + path, timeout=5).headers["Cache-Control"]
+    assert cache(f"/a/{a}?r={rev}") == "private, max-age=31536000, immutable"
+    assert cache(f"/a/{a}") == "no-store"
+    assert cache(f"/api/canvas/{c}") == "no-store"
+    assert cache(f"/c/{c}") == "no-cache"
+
+
+def test_static_files_come_back_as_304_when_unchanged(base):
+    r = urllib.request.urlopen(base + "/bridge.js", timeout=5)
+    tag = r.headers["ETag"]
+    assert r.headers["Cache-Control"] == "no-cache" and tag
+    req = urllib.request.Request(base + "/bridge.js", headers={"If-None-Match": tag})
+    try:
+        urllib.request.urlopen(req, timeout=5)
+        status = 200
+    except urllib.error.HTTPError as e:
+        status, body = e.code, e.read()
+    assert status == 304 and body == b""
+    req = urllib.request.Request(base + "/bridge.js", headers={"If-None-Match": '"other"'})
+    assert urllib.request.urlopen(req, timeout=5).status == 200
+
+
+def test_agents_list_one_entry_per_chat_with_questions_first(base):
+    from conftest import api
+    a = api(base, "POST", "/api/canvas", {"title": "Login", "chat_id": "chat-a", "chat_label": "Builder"})["id"]
+    api(base, "POST", "/api/canvas", {"title": "Signup", "chat_id": "chat-a", "chat_label": ""})
+    b = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-b", "chat_label": ""})["id"]
+    api(base, "POST", "/api/canvas", {"title": "Loose", "chat_id": "", "chat_label": ""})
+    api(base, "POST", f"/api/canvas/{a}/status", {"text": "Redrawing the form"})
+    q = api(base, "POST", f"/api/canvas/{b}/ask", {"text": "Card or Pix first?"})
+    got = api(base, "GET", "/api/agents")
+    assert [g["chat_id"] for g in got] == ["chat-b", "chat-a"]
+    assert got[0]["label"] == "Checkout" and got[0]["questions"] == [{"id": q["id"], "text": "Card or Pix first?", "canvas_id": b, "artboard_id": None}]
+    assert got[1]["label"] == "Builder" and got[1]["active"] is True and got[1]["status"] == "Redrawing the form"
+    assert [(f["title"], f["first_canvas"]) for f in got[1]["files"]] == [("Builder", a)]
+    assert all(g["color"].startswith("#") for g in got)
+
+
+def test_agents_list_the_comments_still_waiting_for_each_agent_until_resolved(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-p", "chat_label": "p"})["id"]
+    api(base, "POST", "/api/canvas", {"title": "Idle", "chat_id": "chat-q", "chat_label": "q"})
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"anchor": {"kind": "canvas"}, "text": t, "author": "V"})["id"] for t in ("one", "two")]
+    got = {a["chat_id"]: a for a in api(base, "GET", "/api/agents")}
+    assert [(p["id"], p["text"], p["canvas_id"], p["state"]) for p in got["chat-p"]["pending"]] == [(ids[0], "one", c, "open"), (ids[1], "two", c, "open")]
+    assert got["chat-q"]["pending"] == []
+    api(base, "POST", f"/api/comments/{ids[0]}/resolve", {})
+    assert [p["id"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-p" for p in a["pending"]] == [ids[1]]
+
+
+def test_a_chat_counts_as_listening_while_it_long_polls_the_inbox(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-l", "chat_label": "l"})["id"]
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is False
+    api(base, "GET", "/api/inbox?chat=chat-x&since=0&wait=1")
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is False
+    api(base, "GET", "/api/inbox?chat=chat-l&since=0")
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is False
+    api(base, "GET", "/api/inbox?chat=chat-l&since=0&wait=1")
+    assert api(base, "GET", f"/api/canvas/{c}")["listening"] is True
+    assert [a["listening"] for a in api(base, "GET", "/api/agents") if a["chat_id"] == "chat-l"] == [True]
+
+
+def test_screens_show_vh_as_pixels_of_a_window_sized_viewport(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-h", "chat_label": "h"})["id"]
+    page = '<style>.a{height:100vh}.b{top:calc(50svh - 10px)}</style><p style="margin:.5lvh">100vh in text</p>'
+    wide = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Wide", "html": page, "width": 1440})["id"]
+    phone = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Phone", "html": page, "width": 390})["id"]
+    got = _get(base, f"/a/{wide}")
+    assert "height:900px" in got and "calc(450px - 10px)" in got and "margin:4.5px" in got and "100vh in text" in got
+    assert "height:844px" in _get(base, f"/a/{phone}")
+
+
+def test_openapi_describes_the_routes_the_server_answers(base):
+    doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
+    assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "server.py").read_text(encoding="utf-8")
+    for raw in re.findall(r'"(/api/[^"]+)"', src):
+        route = re.sub(r"\(?\[a-z0-9\]\+\)?|\(?\\d\+\)?", "{id}", raw)
+        head, _, alts = route.partition("/(")
+        for one in [head + "/" + v for v in alts.rstrip(")").split("|")] if alts else [route]:
+            assert one in doc["paths"], one
+
+
+def test_mcp_over_http_answers_on_the_local_address_only(base):
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def rpc(msg, origin=None):
+        h = {"Content-Type": "application/json"}
+        if origin:
+            h["Origin"] = origin
+        r = op.open(urllib.request.Request(base + "/mcp", data=json.dumps(msg).encode(), method="POST", headers=h), timeout=60)
+        return r.status, (json.loads(r.read() or b"null"))
+
+    code, init = rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+    assert code == 200 and init["result"]["capabilities"] == {"tools": {}}
+    assert rpc({"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
+    names = {t["name"] for t in rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})[1]["result"]["tools"]}
+    assert {"publish", "wait", "finish"} <= names
+    made = rpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "create_canvas", "arguments": {"title": "Over HTTP", "chat": "mcp-http"}}})[1]
+    assert made["result"]["isError"] is False and json.loads(made["result"]["content"][0]["text"])["id"]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        rpc({"jsonrpc": "2.0", "id": 4, "method": "tools/list"}, origin="http://evil.test")
+    assert e.value.code == 403

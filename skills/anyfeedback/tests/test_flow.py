@@ -2,6 +2,7 @@ import json
 import time
 
 import pytest
+from playwright.sync_api import expect
 
 from conftest import api
 import flow
@@ -33,7 +34,7 @@ def test_load_reads_screens_variants_and_edges(tmp_path):
     assert f["title"] == "Import"
     assert [(s["id"], s["group"], s["state"]) for s in f["screens"]] == [("list", None, "active"), ("new", None, "archived"), ("new-b", "new", "chosen")]
     assert f["screens"][2]["width"] == 1440
-    assert f["edges"] == [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go"}]
+    assert f["edges"] == [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go", "color": None}]
     assert f["files"]["new-b"] == (tmp_path / "variants" / "new-b.html").resolve()
 
 
@@ -163,7 +164,8 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
     cx, cy = page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]")
     assert 150 <= cx <= 170 and 40 + 40 <= cy <= 40 + 80
-    assert page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
+    assert page.locator('.ab[data-id="new"]').count() == 0
+    assert page.locator('.ab[data-id="new-b"] .vn').text_content() == "2/2"
     assert page.locator('.ab[data-id="list"] .rev').text_content() == ""
     time.sleep(0.05)
     (tmp_path / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
@@ -235,6 +237,7 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
     page.click("#t-arch")
     page.locator('.ab[data-id="new"]').wait_for(state="detached")
@@ -275,12 +278,13 @@ def test_choose_button_on_an_archived_version(browser, base, tmp_path):
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
+    page.locator('.ab[data-id="new-b"]').hover()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
+    page.locator('.ab[data-id="new-b"] .vp').click()
+    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
-    page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')", timeout=10000)
-    assert page.evaluate("document.querySelector('.ab[data-id=\"new-b\"]').classList.contains('archived')")
+    page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('can-pick')", timeout=10000)
     assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
     page.close()
 
@@ -307,7 +311,7 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, tmp_
     page.goto(f"{base}/c/{c}")
     page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
-    page.keyboard.press("Alt+Shift+KeyC")
+    page.keyboard.press("KeyC")
     box = page.locator(".ac-edge-dot").bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2 + 60, box["y"] + box["height"] / 2)
     page.locator(".composer textarea").fill("managers only?")
@@ -356,3 +360,91 @@ def test_arrange_forgets_positions_in_flow_json_and_the_database(base, tmp_path)
     api(base, "POST", f"/api/canvas/{d}/arrange", {})
     art = api(base, "GET", f"/api/canvas/{d}")["artboards"][0]
     assert (art["id"], art["x"], art["y"]) == (a, None, None)
+
+
+def _decision_flow(root):
+    data = {
+        "version": 1,
+        "screens": [{"id": s, "label": s, "file": f"screens/{s}.html"} for s in ("list", "new", "deny")],
+        "decisions": [{"id": "is-manager", "label": "Is a manager?", "from": "list", "from_selector": "a.go"}],
+        "edges": [{"id": "yes", "from": "is-manager", "to": "new", "label": "Yes"}, {"id": "no", "from": "is-manager", "to": "deny", "label": "No"}],
+    }
+    return write_flow(root, data, {"screens/list.html": PAGE, "screens/new.html": PAGE, "screens/deny.html": PAGE})
+
+
+def test_a_decision_gets_an_edge_from_its_screen_and_edges_leave_from_it(tmp_path):
+    _decision_flow(tmp_path)
+    fl = flow.load(tmp_path)
+    assert fl["decisions"] == [{"id": "is-manager", "label": "Is a manager?", "from": "list", "from_selector": "a.go", "x": None, "y": None}]
+    assert [(e["id"], e["from"], e["to"], e["from_selector"]) for e in fl["edges"]] == [
+        ("d:is-manager", "list", "is-manager", "a.go"), ("yes", "is-manager", "new", ""), ("no", "is-manager", "deny", "")]
+    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    data["decisions"][0]["from"] = "ghost"
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="decision is-manager comes from a screen that does not exist"):
+        flow.load(tmp_path)
+    data["decisions"][0]["from"] = "list"
+    data["decisions"][0]["id"] = "new"
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate decision id: new"):
+        flow.load(tmp_path)
+
+
+def test_a_decision_is_drawn_as_a_diamond_and_moving_it_writes_flow_json(browser, base, tmp_path):
+    _decision_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    assert api(base, "GET", f"/api/canvas/{c}")["decisions"][0]["label"] == "Is a manager?"
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.dn[data-id="is-manager"] polygon').wait_for()
+    assert page.locator('.dn[data-id="is-manager"] p').text_content() == "Is a manager?"
+    assert page.locator('.ac-edge[data-id="d:is-manager"]').count() == 1
+    dots = page.evaluate("['yes', 'no'].map(i => { const d = document.querySelector(`.ac-edge-dot[data-id='${i}']`); return [+d.getAttribute('cx'), +d.getAttribute('cy')]; })")
+    box = page.evaluate("(() => { const s = document.querySelector('.dn[data-id=\"is-manager\"]'); return [parseFloat(s.style.left), parseFloat(s.style.top)]; })()")
+    assert dots[0] == dots[1] == [box[0] + 168, box[1] + 40 + 52]
+    page.close()
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "is-manager", "x": 2000, "y": 300})
+    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    assert (data["decisions"][0]["x"], data["decisions"][0]["y"]) == (2000, 300)
+    assert api(base, "GET", f"/api/canvas/{c}")["decisions"][0]["x"] == 2000
+
+
+def test_arrows_button_hides_the_arrows_and_remembers_it(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c-arrows"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator(".ac-edge-dot").first.wait_for()
+    page.click("#t-arrows")
+    expect(page.locator(".ac-edges").first).to_be_hidden()
+    page.reload()
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    expect(page.locator("#t-arrows")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".ac-edges").first).to_be_hidden()
+    page.click("#t-arrows")
+    expect(page.locator(".ac-edges").first).to_be_visible()
+    page.close()
+
+
+def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, tmp_path):
+    write_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    assert page.locator(".ab").count() == 2 and page.locator(".ac-group").count() == 0
+    page.locator('.ab[data-id="new-b"] .vx').click()
+    page.locator('.ab[data-id="new"]').wait_for()
+    assert page.locator('.ab[data-id="new-b"]').count() == 0
+    assert page.locator('.ab[data-id="new"] .vn').text_content() == "1/2"
+    assert not page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
+    page.wait_for_function("document.querySelectorAll('.ac-edge').length === 1")
+    page.locator('.ab[data-id="new"] .ve').click()
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    assert page.locator(".ab").count() == 3
+    assert page.locator('.ab[data-id="new"] .vp').is_hidden()
+    assert page.locator(".ac-group").count() == 1
+    page.reload()
+    page.locator('.ab[data-id="new-b"]').wait_for()
+    assert page.locator(".ab").count() == 3
+    page.close()

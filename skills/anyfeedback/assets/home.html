@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnyFeedback</title>
+<style>
+:root {
+  --bgc: #f5f5f5; --panel: #ffffff; --line: #e6e6e6; --text: #1e1e1e; --muted: #8c8c8c; --hover: #f0f0f0;
+  --accent: #0d99ff; --accent-soft: #e5f4ff; --menu: #1e1e1e; --menu-text: #ffffff; --amber: #ffa629;
+  --shadow: 0 2px 14px rgba(0,0,0,.15), 0 0 0 .5px rgba(0,0,0,.12); --f: "Inter", system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  --bgc: #1e1e1e; --panel: #2c2c2c; --line: #3d3d3d; --text: #f5f5f5; --muted: #a0a0a0; --hover: #383838;
+  --accent: #0c8ce9; --accent-soft: rgba(13,153,255,.2); --menu: #2c2c2c; --menu-text: #f5f5f5;
+  --shadow: 0 2px 14px rgba(0,0,0,.45), 0 0 0 .5px rgba(255,255,255,.08); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bgc); color: var(--text); font: 12px var(--f); }
+.top { position: sticky; top: 0; z-index: 5; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top .mark { width: 24px; height: 24px; flex: none; }
+.top h1 { margin: 0; font: 600 13px var(--f); }
+.search { flex: 0 1 360px; margin-left: 12px; display: flex; align-items: center; gap: 8px; background: var(--hover); border-radius: 7px; padding: 0 10px; height: 30px; }
+.search svg { width: 14px; height: 14px; color: var(--muted); flex: none; }
+.search input { flex: 1; border: 0; background: transparent; color: var(--text); font: 12px var(--f); outline: none; height: 100%; }
+.top .grow { flex: 1; }
+.btn { height: 30px; border: 0; border-radius: 7px; padding: 0 12px; font: 500 12px var(--f); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; background: var(--hover); color: var(--text); }
+.btn:hover { filter: brightness(.96); }
+.btn.primary { background: var(--accent); color: #fff; }
+.icon { width: 30px; padding: 0; justify-content: center; background: transparent; }
+.icon:hover { background: var(--hover); }
+.btn svg { width: 16px; height: 16px; }
+.wrap { display: flex; align-items: flex-start; max-width: 1720px; margin: 0 auto; }
+main { flex: 1; min-width: 0; padding: 24px 24px 60px; }
+.side { position: sticky; top: 48px; flex: none; width: 220px; padding: 20px 8px 20px 16px; display: flex; flex-direction: column; gap: 2px; }
+.side h3 { margin: 14px 10px 6px; font: 600 11px var(--f); color: var(--muted); }
+.side .it { display: flex; align-items: center; border-radius: 6px; }
+.side .it:hover { background: var(--hover); }
+.side .it.on { background: var(--accent-soft); }
+.side .it.on .nm { color: var(--accent); font-weight: 600; }
+.side .it.over { box-shadow: inset 0 0 0 2px var(--accent); }
+.side .nm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; background: none; color: var(--text); font: 12px var(--f); cursor: pointer; text-align: left; }
+.side .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side svg { width: 15px; height: 15px; flex: none; }
+.side .sm { width: 26px; height: 26px; border: 0; border-radius: 5px; background: none; color: var(--muted); display: none; place-items: center; cursor: pointer; }
+.side .it:hover .sm, .side .it:focus-within .sm { display: grid; }
+.side .sm:hover { color: var(--text); background: var(--line); }
+.side .ren { flex: 1; min-width: 0; height: 26px; margin: 2px 4px; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--accent); background: var(--panel); color: var(--text); font: 12px var(--f); padding: 0 6px; outline: none; }
+.side .add { color: var(--muted); }
+.menu { position: fixed; z-index: 11; min-width: 180px; max-height: 60vh; overflow: auto; background: var(--menu); color: var(--menu-text); border-radius: 8px; padding: 4px; box-shadow: var(--shadow); }
+.menu[hidden] { display: none; }
+.menu button { display: block; width: 100%; text-align: left; height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: inherit; font: 12px var(--f); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu button:hover, .menu button:focus-visible { background: var(--accent); color: #fff; outline: none; }
+@media (max-width: 720px) {
+  .wrap { flex-direction: column; align-items: stretch; }
+  .side { position: static; width: auto; flex-direction: row; overflow-x: auto; padding: 10px 12px 0; }
+  .side h3 { display: none; }
+  .side .it { flex: none; }
+}
+body { padding-left: var(--rail, 0px); }
+@view-transition { navigation: auto; }
+.top { view-transition-name: af-top; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
+.head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 16px; }
+.head h2 { margin: 0; font: 600 15px var(--f); }
+.head small { color: var(--muted); }
+.head .tab { border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); font: 600 15px var(--f); display: inline-flex; align-items: baseline; gap: 6px; }
+.head .tab small { font: 400 12px var(--f); }
+.head .tab.on, .head .tab:hover { color: var(--text); }
+.head .tab[hidden] { display: none; }
+.card.binned { cursor: default; }
+.card.binned .thumb { filter: grayscale(1); opacity: .6; }
+.acts .danger:hover { background: #e5484d; color: #fff; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
+.card { position: relative; display: block; color: inherit; text-decoration: none; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow .15s, transform .15s; }
+.card:hover { box-shadow: 0 0 0 2px var(--accent); }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.thumb { position: relative; aspect-ratio: 16 / 10; background: var(--hover); overflow: hidden; border-bottom: 1px solid var(--line); }
+.thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
+.thumb .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 11px; }
+.info { padding: 10px 12px 12px; }
+.info .t { font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 4px; }
+.info .t[contenteditable="true"] { box-shadow: 0 0 0 2px var(--accent); padding: 0 3px; cursor: text; }
+.info .m { margin-top: 3px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badges { position: absolute; top: 8px; left: 8px; display: flex; gap: 5px; }
+.badge { height: 20px; min-width: 20px; padding: 0 6px; border-radius: 10px 10px 10px 2px; font: 700 10.5px/20px var(--f); text-align: center; color: #fff; background: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.badge.ask { background: var(--amber); color: #1a1200; }
+.acts { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
+.card:hover .acts, .card:focus-within .acts { opacity: 1; }
+.acts button, .acts a { width: 28px; height: 28px; border: 0; border-radius: 6px; background: var(--panel); color: var(--text); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); }
+.acts svg { width: 15px; height: 15px; }
+.empty { padding: 80px 20px; text-align: center; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.drop { position: fixed; inset: 0; z-index: 9; display: none; place-items: center; background: rgba(13,153,255,.12); border: 3px dashed var(--accent); font: 600 16px var(--f); color: var(--accent); }
+.drop.on { display: grid; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--menu); color: var(--menu-text); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; z-index: 10; }
+.toast[hidden] { display: none; }
+.toast button { margin-left: 12px; border: 0; background: none; color: var(--accent); font: 600 12px var(--f); cursor: pointer; padding: 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5a12.5 12.5 0 1 1-6.3 23.3L3.5 28.5l1.8-6A12.5 12.5 0 0 1 16 3.5z" style="fill: var(--accent)"/></svg>
+  <h1>AnyFeedback</h1>
+  <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" autocomplete="off"></label>
+  <span class="grow"></span>
+  <button class="btn" id="import" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M4 15v5h16v-5"/></svg><span id="import-l"></span></button>
+  <input id="pick" type="file" accept=".anyc" hidden>
+  <button class="btn icon" id="theme" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/></svg></button>
+</header>
+<div class="wrap">
+<nav class="side" id="side"></nav>
+<main>
+  <div class="head"><button class="tab on" id="files-tab" type="button"><span id="h"></span><small id="n"></small></button><button class="tab" id="trash-tab" type="button" hidden><span id="trash-l"></span><small id="tn"></small></button></div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden></div>
+</main>
+</div>
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="drop" id="drop"></div>
+<div class="toast" id="toast" hidden></div>
+<script>
+(() => {
+  const STR = {
+    en: { files: "Files", search: "Search files, screens and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", empty: "No files yet. Agents create one per chat when they publish screens.",
+          none: "No matches.", noScreen: "No screens yet", canvases: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
+          trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
+          left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
+          open: (n) => `${n} waiting for the agent`, ask: (n) => `${n} question(s) from the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file", theme: "Theme",
+          all: "All files", drafts: "Drafts", foldersH: "Folders", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
+          renameFolder: "Rename folder", deleteFolder: "Delete folder", moved: (t, f) => `“${t}” moved to ${f}`,
+          folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
+          ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago` },
+    "pt-BR": { files: "Arquivos", search: "Buscar arquivos, telas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", empty: "Nenhum arquivo ainda. Os agentes criam um por chat quando publicam telas.",
+          none: "Nada encontrado.", noScreen: "Sem telas ainda", canvases: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
+          trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
+          left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
+          open: (n) => `${n} esperando o agente`, ask: (n) => `${n} dúvida(s) do agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc", theme: "Tema",
+          all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
+          renameFolder: "Renomear pasta", deleteFolder: "Excluir pasta", moved: (t, f) => `“${t}” movido para ${f}`,
+          folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
+          ago: (s) => s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 172800 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d` },
+  };
+  let L = STR.en;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; };
+  const ICON = {
+    down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5"/></svg>',
+    bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
+    all: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>',
+    draft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6zM14 3v5h5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  };
+  const DRAG = "application/x-anyfeedback-file";
+  let folders = [], files = [], view = pref("anyfeedback.folder") || "all";
+
+  /**
+   * POST `body` as JSON to `url` and return the parsed answer, or null when the request fails or the server refuses it.
+   * @param {string} url route
+   * @param {Object} [body] request body
+   * @returns {Promise<Object|null>} answer
+   */
+  const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+  /**
+   * Put file `id` in folder `folder` (null for Drafts), say so in the notice with Undo, and reload the lists.
+   * @param {string} id file id
+   * @param {string|null} folder folder id, or null for Drafts
+   * @returns {Promise<void>}
+   */
+  const moveFile = async (id, folder) => {
+    const f = files.find((x) => x.id === id), from = f ? f.folder_id || null : null;
+    if (from === folder) return;
+    const r = await post(`/api/files/${id}/move`, { folder_id: folder });
+    load.sig = null;
+    load();
+    if (!r) return;
+    const name = folder ? (folders.find((x) => x.id === folder) || {}).name : L.drafts;
+    toast(L.moved(f ? f.title : "", name), () => post(`/api/files/${id}/move`, { folder_id: from }).then(() => { load.sig = null; load(); }));
+  };
+
+  /**
+   * Open the Move to… menu under `btn` for file `f`: Drafts and every folder but the one holding it; choosing one moves the file
+   * there. Escape or a click elsewhere closes it.
+   * @param {Object} f file from /api/files
+   * @param {HTMLElement} btn button the menu opens under
+   * @returns {void}
+   */
+  const moveMenu = (f, btn) => {
+    const m = $("menu");
+    const opts = [[null, L.drafts], ...folders.map((x) => [x.id, x.name])].filter(([id]) => id !== (f.folder_id || null));
+    m.replaceChildren(...opts.map(([id, name]) => {
+      const b = el("button", "", name);
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.addEventListener("click", () => { m.hidden = true; moveFile(f.id, id); });
+      return b;
+    }));
+    const r = btn.getBoundingClientRect();
+    m.hidden = false;
+    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + "px";
+    m.style.top = r.bottom + 4 + "px";
+    if (m.firstChild) m.firstChild.focus();
+  };
+  addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) $("menu").hidden = true; }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") $("menu").hidden = true; });
+
+  /**
+   * Show the list of file `view` (all, drafts or a folder id) in the Files tab, remembering it in localStorage.
+   * @param {string} v view
+   * @returns {void}
+   */
+  const choose = (v) => {
+    view = v;
+    binView = false;
+    pref("anyfeedback.folder", v);
+    load.sig = null;
+    load();
+  };
+
+  /**
+   * Turn the name of folder row `it` into a text box for folder `fo`: Enter or leaving it saves a new non-empty name, Escape
+   * keeps the old one; the lists reload either way.
+   * @param {HTMLElement} it folder row
+   * @param {Object} fo folder {id, name}
+   * @returns {void}
+   */
+  const renameFolder = (it, fo) => {
+    const inp = el("input", "ren");
+    inp.value = fo.name;
+    inp.setAttribute("aria-label", L.renameFolder);
+    it.replaceChildren(inp);
+    inp.focus();
+    inp.select();
+    let done = false;
+    const end = async (keep) => {
+      if (done) return;
+      done = true;
+      const name = inp.value.trim();
+      if (keep && name && name !== fo.name) await post(`/api/folders/${fo.id}/rename`, { name });
+      load.sig = null;
+      load();
+    };
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); });
+    inp.addEventListener("blur", () => end(true));
+  };
+
+  /**
+   * Draw the side list: All files, Drafts, the folders (each with buttons to rename and delete it; deleting sends its files back
+   * to Drafts) and New folder, which creates one and opens its name for editing. The shown list is marked, and a file card
+   * dragged onto Drafts or a folder moves there.
+   * @returns {void}
+   */
+  const side = () => {
+    const row = (id, name, icon, extra) => {
+      const it = el("div", "it" + (!binView && view === id ? " on" : ""));
+      it.dataset.view = id;
+      const b = el("button", "nm");
+      b.type = "button";
+      b.innerHTML = icon;
+      b.append(el("span", "", name));
+      b.addEventListener("click", () => choose(id));
+      it.append(b, ...(extra || []));
+      if (id !== "all") {
+        it.addEventListener("dragover", (e) => { if (!e.dataTransfer.types.includes(DRAG)) return; e.preventDefault(); e.stopPropagation(); it.classList.add("over"); });
+        it.addEventListener("dragleave", () => it.classList.remove("over"));
+        it.addEventListener("drop", (e) => {
+          const fid = e.dataTransfer.getData(DRAG);
+          if (!fid) return;
+          e.preventDefault(); e.stopPropagation();
+          it.classList.remove("over");
+          moveFile(fid, id === "drafts" ? null : id);
+        });
+      }
+      return it;
+    };
+    const rows = [row("all", L.all, ICON.all), row("drafts", L.drafts, ICON.draft), el("h3", "", L.foldersH)];
+    for (const fo of folders) {
+      const it = row(fo.id, fo.name, ICON.folder, [
+        actBtn(ICON.pen, L.renameFolder, () => renameFolder(it, fo), "sm"),
+        actBtn(ICON.x, L.deleteFolder, async () => {
+          if (!(await post(`/api/folders/${fo.id}/delete`))) return;
+          if (view === fo.id) view = "all";
+          toast(L.folderGone(fo.name));
+          load.sig = null;
+          load();
+        }, "sm"),
+      ]);
+      rows.push(it);
+    }
+    const add = el("div", "it");
+    const ab = el("button", "nm add");
+    ab.type = "button";
+    ab.innerHTML = ICON.plus;
+    ab.append(el("span", "", L.newFolder));
+    ab.addEventListener("click", async () => {
+      const fo = await post("/api/folders", { name: L.untitled });
+      if (!fo) return;
+      side.edit = fo.id;
+      load.sig = null;
+      load();
+    });
+    add.append(ab);
+    rows.push(add);
+    $("side").replaceChildren(...rows);
+    const fresh = side.edit && folders.find((x) => x.id === side.edit);
+    if (fresh) { side.edit = null; renameFolder($("side").querySelector(`[data-view="${fresh.id}"]`), fresh); }
+  };
+  /**
+   * Show `text` in the bottom notice for 3 seconds, or 6 seconds with an Undo button that runs `undo` and hides the notice.
+   * @param {string} text notice text
+   * @param {Function} [undo] action of the Undo button
+   * @returns {void}
+   */
+  const toast = (text, undo) => {
+    const t = $("toast");
+    t.textContent = text;
+    if (undo) {
+      const b = el("button", "", L.undo);
+      b.type = "button";
+      b.addEventListener("click", () => { t.hidden = true; undo(); });
+      t.append(b);
+    }
+    t.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
+  };
+  /**
+   * POST to the action `verb` (trash, restore or purge) of file `f`, or of canvas `f` when `f.kind` is "canvas", then reload the
+   * lists.
+   * @param {Object} f file from /api/files or canvas from /api/canvases/trash
+   * @param {string} verb trash, restore or purge
+   * @returns {Promise<boolean>} whether the server accepted it
+   */
+  const act = async (f, verb) => {
+    const r = await fetch(`/api/${f.kind === "canvas" ? "canvas" : "files"}/${f.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    load();
+    return !!(r && r.ok);
+  };
+  /**
+   * Build a card action button showing icon `svg` with the tip `label` that runs `fn` without opening the card.
+   * @param {string} svg icon markup
+   * @param {string} label tip and accessible name
+   * @param {Function} fn click action
+   * @param {string} [cls] extra class
+   * @returns {HTMLButtonElement} button
+   */
+  const actBtn = (svg, label, fn, cls) => {
+    const b = el("button", cls);
+    b.type = "button";
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.innerHTML = svg;
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
+    return b;
+  };
+  let binView = false;
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const f = e.target.querySelector("iframe[data-src]");
+      if (f) { f.src = f.dataset.src; f.removeAttribute("data-src"); }
+      io.unobserve(e.target);
+    }
+  }, { rootMargin: "200px" });
+
+  /**
+   * Build the card of file `f`: a reduced live view of its first screen (loaded when the card comes near the view), its badges of
+   * open comments and agent questions, its title (renamed in place), its folder (in the All files list), chat, canvas count and age, and buttons to download it as
+   * .anyc, to rename it and to move it to the trash (it leaves the list at once, with Undo in the notice); clicking the card
+   * opens its first canvas. A file in the trash (`deleted_at` set) gets a grey cover, the days left before it is deleted for
+   * good, and buttons to restore it or delete it now, and does not open. A trashed canvas (`kind` "canvas") shows the same way,
+   * with its file's title in place of the canvas count.
+   * @param {Object} f file from /api/files, or trashed canvas from /api/canvases/trash with `kind` "canvas"
+   * @returns {HTMLElement} card
+   */
+  const card = (f) => {
+    const binned = f.deleted_at != null;
+    const a = el("a", binned ? "card binned" : "card");
+    a.href = f.first_canvas && !binned ? `/c/${f.first_canvas}` : "#";
+    if (binned) a.addEventListener("click", (e) => e.preventDefault());
+    a.dataset.id = f.id;
+    const th = el("div", "thumb");
+    if (f.cover) {
+      const fr = document.createElement("iframe");
+      fr.setAttribute("sandbox", "allow-scripts");
+      fr.setAttribute("tabindex", "-1");
+      fr.setAttribute("aria-hidden", "true");
+      fr.dataset.src = f.cover.src;
+      Object.assign(fr.style, { width: f.cover.width + "px", height: f.cover.height + "px" });
+      th.append(fr);
+      requestAnimationFrame(() => { fr.style.transform = `scale(${th.clientWidth / f.cover.width})`; });
+    } else th.append(el("div", "none", L.noScreen));
+    const badges = el("div", "badges");
+    if (f.open) { const b = el("span", "badge", String(f.open)); b.title = L.open(f.open); badges.append(b); }
+    if (f.asking) { const b = el("span", "badge ask", "? " + f.asking); b.title = L.ask(f.asking); badges.append(b); }
+    const acts = el("div", "acts");
+    const dl = el("a");
+    dl.href = `/api/files/${f.id}/download`;
+    dl.title = L.download;
+    dl.setAttribute("aria-label", L.download);
+    dl.innerHTML = ICON.down;
+    dl.addEventListener("click", (e) => e.stopPropagation());
+    const rn = el("button");
+    rn.type = "button";
+    rn.title = L.rename;
+    rn.setAttribute("aria-label", L.rename);
+    rn.innerHTML = ICON.pen;
+    const bin = actBtn(ICON.bin, L.toTrash, async () => {
+      a.remove(); load.sig = null;
+      if (await act(f, "trash")) toast(L.trashed(f.title), () => act(f, "restore"));
+    }, "danger");
+    if (binned) {
+      acts.append(actBtn(ICON.back, L.restore, async () => { a.remove(); load.sig = null; if (await act(f, "restore")) toast(L.restored(f.title)); }),
+                  actBtn(ICON.x, L.purge, async () => { a.remove(); load.sig = null; if (await act(f, "purge")) toast(L.purged(f.title)); }, "danger"));
+    } else {
+      if (folders.length) { const mv = actBtn(ICON.folder, L.moveTo, () => moveMenu(f, mv)); acts.append(mv); }
+      acts.append(rn, dl, bin);
+      a.addEventListener("dragstart", (e) => e.dataTransfer.setData(DRAG, f.id));
+    }
+    const info = el("div", "info");
+    const t = el("div", "t", f.title);
+    const left = binned ? Math.max(1, Math.ceil(14 - (Date.now() / 1000 - f.deleted_at) / 86400)) : 0;
+    const fo = !binned && view === "all" && f.folder_id ? (folders.find((x) => x.id === f.folder_id) || {}).name : "";
+    const m = el("div", "m", [fo, f.kind === "canvas" ? f.file_title : f.chat_label, f.kind === "canvas" ? "" : L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
+    info.append(t, m);
+    rn.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      t.contentEditable = "true";
+      t.focus();
+      document.getSelection().selectAllChildren(t);
+    });
+    const save = async () => {
+      if (t.contentEditable !== "true") return;
+      t.contentEditable = "false";
+      const title = t.textContent.trim();
+      if (!title || title === f.title) { t.textContent = f.title; return; }
+      const r = await fetch(`/api/files/${f.id}/rename`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) }).catch(() => null);
+      if (r && r.ok) f.title = title; else t.textContent = f.title;
+    };
+    t.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); save(); }
+      if (e.key === "Escape") { t.textContent = f.title; t.contentEditable = "false"; }
+    });
+    t.addEventListener("blur", save);
+    t.addEventListener("click", (e) => { if (t.contentEditable === "true") { e.preventDefault(); e.stopPropagation(); } });
+    a.append(th, badges, acts, info);
+    io.observe(a);
+    return a;
+  };
+
+  let asked = 0;
+  /**
+   * Fetch the folders, the files and the trash matching the search box, draw the side list (see `side`) and the cards of the
+   * shown list (the trash while it is chosen, otherwise the files of the chosen view: all, Drafts or one folder, whose name
+   * titles the Files tab) and count both in their tabs, ignoring answers to older searches. The trash also lists the trashed canvases whose file is not
+   * trashed, matched by title against the search. The Trash tab shows only while the trash holds something. Cards
+   * are rebuilt only when the lists, the view or the search changed, so a refresh on focus keeps the live thumbnails as they are; removing a card by hand clears that signature, so the next answer redraws even when it matches the list drawn before.
+   * @returns {Promise<void>}
+   */
+  const load = async () => {
+    const mine = ++asked, q = $("q").value.trim();
+    let list = [], bin = [], gone = [], fos = [];
+    try {
+      [list, bin, gone, fos] = await Promise.all(["/api/files?q=" + encodeURIComponent(q), "/api/files?trash=1&q=" + encodeURIComponent(q), "/api/canvases/trash", "/api/folders"]
+        .map(async (u) => (await fetch(u)).json()));
+    } catch (e) { return; }
+    bin = bin.concat(gone.filter((c) => c.title.toLowerCase().includes(q.toLowerCase())).map((c) => Object.assign(c, { kind: "canvas" })));
+    if (mine !== asked) return;
+    if (!bin.length && !q) binView = false;
+    if (view !== "all" && view !== "drafts" && !fos.some((x) => x.id === view)) view = "all";
+    const sig = JSON.stringify([list, bin, binView, q, fos, view]);
+    if (sig === load.sig) return;
+    load.sig = sig;
+    folders = fos;
+    files = list;
+    const named = view === "all" ? L.files : view === "drafts" ? L.drafts : folders.find((x) => x.id === view).name;
+    list = view === "all" ? list : list.filter((f) => (f.folder_id || "drafts") === view);
+    $("h").textContent = named;
+    side();
+    $("files-tab").classList.toggle("on", !binView);
+    $("trash-tab").classList.toggle("on", binView);
+    $("trash-tab").hidden = !bin.length && !binView;
+    const shown = binView ? bin : list;
+    $("grid").replaceChildren(...shown.map(card));
+    $("n").textContent = String(list.length);
+    $("tn").textContent = String(bin.length);
+    $("empty").hidden = shown.length > 0;
+    $("empty").textContent = q ? L.none : binView ? L.emptyTrash : view === "all" ? L.empty : L.emptyFolder;
+  };
+  $("files-tab").addEventListener("click", () => { binView = false; load(); });
+  $("trash-tab").addEventListener("click", () => { binView = true; load(); });
+
+  /**
+   * Send the .anyc file `file` to the server as a new file, then reload the list and say how it went.
+   * @param {File} file chosen or dropped file
+   * @returns {Promise<void>}
+   */
+  const upload = async (file) => {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    const r = await fetch("/api/files/import", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: btoa(bin), title: file.name.replace(/\.anyc$/i, "") }) }).catch(() => null);
+    if (r && r.ok) { toast(L.imported((await r.json()).title)); load(); } else toast(L.failed);
+  };
+
+  let debounce = 0;
+  $("q").addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(load, 150); });
+  $("import").addEventListener("click", () => $("pick").click());
+  $("pick").addEventListener("change", () => { const f = $("pick").files[0]; if (f) upload(f); $("pick").value = ""; });
+  let depth = 0;
+  addEventListener("dragenter", (e) => { if (e.dataTransfer.types.includes("Files")) { depth++; $("drop").classList.add("on"); } });
+  addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; $("drop").classList.remove("on"); } });
+  addEventListener("dragover", (e) => e.preventDefault());
+  addEventListener("drop", (e) => {
+    e.preventDefault(); depth = 0; $("drop").classList.remove("on");
+    for (const f of e.dataTransfer.files) if (/\.anyc$/i.test(f.name)) upload(f);
+  });
+  const setTheme = (t) => { document.documentElement.dataset.theme = t; pref("anyfeedback.theme", t); };
+  setTheme(pref("anyfeedback.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  $("theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+  addEventListener("focus", load);
+  addEventListener("resize", () => {
+    for (const th of document.querySelectorAll(".thumb")) { const f = th.querySelector("iframe"); if (f) f.style.transform = `scale(${th.clientWidth / parseFloat(f.style.width)})`; }
+  });
+  (async () => {
+    let cfg = {};
+    try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
+    L = STR[cfg.lang] || STR.en;
+    document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
+    $("trash-l").textContent = L.trash;
+    $("q").placeholder = L.search;
+    $("import-l").textContent = L.import;
+    $("drop").textContent = L.drop;
+    $("theme").title = L.theme;
+    $("side").setAttribute("aria-label", L.foldersH);
+    load();
+  })();
+})();
+</script>
+<script src="/rail.js"></script>
+</body>
+</html>

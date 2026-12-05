@@ -1,0 +1,203 @@
+import json
+
+import pytest
+from playwright.sync_api import expect
+
+from conftest import api
+from test_flow import write_flow
+import flow
+
+BACKEND = {
+    "nodes": [
+        {"id": "req", "kind": "request", "title": "POST /orders", "rows": [["body", "{items}"]]},
+        {"id": "api", "kind": "server", "title": "orders-api", "code": "validate(body)", "join": "all"},
+        {"id": "db", "kind": "db", "title": "orders"},
+    ],
+    "wires": [{"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"}, {"id": "w2", "color": "red", "from": "api", "to": "db", "step": 2}],
+    "steps": [{"title": "Request", "text": "The app sends the order."}, {"title": "Save", "text": "The API writes it."}],
+}
+
+
+def backend_flow(root):
+    data = write_flow(root)
+    data["backend"] = json.loads(json.dumps(BACKEND))
+    (root / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def test_load_reads_the_backend_section(tmp_path):
+    backend_flow(tmp_path)
+    b = flow.load(tmp_path)["backend"]
+    assert [n["id"] for n in b["nodes"]] == ["req", "api", "db"]
+    assert b["nodes"][0]["rows"] == [["body", "{items}"]] and b["nodes"][1]["code"] == "validate(body)" and b["nodes"][2]["x"] is None
+    assert b["wires"][0] == {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"} and b["wires"][1]["color"] is None
+    assert b["steps"][1]["title"] == "Save"
+    assert [n["join"] for n in b["nodes"]] == [None, "all", None]
+
+
+def test_flow_without_backend_has_none(tmp_path):
+    write_flow(tmp_path)
+    assert flow.load(tmp_path)["backend"] is None
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda b: b["nodes"][0].update(kind="lambda"), "kind must be one of"),
+    (lambda b: b["wires"][0].update(to="nowhere"), "does not exist"),
+    (lambda b: b["wires"][0].update(step=0), "positive integer"),
+    (lambda b: b["nodes"][1].update(id="req"), "duplicate"),
+    (lambda b: b["nodes"][0].update(rows=[["only-key"]]), "pairs"),
+    (lambda b: b["nodes"][1].update(join="both"), "join must be all or any"),
+])
+def test_load_rejects_invalid_backends(tmp_path, change, message):
+    data = backend_flow(tmp_path)
+    change(data["backend"])
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        flow.load(tmp_path)
+
+
+def test_moving_a_node_writes_flow_json_and_arrange_forgets_it(base, tmp_path):
+    backend_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "b:api", "x": 500, "y": 80})
+    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    assert (data["backend"]["nodes"][1]["x"], data["backend"]["nodes"][1]["y"]) == (500, 80)
+    assert data["backend"]["steps"][0]["text"] == "The app sends the order."
+    node = api(base, "GET", f"/api/canvas/{c}")["backend"]["nodes"][1]
+    assert (node["x"], node["y"], node["join"]) == (500, 80, "all")
+    api(base, "POST", f"/api/canvas/{c}/arrange", {})
+    assert "x" not in json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["backend"]["nodes"][1]
+
+
+def test_moving_an_unknown_node_is_404(base, tmp_path):
+    backend_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    with pytest.raises(Exception, match="404"):
+        api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "b:nope", "x": 1, "y": 1})
+
+
+def test_questions_on_nodes_wires_and_the_canvas_carry_options(base, tmp_path):
+    backend_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    n = api(base, "POST", f"/api/canvas/{c}/ask", {"node": "db", "text": "Postgres or SQLite?", "options": ["Postgres", " ", "SQLite"], "suggest": 2})
+    assert n["state"] == "asking" and n["anchor"] == {"kind": "node", "node": "db"}
+    assert n["meta"] == {"via": "agent", "options": ["Postgres", "SQLite"], "suggest": 2}
+    w = api(base, "POST", f"/api/canvas/{c}/ask", {"wire": "w2", "t": 0.4, "text": "Sync or queue?"})
+    assert w["anchor"] == {"kind": "wire", "wire": "w2", "t": 0.4, "from": "api", "to": "db"} and "options" not in w["meta"]
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?", "options": ["us", "eu"]})
+    assert q["anchor"] == {"kind": "question"} and q["artboard_id"] is None
+    api(base, "POST", f"/api/comments/{n['id']}/answer", {"text": "SQLite", "author": "Igor"})
+    inbox = api(base, "GET", "/api/inbox?chat=c1")
+    item = next(i for i in inbox if i["id"] == n["id"])
+    assert item["thread"][-1]["text"] == "SQLite" and item["meta"]["options"] == ["Postgres", "SQLite"]
+
+
+@pytest.mark.parametrize("body", [{"node": "nope"}, {"wire": "nope"}])
+def test_question_on_an_unknown_node_or_wire_is_404(base, tmp_path, body):
+    backend_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    with pytest.raises(Exception, match="404"):
+        api(base, "POST", f"/api/canvas/{c}/ask", dict(body, text="?"))
+
+
+def test_suggest_outside_the_options_is_400(base, tmp_path):
+    backend_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    with pytest.raises(Exception, match="400"):
+        api(base, "POST", f"/api/canvas/{c}/ask", {"text": "?", "options": ["a"], "suggest": 3})
+
+
+@pytest.fixture(scope="module")
+def browser():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        yield b
+        b.close()
+
+
+def test_backend_view_draws_nodes_wires_and_walks_the_steps(browser, base, tmp_path):
+    backend_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('#t-mode button[data-m="backend"]').click()
+    page.locator('.bn[data-id="b:api"]').wait_for()
+    assert page.locator(".bn").count() == 3 and page.locator(".ab").count() == 0
+    assert page.locator('.bn[data-id="b:req"] .bn-r code').text_content() == "{items}"
+    assert page.locator('.ac-edge-label[data-id="w:w1"]').text_content() == "1 · JSON"
+    page.locator(".bp-walk").click()
+    page.wait_for_function("document.querySelector('.bn[data-id=\"b:req\"]').classList.contains('hot')")
+    assert page.locator('.ac-edge.hot[data-id="w:w1"]').count() == 1
+    page.locator(".bp-walk").click()
+    page.reload()
+    page.locator('.bn[data-id="b:db"]').wait_for()
+    page.locator('#t-mode button[data-m="wire"]').click()
+    page.locator('.ab[data-id="list"]').wait_for()
+    assert page.locator(".bn").count() == 0
+    page.close()
+
+
+def test_question_options_answer_with_one_click_and_comments_land_on_nodes(browser, base, tmp_path):
+    backend_flow(tmp_path)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"node": "db", "text": "Postgres or SQLite?", "options": ["Postgres", "SQLite"], "suggest": 2})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('#t-mode button[data-m="backend"]').click()
+    page.locator(".canvas-pin.ask").wait_for()
+    assert page.locator("#t-q b").text_content() == "1"
+    page.locator(".bp-tabs button", has_text="Agent's questions").click()
+    assert page.locator(".bp-q .opts button.sug").text_content().startswith("SQLite")
+    page.locator(".canvas-pin.ask").click(force=True)
+    page.locator(".thread .opts button", has_text="Postgres").click()
+    page.wait_for_function("!document.querySelector('.canvas-pin.ask')", timeout=10000)
+    after = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"])
+    assert after["state"] == "open" and after["replies"][-1]["text"] == "Postgres"
+    page.locator("#t-com").click()
+    page.locator('.bn[data-id="b:api"] .bn-b').click()
+    page.locator(".composer textarea").fill("Rate limit here")
+    page.locator(".composer .send").click()
+    page.wait_for_function("document.querySelectorAll('.canvas-pin').length === 2", timeout=10000)
+    mine = [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "Rate limit here"][0]
+    assert mine["anchor"]["kind"] == "node" and mine["anchor"]["node"] == "api" and mine["meta"]["via"] == "node"
+    page.close()
+
+
+def test_join_symbols_follow_the_arrow_menu_and_stay_per_file(browser, base, tmp_path):
+    data = write_flow(tmp_path)
+    data["backend"] = {
+        "nodes": [{"id": "pay", "kind": "service", "title": "Payment"}, {"id": "stock", "kind": "service", "title": "Stock"},
+                  {"id": "bill", "kind": "worker", "title": "Invoice", "join": "all"}],
+        "wires": [{"id": "p", "from": "pay", "to": "bill"}, {"id": "s", "from": "stock", "to": "bill"}],
+        "steps": [],
+    }
+    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('#t-mode button[data-m="backend"]').click()
+    page.locator('.bn[data-id="b:bill"]').wait_for()
+    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 1")
+    bar = page.evaluate("(() => { const r = document.querySelector('.ac-joins rect'); return [+r.getAttribute('width'), +r.getAttribute('height')]; })()")
+    assert bar == [6, 44]
+
+    def pick(value):
+        if not page.locator(".ctx:not(.closing)").count():
+            page.locator("#t-arrows").click(button="right")
+        page.locator(f'.ctx:not(.closing) button[data-value="{value}"]').click()
+        expect(page.locator(f'.ctx:not(.closing) button[data-value="{value}"]')).to_have_attribute("aria-pressed", "true")
+
+    pick("bpmn")
+    page.wait_for_function("document.querySelectorAll('.ac-joins polygon').length === 1 && !document.querySelector('.ac-joins rect')")
+    assert page.locator('.ac-edge[data-id="w:p"]').get_attribute("marker-end") is None
+    pick("label")
+    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 2")
+    assert page.locator(".ac-joins text").all_text_contents() == ["AND", "AND"]
+    pick("each")
+    colors = page.evaluate("['w:p','w:s'].map((id) => getComputedStyle(document.querySelector(`.ac-edge[data-id=\"${id}\"]`)).stroke)")
+    assert colors[0] != colors[1]
+    page.reload()
+    page.locator('.bn[data-id="b:bill"]').wait_for()
+    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 2")
+    page.close()

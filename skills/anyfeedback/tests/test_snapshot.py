@@ -1,3 +1,4 @@
+import os
 import json
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from pathlib import Path
 import pytest
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
+CMD = [os.environ["ANYFEEDBACK_BIN"]] if os.environ.get("ANYFEEDBACK_BIN") else [sys.executable, str(CLI)]
 ROWS = "".join(f'<p class="row">Line {i}</p>' for i in range(60))
 FILES = {
     "/page.html": ("text/html", f'<!doctype html><html><head><link rel="stylesheet" href="/s.css"><script type="module" src="/app.js"></script></head>'
@@ -64,7 +66,7 @@ def site():
 
 def test_snapshot_freezes_the_rendered_screen_into_one_file(site, tmp_path):
     out = tmp_path / "screen.html"
-    r = subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/page.html", "--out", str(out), "--width", "1100"],
+    r = subprocess.run([*CMD, "snapshot", "--url", f"{site}/page.html", "--out", str(out), "--width", "1100"],
                        capture_output=True, text=True, check=True)
     info = json.loads(r.stdout)
     html = out.read_text(encoding="utf-8")
@@ -80,14 +82,14 @@ def test_snapshot_freezes_the_rendered_screen_into_one_file(site, tmp_path):
 
 def test_snapshot_opens_before_urls_in_the_same_session(site, tmp_path):
     out = tmp_path / "menu.html"
-    subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/menu.html", "--before", f"{site}/login", "--out", str(out)],
+    subprocess.run([*CMD, "snapshot", "--url", f"{site}/menu.html", "--before", f"{site}/login", "--out", str(out)],
                    capture_output=True, text=True, check=True)
     assert "Real menu" in out.read_text(encoding="utf-8")
 
 
 def test_snapshot_clicks_before_freezing_and_waits_for_the_state(site, tmp_path):
     out = tmp_path / "drop.html"
-    subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/drop.html", "--click", "Open menu", "--wait", "#m:not([hidden])", "--out", str(out)],
+    subprocess.run([*CMD, "snapshot", "--url", f"{site}/drop.html", "--click", "Open menu", "--wait", "#m:not([hidden])", "--out", str(out)],
                    capture_output=True, text=True, check=True)
     html = out.read_text(encoding="utf-8")
     assert "Archive column" in html
@@ -100,7 +102,7 @@ def test_snapshot_into_a_flow_folder_shares_the_css(site, tmp_path):
     if "--css-dir" not in subprocess.run([*command(), "--help"], capture_output=True, text=True, shell=False).stdout:
         pytest.skip("the installed AnySnap has no --css-dir")
     for name in ("a", "b"):
-        subprocess.run([sys.executable, str(CLI), "snapshot", "--url", f"{site}/page.html", "--out", str(tmp_path / "screens" / f"{name}.html"),
+        subprocess.run([*CMD, "snapshot", "--url", f"{site}/page.html", "--out", str(tmp_path / "screens" / f"{name}.html"),
                         "--css-dir", str(tmp_path / "shared")], capture_output=True, text=True, check=True)
     css = list((tmp_path / "shared").glob("*.css"))
     assert len(css) == 1

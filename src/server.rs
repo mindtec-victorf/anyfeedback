@@ -1,0 +1,802 @@
+use crate::store::{now, Store};
+use crate::{flow, home, Error, Result};
+use axum::body::{to_bytes, Body};
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderValue, Method, Response};
+use axum::Router;
+use base64::Engine;
+use regex::Regex;
+use rust_embed::RustEmbed;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
+use std::path::Path;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+use tokio::sync::{broadcast, Notify};
+
+pub const MAX_BODY: usize = 22 * 1024 * 1024;
+pub const MAX_IMPORT: usize = 270 * 1024 * 1024;
+pub const MAX_HTML: usize = 20 * 1024 * 1024;
+pub const DEFAULT_PORT: u16 = 4780;
+const PRESENCE_TTL: f64 = 30.0;
+const VIEW_H: f64 = 900.0;
+const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*";
+const QUOTE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~').remove(b'/');
+const AGENT_COLORS: [&str; 8] = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"];
+
+#[derive(RustEmbed)]
+#[folder = "skills/anyfeedback/assets"]
+struct Assets;
+
+pub struct App {
+    pub store: Store,
+    port: u16,
+    events: broadcast::Sender<(String, String)>,
+    chat: Notify,
+    presence: Mutex<HashMap<String, HashMap<String, Value>>>,
+    lan: Mutex<Option<Lan>>,
+    heard: Mutex<HashMap<String, f64>>,
+}
+
+/// The local network access while it is on: the secret `key` of its links, the `port` it listens on at every address of the
+/// computer, the addresses of the devices that opened a link with the key, and the task serving it.
+struct Lan {
+    key: String,
+    port: u16,
+    allowed: HashSet<IpAddr>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+const LISTEN_TTL: f64 = 40.0;
+
+type Resp = Response<Body>;
+
+/// Return the stable cursor color of an agent name, picked from AGENT_COLORS by the sum of its code points.
+pub fn agent_color(name: &str) -> &'static str {
+    AGENT_COLORS[name.chars().map(|c| c as usize).sum::<usize>() % AGENT_COLORS.len()]
+}
+
+/// Return the CSS text `css` with every viewport-height length (`vh`, `dvh`, `svh`, `lvh`) written as pixels of a `view_h`-pixel
+/// viewport, so a screen keeps the layout of a browser window however tall its frame on the canvas grows; `view_h` 0 returns
+/// `css` as it is.
+fn fixed_vh(css: &str, view_h: f64) -> String {
+    if view_h <= 0.0 { return css.to_string(); }
+    static VH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(-?(?:\d+\.?\d*|\.\d+))[dsl]?vh\b").unwrap());
+    VH.replace_all(css, |c: &regex::Captures| {
+        let px = c[1].parse::<f64>().unwrap_or(0.0) * view_h / 100.0;
+        format!("{}px", (px * 100.0).round() / 100.0)
+    }).into_owned()
+}
+
+/// Return `html` with `fixed_vh` at viewport height `view_h` applied to the content of its <style> elements and its style
+/// attributes, and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
+fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
+    let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
+        Some(open) => format!("{}{}{}", open.as_str(), fixed_vh(&c[2], view_h), &c[3]),
+        None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
+    }).into_owned();
+    let tag = format!(r#"<script src="/bridge.js" data-artboard="{artboard_id}"></script>"#);
+    match html.to_lowercase().rfind("</body>") {
+        Some(i) if html.is_char_boundary(i) => format!("{}{tag}{}", &html[..i], &html[i..]),
+        _ => format!("{html}{tag}"),
+    }
+}
+
+/// Build a complete response with status `code`, content type `ctype`, `Cache-Control: no-store`, the Content-Security-Policy
+/// `csp` when given, and `body`.
+fn send(code: u16, body: impl Into<Body>, ctype: &str, csp: Option<&str>) -> Resp {
+    let mut r = Response::builder().status(code).header(header::CONTENT_TYPE, ctype).header(header::CACHE_CONTROL, "no-store");
+    if let Some(c) = csp { r = r.header("Content-Security-Policy", c); }
+    r.body(body.into()).unwrap()
+}
+
+/// Return the screen page `r` with `Cache-Control: private, max-age=31536000, immutable` when the query `q` names its revision
+/// (`r=`), so the browser keeps each revision of a screen and a new revision gets a new URL; unchanged (`no-store`) otherwise.
+fn by_revision(mut r: Resp, q: &str) -> Resp {
+    if !param(q, "r").is_empty() {
+        r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+    }
+    r
+}
+
+/// Build a 200 response of `data` that the browser keeps and asks again with If-None-Match: `Cache-Control: no-cache` and an ETag
+/// made of the SHA-256 of `data`, so an unchanged file comes back as an empty 304 and keeps its parsed copy.
+fn reusable(data: Vec<u8>, ctype: &str, csp: Option<&str>) -> Resp {
+    let tag = format!("\"{}\"", &format!("{:x}", Sha256::digest(&data))[..16]);
+    let mut r = send(200, data, ctype, csp);
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r.headers_mut().insert(header::ETAG, HeaderValue::from_str(&tag).unwrap());
+    r
+}
+
+/// Return `r` as an empty 304 Not Modified when its ETag matches the request's If-None-Match `seen`, unchanged otherwise.
+fn unchanged(r: Resp, seen: Option<&HeaderValue>) -> Resp {
+    match (r.headers().get(header::ETAG), seen) {
+        (Some(t), Some(s)) if t == s => {
+            let mut n = Response::builder().status(304).body(Body::empty()).unwrap();
+            for k in [header::ETAG, header::CACHE_CONTROL] { if let Some(v) = r.headers().get(&k) { n.headers_mut().insert(k, v.clone()); } }
+            n
+        }
+        _ => r,
+    }
+}
+
+/// Build a JSON response with status `code`.
+fn js(code: u16, v: &Value) -> Resp {
+    send(code, v.to_string(), "application/json; charset=utf-8", None)
+}
+
+/// Build the JSON error response of `e`: 404, 400, 409, 413 or 500 with {"error": message}.
+fn fail(e: Error) -> Resp {
+    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge => 413, Error::Internal(_) => 500 };
+    js(code, &json!({"error": e.to_string()}))
+}
+
+/// Serve the embedded asset `name` as a revalidated file (see `reusable`) with content type `ctype` and the optional
+/// Content-Security-Policy `csp`, or 404.
+fn asset(name: &str, ctype: &str, csp: Option<&str>) -> Resp {
+    match Assets::get(name) {
+        Some(f) => reusable(f.data.into_owned(), ctype, csp),
+        None => js(404, &json!({"error": "not found"})),
+    }
+}
+
+/// Return the text at `key` of the request body `b`, "" when it is missing or null; other values become their JSON text.
+fn text(b: &Value, key: &str) -> String {
+    match b.get(key) {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => v.to_string(),
+    }
+}
+
+/// Return the text at `key` of `b`, failing with `Bad` naming the key when it is missing.
+fn need(b: &Value, key: &str) -> Result<String> {
+    if b.get(key).is_none_or(Value::is_null) { return Err(Error::Bad(format!("missing {key}"))); }
+    Ok(text(b, key))
+}
+
+/// Return the text at `key` of `b` when it is present and not empty.
+fn some(b: &Value, key: &str) -> Option<String> {
+    Some(text(b, key)).filter(|s| !s.is_empty())
+}
+
+/// Return the first `n` characters of `s`.
+fn cut(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// Return the value at `key` of `b` as a finite number, or None when it is missing or null; fail with `Bad` when it is anything
+/// else.
+fn num(b: &Value, key: &str) -> Result<Option<f64>> {
+    match b.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()).map(Some).ok_or_else(|| Error::Bad(format!("not a number: {n}"))),
+        Some(v) => Err(Error::Bad(format!("not a number: {v}"))),
+    }
+}
+
+/// Return the first value of the query parameter `key` in the query string `q`, percent-decoded, or "".
+fn param(q: &str, key: &str) -> String {
+    for pair in q.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if k == key {
+            let v = v.replace('+', " ");
+            return percent_encoding::percent_decode_str(&v).decode_utf8_lossy().into_owned();
+        }
+    }
+    String::new()
+}
+
+static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
+    [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
+     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"),
+     ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
+     ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
+     ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/state$"), ("comment", r"^/api/comments/(\d+)$"),
+     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete)$")]
+        .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
+});
+
+/// Match `path` against the route named `name` and return its captured groups.
+fn route<'a>(name: &str, path: &'a str) -> Option<Vec<&'a str>> {
+    let re = &RE.iter().find(|(k, _)| *k == name)?.1;
+    re.captures(path).map(|c| c.iter().skip(1).map(|m| m.map(|m| m.as_str()).unwrap_or("")).collect())
+}
+
+impl App {
+    /// Send `event` to every live page of canvas `canvas_id` and wake every inbox long-poll.
+    pub fn emit(&self, canvas_id: &str, event: &str) {
+        let _ = self.events.send((canvas_id.to_string(), event.to_string()));
+        self.chat.notify_waiters();
+    }
+
+    /// Return the agent cursors of canvas `canvas_id` reported in the last PRESENCE_TTL seconds, oldest first.
+    fn live_presence(&self, canvas_id: &str) -> Value {
+        let t = now();
+        let mut p = self.presence.lock().unwrap_or_else(|e| e.into_inner());
+        let room = p.entry(canvas_id.to_string()).or_default();
+        room.retain(|_, v| t - v["at"].as_f64().unwrap_or(0.0) <= PRESENCE_TTL);
+        let mut list: Vec<Value> = room.values().cloned().collect();
+        list.sort_by(|a, b| a["since"].as_f64().partial_cmp(&b["since"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+        Value::Array(list)
+    }
+
+    /// Record that the chat `chat` is waiting for comments now (a long-poll of the inbox with a wait); ignored for an empty chat.
+    fn hear(&self, chat: &str) {
+        if !chat.is_empty() { self.heard.lock().unwrap_or_else(|e| e.into_inner()).insert(chat.to_string(), now()); }
+    }
+
+    /// Return true when the chat `chat` long-polled the inbox in the last LISTEN_TTL (40) seconds, that is, an agent of that chat
+    /// runs `watch` (or `wait`) now; false for a chat never heard or heard longer ago.
+    fn listening(&self, chat: &str) -> bool {
+        self.heard.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| now() - t <= LISTEN_TTL)
+    }
+
+    /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
+    /// files, the canvas page, the bridge, canvas and agent rail scripts, artboard HTML, files of a flow folder (screens get the bridge),
+    /// canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config and `/api/shot` (a PNG of a page of this server taken with the installed Chrome or Edge, see `crate::shot::cached`).
+    fn get(&self, path: &str, q: &str) -> Result<Resp> {
+        let page = Some("frame-ancestors 'none'");
+        if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
+        if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
+        if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
+        if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
+        if path == "/api/agents" {
+            let mut list = self.store.agents()?;
+            for a in list.as_array_mut().into_iter().flatten() {
+                let chat = a["chat_id"].as_str().unwrap_or("").to_string();
+                a["color"] = json!(agent_color(&chat));
+                a["listening"] = json!(self.listening(&chat));
+                a["avatar"] = json!(self.store.avatar(&chat)?);
+            }
+            return Ok(js(200, &list));
+        }
+        if let Some(m) = route("file", path) { return Ok(js(200, &self.store.get_file(m[0])?)); }
+        if let Some(m) = route("download", path) {
+            let (title, data) = self.store.export_file(m[0])?;
+            let clean = Regex::new(r#"[\\/:*?"<>|\x00-\x1f]+"#).unwrap().replace_all(&title, " ").trim().to_string();
+            let name = format!("{}.anyc", if clean.is_empty() { "file" } else { &clean });
+            let enc = percent_encoding::utf8_percent_encode(&name, QUOTE).to_string();
+            let mut r = send(200, data, "application/vnd.anyfeedback.anyc", None);
+            r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"file.anyc\"; filename*=UTF-8''{enc}")).unwrap());
+            return Ok(r);
+        }
+        if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", Some(EMBED))); }
+        if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/rail.js" { return Ok(asset("rail.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
+        if let Some(m) = route("art", path) {
+            let (html, view_h) = self.store.artboard_html(m[0])?;
+            return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+        }
+        if let Some(m) = route("flowfile", path) {
+            let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();
+            let (p, screen) = self.store.flow_file(m[0], &rel)?;
+            if let Some(sid) = screen {
+                let html = std::fs::read_to_string(&p)?;
+                return Ok(by_revision(send(200, inject(&html, &sid, VIEW_H), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+            }
+            let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
+            let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
+            let body = if mime == "text/css" { fixed_vh(&std::fs::read_to_string(&p)?, VIEW_H).into_bytes() } else { std::fs::read(&p)? };
+            return Ok(reusable(body, &ctype, Some("sandbox allow-scripts")));
+        }
+        if let Some(m) = route("canvas", path) {
+            let mut c = self.store.get_canvas(m[0])?;
+            let on = self.listening(c["chat_id"].as_str().unwrap_or(""));
+            c["listening"] = json!(on);
+            return Ok(js(200, &c));
+        }
+        if let Some(m) = route("cv", path) {
+            if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
+            if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
+        }
+        if let Some(m) = route("comment", path) {
+            return Ok(js(200, &self.store.comment(m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?)?));
+        }
+        if path == "/api/shot" {
+            let size = |k: &str, d: u32| param(q, k).parse().unwrap_or(d);
+            let p = crate::shot::cached(&crate::home(), self.port, &param(q, "src"), &param(q, "r"), size("w", 1280), size("h", 800))?;
+            return Ok(reusable(std::fs::read(p)?, "image/png", None));
+        }
+        if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id()}))); }
+        if path == "/api/config" {
+            let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
+            return Ok(js(200, &json!({"lang": env("ANYFEEDBACK_LANG", "en"), "dither": env("ANYFEEDBACK_DITHER", "scan")})));
+        }
+        Ok(js(404, &json!({"error": "not found"})))
+    }
+
+    /// Answer a POST that changes state at `path` with the JSON body `b`, emitting the matching live event after each write.
+    fn post(&self, path: &str, b: &Value) -> Result<Value> {
+        let st = &self.store;
+        if path == "/api/canvas" || path == "/api/flows" {
+            let mut r = if path == "/api/canvas" {
+                st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"))?
+            } else {
+                st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"))?
+            };
+            r["folder_id"] = st.file_to_folder(r["file_id"].as_str().unwrap_or(""), &text(b, "folder"))?;
+            return Ok(r);
+        }
+        if path == "/api/files/import" {
+            let data = base64::engine::general_purpose::STANDARD.decode(need(b, "data")?.as_bytes())
+                .map_err(|e| Error::Bad(format!("data is not base64: {e}")))?;
+            return st.import_file(&data, &text(b, "chat_id"), &text(b, "title"));
+        }
+        if path == "/api/agents/avatar" { return st.set_avatar(&need(b, "chat_id")?, &text(b, "avatar")); }
+        if let Some(m) = route("rename", path) { return st.rename_file(m[0], &need(b, "title")?); }
+        if let Some(m) = route("fmove", path) { return st.move_file(m[0], &text(b, "folder_id")); }
+        if path == "/api/folders" { return st.create_folder(&text(b, "name")); }
+        if let Some(m) = route("folder", path) {
+            return if m[1] == "rename" { st.rename_folder(m[0], &text(b, "name")) } else { st.delete_folder(m[0]) };
+        }
+        if let Some(m) = route("fbin", path) {
+            return match m[1] { "trash" => st.trash_file(m[0]), "restore" => st.restore_file(m[0]), _ => st.purge_file(m[0]) };
+        }
+        if let Some(m) = route("abstate", path) {
+            let r = st.set_artboard_state(m[0], &need(b, "state")?)?;
+            self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
+            return Ok(r);
+        }
+        if let Some(m) = route("cverb", path) {
+            let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
+            let r = match m[1] {
+                "answer" => st.answer(cid, &need(b, "text")?, &cut(&text(b, "author"), 80))?,
+                "claim" => st.claim(cid, &text(b, "chat_id"))?,
+                "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
+                "resolve" => st.resolve(cid, b.get("answered").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0))?,
+                "delete" => st.delete(cid)?,
+                _ => st.fail(cid, &text(b, "reason"))?,
+            };
+            self.emit(r["canvas_id"].as_str().unwrap_or(""), "comment");
+            return Ok(r);
+        }
+        let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
+        let (id, verb) = (m[0], m[1]);
+        let (r, ev) = match verb {
+            "artboards" => {
+                let (html, warnings) = match b.get("html").and_then(Value::as_str) {
+                    Some(h) => { let (h, w) = crate::freeze::freeze(h, &text(b, "base")); (Some(h), w) }
+                    None => (None, Vec::new()),
+                };
+                if html.as_ref().is_some_and(|h| h.len() > MAX_HTML) { return Err(Error::TooLarge); }
+                let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
+                let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
+                                       num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
+                r["warnings"] = json!(warnings);
+                (r, "artboard")
+            }
+            "positions" => {
+                let (x, y) = (num(b, "x")?, num(b, "y")?);
+                if x.is_none() || y.is_none() { return Err(Error::Bad("x and y are required".into())); }
+                (st.move_to(id, &need(b, "artboard_id")?, &b["x"], &b["y"])?, "artboard")
+            }
+            "arrange" => (st.arrange(id)?, "artboard"),
+            "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
+            "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
+            "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
+            "links" => {
+                let pairs: Vec<(String, String)> = b.get("pairs").and_then(Value::as_array).ok_or_else(|| Error::Bad("missing pairs".into()))?
+                    .iter().map(|x| (text(x, "artboard"), text(x, "selector"))).collect();
+                (st.link(id, &need(b, "key")?, &pairs)?, "link")
+            }
+            "ask" => {
+                let opts: Vec<String> = b.get("options").and_then(Value::as_array).map(|l| l.iter().map(|o| o.as_str().map(str::to_string).unwrap_or_else(|| o.to_string())).collect()).unwrap_or_default();
+                let suggest = match b.get("suggest") { None | Some(Value::Null) => None, Some(v) => Some(v.as_i64().ok_or_else(|| Error::Bad(format!("suggest must be an integer: {v}")))?) };
+                (st.ask(id, &need(b, "text")?, some(b, "artboard_id").as_deref(), some(b, "selector").as_deref(), some(b, "edge").as_deref(),
+                        num(b, "t")?.filter(|t| *t != 0.0).unwrap_or(0.5), some(b, "node").as_deref(), some(b, "wire").as_deref(), &opts, suggest)?, "comment")
+            }
+            "comments" => {
+                let meta = b.get("meta").filter(|m| m.is_object()).cloned().unwrap_or_else(|| json!({}));
+                let anchor = b.get("anchor").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
+                let held = b.get("held").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0);
+                (st.add_comment(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta)?, "comment")
+            }
+            "presence" => {
+                let agent = cut(&need(b, "agent")?, 40);
+                let mut p = self.presence.lock().unwrap_or_else(|e| e.into_inner());
+                let room = p.entry(id.to_string()).or_default();
+                let r = if b.get("leave").is_some_and(|v| v.as_bool().unwrap_or(false)) {
+                    room.remove(&agent);
+                    json!({"agent": agent, "left": true})
+                } else {
+                    let since = room.get(&agent).and_then(|v| v["since"].as_f64()).unwrap_or_else(now);
+                    let action = some(b, "action").unwrap_or_else(|| "point".into());
+                    let r = json!({"agent": agent, "color": agent_color(&agent), "artboard": text(b, "artboard"), "selector": text(b, "selector"),
+                                   "action": action, "text": cut(&text(b, "text"), 120), "at": now(), "since": since});
+                    room.insert(agent.clone(), r.clone());
+                    r
+                };
+                drop(p);
+                (r, "presence")
+            }
+            "release" => {
+                let r = json!({"released": st.release(id, some(b, "artboard_id").as_deref())?});
+                for c in st.siblings(id)? { if c != id { self.emit(&c, "comment"); } }
+                (r, "comment")
+            }
+            "status" => {
+                st.get_canvas(id)?;
+                let arts = b.get("artboards").and_then(Value::as_array).cloned().unwrap_or_default();
+                let ttl = b.get("ttl").and_then(Value::as_i64).filter(|n| *n != 0).unwrap_or(120);
+                (st.set_status(id, &text(b, "text"), &arts, ttl)?, "status")
+            }
+            "adopt" => (st.adopt(id, &need(b, "chat_id")?, &text(b, "chat_label"))?, "comment"),
+            "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
+            "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
+            "trash" => (st.trash_canvas(id)?, "artboard"),
+            "restore" => (st.restore_canvas(id)?, "artboard"),
+            "purge" => (st.purge_canvas(id)?, "artboard"),
+            _ => return Err(Error::NotFound("route".into())),
+        };
+        self.emit(id, ev);
+        Ok(r)
+    }
+}
+
+/// Answer one request on the computer itself (127.0.0.1 or localhost on the server port), local network access included:
+/// GET `/api/lan?path=<path>` tells whether the local network access is on and, when it is, the address of `<path>` for other
+/// devices, with its key, and that address as an SVG QR code; POST `/api/lan` `{"on": bool}` turns it on with a new key or off.
+/// Every other request goes to `serve`.
+async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
+    let nets = [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)];
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if req.uri().path() == "/api/lan" && nets.iter().any(|n| n == host) {
+        if req.method() == Method::GET {
+            let q = req.uri().query().unwrap_or("").to_string();
+            return js(200, &lan_info(&app, &param(&q, "path")));
+        }
+        if req.method() == Method::POST {
+            let on = to_bytes(req.into_body(), 1024).await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["on"] == true);
+            let r = if on { lan_start(&app, None).await } else { lan_stop(&app); Ok(()) };
+            return match r { Ok(()) => js(200, &lan_info(&app, "/")), Err(e) => fail(e) };
+        }
+    }
+    if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
+    serve(app, req, &nets).await
+}
+
+/// Answer one MCP message over HTTP (`POST /mcp`, JSON-RPC in the body, as `crate::mcp::answer` does over stdio): 403 for a
+/// request from a page of another origin, 415 for a non-JSON body, 202 with no body for a notification. Only the local
+/// addresses in `nets` reach it, never the phone's network link.
+async fn mcp(req: Request, nets: &[String]) -> Resp {
+    let (parts, body) = req.into_parts();
+    if let Some(o) = parts.headers.get(header::ORIGIN) {
+        let o = o.to_str().unwrap_or("");
+        if !nets.iter().any(|n| o.split_once("://").is_some_and(|(_, r)| r.split('/').next() == Some(n.as_str()))) { return js(403, &json!({"error": "bad origin"})); }
+    }
+    if !parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
+        return js(415, &json!({"error": "application/json required"}));
+    }
+    let Ok(raw) = to_bytes(body, MAX_BODY).await else { return fail(Error::TooLarge) };
+    let v: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return js(200, &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})) };
+    match tokio::task::spawn_blocking(move || crate::mcp::answer(&v)).await {
+        Ok(Some(r)) => js(200, &r),
+        Ok(None) => js(202, &json!({})),
+        Err(e) => fail(Error::Internal(e.to_string())),
+    }
+}
+
+/// Return whether a write from page origin `o` (the Origin header) may reach the API: its host is one of `nets`, or `o` is
+/// listed exactly in `ANYFEEDBACK_ORIGINS` (comma-separated, for example `chrome-extension://<id>` of an extension the user
+/// trusts). The list is empty unless set.
+fn origin_ok(o: &str, nets: &[String]) -> bool {
+    let net = o.split_once("://").map(|(_, r)| r.split('/').next().unwrap_or("")).unwrap_or("");
+    nets.iter().any(|n| n == net) || std::env::var("ANYFEEDBACK_ORIGINS").unwrap_or_default().split(',').any(|x| !x.trim().is_empty() && x.trim() == o)
+}
+
+/// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
+/// refuses (including the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
+/// other methods get 404.
+async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
+    let (parts, body) = req.into_parts();
+    let (path, q) = (parts.uri.path().to_string(), parts.uri.query().unwrap_or("").to_string());
+    let host = parts.headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !nets.iter().any(|n| n == host) { return js(403, &json!({"error": "bad host"})); }
+    if parts.method == Method::POST {
+        if let Some(o) = parts.headers.get(header::ORIGIN) {
+            if !origin_ok(o.to_str().unwrap_or(""), nets) {
+                return js(403, &json!({"error": "bad origin"}));
+            }
+        }
+        if !parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
+            return js(415, &json!({"error": "application/json required"}));
+        }
+        let limit = if path == "/api/files/import" { MAX_IMPORT } else { MAX_BODY };
+        if parts.headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > limit) {
+            return fail(Error::TooLarge);
+        }
+        let raw = match to_bytes(body, limit).await { Ok(b) => b, Err(_) => return fail(Error::TooLarge) };
+        let b: Value = if raw.is_empty() { json!({}) } else {
+            match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return fail(Error::Bad(e.to_string())) }
+        };
+        let a = app.clone();
+        return tokio::task::spawn_blocking(move || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) })
+            .await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
+    }
+    if parts.method != Method::GET { return js(404, &json!({"error": "not found"})); }
+    if path == "/api/inbox" { return inbox(app, &q).await; }
+    if let Some(m) = route("cv", &path) {
+        if m[1] == "events" { return events(app, m[0].to_string()).await; }
+    }
+    let a = app.clone();
+    let seen = parts.headers.get(header::IF_NONE_MATCH).cloned();
+    let r = tokio::task::spawn_blocking(move || a.get(&path, &q).unwrap_or_else(fail)).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
+    unchanged(r, seen.as_ref())
+}
+
+/// Stream the live events of canvas `canvas_id` as Server-Sent Events ("event: <name>" with data {"canvas": id}), starting with
+/// an ": ok" comment and sending a ping comment every 15 s; 404 for an unknown canvas.
+async fn events(app: Arc<App>, canvas_id: String) -> Resp {
+    let (a, c) = (app.clone(), canvas_id.clone());
+    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.store.get_canvas(&c)).await { return fail(e); }
+    let mut rx = app.events.subscribe();
+    let stream = async_stream::stream! {
+        yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b": ok\n\n"));
+        loop {
+            match tokio::time::timeout(Duration::from_secs(15), rx.recv()).await {
+                Ok(Ok((cid, ev))) if cid == canvas_id => {
+                    yield Ok(axum::body::Bytes::from(format!("event: {ev}\ndata: {}\n\n", json!({"canvas": canvas_id}))));
+                }
+                Ok(Ok(_)) | Ok(Err(broadcast::error::RecvError::Lagged(_))) => {}
+                Ok(Err(_)) => break,
+                Err(_) => yield Ok(axum::body::Bytes::from_static(b": ping\n\n")),
+            }
+        }
+    };
+    let mut r = Response::new(Body::from_stream(stream));
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (30 at most);
+/// with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event.
+async fn inbox(app: Arc<App>, q: &str) -> Resp {
+    let chat = param(q, "chat");
+    let since: i64 = param(q, "since").parse().unwrap_or(0);
+    let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
+    let mark = param(q, "mark") == "1";
+    if wait > 0.0 { app.hear(&chat); }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
+    loop {
+        let notified = app.chat.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        let (a, c) = (app.clone(), chat.clone());
+        let items = match tokio::task::spawn_blocking(move || a.store.inbox(&c, since)).await {
+            Ok(Ok(i)) => i,
+            Ok(Err(e)) => return fail(e),
+            Err(e) => return fail(Error::Internal(e.to_string())),
+        };
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if !items.is_empty() || left.is_zero() {
+            if mark && !items.is_empty() {
+                let ids: Vec<i64> = items.iter().filter_map(|i| i["id"].as_i64()).collect();
+                let a = app.clone();
+                if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || a.store.deliver(&ids)).await {
+                    for c in changed { app.emit(&c, "comment"); }
+                }
+            }
+            return js(200, &Value::Array(items));
+        }
+        let _ = tokio::time::timeout(left.min(Duration::from_secs(1)), notified).await;
+    }
+}
+
+/// Answer one request from another device of the local network. The Host must be an IP address on the local network port.
+/// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie, admits the address of the device and redirects
+/// to the same address without the key; afterwards the cookie or the admitted address lets requests through to `serve`.
+/// Anything else gets 403, and `/api/lan` is never answered here. For an admitted device, a GET of `/lh/<port>/<path>` is
+/// forwarded to the site on that port of this computer (never the ports of this server), and screen pages (`/a/`, `/f/`) come
+/// with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from `localhost` look the same.
+async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, req: Request) -> Resp {
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let q = req.uri().query().unwrap_or("").to_string();
+    let path = req.uri().path().to_string();
+    let cookie = req.headers().get(header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let (key, port) = {
+        let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
+        match lan.as_ref() { Some(l) => (l.key.clone(), l.port), None => return js(404, &json!({"error": "not found"})) }
+    };
+    let ip_host = host.parse::<SocketAddr>().is_ok_and(|a| a.port() == port);
+    if !ip_host || path == "/api/lan" { return js(403, &json!({"error": "bad host"})); }
+    let admit = |app: &App| { if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.allowed.insert(peer.ip()); } };
+    if param(&q, "k") == key {
+        admit(&app);
+        let rest: Vec<&str> = q.split('&').filter(|p| !p.starts_with("k=") && !p.is_empty()).collect();
+        let to = if rest.is_empty() { path } else { format!("{path}?{}", rest.join("&")) };
+        return Response::builder().status(302).header(header::LOCATION, to).header(header::CACHE_CONTROL, "no-store")
+            .header(header::SET_COOKIE, format!("afk={key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")).body(Body::empty()).unwrap();
+    }
+    let by_cookie = cookie.split(';').any(|c| c.trim() == format!("afk={key}"));
+    if by_cookie { admit(&app); }
+    let known = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.allowed.contains(&peer.ip()));
+    if !known {
+        return send(403, "<!doctype html><meta name=viewport content=\"width=device-width\"><p style=\"font:16px system-ui;padding:24px\">AnyFeedback: open the link from the QR code on the computer again.</p>", "text/html; charset=utf-8", None);
+    }
+    if let Some(c) = Regex::new(r"^/lh/(\d{1,5})(/.*)?$").unwrap().captures(&path) {
+        let local = c[1].parse::<u16>().ok().filter(|p| *p != app.port && *p != port);
+        let Some(local) = local.filter(|_| req.method() == Method::GET) else { return js(403, &json!({"error": "not allowed"})) };
+        let target = format!("http://127.0.0.1:{local}{}{}", c.get(2).map_or("/", |m| m.as_str()), if q.is_empty() { String::new() } else { format!("?{q}") });
+        return tokio::task::spawn_blocking(move || local_site(&target, local)).await.unwrap_or_else(|_| js(502, &json!({"error": "local site"})));
+    }
+    let screen = path.starts_with("/a/") || path.starts_with("/f/");
+    let r = serve(app, req, &[host]).await;
+    if screen { localize(r).await } else { r }
+}
+
+/// Fetch `url` from a site running on port `local` of this computer and answer with its status, content type and body
+/// (at most 50 MB); HTML and CSS bodies are rewritten by `relink` for that port. Answer 502 when the site does not answer.
+fn local_site(url: &str, local: u16) -> Resp {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).try_proxy_from_env(false).redirects(0).build();
+    let r = match agent.get(url).call() {
+        Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+        Err(_) => return js(502, &json!({"error": "the site on this computer did not answer"})),
+    };
+    let (code, ctype) = (r.status(), r.content_type().to_string());
+    let full = r.header("content-type").unwrap_or("application/octet-stream").to_string();
+    let mut body = Vec::new();
+    if std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), 50 << 20), &mut body).is_err() {
+        return js(502, &json!({"error": "the site on this computer did not answer"}));
+    }
+    if ctype == "text/html" || ctype == "text/css" {
+        body = relink(&String::from_utf8_lossy(&body), Some(local)).into_bytes();
+    }
+    send(code, body, &full, None)
+}
+
+/// Return `text` with every address of a site on this computer (`http://localhost:<port>`, `//127.0.0.1:<port>`,
+/// `http://[::1]:<port>`) turned into `/lh/<port>`, the path the local network listener forwards to that site. With `local`,
+/// root-relative addresses in `url(...)`, `src=` and `href=` also get `/lh/<local>`, so a page or style sheet fetched from that
+/// site keeps loading its own files.
+fn relink(text: &str, local: Option<u16>) -> String {
+    static ABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?:)?//(?:localhost|127\.0\.0\.1|\[::1\]):(\d{1,5})").unwrap());
+    static ROOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(url\(\s*['"]?|(?:src|href)\s*=\s*['"])/([^/])"#).unwrap());
+    let text = match local { Some(p) => ROOT.replace_all(text, format!("${{1}}/lh/{p}/${{2}}").as_str()), None => text.into() };
+    ABS.replace_all(&text, "/lh/$1").into_owned()
+}
+
+/// Return the screen response `r` with its HTML or CSS body rewritten by `relink` (no port of its own), keeping its status and
+/// headers; any other response is returned unchanged, and a body over 50 MB gets a 502 instead.
+async fn localize(r: Resp) -> Resp {
+    let ctype = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    if !ctype.starts_with("text/html") && !ctype.starts_with("text/css") { return r; }
+    let (mut parts, body) = r.into_parts();
+    let Ok(bytes) = to_bytes(body, 50 << 20).await else { return js(502, &json!({"error": "screen too large"})) };
+    parts.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(parts, Body::from(relink(&String::from_utf8_lossy(&bytes), None)))
+}
+
+/// Return the address of this computer on the local network: the one its default route leaves from, found without sending
+/// anything; None when it has no network.
+fn lan_ip() -> Option<IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("8.8.8.8:80").ok()?;
+    Some(s.local_addr().ok()?.ip())
+}
+
+/// Describe the local network access: `{"on": false}` when it is off, else `{"on": true, "port", "ip", "url", "qr"}`, where
+/// `url` opens `path` (`/` when empty) from another device with the key, and `qr` is that address as an SVG QR code.
+fn lan_info(app: &App, path: &str) -> Value {
+    let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
+    let (Some(l), Some(ip)) = (lan.as_ref(), lan_ip()) else { return json!({"on": false}) };
+    let path = if path.starts_with('/') { path.to_string() } else { "/".to_string() };
+    let sep = if path.contains('?') { '&' } else { '?' };
+    let url = format!("http://{ip}:{}{path}{sep}k={}", l.port, l.key);
+    let qr = qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(200, 200).quiet_zone(true).build()).unwrap_or_default();
+    json!({"on": true, "port": l.port, "ip": ip.to_string(), "url": url, "qr": qr})
+}
+
+/// Turn the local network access on, replacing a running one: listen on every address of the computer (the recorded port, else
+/// 4880 and the next 20 ports, else any free one), with `key` when given or a new random key, and record `{"on": true, "key",
+/// "port"}` in `lan.json` of the state directory so a restarted server turns it on again with the same links.
+async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
+    lan_stop(app);
+    let saved: Value = std::fs::read_to_string(home().join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let first = saved["port"].as_u64().map(|p| p as u16).unwrap_or(4880);
+    let mut listener = None;
+    for p in std::iter::once(first).chain(4880..=4900).chain(std::iter::once(0)) {
+        if let Ok(l) = tokio::net::TcpListener::bind(("0.0.0.0", p)).await { listener = Some(l); break; }
+    }
+    let listener = listener.ok_or_else(|| Error::Internal("no free port for the local network".into()))?;
+    let port = listener.local_addr()?.port();
+    let key = key.unwrap_or_else(|| rand::random::<[u8; 16]>().iter().map(|b| format!("{b:02x}")).collect());
+    let router = Router::new().fallback(lan_handle).with_state(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let task = tokio::spawn(async move { let _ = axum::serve(listener, router).await; });
+    std::fs::write(home().join("lan.json"), json!({"on": true, "key": key, "port": port}).to_string())?;
+    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, allowed: HashSet::new(), task });
+    Ok(())
+}
+
+/// Turn the local network access off: stop listening, forget the admitted devices and record `{"on": false, "port"}` in
+/// `lan.json`, so the next links get a new key on the same port.
+fn lan_stop(app: &App) {
+    if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        l.task.abort();
+        let _ = std::fs::write(home().join("lan.json"), json!({"on": false, "port": l.port}).to_string());
+    }
+}
+
+/// Bind the server on 127.0.0.1, trying `start` and the next 20 ports, and return the listener with the port it got; fail with
+/// the last bind error when none is free.
+async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
+    let mut last = None;
+    for p in start..=start.saturating_add(20) {
+        match tokio::net::TcpListener::bind(("127.0.0.1", p)).await {
+            Ok(l) => { let port = l.local_addr()?.port(); return Ok((l, port)); }
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("no free port")))
+}
+
+/// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event, and every
+/// second each canvas whose flow folder changed (or is seen for the first time) gets a live artboard event.
+fn background(app: Arc<App>) {
+    let a = app.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let b = a.clone();
+            if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || b.store.expire_claims()).await {
+                for c in changed { a.emit(&c, "comment"); }
+            }
+        }
+    });
+    tokio::spawn(async move {
+        let mut seen: HashMap<String, (u128, usize)> = HashMap::new();
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let b = app.clone();
+            let Ok(Ok(list)) = tokio::task::spawn_blocking(move || {
+                b.store.flow_canvases().map(|l| l.into_iter().map(|(c, f)| { let s = flow::signature(Path::new(&f)); (c, s) }).collect::<Vec<_>>())
+            }).await else { continue };
+            for (cid, sig) in list {
+                if seen.get(&cid) != Some(&sig) { app.emit(&cid, "artboard"); }
+                seen.insert(cid, sig);
+            }
+        }
+    });
+}
+
+/// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port`, or None when none answers within 1 s.
+pub fn health(port: u16) -> Option<u64> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(1)).try_proxy_from_env(false).build();
+    let v: Value = agent.get(&format!("http://127.0.0.1:{port}/api/health")).call().ok()?.into_json().ok()?;
+    v["pid"].as_u64()
+}
+
+/// Serve AnyFeedback on 127.0.0.1 until the process ends, on `port` (or ANYFEEDBACK_PORT, or 4780) or the first free port of the
+/// next 20, backed by the database in the state directory, and record {port, pid} in server.json; when an AnyFeedback server
+/// already answers on the first port, record it and return its port without starting another. `ready` is called with the port
+/// once the server listens.
+pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
+    let start = port.or_else(|| std::env::var("ANYFEEDBACK_PORT").ok().and_then(|p| p.parse().ok())).unwrap_or(DEFAULT_PORT);
+    let dir = home();
+    if let Some(pid) = tokio::task::spawn_blocking(move || health(start)).await.ok().flatten() {
+        std::fs::write(dir.join("server.json"), json!({"port": start, "pid": pid}).to_string())?;
+        return Ok(start);
+    }
+    let store = Store::open(&dir.join("anyfeedback.db"))?;
+    let (listener, real) = bind(start).await?;
+    let (tx, _) = broadcast::channel(1024);
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()) });
+    std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
+    background(app.clone());
+    let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if saved["on"] == true {
+        let _ = lan_start(&app, saved["key"].as_str().map(str::to_string)).await;
+    }
+    ready(real);
+    let router = Router::new().fallback(handle).with_state(app);
+    axum::serve(listener, router).await?;
+    Ok(real)
+}
