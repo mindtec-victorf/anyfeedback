@@ -3,7 +3,7 @@ import sqlite3
 
 APP_ID = 0x414E5943
 VERSION = 1
-MAX_ANYC = 200 * 1024 * 1024
+MAX_ANYC = 1024 * 1024 * 1024
 SCHEMA = """
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE canvases (id TEXT PRIMARY KEY, title TEXT, chat_label TEXT, created_at REAL, flow_dir TEXT, next_number INTEGER);
@@ -53,7 +53,7 @@ def unpack(data: bytes) -> dict:
     the other tables as lists of dicts with the keys of COLUMNS, each artboard with its `html` text; raise ValueError when `data` is
     larger than MAX_ANYC, does not start with the SQLite header or is not a readable SQLite database, lacks the application_id APP_ID or has a user_version other than VERSION."""
     if len(data) > MAX_ANYC:
-        raise ValueError("file larger than 200 MB")
+        raise ValueError("file larger than 1 GB")
     if len(data) < 100 or not data.startswith(b"SQLite format 3\x00"):
         raise ValueError("not an .anyc file")
     db = sqlite3.connect(":memory:")

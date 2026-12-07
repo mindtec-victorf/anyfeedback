@@ -1,7 +1,9 @@
 use crate::anyc::{self, row_map, Rows};
+use crate::blob::{self, Blob};
 use crate::flow::{self, Flow};
 use crate::{Error, Result};
 use rand::Rng;
+use sha2::Digest;
 use rusqlite::types::Value as Sql;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Params, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -29,6 +31,9 @@ CREATE TABLE IF NOT EXISTS comments (
 CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS blobs (sha TEXT PRIMARY KEY, mime TEXT, data BLOB);
+CREATE TABLE IF NOT EXISTS refs (artboard_id TEXT, sha TEXT, PRIMARY KEY (artboard_id, sha));
+CREATE INDEX IF NOT EXISTS refs_sha ON refs(sha);
 ";
 
 pub struct Store {
@@ -218,19 +223,19 @@ impl Store {
         Ok(Value::Object(c))
     }
 
-    /// Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and "", or, when it is invalid, the
-    /// last valid flow read by this store (None when there is none) and the error message. A valid flow also sets the canvas
+    /// Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and None, or, when it is invalid, the
+    /// last valid flow read by this store (None when there is none) and the error. A valid flow also sets the canvas
     /// title to the flow's title.
-    fn flow_of(&self, canvas_id: &str, folder: &str) -> (Option<Flow>, String) {
+    fn flow_of(&self, canvas_id: &str, folder: &str) -> (Option<Flow>, Option<Error>) {
         let mut cache = self.flows.lock().unwrap_or_else(|e| e.into_inner());
         match flow::load(Path::new(folder)) {
             Ok(f) => {
                 let title = f.data["title"].as_str().unwrap_or("").to_string();
                 let _ = self.write("UPDATE canvases SET title=? WHERE id=? AND title IS NOT ?", params![title, canvas_id, title]);
                 cache.insert(canvas_id.into(), f.clone());
-                (Some(f), String::new())
+                (Some(f), None)
             }
-            Err(e) => (cache.get(canvas_id).cloned(), e.to_string()),
+            Err(e) => (cache.get(canvas_id).cloned(), Some(e)),
         }
     }
 
@@ -280,16 +285,20 @@ impl Store {
     /// {key: [{artboard, selector}]}, comments (each with replies), live status, flow error, and `file_held`, the number of held
     /// comments in every canvas of its file. A canvas bound to a flow folder
     /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
-    /// invalid, and `flow_error` names the problem; other canvases have their published artboards, no edges, a null `backend`
-    /// and an empty `flow_error`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
+    /// invalid, and `flow_error` names the problem, with `flow_limit` {kind, max, value} when the problem is a page limit (see
+    /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
+    /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
-        let (mut edges, mut decisions, mut flow_error, mut backend) = (json!([]), json!([]), String::new(), Value::Null);
+        let (mut edges, mut decisions, mut flow_error, mut flow_limit, mut backend) = (json!([]), json!([]), String::new(), Value::Null, Value::Null);
         let arts: Vec<Value> = if let Some(dir) = c.get("flow_dir").and_then(Value::as_str) {
             let (fl, err) = self.flow_of(canvas_id, dir);
-            flow_error = err;
+            if let Some(e) = err {
+                flow_limit = e.limit();
+                flow_error = e.to_string();
+            }
             match fl {
                 Some(f) => {
                     edges = f.data["edges"].clone();
@@ -329,7 +338,7 @@ impl Store {
         Ok(json!({
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
             "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held,
-            "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
+            "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
         }))
@@ -339,7 +348,10 @@ impl Store {
     /// otherwise it becomes active and its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
     /// is laid out by the canvas and a republished one keeps its place. `width`, `height` and `view_h` (the viewport height its
     /// `vh` lengths are shown with, 0 to keep them as they are) default to 1100, 700 and none for a new artboard, and a
-    /// republished one keeps the values that are None. Fail with `NotFound` for an unknown canvas or an artboard of another canvas.
+    /// republished one keeps the values that are None. Fail with `NotFound` for an unknown canvas or an artboard of another canvas,
+    /// and with `Bad` when the canvas or its file would pass a limit (see `check_publish`). Each base64 data: URI of at least
+    /// [`blob::MIN_BLOB`] characters in `html` is stored once in `blobs` and replaced by its `/b/<sha>` address (see
+    /// [`blob::extract`]); the artboard's `refs` become the stored blobs its HTML names, and blobs no artboard names are deleted.
     #[allow(clippy::too_many_arguments)]
     pub fn publish(&self, canvas_id: &str, label: &str, html: Option<&str>, artboard_id: Option<&str>, width: Option<i64>, height: Option<i64>,
                    x: Option<f64>, y: Option<f64>, view_h: Option<f64>) -> Result<Value> {
@@ -347,16 +359,92 @@ impl Store {
         let state = if html.is_none() { "generating" } else { "active" };
         if let Some(aid) = artboard_id {
             self.one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", params![aid, canvas_id], aid)?;
-            self.write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
+        }
+        let (html, found) = match html { Some(h) => { let (h, b) = blob::extract(h); (Some(h), b) } None => (None, Vec::new()) };
+        let html = html.as_deref();
+        let refs = self.check_publish(canvas_id, artboard_id, html, &found, width, height)?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for b in &found {
+            tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
+        }
+        let aid = if let Some(aid) = artboard_id {
+            tx.execute("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
                        params![label, html, state, width, height, now(), x, y, view_h, aid])?;
-            return self.artboard(aid);
+            aid.to_string()
+        } else {
+            let aid = new_id();
+            let pos: i64 = tx.query_row("SELECT COUNT(*) FROM artboards WHERE canvas_id=?", params![canvas_id], |r| r.get(0))?;
+            tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y, view_h) VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?)",
+                       params![aid, canvas_id, label, html.unwrap_or(""), state, width.unwrap_or(1100), height.unwrap_or(700), pos, now(), x, y, view_h])?;
+            aid
+        };
+        if html.is_some() {
+            tx.execute("DELETE FROM refs WHERE artboard_id=?", params![aid])?;
+            for (sha, _) in &refs {
+                tx.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![aid, sha])?;
+            }
+            tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         }
-        let aid = new_id();
-        let pos: i64 = self.db()?.query_row("SELECT COUNT(*) FROM artboards WHERE canvas_id=?", params![canvas_id], |r| r.get(0))?;
-        self.write("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y, view_h) VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?)",
-                   params![aid, canvas_id, label, html.unwrap_or(""), state, width.unwrap_or(1100), height.unwrap_or(700), pos, now(), x, y, view_h])?;
+        tx.commit()?;
         self.artboard(&aid)
+    }
+
+    /// Return (media type, bytes) of the stored blob `sha`; fail with `NotFound` when there is none.
+    pub fn blob(&self, sha: &str) -> Result<(String, Vec<u8>)> {
+        Ok(self.db()?.query_row("SELECT mime, data FROM blobs WHERE sha=?", params![sha], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?.ok_or_else(|| Error::NotFound(sha.into()))?)
+    }
+
+    /// Return the total size of `html` bytes of HTML plus each distinct blob of `refs` (sha, size) counted once.
+    fn weight(html: u64, refs: impl IntoIterator<Item = (String, u64)>) -> u64 {
+        html + refs.into_iter().collect::<HashMap<_, _>>().values().sum::<u64>()
+    }
+
+    /// Accept publishing artboard `artboard_id` (None for a new one) of canvas `canvas_id` with `html` and size `width` x
+    /// `height`, each None keeping the artboard's current value (1100 x 700 and no HTML for a new one), when afterwards the
+    /// canvas passes [`crate::check_page`] and the published bytes of every canvas of its file stay within
+    /// [`crate::MAX_FILE_BYTES`], the bytes being the HTML plus each distinct blob it names counted once; fail with the `Limit` of
+    /// `check_page` or a `Limit` of kind "file_bytes" otherwise. Return (sha, size) of the blobs `html` names that are in `found` or stored (those of the artboard
+    /// now when `html` is None).
+    fn check_publish(&self, canvas_id: &str, artboard_id: Option<&str>, html: Option<&str>, found: &[Blob], width: Option<i64>, height: Option<i64>)
+                     -> Result<Vec<(String, u64)>> {
+        let db = self.db()?;
+        let aid = artboard_id.unwrap_or("");
+        let (ow, oh, on): (i64, i64, i64) = db
+            .query_row("SELECT width, height, length(CAST(html AS BLOB)) FROM artboards WHERE id=?", params![aid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap_or((1100, 700, 0));
+        let pos = |n: i64| n.max(0) as u64;
+        let area = pos(width.unwrap_or(ow)).saturating_mul(pos(height.unwrap_or(oh)));
+        let bytes = html.map_or(pos(on), |h| h.len() as u64);
+        let sizes = |sql: &str, p: &[&str]| -> Result<Vec<(String, u64)>> {
+            let mut q = db.prepare(sql)?;
+            let rows = q.query_map(params_from_iter(p), |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        };
+        let own: Vec<(String, u64)> = match html {
+            Some(h) => blob::refs(h).into_iter().filter_map(|sha| {
+                let n = found.iter().find(|b| b.sha == sha).map(|b| b.data.len() as u64)
+                    .or_else(|| db.query_row("SELECT length(data) FROM blobs WHERE sha=?", params![sha], |r| r.get::<_, i64>(0)).ok().map(|n| n.max(0) as u64));
+                n.map(|n| (sha, n))
+            }).collect(),
+            None => sizes("SELECT r.sha, length(b.data) FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id=?", &[aid])?,
+        };
+        let others = "SELECT r.sha, length(b.data) FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id!=?1 AND r.artboard_id IN (SELECT id FROM artboards WHERE ";
+        let (n, a, b): (i64, i64, i64) = db.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(width*height),0), COALESCE(SUM(length(CAST(html AS BLOB))),0) FROM artboards WHERE canvas_id=? AND id!=?",
+            params![canvas_id, aid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let page = sizes(&format!("{others}canvas_id=?2)"), &[aid, canvas_id])?;
+        crate::check_page(pos(n) + 1, pos(a).saturating_add(area), Self::weight(pos(b) + bytes, page.into_iter().chain(own.iter().cloned())))?;
+        let in_file = "canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?2))";
+        let file: i64 = db.query_row(&format!("SELECT COALESCE(SUM(length(CAST(html AS BLOB))),0) FROM artboards WHERE id!=?1 AND {in_file}"),
+                                     params![aid, canvas_id], |r| r.get(0))?;
+        let total = Self::weight(pos(file) + bytes, sizes(&format!("{others}{in_file})"), &[aid, canvas_id])?.into_iter().chain(own.iter().cloned()));
+        if total > crate::MAX_FILE_BYTES {
+            return Err(Error::Limit { kind: "file_bytes", max: crate::MAX_FILE_BYTES, value: total });
+        }
+        Ok(own)
     }
 
     /// Return the flow folder of canvas `canvas_id`, None for a canvas without one; fail with `NotFound` for an unknown canvas.
@@ -926,8 +1014,10 @@ impl Store {
         if c["deleted_at"].is_null() { return Err(Error::Bad(format!("canvas {canvas_id} is not in the trash"))); }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
+        tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
         Ok(json!({"id": canvas_id}))
     }
@@ -963,10 +1053,12 @@ impl Store {
         if f["deleted_at"].is_null() { return Err(Error::Bad(format!("file {file_id} is not in the trash"))); }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1))", params![file_id])?;
         for t in ["comments", "links", "artboards"] {
             tx.execute(&format!("DELETE FROM {t} WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1)"), params![file_id])?;
         }
         tx.execute("DELETE FROM canvases WHERE file_id=?1", params![file_id])?;
+        tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.execute("DELETE FROM files WHERE id=?1", params![file_id])?;
         tx.commit()?;
         Ok(json!({"id": file_id}))
@@ -1049,8 +1141,8 @@ impl Store {
         Ok(json!({"id": file_id, "title": title}))
     }
 
-    /// Return (title, bytes) of file `file_id` packed as .anyc: its canvases, their artboards with HTML, links and comments with
-    /// replies; a canvas bound to a flow folder carries the folder path and not its screens. Fail with `NotFound` for an unknown
+    /// Return (title, bytes) of file `file_id` packed as .anyc: its canvases, their artboards with HTML and the blobs it names,
+    /// links and comments with replies; a canvas bound to a flow folder carries the folder path and not its screens. Fail with `NotFound` for an unknown
     /// file.
     pub fn export_file(&self, file_id: &str) -> Result<(String, Vec<u8>)> {
         let f = self.one("SELECT id, title FROM files WHERE id=?", params![file_id], file_id)?;
@@ -1060,20 +1152,61 @@ impl Store {
         let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
         let links = self.all(&format!("SELECT canvas_id, key, artboard_id, selector FROM links WHERE canvas_id IN ({q}) ORDER BY rowid"), params_from_iter(ids.clone()))?;
         let comments = self.all(&format!("SELECT id, canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, meta \
-                                          FROM comments WHERE canvas_id IN ({q}) ORDER BY id"), params_from_iter(ids))?;
+                                          FROM comments WHERE canvas_id IN ({q}) ORDER BY id"), params_from_iter(ids.clone()))?;
+        let assets = {
+            let db = self.db()?;
+            let mut st = db.prepare(&format!("SELECT sha, mime, data FROM blobs WHERE sha IN (SELECT r.sha FROM refs r JOIN artboards a ON a.id=r.artboard_id \
+                                              WHERE a.canvas_id IN ({q}))"))?;
+            let rows = st.query_map(params_from_iter(ids), |r| Ok(Blob { sha: r.get(0)?, mime: r.get(1)?, data: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
         let title = s(&f, "title");
         let mut meta = Map::new();
         meta.insert("title".into(), json!(title));
         meta.insert("exported_at".into(), json!(now().to_string()));
         meta.insert("app".into(), json!("anyfeedback"));
-        Ok((title.clone(), anyc::pack(&meta, &canvases, &artboards, &links, &comments)?))
+        Ok((title.clone(), anyc::pack(&meta, &canvases, &artboards, &links, &comments, &assets)?))
     }
 
     /// Load the .anyc bytes `data` as a new file with new canvas, artboard and comment ids, bound to `chat_id` ("" for none),
     /// titled `title` or the title stored in the file, and return {id, title, canvases}; comments claimed when the file was saved
-    /// come back open. Fail with `Bad` when `data` is not a valid .anyc file.
+    /// come back open. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
+    /// their SHA-256 are stored too, and each artboard's `refs` are the blobs its HTML names. Fail with `Bad` when `data` is not
+    /// a valid .anyc file, with the `Limit` of [`crate::check_page`] when one of its canvases fails it, and with a `Limit` of kind
+    /// "file_bytes" when its screens' HTML and distinct blobs pass [`crate::MAX_FILE_BYTES`].
     pub fn import_file(&self, data: &[u8], chat_id: &str, title: &str) -> Result<Value> {
-        let d = anyc::unpack(data)?;
+        let mut d = anyc::unpack(data)?;
+        let mut assets: HashMap<String, Blob> = std::mem::take(&mut d.assets).into_iter()
+            .filter(|b| format!("{:x}", sha2::Sha256::digest(&b.data)) == b.sha).map(|b| (b.sha.clone(), b)).collect();
+        for a in d.artboards.iter_mut() {
+            let (h, found) = blob::extract(&s(a, "html"));
+            for b in found { assets.entry(b.sha.clone()).or_insert(b); }
+            a.insert("html".into(), Value::String(h));
+        }
+        let stored = |sha: &str| self.db().ok()?.query_row("SELECT length(data) FROM blobs WHERE sha=?", params![sha], |r| r.get::<_, i64>(0)).ok().map(|n| n.max(0) as u64);
+        let refs: HashMap<String, Vec<(String, u64)>> = d.artboards.iter().map(|a| {
+            let r = blob::refs(&s(a, "html")).into_iter().filter_map(|sha| {
+                let n = assets.get(&sha).map(|b| b.data.len() as u64).or_else(|| stored(&sha));
+                n.map(|n| (sha, n))
+            }).collect();
+            (s(a, "id"), r)
+        }).collect();
+        let mut pages: HashMap<String, (u64, u64, u64, Vec<(String, u64)>)> = HashMap::new();
+        for a in &d.artboards {
+            let side = |k: &str| a[k].as_i64().unwrap_or(0).max(0) as u64;
+            let p = pages.entry(s(a, "canvas_id")).or_default();
+            p.0 += 1;
+            p.1 = p.1.saturating_add(side("width").saturating_mul(side("height")));
+            p.2 += s(a, "html").len() as u64;
+            p.3.extend(refs[&s(a, "id")].iter().cloned());
+        }
+        for (n, area, bytes, r) in pages.values() {
+            crate::check_page(*n, *area, Self::weight(*bytes, r.iter().cloned()))?;
+        }
+        let total = Self::weight(pages.values().map(|p| p.2).sum(), pages.values().flat_map(|p| p.3.iter().cloned()));
+        if total > crate::MAX_FILE_BYTES {
+            return Err(Error::Limit { kind: "file_bytes", max: crate::MAX_FILE_BYTES, value: total });
+        }
         let fid = new_id();
         let stored = d.meta.get("title").and_then(Value::as_str).unwrap_or("");
         let title: String = (if !title.is_empty() { title } else if !stored.is_empty() { stored } else { "Imported" }).trim().chars().take(200).collect();
@@ -1095,6 +1228,10 @@ impl Store {
             tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                        params![amap[&s(a, "id")], cid, a["label"].as_str(), s(a, "html"), a["state"].as_str(), a["rev"].as_i64().filter(|n| *n != 0).unwrap_or(1),
                                a["width"].as_i64(), a["height"].as_i64(), a["pos"].as_i64(), or_now(&a["updated_at"]), a["x"].as_f64(), a["y"].as_f64()])?;
+            for (sha, _) in &refs[&s(a, "id")] {
+                if let Some(b) = assets.get(sha) { tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?; }
+                tx.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![amap[&s(a, "id")], sha])?;
+            }
         }
         for k in &d.links {
             let Some(cid) = cmap.get(&s(k, "canvas_id")) else { continue };
@@ -1122,5 +1259,43 @@ impl Store {
         self.expire_claims()?;
         Ok(list(self.all("SELECT v.id, v.title, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') pending \
                           FROM canvases v WHERE v.chat_id=? ORDER BY v.created_at", params![chat_id])?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn blobs_dedupe_and_round_trip_through_anyc() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-blob-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let img = vec![9u8; 5000];
+        let html = format!(r#"<img src="data:image/jpeg;base64,{}">"#, base64::engine::general_purpose::STANDARD.encode(&img));
+        let c = st.create_canvas("t", "chat", "", "").unwrap();
+        let cid = c["id"].as_str().unwrap();
+        let a1 = st.publish(cid, "one", Some(&html), None, None, None, None, None, None).unwrap();
+        st.publish(cid, "two", Some(&html), None, None, None, None, None, None).unwrap();
+        let (stored, _) = st.artboard_html(a1["id"].as_str().unwrap()).unwrap();
+        let sha = blob::refs(&stored).pop().unwrap();
+        assert_eq!(stored, format!(r#"<img src="/b/{sha}">"#));
+        assert_eq!(st.blob(&sha).unwrap(), ("image/jpeg".to_string(), img.clone()));
+        let n: i64 = st.db().unwrap().query_row("SELECT COUNT(*) FROM blobs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        let fid = st.get_canvas(cid).unwrap()["file_id"].as_str().unwrap().to_string();
+        let (_, packed) = st.export_file(&fid).unwrap();
+        assert_eq!(anyc::unpack(&packed).unwrap().assets.len(), 1);
+        let other = Store::open(&dir.join("b.db")).unwrap();
+        let f = other.import_file(&packed, "", "").unwrap();
+        let canvases = other.get_file(f["id"].as_str().unwrap()).unwrap();
+        let cid2 = canvases["canvases"][0]["id"].as_str().unwrap().to_string();
+        for a in other.get_canvas(&cid2).unwrap()["artboards"].as_array().unwrap() {
+            assert_eq!(other.artboard_html(a["id"].as_str().unwrap()).unwrap().0, stored);
+        }
+        assert_eq!(other.blob(&sha).unwrap().1, img);
+        st.publish(cid, "one", Some("<p>no image</p>"), a1["id"].as_str(), None, None, None, None, None).unwrap();
+        assert!(st.blob(&sha).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

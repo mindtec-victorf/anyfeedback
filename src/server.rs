@@ -17,7 +17,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, Notify};
 
 pub const MAX_BODY: usize = 22 * 1024 * 1024;
-pub const MAX_IMPORT: usize = 270 * 1024 * 1024;
+pub const MAX_IMPORT: usize = crate::anyc::MAX_ANYC / 3 * 4 + 8 * 1024 * 1024;
 pub const MAX_HTML: usize = 20 * 1024 * 1024;
 pub const DEFAULT_PORT: u16 = 4780;
 const PRESENCE_TTL: f64 = 30.0;
@@ -129,10 +129,13 @@ fn js(code: u16, v: &Value) -> Resp {
     send(code, v.to_string(), "application/json; charset=utf-8", None)
 }
 
-/// Build the JSON error response of `e`: 404, 400, 409, 413 or 500 with {"error": message}.
+/// Build the JSON error response of `e`: 404, 400, 409, 413 or 500 with {"error": message}, and 413 with
+/// {"error": message, "limit": {kind, max, value}} for a `Limit`.
 fn fail(e: Error) -> Resp {
-    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge => 413, Error::Internal(_) => 500 };
-    js(code, &json!({"error": e.to_string()}))
+    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge | Error::Limit { .. } => 413, Error::Internal(_) => 500 };
+    let mut v = json!({"error": e.to_string()});
+    if matches!(e, Error::Limit { .. }) { v["limit"] = e.limit(); }
+    js(code, &v)
 }
 
 /// Serve the embedded asset `name` as a revalidated file (see `reusable`) with content type `ctype` and the optional
@@ -195,7 +198,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
      ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"),
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
-     ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
+     ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/state$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete)$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
@@ -238,7 +241,7 @@ impl App {
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
     /// files, the canvas page, the bridge, canvas and agent rail scripts, artboard HTML, files of a flow folder (screens get the bridge),
-    /// canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config and `/api/shot` (a PNG of a page of this server taken with the installed Chrome or Edge, see `crate::shot::cached`).
+    /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config and `/api/shot` (a PNG of a page of this server taken with the installed Chrome or Edge, see `crate::shot::cached`).
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
@@ -273,6 +276,16 @@ impl App {
         if let Some(m) = route("art", path) {
             let (html, view_h) = self.store.artboard_html(m[0])?;
             return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+        }
+        if let Some(m) = route("blob", path) {
+            let (mime, data) = self.store.blob(m[0])?;
+            let ctype = if HeaderValue::from_str(&mime).is_ok() { mime.as_str() } else { "application/octet-stream" };
+            let mut r = send(200, data, ctype, Some("sandbox"));
+            let h = r.headers_mut();
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+            h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+            h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+            return Ok(r);
         }
         if let Some(m) = route("flowfile", path) {
             let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();

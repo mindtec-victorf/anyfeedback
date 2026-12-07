@@ -5,12 +5,13 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub const APP_ID: i64 = 0x414E5943;
-pub const VERSION: i64 = 1;
-pub const MAX_ANYC: usize = 200 * 1024 * 1024;
+pub const VERSION: i64 = 2;
+pub const MAX_ANYC: usize = 1024 * 1024 * 1024;
 const SCHEMA: &str = "
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE canvases (id TEXT PRIMARY KEY, title TEXT, chat_label TEXT, created_at REAL, flow_dir TEXT, next_number INTEGER);
 CREATE TABLE blobs (sha TEXT PRIMARY KEY, data BLOB);
+CREATE TABLE assets (sha TEXT PRIMARY KEY, mime TEXT, data BLOB);
 CREATE TABLE artboards (id TEXT PRIMARY KEY, canvas_id TEXT, label TEXT, state TEXT, rev INTEGER, width INTEGER, height INTEGER,
   pos INTEGER, x REAL, y REAL, updated_at REAL, html_sha TEXT);
 CREATE TABLE links (canvas_id TEXT, key TEXT, artboard_id TEXT, selector TEXT);
@@ -31,6 +32,7 @@ pub struct Unpacked {
     pub artboards: Rows,
     pub links: Rows,
     pub comments: Rows,
+    pub assets: Vec<crate::blob::Blob>,
 }
 
 /// Return the JSON value of the SQL value `v`: null, integer, real, text, or a blob decoded as UTF-8 text.
@@ -72,8 +74,9 @@ fn scratch() -> std::path::PathBuf {
 
 /// Return the bytes of an .anyc file: an SQLite database marked with application_id APP_ID ("ANYC") and user_version VERSION
 /// holding `meta` as key/value text, the rows of `canvases`, `artboards`, `links` and `comments` (each object carrying the keys
-/// of its column list) and, for each artboard, its `html` stored once per distinct content in `blobs` by SHA-256.
-pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links: &Rows, comments: &Rows) -> Result<Vec<u8>> {
+/// of its column list), for each artboard its `html` stored once per distinct content in `blobs` by SHA-256, and `assets`, the
+/// embedded files those HTML texts name as `/b/<sha>`, in `assets`.
+pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links: &Rows, comments: &Rows, assets: &[crate::blob::Blob]) -> Result<Vec<u8>> {
     let path = scratch();
     let out = (|| -> Result<Vec<u8>> {
         let db = Connection::open(&path)?;
@@ -101,6 +104,9 @@ pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links:
             vals.push(Sql::Text(sha));
             db.execute(&sql, params_from_iter(vals))?;
         }
+        for b in assets {
+            db.execute("INSERT OR IGNORE INTO assets VALUES (?,?,?)", (&b.sha, &b.mime, &b.data))?;
+        }
         db.execute_batch("COMMIT")?;
         db.close().map_err(|(_, e)| e)?;
         Ok(std::fs::read(&path)?)
@@ -110,12 +116,13 @@ pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links:
 }
 
 /// Read the bytes of an .anyc file and return its parts: `meta` as text values, the other tables as lists of objects with the
-/// keys of their column lists, each artboard with its `html` text, comments in id order and artboards in `pos` order. Fail with
-/// `Bad` when `data` is larger than MAX_ANYC, does not start with the SQLite header or is not a readable SQLite database, lacks
-/// the application_id APP_ID or has a user_version other than VERSION.
+/// keys of their column lists, each artboard with its `html` text, comments in id order, artboards in `pos` order and the
+/// embedded files of `assets` (none in a version 1 file). Fail with `Bad` when `data` is larger than MAX_ANYC, does not start
+/// with the SQLite header or is not a readable SQLite database, lacks the application_id APP_ID or has a user_version other
+/// than 1 or VERSION.
 pub fn unpack(data: &[u8]) -> Result<Unpacked> {
     if data.len() > MAX_ANYC {
-        return Err(Error::Bad("file larger than 200 MB".into()));
+        return Err(Error::Bad("file larger than 1 GB".into()));
     }
     if data.len() < 100 || !data.starts_with(b"SQLite format 3\0") {
         return Err(Error::Bad("not an .anyc file".into()));
@@ -129,7 +136,7 @@ pub fn unpack(data: &[u8]) -> Result<Unpacked> {
         if app != APP_ID {
             return Err(Error::Bad("not an .anyc file".into()));
         }
-        if ver != VERSION {
+        if ver != 1 && ver != VERSION {
             return Err(Error::Bad(format!(".anyc version {ver} is not supported (expected {VERSION})")));
         }
         let all = |sql: &str| -> Result<Rows> {
@@ -147,7 +154,12 @@ pub fn unpack(data: &[u8]) -> Result<Unpacked> {
         let cols: Vec<String> = ARTBOARDS.iter().map(|c| format!("a.{c}")).collect();
         let artboards = all(&format!("SELECT {}, b.data AS html FROM artboards a LEFT JOIN blobs b ON b.sha=a.html_sha ORDER BY a.pos, a.rowid", cols.join(",")))?
             .into_iter().map(|mut a| { if a["html"].is_null() { a.insert("html".into(), Value::String(String::new())); } a }).collect();
-        Ok(Unpacked { meta, canvases, artboards, links, comments })
+        let assets = if ver == 1 { Vec::new() } else {
+            let mut st = db.prepare("SELECT sha, mime, data FROM assets ORDER BY rowid").map_err(|e| Error::Bad(format!("not an .anyc file: {e}")))?;
+            let rows = st.query_map([], |r| Ok(crate::blob::Blob { sha: r.get(0)?, mime: r.get(1)?, data: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        Ok(Unpacked { meta, canvases, artboards, links, comments, assets })
     })();
     let _ = std::fs::remove_file(&path);
     out

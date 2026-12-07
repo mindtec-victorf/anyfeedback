@@ -234,8 +234,9 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 /// logic, from_selector} between screens and decisions: first, for each decision, the edge "d:<decision>" from its screen
 /// (leaving `from_selector`, when set) to it, then the edges of flow.json. `backend` is the optional back-end view checked by `backend`, or null. Fail with `Bad` naming the
 /// problem when the file is missing or is not JSON, an id is invalid or repeated, a file lies outside the folder, is missing or
-/// is larger than 20 MB, `chosen` names no version of its screen, or a decision or an edge names a screen or decision that does
-/// not exist.
+/// is larger than 20 MB, `chosen` names no version of its screen, the screens pass a page limit of [`crate::check_page`] (their
+/// versions, the sum of width x height, the sum of their file sizes), or a decision or an edge names a screen or decision that
+/// does not exist.
 pub fn load(folder: &Path) -> Result<Flow> {
     let root = canon(folder);
     let raw = std::fs::read_to_string(root.join("flow.json")).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
@@ -270,6 +271,9 @@ pub fn load(folder: &Path) -> Result<Flow> {
             files.insert(vid, f);
         }
     }
+    let area = screens.iter().map(|s| s["width"].as_u64().unwrap_or(0).saturating_mul(s["height"].as_u64().unwrap_or(0))).fold(0, u64::saturating_add);
+    let bytes = files.values().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).sum();
+    crate::check_page(screens.len() as u64, area, bytes)?;
     let (mut decisions, mut edges) = (Vec::new(), Vec::new());
     for d in items(&data, "decisions") {
         let did = check_id(d.get("id"), &mut seen, "decision")?;
