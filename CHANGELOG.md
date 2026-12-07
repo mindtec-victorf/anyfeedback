@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **License:** changed from PolyForm Shield 1.0.0 to AGPL-3.0, with a commercial license available.
 - **Folders on the home page:** a side list with All files, Drafts and your folders. Create, rename and delete folders
