@@ -1,5 +1,187 @@
 # Changelog
 
+## Unreleased
+
+- **Folders on the home page:** a side list with All files, Drafts and your folders. Create, rename and delete folders
+  (deleting one sends its files back to Drafts); move a file with Move to… or by dragging its card onto a folder. New
+  files start in Drafts, or in the folder an agent names with `--folder` on `create-canvas` or `open`; `folders` and `move-file` (CLI and
+  MCP) list folders and move a file by folder name. Routes: `GET/POST /api/folders`, `/api/folders/{id}/rename|delete`, `/api/files/{id}/move`.
+- **Zoomed-out canvases stay light:** on a canvas with more than 24 screens, a screen narrower than 240 px on screen
+  shows its picture instead of the live page, and the page comes back when you zoom in.
+- **Lighter on the phone:** on a touch screen this holds for any canvas, so a phone loads only the screens it can read
+  and shows the others as pictures at the phone width.
+- **Faster canvas pictures:** the Rust engine takes `/api/shot` pictures in a browser it keeps running (about 1 s for
+  the first, then about 0.25 s); the browser closes after two idle minutes. `anyfeedback shot` still starts its own.
+- **`anyflow refresh`:** screens and variants taken from a URL remember how (`source` in flow.json), and `refresh`
+  freezes them again after the app changes, four at a time; a screen that fails keeps its old file.
+- **Your own tools may write:** `ANYFEEDBACK_ORIGINS` lists exact origins (a browser extension of your own, for example)
+  allowed to write to the API; it is empty unless set, so only pages served by AnyFeedback write.
+- **Versions fold into their screen:** a screen with versions shows one at a time with `1/3` in its label; ‹ › cycle
+  through them in place with a slide, and ⤢ unfolds them side by side on a shared backdrop (⤡ folds them back, remembered per canvas). The
+  versions not chosen are no longer shown as archived; the check still chooses one.
+- **Warns about resources left on the network:** `snapshot`, `publish --url` and `finish` say how many stylesheets, icons or images still load from an http(s) address, naming the first.
+- **One file, many chats:** `anyflow open --file <id>` adds a flow page to an existing file; opening a page from another chat moves it, with its comments, to that chat.
+- **Pictures with the installed browser:** `shot --url --out` takes a PNG with the Chrome or Edge already installed (`ANYFEEDBACK_CHROME` overrides). The server serves `/api/shot` the same way, cached per revision, and in a browser the canvas shows that picture on screens unloaded far from the view.
+- **Fixed arrow color:** `add-edge` and `add-wire` take `--color #rgb|#rrggbb`; that arrow keeps its color whatever the palette.
+- **AND/OR in the back end:** `add-node --join all|any` records whether a node waits for every incoming wire or for
+  any one. The canvas draws it where the wires meet: a UML bar (AND) or empty diamond (OR) by default; right-click the
+  arrows button to switch to a diamond with the word, BPMN gateways, a word on each arrow, or solid and dashed lines.
+- **Arrow colors:** the same menu sets one color for every arrow (the default) or a color per arrow, and the palette
+  (theme, vivid, calm, warm). Both are kept per file in this browser.
+- **Screens no longer stay blank:** a screen whose first load finished could keep its loading state for good, so the
+  canvas showed an empty frame; it now always shows once loaded.
+- **Embed a canvas locally:** pages on `127.0.0.1` or `localhost` can show a canvas in an iframe
+  (`/c/<id>`); other sites still cannot frame it, nor the files page.
+- **Noter 0.1 (MIT):** `packages/noter`, pinned comments on any web page from one script tag: comment mode (C),
+  threads with replies, Resolve and Reopen, pins that follow their elements, and a store in localStorage or over HTTP;
+  `onChange` reports the threads after every change and `unmount()` takes Noter off the page.
+  The canvas does not use it yet.
+- **Release workflow:** a `v*` tag builds the CLI for Windows, Linux (x86_64, arm64) and macOS (Intel, Apple),
+  the app installers (Windows setup, macOS dmg, Linux AppImage) and `SHA256SUMS`, and opens a draft release with them;
+  the asset names are the ones `install.ps1` and `install.sh` download. A tag that differs from the crate version stops it.
+- **MCP over HTTP:** the local server answers MCP at `http://127.0.0.1:4780/mcp`, with the same tools as
+  `anyfeedback mcp`; only local addresses and pages of the canvas's own origin reach it.
+- **`add-decision` in the flow skill:** declares where a flow splits (a diamond after a screen); `add-edge` takes
+  decisions as ends for the branches.
+- **AnyFlow joins the plugin:** the `flow` skill (flows of screens and arrows kept in Git, with the back-end view's
+  `add-node`, `add-wire` and `add-step`) now ships inside AnyFeedback and uses its engine directly; no second plugin.
+- **Smooth while screens update:** a new revision of a screen loads only once the camera has been still for 250 ms,
+  so panning and zooming stay smooth while the agent republishes (3 screens every 0.5 s: 31 to 57 fps while panning).
+- **OpenAPI:** the local server describes its API at `/api/openapi.json` (OpenAPI 3.1): files, canvases, flows,
+  comments, agent status, cursors, questions and notes, with the body of every POST.
+- **MCP:** `anyfeedback mcp` serves every verb of the CLI as an MCP tool over stdio (`create_canvas`, `publish`,
+  `wait`, `start`, `finish`, `note`...), with the agent guide as the server's instructions, so Claude Desktop, Cursor,
+  Codex or any MCP client drives the canvas without a shell. Every verb now has a description in `--help`.
+- **Pages switch in place:** clicking a page in the left menu shows it without reloading the canvas; its camera and time
+  window come back as last left, live updates follow it, and Back returns to the previous page. Ctrl/Cmd-click still opens
+  a new tab.
+- **Agent notes:** `note --canvas <id> --text ... [--artboard <id>]` leaves the agent a note on a canvas that the person
+  never sees, `notes --canvas <id>` lists them and `note --drop <n>` removes one, so the next round starts from what the
+  last one decided.
+- **Hide the arrows:** a button next to the eye (and an item in the eye's menu on touch screens) hides the arrows of a flow;
+  the choice is kept per file.
+- **Pages:** the left menu and the home call the canvases of a file pages.
+- **Organize the canvases of a file:** the left menu lists the canvases by title, numbers in order, until someone drags one
+  to a new place; that order then holds. Right-click a canvas to rename it in place or move it to the trash with Undo; the
+  home trash lists trashed canvases to restore or delete for good, and they are deleted for good after 14 days. A canvas
+  takes the title of its flow. Agents get `rename-canvas`, `move-canvas --position`, `delete-canvas` and `restore-canvas`.
+- **Smooth zoom in the desktop app:** each time the camera stops, and after the person clicks, types, scrolls or resizes in a
+  screen, the app takes a picture of the window as drawn (the real pixels, at the resolution shown) and keeps the part of each
+  screen in view as its still. While the camera zooms, the canvas shows the stills instead of redrawing the live pages at
+  every step (7 heavy screens: 27 to about 135 fps on an integrated GPU); the live pages come back when it stops, and a screen
+  unloaded away from the view shows its still. In a browser the live pages stay as they are.
+- **Review on the phone:** the phone button on the canvas turns on access from the local network and shows a QR code; a
+  phone on the same Wi-Fi opens the canvas with a secret key in the link, and nothing else on the network gets in. Turning it
+  off stops it, and the next links get a new key. On a touch screen one finger drags the canvas, two fingers pinch to zoom, a
+  tap zooms to a screen, and in comment mode a tap pins the element under the finger; the touch
+  toolbar has four big buttons, and holding one opens a radial menu of round icons (slide to an option and lift, or lift
+  first and tap one): the cursor picks Move, Comment, Area (drag to mark one) or Multiple, and a tap switches between Move
+  and the last comment tool; the screen button picks a width for every screen; the eye hides all comments, shows archived
+  ones or opens the timeline; the three dots switch dark mode, center the screens or arrange them. The composer and the
+  conversation open as a bottom drawer that follows the finger: drag it down or flick it to close, tap the dimmed canvas
+  to close it; it rises above the keyboard, and the canvas pans the tapped target above it. A phone shows the screens at phone width.
+  Screens that load styles, fonts or images from a site running on the computer (`http://localhost:8000/...`) look the
+  same on the phone: the network link forwards those files from that site, read-only.
+- **Canvases open in the app:** `open-canvas --canvas <id>` opens a canvas for the person in the AnyFeedback desktop app, and a running app goes there and comes forward; without the app it falls back to the browser. The skill now tells agents to open canvases this way.
+- **Shortcuts you choose:** C turns comment mode on and V goes back to moving, outside text fields; right-click the comment
+  or move button in the toolbar and press another key, with any modifiers, to change it. The choice is kept in the browser.
+- **Lighter live status:** the white breath of a screen being worked on is painted inside the dither frames, and a
+  republished screen passes through white by dimming the old revision, so neither adds a layer over the screen (panning
+  with 3 screens at work: about 62 to 94 fps).
+- **Time ruler by kind:** the ruler shows comments (blue), replies (green) and the agent's questions (amber) as separate
+  dots, with a toggle per kind; a pin shows when one of its items is of a kind shown and inside the window. The window is
+  kept as ages before now, so "the last 10 min" stays the last 10 min, and pins age out of it as time passes.
+- **Navigation without reloads:** screens stay loaded on a canvas of up to 24 screens, and on a bigger one within a stage
+  around the view, so panning back and forth never reloads them. The bridge, the canvas scripts and a flow's shared files
+  carry an ETag and come back as an empty 304 when unchanged.
+- **Screens cached by revision:** a screen addressed with its revision (`?r=`) is served as immutable, so reopening a
+  canvas loads its screens from the browser cache instead of downloading them again (18 MB down to 0.7 MB on a 15-screen
+  canvas).
+- **Comments with every message:** a UserPromptSubmit hook brings the comments that reached no agent yet into the context
+  of each message the person sends, so an agent gets them without a watcher running. It never starts a server.
+- **Release for development:** a button in the canvas top bar tells the agent the screens are approved (the chosen
+  version of each, or every screen not archived), after 5 s with Undo. The agent gets it as `kind=release` and builds them
+  in the real project; the button then shows waiting, in development and developed. Clicking it stamps the button and
+  flies an outline of each screen into the agent's chip. Released screens get a blue border that runs around them while
+  the agent works and turns solid green when it finishes, after it republishes each screen with a snap of the built page; a
+  new comment from a person removes the border. The border is square and keeps its thickness at any zoom.
+- **Zoom:** Ctrl+wheel keeps zooming over screens that reload under the pointer, and a touchpad pinch zooms by the scale of
+  the gesture, in the browser and in the desktop app.
+- **Pins stick to content:** a comment dropped on empty space or on the page background sticks to the closest element with
+  content (text, image, control) instead of the whole page container, so it follows that element when the layout changes.
+- **Arrows go around screens:** an arrow that would cross a screen, and every arrow going back, is routed around the screens
+  with right angles, each in its own lane so arrows never share a line.
+- **The chat chip tells the truth:** the dot on the chat chip is green only while an agent of that chat is listening (it
+  runs `watch`, seen by its long-poll of the inbox in the last 40 seconds) and grey with "agent offline" otherwise; the
+  canvas JSON and `/api/agents` carry `listening`, and the rail colors an agent while it listens or works. The header now
+  reads chat, phone, then the release button on the far right, with an icon for each state and a lift on hover.
+- **Ctrl+Enter sends what is held:** outside a text field, Ctrl+Enter (Cmd+Enter on a Mac) sends every held comment of the
+  canvas, also while the focus is inside a screen; the send button shows the shortcut.
+- **Agent rail:** a thin column on the left of the file list and of the canvas shows one round badge per agent (per
+  chat), in its color while it works and grey and faded while it is idle. An agent with a question for you pulses and
+  shows how many; clicking opens the canvas at that question. Hovering shows the question with a reply field, or what the
+  agent is doing and its files; right-click opens the latest file, replies, copies the chat id or hides the agent until it
+  changes. `GET /api/agents` lists them. A canvas address with `?comment=<id>` opens that comment.
+- **Pending comments on the rail:** a badge shows in blue how many of your comments still wait for that agent, and its
+  hover card lists them: click one to open its canvas at the comment, or the check to mark it resolved. An agent closes
+  with `resolve --comment <id>` the comments settled in the chat instead of on the canvas.
+- **Trash:** a file card on the home page has a trash button; the file leaves the list at once (Undo in the notice) and
+  waits in the Trash tab, where it can be restored or deleted now. After 14 days it is deleted for good, with its canvases,
+  screens and comments. `POST /api/files/<id>/trash`, `/restore` and `/purge`; `GET /api/files?trash=1` lists the trash.
+- **`vh` keeps the size of a window:** a screen on the canvas is as tall as its page, so a page built with `100vh` grew with
+  its own frame until it turned into one huge hero. The canvas now shows `vh`, `dvh`, `svh` and `lvh` as pixels of a window 900
+  px tall (844 px below 768 px wide), in `<style>`, style attributes and the CSS files of a flow. `publish` and `finish` take
+  `--viewport-height <px>` to change that height for a screen and `--keep-vh` to leave `vh` alone.
+- **Every screen is a file:** publishing freezes the screen. Its stylesheets (with their `@import`), scripts, images and the
+  files its CSS points at are read once, from the page's folder or site, and written into it, so it never depends on a server
+  or a folder again.
+- **Warnings for the agent:** `publish`, `finish` and `snapshot` return `warnings`: a URL on `localhost` (use 127.0.0.1),
+  files that could not be inlined, a page that uses `vh`, and a page height at AnySnap's
+  12000 px cap. Republishing an artboard with `--file` keeps its width and height when `--width` and `--height` are left out,
+  instead of going back to 1100×700.
+- **Send covers the whole file:** the Send button (and Ctrl+Enter) of a canvas delivers the held comments of every canvas
+  in the same file, and counts them all.
+- **Edit text on the screen:** the text tool (T) edits a text of a screen in place; Enter or a click outside keeps it as a
+  held comment that suggests the new text (`via=edit`, `meta.edit` with `before` and `after`), Esc drops it. The screen
+  shows the new text underlined, with the old one as its tip, until the comment is resolved.
+- **The agent picks its picture:** `avatar --chat <id> --text 🦊`, `--image logo.svg` or `--clear` sets the agent's badge
+  on the rail to a letter, an emoji or an image (svg, png, jpg, webp, gif up to 128 KB, shown as an image so an svg runs no script).
+- **Decisions in a flow:** `flow.json` takes `decisions` (`id`, `label`, `from`, optional `from_selector`, `x`, `y`); the
+  canvas draws each as a diamond with its question, level with its screen, joined to it by an arrow, and the branches leave
+  from its corner. Dragging a diamond writes its position into flow.json.
+- **Arrows that share a screen stay apart:** arrows leaving one screen start at points of their own along its border, in
+  the order of where they go, and turn at columns of their own; arrows arriving at the same point of a screen are spread
+  along its border.
+- **Arrows stay off the screens:** in a row of screens close together, an arrow that goes around keeps to the space
+  between them instead of running across the screens on its way, and a line cut under a crossing stops 3 px from the
+  line over it.
+- **The Windows installer brings the app:** `install.ps1` also downloads the desktop app installer, checks it against
+  `SHA256SUMS`, installs it silently and starts the app in the tray (`-NoApp` skips it). A running engine no longer blocks
+  the install: the old binary is set aside and removed on a later install.
+- **Crossing arrows read as two:** where two arrows cross, the one on top jumps over the other with a small arc and the
+  one below is cut around it.
+- **Desktop app:** `app/` is AnyFeedback as a Tauri app. It opens the home page in its own window, reuses the running
+  server or serves one itself, and keeps a tray icon that shows a red dot and the count of the agents' questions waiting
+  for a person. Closing the window keeps it in the tray; the tray menu turns starting with the system on or off.
+- **Native binary in the plugin:** `install.ps1` (Windows) and `install.sh` (macOS, Linux) download the release
+  binary, check it against `SHA256SUMS` and install it to `~/.anyfeedback/bin`. The SessionStart hook and the skill use
+  it when it is there and fall back to the Python CLI when it is not.
+- **Files and home page:** canvases live in files, like Figma files. Each chat gets its own file, and `--file` on
+  `create-canvas` or `open` picks or creates another. The server's home page lists the files with a live preview of
+  the first screen, open comments, the agent's questions and how long ago they changed, with a search over files,
+  canvases, screens and comments; titles are renamed in place. The left menu of a canvas lists only its file's
+  canvases, with a link back to every file.
+- **.anyc:** download a file as `.anyc` (an SQLite file marked as AnyFeedback, each distinct HTML stored once) from the
+  home page or the left menu, or with `export`; import one with the button, by dropping it on the home page, or with
+  `import`. Existing canvases are grouped into one file per chat on the first start.
+- **Back-end view:** a `backend` section in flow.json (nodes, numbered wires and steps) adds a Wireframes | Back-end
+  switch to the canvas. Nodes are cards tinted by kind (request, server, service, queue, worker, db, external) that
+  follow the light or dark theme; the step-by-step panel walks through the flow lighting each step. People comment
+  on nodes and wires like on screens, and dragging a node writes its position into flow.json.
+- **Agent's questions with options:** `ask` takes `--option` (repeatable) and `--suggest`, so people answer with one
+  click, and works on back-end nodes (`--node`), wires (`--wire`) or with no place at all. A panel lists every open
+  question with its options and a box for another answer; the dock shows how many are waiting.
+
 ## 1.3.0
 
 - **Time ruler:** right-click the eye and the toolbar turns into a ruler from the oldest comment to now, one dot

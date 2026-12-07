@@ -197,3 +197,12 @@ def test_deliver_marks_and_answer_clears(store, clock):
     assert store.comment(m["id"])["delivered_at"] == clock()
     store.answer(m["id"], "more", "V")
     assert store.comment(m["id"])["delivered_at"] is None
+
+
+def test_agent_goes_idle_two_minutes_after_its_last_change(store, clock):
+    c = _canvas(store)
+    assert store.agents()[0]["active"] is True
+    clock.advance(121)
+    assert store.agents()[0]["active"] is False
+    store.set_status(c, "Thinking", [], 60)
+    assert store.agents()[0]["active"] is True and store.agents()[0]["status"] == "Thinking"

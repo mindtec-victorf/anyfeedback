@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
+CMD = [os.environ["ANYFEEDBACK_BIN"]] if os.environ.get("ANYFEEDBACK_BIN") else [sys.executable, str(CLI)]
 
 
 def _free_port():
@@ -35,7 +36,7 @@ def env(anyfeedback_home, monkeypatch):
 
 
 def cli(env, *args):
-    r = subprocess.run([sys.executable, str(CLI), *args], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -68,7 +69,7 @@ def test_server_restart_keeps_data(env, anyfeedback_home):
 
 def test_watch_prints_line_per_comment(env, anyfeedback_home):
     c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
-    p = subprocess.Popen([sys.executable, str(CLI), "watch", "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, text=True)
     try:
         time.sleep(0.5)
         _post_comment(env, anyfeedback_home, c, "first")
@@ -89,7 +90,7 @@ def test_port_in_use_falls_back(env, anyfeedback_home):
     busy.bind(("127.0.0.1", port))
     busy.listen()
     try:
-        p = subprocess.Popen([sys.executable, str(CLI), "serve"], env=env)
+        p = subprocess.Popen([*CMD, "serve"], env=env)
         t0 = time.time()
         while not (anyfeedback_home / "server.json").exists() and time.time() - t0 < 5:
             time.sleep(0.1)
@@ -119,7 +120,7 @@ def test_watch_line_marks_truncation():
 
 
 def test_concurrent_ensure_single_server(env, anyfeedback_home):
-    procs = [subprocess.Popen([sys.executable, str(CLI), "inbox", "--chat", "x"], env=env, stdout=subprocess.PIPE, text=True) for _ in range(3)]
+    procs = [subprocess.Popen([*CMD, "inbox", "--chat", "x"], env=env, stdout=subprocess.PIPE, text=True) for _ in range(3)]
     outs = [p.communicate(timeout=20)[0] for p in procs]
     assert all(json.loads(o) == [] for o in outs)
     assert json.loads((anyfeedback_home / "server.json").read_text())["port"] == int(env["ANYFEEDBACK_PORT"])
@@ -138,7 +139,7 @@ def test_concurrent_ensure_single_server(env, anyfeedback_home):
 def test_watch_survives_non_utf8_stdout(env, anyfeedback_home):
     c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
     e2 = dict(env, PYTHONIOENCODING="ascii")
-    p = subprocess.Popen([sys.executable, str(CLI), "watch", "--chat", "chat-x"], env=e2, stdout=subprocess.PIPE)
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=e2, stdout=subprocess.PIPE)
     try:
         time.sleep(0.5)
         _post_comment(env, anyfeedback_home, c, "café 🔗")
@@ -163,7 +164,7 @@ def test_watch_line_shows_intent_area_and_latest_answer():
 
 def test_wait_returns_when_comment_arrives(env, anyfeedback_home):
     c = cli(env, "create-canvas", "--title", "T", "--chat", "codex-x", "--label", "l")["id"]
-    p = subprocess.Popen([sys.executable, str(CLI), "wait", "--chat", "codex-x", "--timeout", "20"], env=env, stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([*CMD, "wait", "--chat", "codex-x", "--timeout", "20"], env=env, stdout=subprocess.PIPE, text=True)
     time.sleep(0.8)
     assert p.poll() is None
     _post_comment(env, anyfeedback_home, c, "hi codex")
@@ -177,9 +178,9 @@ def test_wait_times_out_with_empty_list(env, anyfeedback_home):
 
 
 def test_agent_guide_is_portable(env):
-    r = subprocess.run([sys.executable, str(CLI), "agent-guide"], env=env, capture_output=True, text=True, timeout=10)
+    r = subprocess.run([*CMD, "agent-guide"], env=env, capture_output=True, text=True, timeout=10)
     assert r.returncode == 0
-    for word in ("wait --chat", "claim", "publish", "reply", "resolve", str(CLI)):
+    for word in ("wait --chat", "claim", "publish", "reply", "resolve", os.path.normpath(CMD[-1])):
         assert word in r.stdout
 
 
@@ -290,5 +291,138 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     assert [i["id"] for i in items] == [q["id"]] and items[0]["thread"][-1] == {"author": "Ana", "text": "yes, managers only", "files": []}
     import anyfeedback
     assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
-    r = subprocess.run([sys.executable, str(CLI), "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0
+
+
+def test_folders_and_move_file_by_folder_name(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-m", "--label", "m")
+    assert cli(env, "folders") == []
+    moved = cli(env, "move-file", "--file", c["file_id"], "--folder", "Client Z")
+    folders = cli(env, "folders")
+    assert [f["name"] for f in folders] == ["Client Z"] and moved["folder_id"] == folders[0]["id"]
+    assert cli(env, "move-file", "--file", c["file_id"], "--folder", "client z")["folder_id"] == folders[0]["id"]
+    assert cli(env, "move-file", "--file", c["file_id"])["folder_id"] is None
+    assert len(cli(env, "folders")) == 1
+
+
+def test_files_export_and_import(env, anyfeedback_home, tmp_path):
+    page = tmp_path / "p.html"
+    page.write_text("<p>hello</p>", encoding="utf-8")
+    c = cli(env, "create-canvas", "--title", "Customers", "--chat", "chat-f", "--label", "crm")
+    cli(env, "publish", "--canvas", c["id"], "--label", "List", "--file", str(page))
+    other = cli(env, "create-canvas", "--title", "Ideas", "--chat", "chat-f", "--file", "Explorations")
+    assert other["file_id"] != c["file_id"]
+    assert [f["title"] for f in cli(env, "files", "--q", "custom")] == ["crm"]
+    out = tmp_path / "crm.anyc"
+    saved = cli(env, "export", "--file", c["file_id"], "--out", str(out))
+    assert saved["bytes"] == out.stat().st_size > 0
+    got = cli(env, "import", "--path", str(out), "--title", "crm copy")
+    assert got["title"] == "crm copy" and got["canvases"] == 1 and got["url"].endswith("/")
+    assert len(cli(env, "files")) == 3
+
+
+def test_open_canvas_hands_the_address_to_the_recorded_app(env, anyfeedback_home, tmp_path):
+    seen = tmp_path / "seen.txt"
+    if sys.platform == "win32":
+        app = tmp_path / "app.cmd"
+        app.write_text(f'@echo %1> "{seen}"\n')
+    else:
+        app = tmp_path / "app.sh"
+        app.write_text(f'#!/bin/sh\necho "$1" > "{seen}"\n')
+        app.chmod(0o755)
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    (anyfeedback_home / "app.json").write_text(json.dumps({"exe": str(app)}))
+    out = cli(env, "open-canvas", "--canvas", c)
+    assert out["opened"] == "app" and out["url"].endswith("/c/" + c)
+    t0 = time.time()
+    while not seen.exists() and time.time() - t0 < 5:
+        time.sleep(0.1)
+    assert seen.read_text().strip() == out["url"]
+
+
+def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "LP", "--chat", "chat-v")["id"]
+    page = tmp_path / "lp.html"
+    page.write_text('<html><head><link rel="stylesheet" href="http://localhost:4500/a.css"><style>.hero{min-height:100vh}</style></head>'
+                    '<body><div style="height:50dvh">x</div></body></html>', encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--width", "1440", "--height", "900")
+    assert (a["width"], a["height"]) == (1440, 900)
+    assert any("could not be inlined (http://localhost:4500/a.css)" in w for w in a["warnings"]) and any("900 px (844" in w for w in a["warnings"])
+    b = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--viewport-height", "800")
+    assert (b["width"], b["height"], b["view_h"]) == (1440, 900, 800)
+    assert any("800 px viewport" in w for w in b["warnings"])
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    assert "min-height:800px" in html and "height:400px" in html
+    k = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--keep-vh")
+    assert k["view_h"] == 0 and any("--keep-vh is on" in w for w in k["warnings"])
+    html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    assert "min-height:100vh" in html
+
+
+
+def test_publish_file_inlines_its_stylesheets_scripts_images_and_css_files(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Kit", "--chat", "chat-k")["id"]
+    (tmp_path / "css").mkdir()
+    (tmp_path / "css" / "base.css").write_text("@import 'more.css'; body{background:url(../dot.png)}", encoding="utf-8")
+    (tmp_path / "css" / "more.css").write_text("h1{color:rgb(1,2,3)}", encoding="utf-8")
+    (tmp_path / "dot.png").write_bytes(bytes([137]) + b"PNG fake")
+    (tmp_path / "app.js").write_text("window.ok = 1;", encoding="utf-8")
+    page = tmp_path / "kit.html"
+    page.write_text('<html><head><link rel="stylesheet" href="css/base.css"><script src="app.js"></script></head>'
+                    "<body><img src=\"dot.png\" alt=\"\"><div style=\"background:url('dot.png')\">x</div></body></html>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Kit", "--file", str(page), "--width", "800", "--height", "600")
+    assert a["warnings"] == []
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    assert "<link" not in html and "css/base.css" not in html and 'src="app.js"' not in html
+    assert "rgb(1,2,3)" in html and "window.ok = 1;" in html and html.count("data:image/png;base64,") == 3
+
+
+def test_mcp_lists_the_verbs_as_tools_and_runs_them(env):
+    lines = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "create_canvas", "arguments": {"title": "Via MCP", "chat": "mcp-chat", "label": "m"}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "claim", "arguments": {"comment": 999999, "chat": "mcp-chat"}}},
+        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "serve", "arguments": {}}},
+    ]
+    r = subprocess.run([*CMD, "mcp"], env=env, input="\n".join(json.dumps(x) for x in lines) + "\nnot json\n", capture_output=True, text=True, timeout=60)
+    out = {m["id"]: m for m in map(json.loads, r.stdout.splitlines())}
+    assert sorted(out, key=str) == [1, 2, 3, 4, 5, None]
+    assert out[1]["result"]["capabilities"] == {"tools": {}} and "start" in out[1]["result"]["instructions"]
+    tools = {t["name"]: t for t in out[2]["result"]["tools"]}
+    assert {"create_canvas", "publish", "wait", "start", "finish", "note"} <= set(tools) and not {"serve", "watch", "mcp"} & set(tools)
+    assert tools["finish"]["description"] and set(tools["finish"]["inputSchema"]["required"]) == {"comment", "text"}
+    assert tools["finish"]["inputSchema"]["properties"]["publish"]["type"] == "array"
+    made = json.loads(out[3]["result"]["content"][0]["text"])
+    assert out[3]["result"]["isError"] is False and made["id"]
+    assert out[4]["result"]["isError"] is True
+    assert out[5]["error"]["code"] == -32602 and out[None]["error"]["code"] == -32700
+
+
+@pytest.mark.skipif(__import__("shot").browser() is None, reason="no Chrome or Edge installed")
+def test_shot_takes_a_png_of_a_url_with_the_installed_browser(env: dict, tmp_path: Path) -> None:
+    """`shot` writes a PNG of the asked size and prints its path; a browser path that does not exist fails with exit 1."""
+    page = tmp_path / "p.html"
+    page.write_text("<body style='margin:0;background:#0a0'>hi</body>", encoding="utf-8")
+    out = tmp_path / "out" / "p.png"
+    assert cli(env, "shot", "--url", page.as_uri(), "--out", str(out), "--width", "300", "--height", "180") == {"file": str(out)}
+    png = out.read_bytes()
+    assert png[:4] == bytes.fromhex("89504e47") and int.from_bytes(png[16:20], "big") == 300 and int.from_bytes(png[20:24], "big") == 180
+    r = subprocess.run([*CMD, "shot", "--url", page.as_uri(), "--out", str(out)], env={**env, "ANYFEEDBACK_CHROME": str(tmp_path / "none.exe")},
+                       capture_output=True, text=True, timeout=20)
+    assert r.returncode == 1
+
+
+def test_snapshot_warns_about_resources_left_on_the_network(env: dict, tmp_path: Path) -> None:
+    """A frozen page whose stylesheet, icon or image still points at an http(s) address gets one warning naming the first;
+    canonical and alternate links do not count."""
+    page = tmp_path / "net.html"
+    page.write_text('<html><head><link rel="canonical" href="https://example.com/x"><link rel="stylesheet" href="http://127.0.0.1:9/a.css">'
+                    '<link rel="icon" href="http://127.0.0.1:9/i.png"></head><body><img src="http://127.0.0.1:9/b.png" alt=""></body></html>', encoding="utf-8")
+    out = cli(env, "snapshot", "--url", page.as_uri(), "--out", str(tmp_path / "o.html"))
+    net = [w for w in out["warnings"] if "from the network" in w]
+    assert net == ["3 resource(s) still load from the network (http://127.0.0.1:9/a.css): the screen shows without them when that server is off; freeze again with it reachable"]

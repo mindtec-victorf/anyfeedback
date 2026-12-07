@@ -2,3 +2,5 @@ __pycache__/
 .pytest_cache/
 node_modules/
 docs/media/make/out/
+/target/
+/app/target/

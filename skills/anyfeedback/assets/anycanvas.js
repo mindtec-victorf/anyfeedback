@@ -4,6 +4,7 @@
     + ".ac-label{font:600 14px system-ui,sans-serif;color:var(--ac-muted,#6b7280);height:26px;margin:0 0 12px 4px;white-space:nowrap}"
     + ".ac-handle{cursor:grab;user-select:none}"
     + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}"
+    + ".ac-group{position:absolute;z-index:0;border-radius:14px;background:var(--ac-group,rgba(127,127,127,.09));border:1px dashed var(--ac-group-line,rgba(127,127,127,.35));pointer-events:none}"
     + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2}"
     + ".ac-edge{fill:none;stroke:var(--ac-edge,#0d99ff);stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
     + ".ac-edge-dot{r:calc(5px * var(--inv,1));fill:var(--ac-edge,#0d99ff);stroke:#fff;stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
@@ -45,13 +46,73 @@
   };
 
   /**
+   * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px, never more
+   * than half of either segment around a corner. Each mark on a straight segment either lifts the line over a crossing
+   * with a 6 px half-circle (`hop`, bulging up on a horizontal segment and right on a vertical one) or cuts the line under
+   * it (`gap`): 3 px short of the crossing line on the side away from the half-circle and 9 px past it on the side of the
+   * half-circle (right of a vertical crossing line, above a horizontal one), so two lines that cross read as two.
+   * @param {Array<{x: number, y: number}>} q corner points
+   * @param {Array<{i: number, p: {x: number, y: number}, kind: string}>} [marks] crossings on segment `i` (from q[i] to q[i + 1])
+   * @returns {string} SVG path data
+   */
+  const rounded = (q, marks = []) => {
+    const u = (from, to) => { const l = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / l, y: (to.y - from.y) / l }; };
+    const cross = (i) => {
+      const v = u(q[i], q[i + 1]), sweep = v.x > 0 || v.y > 0 ? 1 : 0;
+      return marks.filter((m) => m.i === i)
+        .sort((m, n) => Math.hypot(m.p.x - q[i].x, m.p.y - q[i].y) - Math.hypot(n.p.x - q[i].x, n.p.y - q[i].y))
+        .map(({ p, kind }) => kind === "hop"
+          ? `L${p.x - v.x * 6} ${p.y - v.y * 6}A6 6 0 0 ${sweep} ${p.x + v.x * 6} ${p.y + v.y * 6}`
+          : (() => {
+            const toward = v.x === 0 ? -v.y : v.x, after = toward > 0 ? 9 : 3, before = toward > 0 ? 3 : 9;
+            return `L${p.x - v.x * before} ${p.y - v.y * before}M${p.x + v.x * after} ${p.y + v.y * after}`;
+          })()).join("");
+    };
+    let d = `M${q[0].x} ${q[0].y}`;
+    for (let i = 1; i < q.length - 1; i++) {
+      const a = q[i - 1], b = q[i], c = q[i + 1];
+      const r = Math.min(12, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
+      const ua = u(b, a), uc = u(b, c);
+      d += cross(i - 1) + `L${b.x + ua.x * r} ${b.y + ua.y * r}Q${b.x} ${b.y} ${b.x + uc.x * r} ${b.y + uc.y * r}`;
+    }
+    const z = q[q.length - 1];
+    return d + cross(q.length - 2) + `L${z.x} ${z.y}`;
+  };
+
+  /**
+   * Return the SVG path of every route in `routes`, in the same order, where a later route is drawn over an earlier one:
+   * where a horizontal segment of one crosses a vertical segment of another, at least 20 px from the ends of both
+   * segments, the later route hops over the crossing and the earlier one is cut around it.
+   * @param {Array<Array<{x: number, y: number}>>} routes corner points of each route
+   * @returns {Array<string>} SVG path data of each route
+   */
+  const paths = (routes) => {
+    const marks = routes.map(() => []);
+    const segs = (q) => q.slice(1).map((b, i) => ({ i, a: q[i], b }));
+    const inside = (v, a, b) => v > Math.min(a, b) + 20 && v < Math.max(a, b) - 20;
+    routes.forEach((top, k) => {
+      for (let j = 0; j < k; j++) {
+        for (const s of segs(top)) for (const t of segs(routes[j])) {
+          const [h, v] = s.a.y === s.b.y && t.a.x === t.b.x ? [s, t] : s.a.x === s.b.x && t.a.y === t.b.y ? [t, s] : [];
+          if (!h || !inside(v.a.x, h.a.x, h.b.x) || !inside(h.a.y, v.a.y, v.b.y)) continue;
+          const p = { x: v.a.x, y: h.a.y };
+          marks[k].push({ i: s.i, p, kind: "hop" });
+          marks[j].push({ i: t.i, p, kind: "gap" });
+        }
+      }
+    });
+    return routes.map((q, k) => rounded(q, marks[k]));
+  };
+
+  /**
    * Mount AnyCanvas, a stateless infinite canvas, inside `stage`, on a world element that a camera pans and
    * zooms (scale 0.02 to 8). Without edges, nodes sit left to right, `gap` px apart. With edges, each screen goes
    * to the column of its longest path from a start screen (edges that close a cycle do not count), columns sit
    * 3 × `gap` apart, and screens of one column stack top to bottom in node order. A node whose `group` is another
    * node's id is a variant of that screen and sits right of it, in its row. A node with both `x` and `y` stays there.
    * Each edge is a blue line with right-angle, slightly rounded corners, drawn above the nodes, with a dot at its
-   * start and an arrowhead at its end. It leaves the right border of its source group, from the group's chosen
+   * start and an arrowhead at its end; `setLook` sets the colors and the symbol drawn where two or more edges meet a node
+   * marked `join`. It leaves the right border of its source group, from the group's chosen
    * variant (state "chosen") or the screen itself, and reaches the left border of its target screen at the start's
    * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
    * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
@@ -64,9 +125,9 @@
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, look, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * set, fit, look, setLook, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
    * @returns {Object} canvas handle
    */
@@ -87,6 +148,14 @@
     const edgeEls = new Map();
     const curves = new Map();
     const ports = new Map();
+    const heading = new Map();
+    const arrival = new Map();
+    const merging = new Map();
+    const markers = new Set();
+    const joinLayer = document.createElementNS(SVG, "g");
+    joinLayer.setAttribute("class", "ac-joins");
+    svg.append(joinLayer);
+    let skin = { join: "uml", colors: "one", palette: null, words: { all: "AND", any: "OR" } };
     let nodes = [], edges = [], layoutKey = "", fitTimer = 0;
     const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
 
@@ -152,7 +221,8 @@
      * each screen takes the column of its longest path from the screens nobody points to (edges that close a
      * cycle do not count); columns sit 3 × `gap` apart, screens of a column stack in node order with their
      * label height and `gap` between them, and variants follow their screen to the right, `gap` px apart.
-     * A node with both `x` and `y` starts there. Then no two nodes overlap: taking nodes from top to bottom and left to
+     * A node marked `diamond` sits level with the middle of the node its first incoming edge leaves from. A node with both `x`
+     * and `y` starts there. Then no two nodes overlap: taking nodes from top to bottom and left to
      * right, a node that overlaps one already placed (label included) moves right or down, whichever is the shorter move,
      * to sit `gap` px past it, until it overlaps none.
      * @returns {Map<string, {x: number, y: number}>} position by node id
@@ -201,6 +271,11 @@
           x += Math.max(...col.map((cell) => cell.w)) + 3 * gap;
         }
       }
+      for (const n of nodes) {
+        const e = n.diamond && edges.find((x) => x.to === n.id && pos.has(x.from));
+        const src = e && nodes.find((x) => x.id === e.from);
+        if (src && pos.has(n.id)) pos.get(n.id).y = pos.get(src.id).y + src.height / 2 - n.height / 2;
+      }
       for (const n of nodes) if (n.x != null && n.y != null) pos.set(n.id, { x: n.x, y: n.y });
       const placed = [];
       const order = nodes.slice().sort((a, b) => pos.get(a.id).y - pos.get(b.id).y || pos.get(a.id).x - pos.get(b.id).x);
@@ -234,31 +309,173 @@
     };
 
     /**
-     * Return the corner points of edge `e`, drawn with right angles: from the right border of its source group
-     * (or its port), at the middle height of the leading version, right to halfway between the source group and
-     * the target, then up or down, then right to the left border of the target screen at the start's height
-     * (kept 24 px inside the target's top and bottom). When the target lies left of the source group, the edge
-     * leaves the middle of the source's bottom (or its port), runs 80 px below the lower of the two screens and
-     * rises into the middle of the target's bottom.
+     * Return the right border of the group of screen `id`: the screen and its variants.
+     * @param {string} id screen id
+     * @returns {number} world x
+     */
+    const rightOf = (id) => Math.max(...nodes.filter((n) => n.id === id || n.group === id).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
+
+    /**
+     * Return the plain corner points of edge `e`, drawn with right angles: from the right border of its source group
+     * (or its port), right to about halfway between the source group and the target, then up or down, then right to the left
+     * border of the target screen at the start's height (kept 24 px inside the target's top and bottom). When the target lies
+     * left of the source group, the edge leaves the source's bottom (or its port), runs 80 px below the lower of the two
+     * screens and rises into the middle of the target's bottom.
+     * The edges that leave one source the same way without a port are its siblings, ordered by where they head (their entry in
+     * `heading`, set by `drawEdges`; the height of their target before that), and by the x of their target for edges going back: sibling k of n leaves at (k + 1) / (n + 1) of the border instead of its middle, and
+     * gets its own turn, so no two siblings share a line: going forward, the ones that climb turn further right the lower
+     * they start and the ones that descend turn further left, 16 px apart (less when the gap is narrow); going back, each next
+     * one runs 16 px lower. Edges leaving a node marked `diamond` all start at the middle of its border, its corner.
+     * An edge entering a `diamond` arrives at the middle of its left border, its corner. An edge entering a node in `merging`
+     * ends JOIN px left of its left border at the height `merging` holds for it, where the join symbol sits. Edges arriving from the left at the same
+     * height of one screen (their entry in `arrival`, set by `drawEdges`) are spread
+     * the same way, kept 24 px inside its top and bottom: the one starting highest arrives at 1 / (n + 1) of the target's border, the next at 2 / (n + 1), and so on.
+     * @param {{id: string, from: string, to: string}} e edge
+     * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
+     */
+    const direct = (e) => {
+      const a = lead(e.from), b = lead(e.to);
+      if (!a || !b) return null;
+      const right = rightOf(e.from);
+      const port = ports.get(e.id);
+      const tb = boxes.get(e.to);
+      const at = (x, y) => (port ? { x: a.x + port.x, y: a.y + labelHeight + port.y } : { x, y });
+      const back = tb.x < right;
+      const sib = port ? [e] : edges.filter((x) => x.from === e.from && !ports.get(x.id) && lead(x.to) && (boxes.get(x.to).x < right) === back)
+        .sort((m, n) => (back ? lead(m.to).x - lead(n.to).x : (heading.get(m.id) ?? lead(m.to).y) - (heading.get(n.id) ?? lead(n.to).y)) || (m.id < n.id ? -1 : 1));
+      const k = Math.max(0, sib.indexOf(e)), n = sib.length || 1;
+      const frac = (nodes.find((x) => x.id === e.from) || {}).diamond ? 0.5 : (k + 1) / (n + 1);
+      if (back) {
+        const p0 = at(a.x + a.w * frac, a.y + labelHeight + a.h), p3 = { x: b.x + b.w / 2, y: b.y + labelHeight + b.h };
+        const low = Math.max(a.y + labelHeight + a.h, p3.y) + 80 + 16 * k;
+        return [p0, { x: p0.x, y: low }, { x: p3.x, y: low }, p3];
+      }
+      const p0 = at(right, a.y + labelHeight + a.h * frac);
+      const inside = (y) => Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, y));
+      const toDiamond = (nodes.find((x) => x.id === e.to) || {}).diamond;
+      const merge = merging.has(e.to);
+      const p3 = { x: merge ? tb.x - JOIN : tb.x, y: merge ? merging.get(e.to) : toDiamond ? b.y + labelHeight + b.h / 2 : inside(p0.y) };
+      const mine = arrival.get(e.id);
+      if (mine && !toDiamond && !merge) {
+        const inc = edges.filter((x) => x.to === e.to && arrival.has(x.id)).sort((m, n) => arrival.get(m.id).from - arrival.get(n.id).from || (m.id < n.id ? -1 : 1));
+        if (inc.some((x) => x !== e && Math.abs(arrival.get(x.id).y - mine.y) < 2)) p3.y = inside(b.y + labelHeight + b.h * (inc.indexOf(e) + 1) / (inc.length + 1));
+      }
+      const step = Math.min(16, Math.max(0, p3.x - right - 48) / n);
+      const mx = (right + p3.x) / 2 + step * ((p3.y < p0.y ? k : n - 1 - k) - (n - 1) / 2);
+      return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
+    };
+
+    const GAP = 48, LANE = 40, BEND = 240, JOIN = 56;
+    let lane = 0;
+
+    /**
+     * Return the world boxes of every screen, each grown by `pad` on every side and taller by the label: the areas edges keep
+     * out of.
+     * @param {number} pad world px added around each screen
+     * @returns {Array<{l: number, t: number, r: number, b: number}>} obstacles
+     */
+    const obstacles = (pad) => [...boxes.values()].map((x) => ({ l: x.x - pad, t: x.y - pad, r: x.x + x.w + pad, b: x.y + labelHeight + x.h + pad }));
+
+    /**
+     * Tell whether the horizontal or vertical segment from `p` to `q` passes through the inside of an obstacle (touching its
+     * border does not count).
+     * @param {{x: number, y: number}} p segment start
+     * @param {{x: number, y: number}} q segment end
+     * @param {Array<{l: number, t: number, r: number, b: number}>} obs obstacles
+     * @returns {boolean} whether it crosses one
+     */
+    const crosses = (p, q, obs) => {
+      const l = Math.min(p.x, q.x), r = Math.max(p.x, q.x), t = Math.min(p.y, q.y), b = Math.max(p.y, q.y);
+      return obs.some((o) => l < o.r && r > o.l && t < o.b && b > o.t);
+    };
+
+    /**
+     * Return the shortest path with right angles from `s` to `z` that stays out of the obstacles, each bend costing BEND world
+     * px, as corner points; it moves along the grid made of the obstacle borders and the two points' own lines. Returns null
+     * when no such path exists.
+     * @param {{x: number, y: number}} s start, outside every obstacle
+     * @param {{x: number, y: number}} z end, outside every obstacle
+     * @param {Array<{l: number, t: number, r: number, b: number}>} obs obstacles
+     * @returns {(Array<{x: number, y: number}>|null)} corner points from `s` to `z`
+     */
+    const avoid = (s, z, obs) => {
+      const xs = [...new Set([s.x, z.x, ...obs.flatMap((o) => [o.l, o.r])])].sort((m, n) => m - n);
+      const ys = [...new Set([s.y, z.y, ...obs.flatMap((o) => [o.t, o.b])])].sort((m, n) => m - n);
+      const W = xs.length, H = ys.length, key = (i, j, d) => (j * W + i) * 4 + d;
+      const inside = (x, y) => obs.some((o) => x > o.l && x < o.r && y > o.t && y < o.b);
+      const si = xs.indexOf(s.x), sj = ys.indexOf(s.y), zi = xs.indexOf(z.x), zj = ys.indexOf(z.y);
+      const cost = new Map(), from = new Map(), heap = [];
+      const push = (c, k) => {
+        heap.push([c, k]);
+        for (let i = heap.length - 1; i > 0;) { const u = (i - 1) >> 1; if (heap[u][0] <= heap[i][0]) break; [heap[u], heap[i]] = [heap[i], heap[u]]; i = u; }
+      };
+      const pop = () => {
+        const top = heap[0], last = heap.pop();
+        if (heap.length) {
+          heap[0] = last;
+          for (let i = 0; ;) {
+            const a = 2 * i + 1, b = a + 1;
+            let m = i;
+            if (a < heap.length && heap[a][0] < heap[m][0]) m = a;
+            if (b < heap.length && heap[b][0] < heap[m][0]) m = b;
+            if (m === i) break;
+            [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+          }
+        }
+        return top;
+      };
+      const STEP = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let d = 0; d < 4; d++) { cost.set(key(si, sj, d), 0); push(0, key(si, sj, d)); }
+      while (heap.length) {
+        const [c, k] = pop();
+        if (c > cost.get(k)) continue;
+        const d = k % 4, cell = (k - d) / 4, i = cell % W, j = (cell - i) / W;
+        if (i === zi && j === zj) {
+          const pts = [];
+          for (let at = k; at !== undefined; at = from.get(at)) { const cc = (at - (at % 4)) / 4; pts.unshift({ x: xs[cc % W], y: ys[(cc - (cc % W)) / W] }); }
+          return pts.filter((p, n) => n === 0 || n === pts.length - 1 || !((pts[n - 1].x === p.x && pts[n + 1].x === p.x) || (pts[n - 1].y === p.y && pts[n + 1].y === p.y)));
+        }
+        for (let nd = 0; nd < 4; nd++) {
+          const ni = i + STEP[nd][0], nj = j + STEP[nd][1];
+          if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+          const mx = (xs[i] + xs[ni]) / 2, my = (ys[j] + ys[nj]) / 2;
+          if (inside(mx, my) || inside(xs[ni], ys[nj])) continue;
+          const nk = key(ni, nj, nd), nc = c + Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j]) + (nd === d ? 0 : BEND);
+          if (nc < (cost.get(nk) ?? Infinity)) { cost.set(nk, nc); from.set(nk, k); push(nc, nk); }
+        }
+      }
+      return null;
+    };
+
+    /**
+     * Return the corner points of edge `e`: its plain route (see `direct`) when it runs forward and crosses no screen other than
+     * its two ends, else a route that leaves its own screen the same way, goes around every screen (see `avoid`) and enters the
+     * target the same way; the plain route when no way around exists. Each edge routed around takes the next lane of the
+     * current drawing: the first keeps GAP away from the screens and each next one LANE further, never more than half the
+     * `gap` between screens less 8 px and never less than 4 px, so a lane always fits between two neighbours.
      * @param {{id: string, from: string, to: string}} e edge
      * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
      */
     const route = (e) => {
-      const a = lead(e.from), b = lead(e.to);
-      if (!a || !b) return null;
-      const right = Math.max(...nodes.filter((n) => n.id === e.from || n.group === e.from).map((n) => { const x = boxes.get(n.id); return x.x + x.w; }));
-      const port = ports.get(e.id);
-      const tb = boxes.get(e.to);
-      const at = (x, y) => (port ? { x: a.x + port.x, y: a.y + labelHeight + port.y } : { x, y });
-      if (tb.x < right) {
-        const p0 = at(a.x + a.w / 2, a.y + labelHeight + a.h), p3 = { x: b.x + b.w / 2, y: b.y + labelHeight + b.h };
-        const low = Math.max(a.y + labelHeight + a.h, p3.y) + 80;
-        return [p0, { x: p0.x, y: low }, { x: p3.x, y: low }, p3];
-      }
-      const p0 = at(right, a.y + labelHeight + a.h / 2);
-      const p3 = { x: tb.x, y: Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, p0.y)) };
-      const mx = (right + tb.x) / 2;
-      return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
+      const q = direct(e);
+      if (!q) return q;
+      const ends = new Set(nodes.filter((n) => [e.from, e.to].includes(n.id) || [e.from, e.to].includes(n.group)).map((n) => n.id));
+      const others = [...boxes.entries()].filter(([id]) => !ends.has(id)).map(([, x]) => ({ l: x.x - GAP, t: x.y - GAP, r: x.x + x.w + GAP, b: x.y + labelHeight + x.h + GAP }));
+      const back = q[1].x === q[0].x && q[1].y > q[0].y;
+      if (!back && !q.slice(1).some((p, i) => crosses(q[i], p, others))) return q;
+      const all = obstacles(Math.max(4, Math.min(GAP + LANE * lane++, gap / 2 - 8)));
+      const out = (p, toward) => {
+        const dx = Math.sign(toward.x - p.x), dy = Math.sign(toward.y - p.y);
+        const o = all.find((b) => p.x >= b.l && p.x <= b.r && p.y >= b.t && p.y <= b.b);
+        if (!o) return p;
+        if (dx) return { x: dx > 0 ? o.r : o.l, y: p.y };
+        return { x: p.x, y: dy > 0 ? o.b : o.t };
+      };
+      const s = out(q[0], q[1]), z = out(q[q.length - 1], q[q.length - 2]);
+      const mid = avoid(s, z, all);
+      if (!mid) return q;
+      const pts = [q[0], ...mid, q[q.length - 1]];
+      return pts.filter((p, n) => n === 0 || p.x !== pts[n - 1].x || p.y !== pts[n - 1].y);
     };
 
     /**
@@ -281,25 +498,6 @@
     };
 
     /**
-     * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px,
-     * never more than half of either segment around a corner.
-     * @param {Array<{x: number, y: number}>} q corner points
-     * @returns {string} SVG path data
-     */
-    const rounded = (q) => {
-      let d = `M${q[0].x} ${q[0].y}`;
-      for (let i = 1; i < q.length - 1; i++) {
-        const a = q[i - 1], b = q[i], c = q[i + 1];
-        const r = Math.min(12, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
-        const u = (from, to) => { const l = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / l, y: (to.y - from.y) / l }; };
-        const ua = u(b, a), uc = u(b, c);
-        d += `L${b.x + ua.x * r} ${b.y + ua.y * r}Q${b.x} ${b.y} ${b.x + uc.x * r} ${b.y + uc.y * r}`;
-      }
-      const z = q[q.length - 1];
-      return d + `L${z.x} ${z.y}`;
-    };
-
-    /**
      * Return the position along edge `id` (0 to 1, in steps of 0.01) closest to the world point `w`.
      * @param {string} id edge id
      * @param {{x: number, y: number}} w world point
@@ -316,12 +514,34 @@
     };
 
     /**
-     * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge. The label sits
+     * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge, routing them twice: the first
+     * pass records in `heading` the height each edge runs at after its first turn, so siblings leave their screen in the order
+     * of where they go and do not cross each other on the way out, and in `arrival` where each edge entering a target from the
+     * left arrives, so edges that would arrive at the same point are spread along the border. The label sits
      * halfway along the edge and shows only while the pointer is on the edge or its label; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
      * label emits `edge-click` or `edge-contextmenu` with {id, t, event}; the label reports t = 0.5.
      * @returns {void}
      */
     const drawEdges = () => {
+      heading.clear();
+      arrival.clear();
+      merging.clear();
+      const joined = joins();
+      if (["uml", "junction", "bpmn"].includes(skin.join)) {
+        for (const id of joined.keys()) {
+          const b = boxes.get(id), from = edges.filter((e) => e.to === id).map((e) => lead(e.from)).filter(Boolean);
+          const mean = from.reduce((t, a) => t + a.y + labelHeight + a.h / 2, 0) / from.length;
+          merging.set(id, Math.max(b.y + labelHeight + 24, Math.min(b.y + labelHeight + b.h - 24, mean)));
+        }
+      }
+      lane = 0;
+      for (const e of edges) {
+        const q = route(e);
+        if (!q) continue;
+        heading.set(e.id, q[Math.min(2, q.length - 1)].y);
+        if (q[q.length - 1].x === (boxes.get(e.to) || {}).x) arrival.set(e.id, { y: q[q.length - 1].y, from: q[0].y });
+      }
+      lane = 0;
       const keep = new Set(edges.map((e) => e.id));
       for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.dot.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }
       for (const e of edges) {
@@ -356,9 +576,7 @@
         g.path.style.display = g.hit.style.display = g.dot.style.display = g.label.style.display = q ? "" : "none";
         if (!q) { curves.delete(e.id); continue; }
         curves.set(e.id, q);
-        const d = rounded(q);
-        g.path.setAttribute("d", d);
-        g.hit.setAttribute("d", d);
+        g.hit.setAttribute("d", rounded(q));
         const mid = along(q, 0.5);
         g.dot.setAttribute("cx", q[0].x);
         g.dot.setAttribute("cy", q[0].y);
@@ -367,6 +585,137 @@
         g.label.hidden = !e.label;
         g.label.style.left = mid.x + "px";
         g.label.style.top = mid.y + "px";
+        const color = colorOf(e, edges.indexOf(e));
+        const kind = joined.get(e.to);
+        for (const n of [g.path, g.dot]) n.style.setProperty("--ac-edge", color || "");
+        g.label.style.setProperty("--ac-edge", color || "");
+        const bare = merging.has(e.to) && skin.join !== "uml";
+        if (bare) g.path.removeAttribute("marker-end"); else g.path.setAttribute("marker-end", arrowFor(color));
+        g.path.style.strokeDasharray = kind === "any" && skin.join === "line" ? "calc(8px * var(--inv,1)) calc(6px * var(--inv,1))" : "";
+      }
+      const drawn = edges.filter((e) => curves.has(e.id));
+      paths(drawn.map((e) => curves.get(e.id))).forEach((d, k) => edgeEls.get(drawn[k].id).path.setAttribute("d", d));
+      drawJoins(joined);
+    };
+
+    /**
+     * Return the nodes whose `join` is "all" or "any" and that at least two drawable edges enter from their left, mapped to
+     * that join.
+     * @returns {Map<string, ("all"|"any")>} join by node id
+     */
+    const joins = () => {
+      const out = new Map();
+      for (const n of nodes) {
+        if (n.join !== "all" && n.join !== "any") continue;
+        const b = boxes.get(n.id);
+        const inc = edges.filter((e) => e.to === n.id && lead(e.from) && b && rightOf(e.from) <= b.x);
+        if (inc.length >= 2) out.set(n.id, n.join);
+      }
+      return out;
+    };
+
+    /**
+     * Return the color of edge `e`, the `i`-th edge: its own `color`, else with a palette the palette's first color
+     * (colors "one") or its i-th color, wrapping around (colors "each"); null leaves the theme's edge color.
+     * @param {{color?: string}} e edge
+     * @param {number} i index of the edge
+     * @returns {(string|null)} CSS color
+     */
+    const colorOf = (e, i) => {
+      if (e.color) return e.color;
+      const p = skin.palette;
+      if (!p || !p.length) return null;
+      return skin.colors === "each" ? p[i % p.length] : p[0];
+    };
+
+    /**
+     * Return the marker reference of an arrowhead in `color`, creating the marker on first use; null gives the theme's arrow.
+     * @param {(string|null)} color CSS color
+     * @returns {string} url(#...) reference
+     */
+    const arrowFor = (color) => {
+      if (!color) return "url(#ac-arrow)";
+      const id = "ac-arrow-" + color.replace(/[^a-z0-9]/gi, "");
+      if (!markers.has(id)) {
+        markers.add(id);
+        const m = svg.querySelector("#ac-arrow").cloneNode(true);
+        m.id = id;
+        m.querySelector("path").setAttribute("fill", color);
+        svg.querySelector("defs").append(m);
+      }
+      return `url(#${id})`;
+    };
+
+    /**
+     * Redraw the join symbols for the nodes in `joined`, in the current `skin.join`: "uml" a bar 6 px wide where the edges
+     * end for "all" and an empty diamond for "any"; "junction" a diamond holding the word, filled for "all"; "bpmn" an empty
+     * diamond with a plus for "all" and a ring for "any"; those three end the edges JOIN px before the node and add a short
+     * arrow into it. "label" puts a pill with the word at the end of each entering edge, filled for "all"; "line" draws no
+     * symbol (edges into an "any" node are dashed). Words come from `skin.words`.
+     * @param {Map<string, ("all"|"any")>} joined join by node id
+     * @returns {void}
+     */
+    const drawJoins = (joined) => {
+      joinLayer.replaceChildren();
+      svg.append(joinLayer);
+      const shape = (tag, attrs) => {
+        const n = document.createElementNS(SVG, tag);
+        for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+        joinLayer.append(n);
+        return n;
+      };
+      const ink = "var(--ac-edge,#0d99ff)", paper = "var(--ac-bg,#fff)";
+      const word = (x, y, text, fill) => { const t = shape("text", { x, y: y + 3.5, "text-anchor": "middle", "font-size": 10, "font-weight": 700, "font-family": "system-ui,sans-serif", fill }); t.textContent = text; };
+      for (const [id, kind] of joined) {
+        const b = boxes.get(id);
+        if (!b) continue;
+        const y = merging.get(id) ?? b.y + labelHeight + b.h / 2, x0 = b.x - JOIN;
+        const text = skin.words[kind];
+        if (skin.join === "label") {
+          for (const e of edges.filter((x) => x.to === id && curves.has(x.id))) {
+            const q = curves.get(e.id), end = q[q.length - 1];
+            const w = Math.max(24, 7 * text.length + 12), cx = end.x - 14 - w / 2;
+            shape("rect", { x: cx - w / 2, y: end.y - 9, width: w, height: 18, rx: 9, fill: kind === "all" ? ink : paper, stroke: ink, "stroke-width": 1.5 });
+            word(cx, end.y, text, kind === "all" ? paper : ink);
+          }
+          continue;
+        }
+        if (!merging.has(id)) continue;
+        let exit;
+        if (skin.join === "uml" && kind === "all") {
+          shape("rect", { x: x0, y: y - 22, width: 6, height: 44, rx: 1, fill: ink });
+          exit = x0 + 6;
+        } else {
+          const r = skin.join === "uml" ? 14 : 16, cx = x0 + r;
+          shape("polygon", { points: `${x0},${y} ${cx},${y - r} ${cx + r},${y} ${cx},${y + r}`, fill: skin.join === "junction" && kind === "all" ? ink : paper, stroke: ink, "stroke-width": 1.5 });
+          if (skin.join === "junction") word(cx, y, text, kind === "all" ? paper : ink);
+          if (skin.join === "bpmn" && kind === "all") shape("path", { d: `M${cx - 7},${y}H${cx + 7}M${cx},${y - 7}V${y + 7}`, stroke: ink, "stroke-width": 2.5 });
+          if (skin.join === "bpmn" && kind === "any") shape("circle", { cx, cy: y, r: 6, fill: "none", stroke: ink, "stroke-width": 2 });
+          exit = cx + r;
+        }
+        const t = shape("path", { d: `M${exit},${y}H${b.x}`, class: "ac-edge", "marker-end": "url(#ac-arrow)" });
+        t.dataset.join = id;
+        joinLayer.lastChild.dataset.kind = kind;
+      }
+    };
+
+    /**
+     * Draw one `.ac-group` box behind every screen that has variants on the canvas (nodes whose `group` is its id), covering
+     * the screen, its variants and their labels with 20 px to spare, and remove the boxes of groups that are gone.
+     * @returns {void}
+     */
+    const drawGroups = () => {
+      const heads = new Set(nodes.filter((n) => n.group && boxes.has(n.group)).map((n) => n.group));
+      for (const el of world.querySelectorAll(":scope > .ac-group")) if (!heads.has(el.dataset.id)) el.remove();
+      for (const h of heads) {
+        const bs = nodes.filter((n) => n.id === h || n.group === h).map((n) => boxes.get(n.id)).filter(Boolean);
+        let el = [...world.querySelectorAll(":scope > .ac-group")].find((g) => g.dataset.id === h);
+        if (!el) { el = document.createElement("div"); el.className = "ac-group"; el.dataset.id = h; world.prepend(el); }
+        const x = Math.min(...bs.map((b) => b.x)) - 20, y = Math.min(...bs.map((b) => b.y)) - 20;
+        el.style.left = x + "px";
+        el.style.top = y + "px";
+        el.style.width = Math.max(...bs.map((b) => b.x + b.w)) + 20 - x + "px";
+        el.style.height = Math.max(...bs.map((b) => b.y + labelHeight + b.h)) + 20 - y + "px";
       }
     };
 
@@ -399,6 +748,7 @@
       for (const [id, el] of els) if (!keep.has(id)) { el.remove(); els.delete(id); boxes.delete(id); }
       const pos = layout();
       for (const n of nodes) draw(n, pos.get(n.id));
+      drawGroups();
       drawEdges();
       const key = nodes.map((n) => { const b = boxes.get(n.id); return `${n.id}:${b.x},${b.y},${b.w}x${b.h}`; }).join("|");
       if (key !== layoutKey) {
@@ -441,7 +791,9 @@
     };
 
     /**
-     * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise.
+     * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise. A zoom step
+     * under 50 px is a touchpad pinch, which the browser reports as 100 times the log of its scale, so the camera follows the
+     * fingers exactly; a larger step is a mouse wheel notch and zooms by 0.25% per px.
      * @param {number} dx deltaX in pixels
      * @param {number} dy deltaY in pixels
      * @param {boolean} zoom whether Ctrl or Cmd was held (trackpad pinch sets it too)
@@ -450,7 +802,7 @@
      * @returns {void}
      */
     const wheel = (dx, dy, zoom, cx, cy) => {
-      if (zoom) zoomAt(Math.exp(-dy * 0.0025), cx, cy);
+      if (zoom) zoomAt(Math.exp(-dy * (Math.abs(dy) < 50 ? 0.01 : 0.0025)), cx, cy);
       else panBy(-dx, -dy);
     };
 
@@ -575,10 +927,23 @@
     };
     stage.addEventListener("pointerdown", startDrag);
 
-    Object.assign(c, { set, fit, look, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    /**
+     * Change how edges look and redraw them: `join` is the symbol where edges meet a node whose `join` is "all" or "any"
+     * ("uml" by default, "junction", "bpmn", "label" or "line", see `drawJoins`), `colors` "one" (every edge in the
+     * palette's first color, the default) or "each" (edge i in color i of the palette), `palette` a list of CSS colors
+     * (null keeps the theme's edge color) and `words` the {all, any} texts of the symbols. Keys left out keep their value.
+     * @param {{join?: string, colors?: string, palette?: (Array<string>|null), words?: {all: string, any: string}}} next look
+     * @returns {void}
+     */
+    const setLook = (next) => {
+      skin = Object.assign({}, skin, next);
+      drawEdges();
+    };
+
+    Object.assign(c, { set, fit, look, setLook, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };
 
-  window.AnyCanvas = { mount, shortcut };
+  window.AnyCanvas = { mount, shortcut, paths };
 })();

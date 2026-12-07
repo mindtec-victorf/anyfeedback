@@ -1,7 +1,10 @@
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"" } ] }
+      {"hooks": [{"type": "command", "command": "\"$HOME/.anyfeedback/bin/anyfeedback\" hook-session-start 2>/dev/null || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\""}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "\"$HOME/.anyfeedback/bin/anyfeedback\" hook-user-prompt 2>/dev/null || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/user_prompt.py\""}]}
     ]
   }
 }

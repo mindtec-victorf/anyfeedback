@@ -159,7 +159,7 @@ def main() -> None:
             page.wait_for_timeout(600)
             cur.to(page.locator("#t-com"), 800)
             cur.keys("Alt + Shift + C")
-            page.keyboard.press("Alt+Shift+KeyC")
+            page.keyboard.press("KeyC")
             page.wait_for_timeout(900)
             cur.keys("Shift + click")
             page.keyboard.down("Shift")

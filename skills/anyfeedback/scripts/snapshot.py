@@ -43,6 +43,33 @@ def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None
     return report
 
 
+def warnings(html: str, url: str = "", height: int = 0, view_h: float | None = None) -> list[str]:
+    """Return what can make the screen `html` look wrong on the canvas, one sentence each: `url` names the host localhost (it can
+    resolve to ::1 and miss a server listening on IPv4 only, so styles are not inlined); viewport-height lengths in its CSS (shown as pixels of a `view_h`-pixel viewport, 900 or
+    844 below 768 px wide when None, and left as `vh` when `view_h` is 0, so they grow with the frame); stylesheets, icons, images
+    or CSS urls of a page frozen from `url` still pointing at http(s) addresses (counted, the first named); a page `height` at AnySnap's 12000 px cap (the
+    bottom is cut)."""
+    out = []
+    if re.match(r"(?i)https?://localhost[:/]|https?://localhost$", url):
+        out.append("the URL uses localhost: use 127.0.0.1, since localhost can resolve to ::1 and miss a server that listens on IPv4 only, leaving the styles out")
+    css = " ".join(m[1] or m[2] or "" for m in re.finditer(r"""(?is)<style\b[^>]*>(.*?)</style>|\sstyle\s*=\s*("[^"]*"|'[^']*')""", html))
+    if re.search(r"(?i)\d[dsl]?vh\b", css):
+        if view_h == 0:
+            out.append("the page uses vh and --keep-vh is on: vh follows the frame on the canvas, which grows with the page")
+        else:
+            vh = f"{view_h:g} px" if view_h else "900 px (844 px below 768 px wide)"
+            out.append(f"the page uses vh: the canvas shows it with a {vh} viewport (--viewport-height to change it, --keep-vh to leave vh)")
+    links = [t for t in re.findall(r"(?is)<link\b[^>]*>", html) if re.search(r"""(?i)\brel\s*=\s*["']?[^"'>]*\b(stylesheet|icon)\b""", t)]
+    left = [m for t in links for m in re.findall(r"""(?i)\bhref\s*=\s*["']?(https?://[^"'\s>]+)""", t)]
+    left += [a or b for a, b in re.findall(r"""(?i)<(?:img|source|video|image|input)\b[^>]*?\s(?:src|poster|href)\s*=\s*["']?(https?://[^"'\s>]+)|url\(\s*["']?(https?://[^"')\s]+)""", html)]
+    if url and left:
+        first = left[0]
+        out.append(f"{len(left)} resource(s) still load from the network ({first}): the screen shows without them when that server is off; freeze again with it reachable")
+    if height and height >= 12000:
+        out.append("the page height reached AnySnap's 12000 px cap: the bottom of the page is cut")
+    return out
+
+
 def slug(text: str) -> str:
     """Return a short file-safe name for `text`, used to name snapshots of a URL."""
     s = re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
