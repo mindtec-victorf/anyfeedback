@@ -40,7 +40,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
 A watcher line looks like:
 
 ```
-ANYFEEDBACK comment=<id> canvas=<canvas> n=<n> artboard="<label>" kind=<point|area|release> [via=<click|area|context-menu|release>] [layer=<tag.class>] [answer=yes] :: <latest human message>
+ANYFEEDBACK comment=<id> canvas=<canvas> n=<n> artboard="<label>" kind=<point|area|release> [via=<click|area|context-menu|release>] [layer=<tag.class>] [answer=yes] [images=<path,path>] :: <latest human message>
 ```
 
 How to read the fields:
@@ -49,11 +49,12 @@ How to read the fields:
 - **`via=context-menu`:** the person opened the layer menu and chose that exact layer (`layer=` says which one). The choice was intentional: change that element as a whole, not a child or a neighbour.
 - **`answer=yes`:** the person replied in the thread of an older comment. Read the whole `thread` before acting: your earlier replies and their answers.
 - **`kind=release`:** the person pressed **Release for development** on the canvas: the screens in `anchor.artboards` (named with their ids in the text) are approved. Build them in the real project, not in the canvas. Run `start` on it while you build: the button reads "In development" and each released screen gets a blue border running around it. When it is built, freeze each released screen from the running app over its artboard (`$RF publish --canvas <canvas> --artboard <id> --url <page of the running app>`), so the canvas shows what was really built, then `finish` it with a summary, without `--publish`. The borders turn green; a new comment on a screen takes its border off. If the project or the scope is unclear, reply on it and ask before building.
+- **`images=`:** the person attached images (screenshots, references) to that message. Open each file to see them; the JSON lists them in `images` (`path`, `mime`, `url`) on the comment and on each `thread` entry. To show a picture back, `$RF reply --comment <id> --text "..." --image <file>` (up to 5).
 - **Several lines at once:** the person batched comments and sent them together. Handle them in order.
 
 For each line, in order. Use as few tool calls as possible: every call costs the person seconds of waiting.
 
-1. **One call to start:** `$RF start --comment <id> --chat <chat-id> --text "<what you are doing, one short sentence>" [--artboards <affected ids>]`. It claims the comment and turns on the live status: the pin pulses, the title shimmers and the dither runs on those screens. Without `--artboards` it marks the comment's screen plus every screen of a Shift group; when your change reaches more screens (a shared part, several versions), list all of them so each one shows that it is being worked on. `finish` marks every screen it republishes while it uploads them. A 409 error means someone else took it: skip it. The JSON has the full comment: `text`, `artboard_id`, `meta`, `thread` and `anchor` (`selector`, `text`, `tag`, or `kind: "area"` with `members`, `base` and `box`).
+1. **One call to start:** `$RF start --comment <id> --chat <chat-id> --text "<what you are doing, one short sentence>" [--artboards <affected ids>]`. It claims the comment and turns on the live status: the pin pulses, the title shimmers and the dither runs on those screens. Without `--artboards` it marks the comment's screen plus every screen of a Shift group; when your change reaches more screens (a shared part, several versions), list all of them so each one shows that it is being worked on. `finish` marks every screen it republishes while it uploads them. Run it only when you begin that comment, never on the whole batch at once: the person sees the comment you `start` last as the one being worked on now and every other one sent with its place in your queue. When you move to another phase of the same comment (planning, editing, checking), say so with `$RF status --comment <id> --text "<phase>"`; its pin shows it. A 409 error means someone else took it: skip it. The JSON has the full comment: `text`, `artboard_id`, `meta`, `thread` and `anchor` (`selector`, `text`, `tag`, or `kind: "area"` with `members`, `base` and `box`).
 2. Edit the local files.
 3. **One call to finish:** `$RF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file> [--publish ...]`. It republishes every listed screen (the canvas crossfades to the new version), replies with the touched files, resolves and clears the status.
 4. If you cannot do it, run `$RF fail --comment <id> --reason "<why>"` and `$RF status --canvas <canvas> --text ""`.
@@ -88,6 +89,8 @@ $RF publish --canvas <canvas> --label "Imports" --url http://localhost:8010/impo
 
 **A state with no URL of its own** (an open menu, a drawer tab, a dialog): add `--click "<visible text or CSS selector>"` (repeatable, in order) and `--wait "<selector of the open state>"` to `publish`, `finish` or `snapshot`. AnySnap cannot type, press keys or drag; for those states, freeze the closest state with `--click`, edit the frozen file (open the dialog, fill the input) and publish it with `--file`. Never freeze with your own Playwright script: it keeps the real personal data that AnySnap replaces.
 
+**An animated canvas** (a WebGL or 2D animation, a particle or dither effect): freezing keeps one still frame of it. Add `--clip "<CSS selector of the canvas>"` (repeatable) to `publish`, `finish` or `snapshot` and AnySnap records it as a looping video in its place. Set the length with `--clip-seconds <n>` (1 to 30, default 3): one full cycle of the animation, or long enough that the jump back is not noticed. Only name canvases that move: the freeze takes that much longer.
+
 **Check `warnings` in every `publish`, `finish` and `snapshot` result.** An empty list means the screen will look as frozen. Each entry names a problem to fix before showing the screen:
 
 - **localhost in the URL:** use `127.0.0.1`. `localhost` can resolve to `::1` and miss a server that listens on IPv4 only, and then the styles stay out.
@@ -118,7 +121,7 @@ When several screens are independent (a first version of many screens, or a full
       "logic": "managers only", "from_selector": "a[href$='/new']" } ] }
 ```
 
-Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json, and a person setting a screen's width writes its `width`. Screens may link files of the folder by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): keep the app's CSS in one shared file, and editing it updates every screen at once. To freeze screens of a running app into the folder, run `$RF snapshot --url <page> --out <folder>/screens/<name>.html --css-dir <folder>/shared` for each screen: screens with the same CSS share one file there. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
+Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files inside the folder (20 MB at most). Any screen or variant may carry `note`, a caption of up to 200 characters shown under it (what the person does or sees there), and `x` and `y` (world px) to stay at that position; a person dragging a screen writes them into flow.json, and a person setting a screen's width writes its `width`. Screens may link files of the folder by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): keep the app's CSS in one shared file, and editing it updates every screen at once. To freeze screens of a running app into the folder, run `$RF snapshot --url <page> --out <folder>/screens/<name>.html --css-dir <folder>/shared` for each screen: screens with the same CSS share one file there. The canvas numbers the screens along the longest chain of arrows (1, 2, 3; a branch is 2a; between equal chains, the edge listed first wins), lines that path up in one row and dashes arrows that go back or skip a step. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on a screen of a flow canvas has the screen or variant id as its artboard; handle it by editing that file, then `finish` without `--publish`. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
 
 Where the flow splits on a condition, declare a decision instead of several arrows with `logic`: the canvas draws a diamond with the question after its screen, and the branches leave from it, each labelled with its answer. A decision shares the ids of the screens, may set `from_selector` (the element the screen leaves from) and `x`/`y`, and can lead to another decision.
 
@@ -179,12 +182,15 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 
 ## 6. Files
 
-A file groups canvases, like a Figma file: each chat gets its own file the first time it creates a canvas, and the home page
+A file groups canvases, like a Figma file: one file per topic. `create-canvas` and `open` without `--file` start a new file
+titled like the canvas, so a new topic never lands in the file of an earlier one; another page of the same topic goes into
+that topic's file with `--file <file id>` (the `file_id` the first canvas returned). Before publishing into a canvas you
+already have, check that the screen is about its topic; when it is not, create a new canvas. The home page
 (`/` on the canvas server) lists the files with a preview, their open comments and questions, and a search over files,
 canvases, screens and comments. The left menu of a canvas lists only the canvases of its file, which people see as its pages.
 
-- `--file "<title or id>"` on `create-canvas` or `open` puts the canvas in that file (created when missing), to keep a
-  separate topic apart or to share one file between chats.
+- `--file "<title or id>"` on `create-canvas` or `open` puts the canvas in that file (created when missing), for another page
+  of the same topic or to share one file between chats.
 - `--folder "<name>"` on `create-canvas` or `open` puts a file that is still in Drafts into that folder of the home page
   (created when missing), for example the repo or client name; a file the person already filed stays where it is.
   `$RF folders` lists the folders and `$RF move-file --file <file id> --folder <name>` moves a file when the person asks

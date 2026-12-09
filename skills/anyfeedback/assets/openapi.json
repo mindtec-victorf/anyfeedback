@@ -1673,6 +1673,14 @@
          },
          "meta": {
           "type": "object"
+         },
+         "images": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+           "type": "string"
+          },
+          "description": "Images attached to the message as data: URLs (PNG, JPEG, WebP or GIF, 5 MiB each at most)."
          }
         },
         "required": [
@@ -1888,6 +1896,14 @@
           "items": {
            "type": "string"
           }
+         },
+         "images": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+           "type": "string"
+          },
+          "description": "Images attached to the message as data: URLs (PNG, JPEG, WebP or GIF, 5 MiB each at most)."
          }
         },
         "required": [
@@ -2055,6 +2071,14 @@
          },
          "author": {
           "type": "string"
+         },
+         "images": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+           "type": "string"
+          },
+          "description": "Images attached to the message as data: URLs (PNG, JPEG, WebP or GIF, 5 MiB each at most)."
          }
         },
         "required": [
@@ -2162,6 +2186,35 @@
       "description": "no Chrome or Edge installed"
      }
     }
+   }
+  },
+  "/api/canvas/{id}/shapes": {
+   "post": {
+    "summary": "Put a shape on the canvas (`shape` {id, kind text|section, x, y, w, h, text}: replaced in place when its id exists, added otherwise) or remove shape `drop`; returns {shapes}.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    }
   }
  }
