@@ -473,10 +473,52 @@
     send("context", { x: e.clientX + scrollX, y: e.clientY + scrollY, layers, picking });
   }, true);
 
+  const ANIM_FPS = 60;
+  const held = new Set(), paused = new Set();
+  let frozen = false, lastStep = 0;
+
+  /**
+   * Advance the page's animations and transitions at most ANIM_FPS times a second while the page is shown inside the canvas,
+   * so the canvas redraws it no more often than that: every running animation is paused and its time moved forward here by
+   * the time passed, at its playback rate, and finished once it passes its end. While `frozen` only animations that end move
+   * on; those that repeat forever stand still. An animation the page itself plays again is taken over again on the next step.
+   * @param {number} t time of this frame in ms
+   * @returns {void}
+   */
+  const stepAnimations = (t) => {
+    requestAnimationFrame(stepAnimations);
+    if (lastStep && t - lastStep < 1000 / ANIM_FPS - 2) return;
+    const dt = lastStep ? t - lastStep : 0;
+    lastStep = t;
+    for (const a of document.getAnimations()) if (a.playState === "running") { a.pause(); held.add(a); }
+    for (const a of held) {
+      if (a.playState !== "paused" || !a.effect) { held.delete(a); continue; }
+      const end = a.effect.getComputedTiming().endTime;
+      if (frozen && end === Infinity) continue;
+      const next = (a.currentTime || 0) + dt * a.playbackRate;
+      if (next < 0 || next >= end) { held.delete(a); a.finish(); } else a.currentTime = next;
+    }
+  };
+  if (window.parent !== window) requestAnimationFrame(stepAnimations);
+
+  /**
+   * Stand still every animation that repeats forever (see `stepAnimations`) and pause every playing video or audio of the
+   * page when `on` is true, remembering the media; resume them when `on` is false. Animations that end run on to their end.
+   * @param {boolean} on whether to pause
+   * @returns {void}
+   */
+  const pauseAll = (on) => {
+    frozen = on;
+    if (!on) { for (const v of paused) v.play(); paused.clear(); return; }
+    for (const v of document.querySelectorAll("video, audio")) if (!v.paused) { v.pause(); paused.add(v); }
+  };
+  addEventListener("pointermove", () => { const t = Date.now(); if (t - activeAt > 1000) { activeAt = t; send("active"); } }, true);
+
   addEventListener("message", (e) => {
     const m = e.data;
     if (!m || m.anyfeedback !== 1 || e.source !== window.parent) return;
-    if (m.type === "pick") {
+    if (m.type === "pause") pauseAll(!!m.on);
+    else if (m.type === "pick") {
       picking = !!m.on;
       document.documentElement.classList.toggle("rf-pick", picking);
       if (!picking) { frame(hoverBox, null, true); drag.classList.remove("on"); down = null; }

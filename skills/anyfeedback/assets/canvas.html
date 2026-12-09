@@ -42,6 +42,8 @@ button { font: inherit; }
 .chip.recv .d { background: var(--rf-2); animation: dotp .7s ease-in-out infinite; }
 .chip.wait small, .chip.recv small { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
 .chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
+.pin.hit { animation: pinhit .6s ease 3; }
+@keyframes pinhit { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent, #0d99ff) 35%, transparent); } }
 .release { display: flex; align-items: center; gap: 7px; margin-right: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 99px; padding: 6px 14px; font: 600 13px var(--f); white-space: nowrap; cursor: pointer; }
 .release { margin: 0 0 0 4px; transition: transform .18s cubic-bezier(.2,1.4,.4,1), box-shadow .2s, background .2s, color .2s, border-color .2s; }
 .release svg { width: 15px; height: 15px; flex: none; transition: transform .25s cubic-bezier(.2,1.4,.4,1); }
@@ -79,11 +81,23 @@ button { font: inherit; }
 #t-send b { font: 700 12px var(--mono); background: var(--rf-2); color: var(--ink); border-radius: 99px; padding: 1px 7px; }
 .tools button:focus-visible { outline: 2px solid var(--rf-2); outline-offset: 2px; }
 
+.loader { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: #1e1e1e; color: #e6e6e6; font: 13px system-ui, sans-serif; transition: opacity .3s; }
+.loader.gone { opacity: 0; pointer-events: none; }
+.loader .ld { display: grid; gap: 12px; justify-items: center; width: 240px; }
+.loader b { font-weight: 600; font-size: 14px; }
+.loader i { display: block; width: 100%; height: 3px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.loader u { display: block; height: 100%; width: 0; background: #0d99ff; transition: width .2s; }
+.loader span { color: #9a9a9a; font-variant-numeric: tabular-nums; }
 .stage { position: fixed; inset: 60px 0 0; background-image: radial-gradient(#cdd3d6 1.2px, transparent 1.2px); background-size: 24px 24px; overflow: hidden; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 1.3s cubic-bezier(.65,0,.25,1); }
 .ab { position: absolute; top: 0; transition: opacity .6s, filter .6s; }
 .ab-lab { display: flex; align-items: center; gap: 10px; font: 600 17px var(--f); color: var(--muted); margin: 0 0 12px 4px; height: 26px; white-space: nowrap; }
 .ab-lab b { color: var(--ink); }
+.ab-lab .step { font-style: normal; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: var(--text); color: var(--panel); font: 700 12px var(--f); }
+.ab-note { position: absolute; left: 4px; right: 4px; top: calc(100% + 10px); font: 400 18px/1.35 var(--f); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; pointer-events: none; }
+.focus-card { position: absolute; right: 16px; top: 16px; z-index: 30; min-width: 200px; max-width: 300px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.12); font: 13px var(--f); color: var(--ink); }
+.focus-card h6 { margin: 10px 0 4px; font: 500 12px var(--f); color: var(--muted); }
+.focus-card button { display: block; border: 0; background: none; padding: 2px 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
 .ab-lab .rev { font: 600 12px var(--mono); color: var(--muted); }
 .tag { font: 700 12px var(--f); border-radius: 99px; padding: 3px 10px; display: none; }
 .tag.show { display: inline-block; }
@@ -101,6 +115,11 @@ button { font: inherit; }
 .frame img.still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; pointer-events: none; user-select: none; }
 .frame.stilled img.still, .zooming .frame img.still { display: block; }
 .zooming .frame.has-still iframe, .zooming .frame.has-still .pin, .zooming .frame.has-still .pin-sub, .zooming .frame.has-still .area { visibility: hidden; }
+.far .frame.has-still img.still { display: block; }
+.board-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gl-on .frame, .gl-on .frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
+.gl-on .frame img.still { display: none !important; }
+.far .frame.has-still iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: 0; padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
@@ -173,16 +192,33 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .composer .tgt { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .composer .tgt code { font: 600 11px var(--mono); color: var(--ink); background: #f1f4f5; border: 1px solid #e3e8ea; border-radius: 5px; padding: 2px 6px; }
 .composer .tgt b { color: var(--rf); overflow: hidden; text-overflow: ellipsis; }
+.composer .tgt.pending code { display: none; }
+.composer .tgt.pending b { color: var(--muted); animation: tgtWait .7s ease-in-out infinite alternate; }
+@keyframes tgtWait { to { opacity: .4; } }
 .composer textarea { margin: 8px 16px 0; width: calc(100% - 32px); min-height: 72px; border-color: var(--rf); }
 .composer .ft { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px 14px; font-size: 12.5px; color: var(--muted); gap: 10px; }
 .now { display: flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
 .now input { accent-color: var(--rf); width: 16px; height: 16px; margin: 0; }
-.composer .send { background: var(--rf); color: #fff; border: 0; border-radius: 9px; padding: 7px 14px; font-weight: 700; font-size: 13px; cursor: pointer; flex: none; display: flex; align-items: center; gap: 6px; }
+.composer .send, .answer .send { background: var(--rf); color: #fff; border: 0; border-radius: 9px; padding: 7px 14px; font-weight: 700; font-size: 13px; cursor: pointer; flex: none; display: flex; align-items: center; gap: 6px; }
 .composer .send.hold { background: var(--amber); }
-.composer .send kbd { font: 600 10px var(--mono); opacity: .8; }
+.composer .send kbd, .answer .send kbd { font: 600 10px var(--mono); opacity: .8; }
 .composer .btns { display: flex; gap: 8px; flex: none; }
-.composer .save { background: #fff; color: #8a5f00; border: 1.5px solid var(--amber); border-radius: 9px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.composer .save kbd { font: 600 10px var(--mono); opacity: .8; }
+.att { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px; }
+.att:empty { display: none; }
+.thread .att { padding: 6px 0 0; }
+.att span { position: relative; width: 52px; height: 52px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--hover); }
+.att img, .imgs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%; background: rgba(5,47,65,.8); color: #fff; font: 700 11px/18px var(--f); padding: 0; cursor: pointer; }
+.clip { border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; padding: 4px 6px; border-radius: 6px; margin-right: auto; }
+.clip:hover { background: var(--hover); color: var(--text); }
+.drop-on { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.imgs button { width: 72px; height: 72px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; padding: 0; cursor: zoom-in; background: var(--hover); }
+.lightbox { position: fixed; inset: 0; z-index: 200; background: rgba(5,20,28,.82); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+.lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 10px; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.answer .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.composer .save, .answer .save { background: #fff; color: #8a5f00; border: 1.5px solid var(--amber); border-radius: 9px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.composer .save kbd, .answer .save kbd { font: 600 10px var(--mono); opacity: .8; }
 .composer .ft { justify-content: flex-end; }
 .live { font: 600 12.5px var(--mono); color: var(--rf); margin-top: 2px; }
 .live::after { content: "▍"; animation: blink 1s steps(1) infinite; margin-left: 2px; }
@@ -230,6 +266,18 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .roster .who i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: #fff; font: 800 10.5px/20px var(--f); text-align: center; font-style: normal; flex: none; }
 .roster .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 500; }
 .roster .who b { color: var(--ink); }
+.shapes { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.be .shapes { display: none; }
+.shape { position: absolute; box-sizing: border-box; }
+.shape.text { font: 500 28px/1.3 var(--f); color: var(--text); padding: 4px 6px; border-radius: 6px; cursor: move; white-space: pre-wrap; overflow-wrap: anywhere; }
+.shape.text:hover, .shape.section > .tx:hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sectioning .stage { cursor: crosshair; }
+.shape.section.draft { border-style: dashed; border-color: var(--accent); pointer-events: none; }
+.shape.section { border: 2px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.shape.section > .tx { position: absolute; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
+.shape .grip { position: absolute; right: -8px; bottom: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); cursor: nwse-resize; opacity: 0; transition: opacity .15s; }
+.shape.section:hover .grip { opacity: 1; }
+.shape [contenteditable="plaintext-only"], .ab-lab b[contenteditable="plaintext-only"] { outline: 2px solid var(--accent); outline-offset: 2px; cursor: text; background: var(--panel); }
 .agents { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 20; pointer-events: none; }
 .agent-cursor { position: absolute; left: 0; top: 0; transition: left .75s cubic-bezier(.65,0,.35,1), top .75s cubic-bezier(.65,0,.35,1), opacity .3s; }
 .agent-cursor .wob { transform-origin: 0 0; transform: scale(var(--inv, 1)); }
@@ -316,6 +364,16 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
 .ab-lab .pick:hover { background: var(--accent); color: #fff; }
+.ab-lab .vd { display: inline-flex; gap: 3px; margin-left: auto; opacity: .55; transition: opacity .12s; }
+.ab:hover .ab-lab .vd, .ab-lab:hover .vd, .ab-lab .vd:focus-within, .ab-lab .vd:has([aria-pressed="true"]) { opacity: 1; }
+.ab-lab .vd button { width: 20px; height: 18px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--line, rgba(127,127,127,.35)); border-radius: 4px; background: var(--panel, transparent); color: var(--muted); cursor: pointer; }
+.ab-lab .vd button svg { width: 12px; height: 12px; }
+.ab-lab .vd button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ab-lab .vd .ok:hover, .ab-lab .vd .ok[aria-pressed="true"] { border-color: var(--ok); color: #fff; background: var(--ok); }
+.ab-lab .vd .no:hover, .ab-lab .vd .no[aria-pressed="true"] { border-color: #d64545; color: #fff; background: #d64545; }
+.ab-lab .vd .arc:hover, .ab-lab .vd .arc[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
+.tag.rej { background: rgba(214,69,69,.14); color: #d64545; }
+.ab.rejected-s .frame { box-shadow: 0 0 0 2px rgba(214,69,69,.55); }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
 :root[data-theme="dark"] .frame { box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
 .frame iframe, .sk, .dither { border-radius: 0; }
@@ -379,10 +437,10 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .composer .tgt b { color: var(--accent); font-weight: 500; }
 .composer textarea { margin: 6px 12px 0; width: calc(100% - 24px); min-height: 56px; border-color: var(--line); }
 .composer .ft { padding: 8px 12px 10px; }
-.composer .save, .composer .send { font: 500 11px var(--f); border-radius: 6px; padding: 5px 10px; }
-.composer .save { background: transparent; color: var(--text); border: 1px solid var(--line); }
-.composer .send { background: var(--accent); color: #fff; }
-.composer .save kbd, .composer .send kbd { font: 500 10px var(--f); opacity: .7; }
+.composer .save, .composer .send, .answer .save, .answer .send { font: 500 11px var(--f); border-radius: 6px; padding: 5px 10px; }
+.composer .save, .answer .save { background: transparent; color: var(--text); border: 1px solid var(--line); }
+.composer .send, .answer .send { background: var(--accent); color: #fff; }
+.composer .save kbd, .composer .send kbd, .answer .save kbd, .answer .send kbd { font: 500 10px var(--f); opacity: .7; }
 .ctx { width: 260px; background: var(--menu); color: var(--menu-text); border-radius: 6px; box-shadow: 0 5px 17px rgba(0,0,0,.25), 0 0 0 .5px rgba(0,0,0,.3); padding: 6px 0; font: 400 12px var(--f); }
 .ctx h6 { margin: 6px 12px 3px; font: 500 10px var(--f); letter-spacing: 0; color: var(--menu-muted); text-transform: none; }
 .ctx button { padding: 4px 12px; border-radius: 0; font-size: 12px; min-height: 24px; gap: 8px; color: var(--menu-text); }
@@ -487,7 +545,7 @@ html, body { overscroll-behavior: none; }
 @keyframes scrimIn { from { opacity: 0; } }
 .touch-only { display: none !important; }
 .touch .dock .touch-only { display: grid !important; }
-.touch .dock #t-com, .touch .dock #t-text, .touch .dock [data-dev], .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-theme, .touch .dock #t-arch { display: none !important; }
+.touch .dock #t-com, .touch .dock #t-text, .touch .dock #t-sec, .touch .dock [data-dev], .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-theme, .touch .dock #t-arch { display: none !important; }
 .touch .dock #t-move { order: 1; }
 .touch .dock #t-size { order: 2; }
 .touch .dock #t-pins { order: 3; }
@@ -541,8 +599,15 @@ html, body { overscroll-behavior: none; }
 .nav .fh .dl svg { width: 15px; height: 15px; }
 .nav a .n.ask { background: var(--amber); color: #1a1200; }
 .dock .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); margin-right: 4px; }
-.dock .seg button { width: auto; height: 28px; padding: 0 10px; font: 500 11px var(--f); }
-.dock .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dock .seg button { width: auto; height: 28px; padding: 0 10px; font: 500 11px var(--f); white-space: nowrap; color: var(--muted); }
+.dock .seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.14), 0 0 0 .5px var(--line); }
+.touch .dock #t-mode { position: fixed; top: auto; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); margin: 0; padding: 3px; border-radius: 12px; background: var(--panel); box-shadow: var(--shadow); }
+.touch .dock #t-mode[hidden] { display: none; }
+.touch .dock #t-mode button { width: auto; height: 34px; padding: 0 16px; border-radius: 9px; font: 500 14px var(--f); }
+.touch .dock #t-mode button[aria-pressed="true"] { background: var(--hover); }
+.touch .composer textarea { font-size: 16px; }
+.touch .composer .ft { padding: 10px 16px 14px; }
+.touch .composer .send, .touch .composer .save { min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 15px; justify-content: center; }
 .dock #t-q b:not(:empty) { position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--amber); color: #1a1200; font: 700 9px/14px var(--f); padding: 0 3px; }
 body.be .dock [data-dev], body.be #t-arch { display: none; }
 body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
@@ -588,6 +653,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-q .w { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
 .bp-q .tx { line-height: 1.45; white-space: pre-wrap; }
 .bp-q .got { color: var(--muted); }
+.bp-q.new { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.bp-go { align-self: flex-start; border: 0; border-radius: 6px; background: var(--hover); color: var(--text); font: 600 11px var(--f); padding: 5px 9px; cursor: pointer; }
+.bp-go:hover { background: var(--accent); color: #fff; }
+.bp-all { align-self: flex-end; border: 0; background: transparent; color: var(--muted); font: 500 11px var(--f); cursor: pointer; padding: 2px 4px; }
+.bp-all:hover { color: var(--text); }
 .bp-q textarea, .thread .opts + .answer textarea { width: 100%; box-sizing: border-box; }
 .bp-q textarea { resize: none; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: 400 12px var(--f); padding: 6px 8px; }
 .opts { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -601,7 +671,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 @media (max-width: 600px) {
   .top { gap: 6px; padding: 0 6px; }
   .top .logo, .top .sep, .roster, .chip { display: none; }
-  .release { padding: 4px 10px; font-size: 11px; margin-right: 0; }
+  .release { width: 32px; height: 32px; padding: 0; justify-content: center; margin: 0 0 0 auto; flex: none; }
+  .release .rel-l { display: none; }
   .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
   .ctx { max-width: calc(100vw - 16px); }
 }
@@ -643,6 +714,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button id="t-move" type="button" data-tip="Move" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg></button>
   <button id="t-com" type="button" aria-pressed="false" data-tip="Comment  C"><span id="t-com-l" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20V11a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v0a7 7 0 0 1-7 7H6z"/></svg></button>
   <button id="t-text" type="button" aria-pressed="false" data-tip="Edit text  T"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
+  <button id="t-sec" type="button" aria-pressed="false" data-tip="Section  Shift+S"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5" stroke-dasharray="3 2.4"/><path d="M7.5 8h5"/></svg></button>
   <span class="sep2"></span>
   <button type="button" data-dev="1920" data-icon="monitor" data-tip="Desktop · 1920"></button>
   <button type="button" data-dev="1440" data-icon="laptop" data-tip="Laptop · 1440"></button>
@@ -662,6 +734,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <div class="ruler" id="ruler"></div>
 </div>
 <div class="stage" id="stage"><div class="world ac-world" id="world"></div></div>
+<div class="loader" id="loader"><div class="ld"><b id="ld-title"></b><i><u id="ld-bar"></u></i><span id="ld-txt"></span></div></div>
 <div class="pan-shield" id="pan-shield"></div>
 <div class="touch-area" id="touch-area"></div>
 <aside class="bp" id="bp" hidden></aside>
@@ -671,12 +744,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="empty" id="empty" hidden></div>
 <script src="/anycanvas.js"></script>
 <script src="/rail.js"></script>
+<script src="/local.js"></script>
 <script>
 (() => {
   const STR = {
-    en: { ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
-          placeholder: "What should change here?", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+    en: { opening: "Opening the canvas", openReady: "{n} of {m} screens ready", ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
+          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
+          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -684,15 +758,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", dark: "Dark mode", light: "Light mode", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
-          waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…",
+          waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
-          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", otherAnswer: "Another answer… (Enter sends)",
+          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", unseen: "Replies", noUnseen: "No agent reply you have not seen.", goTo: "Open #{n} on the canvas →", seenAll: "Mark all as seen", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
           release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
-          relNotice: "Released for development", relText: "Released for development: {list}" },
-    "pt-BR": { ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
-          placeholder: "O que deve mudar aqui?", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          relNotice: "Released for development", relText: "Released for development: {list}",
+          approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Archive", unarchive: "Unarchive", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Screen approved", rejected: "Screen rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Screen archived", unarchNotice: "Screen back on the canvas" },
+    "pt-BR": { opening: "Abrindo o canvas", openReady: "{n} de {m} telas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
+          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -700,17 +775,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", dark: "Modo escuro", light: "Modo claro", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
-          waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…",
+          waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
-          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", otherAnswer: "Outra resposta… (Enter envia)",
+          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", unseen: "Retornos", noUnseen: "Nenhum retorno do agente que você ainda não viu.", goTo: "Abrir #{n} no canvas →", seenAll: "Marcar tudo como visto", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
           release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
-          relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}" },
+          relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
+          approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Arquivar", unarchive: "Desarquivar", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Tela aprovada", rejected: "Tela recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Tela arquivada", unarchNotice: "Tela de volta ao canvas" },
   };
   let L = STR.en;
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
+  const STAGE = { w: stage.clientWidth, h: stage.clientHeight };
+  new ResizeObserver(() => { STAGE.w = stage.clientWidth; STAGE.h = stage.clientHeight; }).observe(stage);
   const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); if (frames.has(m.id)) askPositions(m.id); });
@@ -728,7 +806,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const snapped = new Set();
   let group = [], shiftHeld = false;
   const TOUCH = matchMedia("(pointer: coarse)").matches;
-  let S = null, prev = null, picking = false, texting = false, composer = null, ctx = null, openId = null, camFrame = 0;
+  let S = null, prev = null, picking = false, texting = false, sectioning = false, composer = null, ctx = null, openId = null, camFrame = 0;
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -763,7 +841,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
 
-  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" }, text: { code: "KeyT" } };
+  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" }, text: { code: "KeyT" }, sec: { code: "KeyS", shift: true } };
   const binds = (() => { try { return Object.assign({}, BINDS, JSON.parse(getPref("anyfeedback.keys", "{}"))); } catch (e) { return Object.assign({}, BINDS); } })();
 
   /**
@@ -784,13 +862,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const isCombo = (e, k) => e.code === k.code && !!(e.altKey || e.alt) === !!k.alt && !!(e.shiftKey || e.shift) === !!k.shift && !!(e.ctrlKey || e.metaKey || e.ctrl) === !!k.ctrl;
 
   /**
-   * Run the comment, text or move shortcut when the key press `e` is one of them: the comment shortcut toggles comment mode (not
-   * while a comment is being written), the text shortcut toggles text mode, and the move shortcut leaves both.
+   * Run the comment, text, section or move shortcut when the key press `e` is one of them: the comment shortcut toggles comment
+   * mode (not while a comment is being written), the text and section shortcuts toggle their tools, and the move shortcut leaves
+   * them all.
    * @param {Object} e keyboard event or key message from a screen
    * @returns {boolean} whether it was a shortcut
    */
   const onCombo = (e) => {
-    if (isCombo(e, binds.move)) { setPick(false); setText(false); return true; }
+    if (isCombo(e, binds.move)) { setPick(false); setText(false); setSec(false); return true; }
+    if (isCombo(e, binds.sec)) { if (!composer) setSec(!sectioning); return true; }
     if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
     if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
     return false;
@@ -805,6 +885,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     KEY.move = comboLabel(binds.move);
     KEY.text = comboLabel(binds.text);
     $("t-text").dataset.tip = `${L.tipText}  ${KEY.text}`;
+    KEY.sec = comboLabel(binds.sec);
+    $("t-sec").dataset.tip = `${L.section}  ${KEY.sec}`;
     $("t-com").dataset.tip = `${L.tipComment}  ${KEY.com}`;
     $("t-move").dataset.tip = `${L.tipMove}  ${KEY.move}`;
   };
@@ -871,14 +953,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     showMenu(menu, Math.min(r.left, innerWidth - 270), r.bottom);
   };
 
+  const OPEN_ZOOM = 0.7;
+
   /**
-   * Return the camera last left on this canvas in this browser, or 100% with the first screen at the top left when there is none or it is unreadable.
+   * Return the camera a canvas opens with: OPEN_ZOOM, centred on the point that was at the centre of the view when this canvas
+   * was last left in this browser, or with the first screen at the top left when there is no such camera or it is unreadable.
    * @returns {{x: number, y: number, s: number}} camera
    */
   const savedCam = () => {
     let c = null;
     try { c = JSON.parse(getPref("anyfeedback.cam." + ID, "null")); } catch (e) { c = null; }
-    return c && [c.x, c.y, c.s].every(Number.isFinite) && c.s > 0 ? c : { x: 60, y: 100, s: 1 };
+    if (!(c && [c.x, c.y, c.s].every(Number.isFinite) && c.s > 0)) return { x: 60, y: 100, s: OPEN_ZOOM };
+    const w = STAGE.w / 2, h = STAGE.h / 2;
+    return { x: w - ((w - c.x) / c.s) * OPEN_ZOOM, y: h - ((h - c.y) / c.s) * OPEN_ZOOM, s: OPEN_ZOOM };
   };
   let camSave = 0;
   let camAt = 0, lateSwap = 0;
@@ -910,7 +997,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Open the arrows menu above the arrows button: where arrows meet a node that waits for all or any of them (UML, a diamond
+   * Open the arrows menu above the arrows button: how the flow reads (a trail of numbered screens with arrows, or a storyboard
+   * without the arrows of the main path), where arrows meet a node that waits for all or any of them (UML, a diamond
    * with the word, BPMN, a word on each arrow, or solid and dashed lines), one color or a color per arrow, and the palette.
    * A choice is kept in this browser for this file, redraws the arrows at once and moves the check, with the menu still open.
    * @returns {void}
@@ -932,6 +1020,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         b.addEventListener("click", () => {
           setPref(`anyfeedback.${name}.${S.file_id}`, value);
           cv.setLook(edgeLook());
+          drawSteps();
           for (const o of menu.querySelectorAll(`[data-pref="${name}"]`)) {
             o.setAttribute("aria-pressed", String(o === b));
             o.querySelector("i").textContent = o === b ? "✓" : "";
@@ -945,6 +1034,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       for (const c of (PALETTES[p] || ["var(--ac-edge,#0d99ff)"]).slice(0, 6)) { const d = el("span"); d.style.background = c; w.append(d); }
       return w;
     };
+    group(L.readTitle, "story", "trail", [["trail", L.readTrail], ["story", L.readStory]]);
+    menu.append(el("hr"));
     group(L.joinTitle, "join", "uml", [["uml", L.joinUml], ["junction", L.joinJunction], ["bpmn", L.joinBpmn], ["label", L.joinLabel], ["line", L.joinLine]]);
     menu.append(el("hr"));
     group(L.colorsTitle, "edgeColors", "one", [["one", L.colorsOne], ["each", L.colorsEach]]);
@@ -1048,7 +1139,38 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @param {Object} a artboard from the API
    * @returns {number} height in px
    */
-  const heightOf = (a) => Math.max(a.height, (frames.get(a.id) || {}).h || 0);
+  const heightOf = (a) => Math.max(a.height, (frames.get(a.id) || {}).h || knownH(a));
+  const hMem = new Map();
+
+  /**
+   * Return the height last measured for the page of artboard `a` at its revision and shown width, kept in this browser
+   * (`localStorage`, one entry per artboard), or 0 when it was never measured so.
+   * @param {Object} a artboard
+   * @returns {number} height in px
+   */
+  const knownH = (a) => {
+    const k = `${a.rev}.${widthOf(a)}`;
+    if (!hMem.has(a.id)) { try { hMem.set(a.id, JSON.parse(localStorage.getItem("anyfeedback.h." + a.id)) || {}); } catch { hMem.set(a.id, {}); } }
+    const m = hMem.get(a.id);
+    return m.k === k ? m.h : 0;
+  };
+
+  /**
+   * Record `h` as the measured height of the page in frame `f` of artboard `id`, in the frame and, for the artboard's revision
+   * and shown width, in this browser (see `knownH`).
+   * @param {string} id artboard id
+   * @param {Object} f frame record
+   * @param {number} h height in px
+   * @returns {void}
+   */
+  const measured = (id, f, h) => {
+    f.h = h;
+    const a = S && S.artboards.find((x) => x.id === id);
+    if (!a) return;
+    const m = { k: `${a.rev}.${widthOf(a)}`, h };
+    hMem.set(id, m);
+    try { localStorage.setItem("anyfeedback.h." + id, JSON.stringify(m)); } catch {}
+  };
 
   /**
    * Set the preview width of artboard `id` (null goes back to its own width) and forget its measured height, so the artboard measures again at the new width instead of keeping a taller mobile height.
@@ -1059,7 +1181,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const setWidth = (id, w) => {
     if (w == null) viewW.delete(id); else viewW.set(id, w);
     const f = frames.get(id);
-    if (f) f.h = 0;
+    if (f) { f.h = 0; f.stillKey = ""; }
   };
 
   /**
@@ -1078,13 +1200,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
-  const LAZY_FROM = TOUCH ? 0 : 24, LAZY_MARGIN = 1, LAZY_MIN_W = 240;
-  let lazyTimer = 0, zoomS = 0, zoomEnd = 0;
+  const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, forceLive = new Set();
+  let lazyTimer = 0, zoomS = 0, zoomEnd = 0, keepCache = { key: "", ids: new Set() };
+
+  const THUMB_W = 320;
 
   /**
-   * Keep `blob`, a picture of frame `f` as the window showed it, as that frame's still: an image laid over the frame while the
+   * Keep `blob`, a picture of the page of frame `f` taken on its own, as that frame's still: an image laid over the frame while the
    * camera zooms (the live page is hidden then, so it is not redrawn at every step) and while the page is unloaded away from the
-   * view. `box` places the picture over the part of the frame it shows, in fractions of the frame (x, y, w, h).
+   * view. `box` places the picture over the part of the frame it shows, in fractions of the frame (x, y, w, h). With WebGL the
+   * picture becomes the frame's `base` texture on the GPU board (see `glLayer`, which drops the textures of an older revision
+   * or size); without it, a copy THUMB_W px wide is made, which the frame shows in its place while the frame is that narrow on
+   * screen (`stillSize`).
    * @param {Object} f frame record
    * @param {Blob} blob picture
    * @param {{x: number, y: number, w: number, h: number}} box part of the frame it covers
@@ -1092,121 +1219,574 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const setStill = (f, blob, box) => {
     if (!f.still) { f.still = el("img", "still"); f.still.alt = ""; f.still.decoding = "async"; f.fr.append(f.still); }
-    else URL.revokeObjectURL(f.still.src);
-    f.still.src = URL.createObjectURL(blob);
+    for (const u of [f.fullUrl, f.thumbUrl]) if (u) URL.revokeObjectURL(u);
+    const url = f.fullUrl = URL.createObjectURL(blob);
+    f.thumbUrl = null;
+    f.still.src = url;
     Object.assign(f.still.style, { left: box.x * 100 + "%", top: box.y * 100 + "%", width: box.w * 100 + "%", height: box.h * 100 + "%" });
+    f.stillBox = box;
+    if (gl) {
+      const a = S && S.artboards.find((x) => x.id === f.aid);
+      const key = a ? `${a.rev}:${widthOf(a)}:${Math.round(heightOf(a))}` : "";
+      if (key !== f.glKey) { glForget(f); f.glKey = key; }
+      glLayer(f, "base", blob, box, key);
+    } else createImageBitmap(blob, { resizeWidth: THUMB_W, resizeQuality: "medium" }).then((t) => {
+      if (f.fullUrl !== url) { t.close(); return; }
+      const c = document.createElement("canvas");
+      c.width = t.width;
+      c.height = t.height;
+      c.getContext("2d").drawImage(t, 0, 0);
+      t.close();
+      c.toBlob((small) => { if (small && f.fullUrl === url) { f.thumbUrl = URL.createObjectURL(small); stillSize(f); } }, "image/webp", 0.8);
+    }, () => {});
     f.fr.classList.add("has-still");
   };
 
-  const NATIVE = window.chrome && window.chrome.webview;
+  /**
+   * Show in frame `f` the small copy of its still while the frame is at most THUMB_W device pixels wide on screen, and the
+   * picture itself otherwise.
+   * @param {Object} f frame record
+   * @returns {void}
+   */
+  const stillSize = (f) => {
+    const a = f.still && S && S.artboards.find((x) => x.id === f.aid);
+    if (!a) return;
+    const want = f.thumbUrl && widthOf(a) * cv.cam.s * (devicePixelRatio || 1) <= THUMB_W ? f.thumbUrl : f.fullUrl;
+    if (want && f.still.src !== want) f.still.src = want;
+  };
+
+  const boardCv = new URLSearchParams(location.search).has("nogl") ? null : el("canvas", "board-gl");
+  const gl = boardCv && boardCv.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
+  let boardFrame = 0, glProg = null, glQuad = null, glU = {};
+  if (gl) {
+    stage.prepend(boardCv);
+    stage.classList.add("gl-on");
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, sh(gl.VERTEX_SHADER, `#version 300 es
+      in vec2 p; uniform vec4 r; uniform vec4 uv; uniform vec2 vp; out vec2 t;
+      void main() { vec2 q = (r.xy + p * r.zw) / vp * 2.0 - 1.0; gl_Position = vec4(q.x, -q.y, 0.0, 1.0); t = mix(uv.xy, uv.zw, p); }`));
+    gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float; in vec2 t; uniform sampler2D tex; uniform vec4 col; uniform int img; uniform vec4 page; uniform vec2 vp; uniform float rad; out vec4 o;
+      float box(vec2 p, vec4 b, float r) { vec2 c = b.xy + b.zw * 0.5, q = abs(p - c) - b.zw * 0.5 + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+      void main() {
+        vec2 p = vec2(gl_FragCoord.x, vp.y - gl_FragCoord.y);
+        float d = box(p, page, rad), in_ = clamp(0.5 - d, 0.0, 1.0);
+        if (img == 2) { float sh = rad * 2.6; o = vec4(0.02, 0.18, 0.25, 1.0) * 0.13 * (1.0 - smoothstep(-sh * 0.3, sh, box(p - vec2(0.0, rad * 0.9), page, rad))) * (1.0 - in_); return; }
+        o = (img == 1 ? texture(tex, t) : col) * in_;
+      }`));
+    gl.linkProgram(glProg);
+    gl.useProgram(glProg);
+    for (const k of ["r", "uv", "vp", "tex", "col", "img", "page", "rad"]) glU[k] = gl.getUniformLocation(glProg, k);
+    glQuad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, glQuad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const at = gl.getAttribLocation(glProg, "p");
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
 
   /**
-   * In a browser, give frame `f` of artboard `a` a still of its whole page at the artboard's revision, taken by the server with
-   * the installed Chrome or Edge (`/api/shot`), when it has none at that revision yet; the frame shows it while its page is
-   * unloaded away from the view. Does nothing in the desktop app, which cuts stills from its own window, and keeps the frame
-   * as it is when the server cannot take the picture.
+   * Draw the board on the next frame (see `drawBoard`), once however many times it is asked before then.
+   * @returns {void}
+   */
+  const kickBoard = () => { if (gl && !boardFrame) boardFrame = requestAnimationFrame(drawBoard); };
+
+  /**
+   * Make a GPU texture from picture `blob`, with mipmaps so it stays smooth at every smaller size, and resolve with it and its
+   * size in px; resolve with null when the picture cannot be read.
+   * @param {Blob} blob picture
+   * @returns {Promise<({tex: WebGLTexture, w: number, h: number}|null)>} texture
+   */
+  const glTexture = async (blob) => {
+    let bmp;
+    try { bmp = await createImageBitmap(blob); } catch { return null; }
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const out = { tex, w: bmp.width, h: bmp.height };
+    bmp.close();
+    return out;
+  };
+
+  /**
+   * Replace layer `k` ("base", the still of the whole page, or "sharp", a picture of part of it at the resolution of the zoom)
+   * of frame `f` with picture `blob` placed over `box`, the part of the page it shows in fractions of the page (x, y, w, h),
+   * freeing the texture it had; a picture that no longer belongs to the frame's current revision (`key` differs from the
+   * frame's `glKey`) is dropped. Redraws the board.
+   * @param {Object} f frame record
+   * @param {("base"|"sharp")} k layer
+   * @param {Blob} blob picture
+   * @param {{x: number, y: number, w: number, h: number}} box part of the page
+   * @param {string} key revision and size the picture belongs to
+   * @returns {Promise<void>}
+   */
+  const glLayer = async (f, k, blob, box, key) => {
+    const t = await glTexture(blob);
+    if (!t) return;
+    if (key !== f.glKey) { gl.deleteTexture(t.tex); return; }
+    if (f[k]) gl.deleteTexture(f[k].tex);
+    f[k] = { ...t, box };
+    kickBoard();
+  };
+
+  /**
+   * Free the textures of frame `f`.
+   * @param {Object} f frame record
+   * @returns {void}
+   */
+  const glForget = (f) => {
+    for (const k of ["base", "sharp"]) if (f[k]) { gl.deleteTexture(f[k].tex); f[k] = null; }
+  };
+
+  /**
+   * Draw every artboard in view into the GPU canvas under the world: a soft shadow, a white page with rounded corners (14 px
+   * at 100%), then its still (`base`) and, over it, the
+   * part printed at the resolution of the zoom (`sharp`) where it has them. The labels, pins and live pages stay in the world
+   * above it, so a live page covers its picture while it shows. While the world animates a camera move (class `ac-anim`) the
+   * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. Does nothing without WebGL.
+   * @returns {void}
+   */
+  const drawBoard = () => {
+    boardFrame = 0;
+    if (!gl || !S) return;
+    const anim = world.classList.contains("ac-anim");
+    const m = anim ? new DOMMatrix(getComputedStyle(world).transform) : null;
+    const d = devicePixelRatio || 1, w = STAGE.w, h = STAGE.h, { x, y, s } = m ? { x: m.e, y: m.f, s: m.a } : cv.cam;
+    if (m && (Math.abs(m.e - cv.cam.x) > 0.5 || Math.abs(m.f - cv.cam.y) > 0.5 || Math.abs(m.a - cv.cam.s) > 1e-4)) kickBoard();
+    if (boardCv.width !== Math.round(w * d) || boardCv.height !== Math.round(h * d)) { boardCv.width = Math.round(w * d); boardCv.height = Math.round(h * d); }
+    gl.viewport(0, 0, boardCv.width, boardCv.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(glU.vp, boardCv.width, boardCv.height);
+    for (const a of S.artboards) {
+      const b = cv.box(a.id), f = frames.get(a.id);
+      if (!b || !f) continue;
+      if (f.frTop == null) f.frTop = f.fr.offsetTop;
+      const fw = widthOf(a), fh = heightOf(a), px = (x + b.x * s) * d, py = (y + (b.y + f.frTop) * s) * d, pw = fw * s * d, ph = fh * s * d;
+      const pad = 40 * s * d;
+      if (px - pad > boardCv.width || py - pad > boardCv.height || px + pw + pad < 0 || py + ph + pad < 0) continue;
+      gl.uniform4f(glU.page, px, py, pw, ph);
+      gl.uniform1f(glU.rad, 14 * s * d);
+      gl.uniform1i(glU.img, 2);
+      gl.uniform4f(glU.r, px - pad, py - pad, pw + 2 * pad, ph + 2 * pad);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.uniform1i(glU.img, 0);
+      gl.uniform4f(glU.col, 1, 1, 1, 1);
+      gl.uniform4f(glU.r, px, py, pw, ph);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.uniform1i(glU.img, 1);
+      gl.uniform4f(glU.uv, 0, 0, 1, 1);
+      for (const k of ["base", "sharp"]) {
+        const L = f[k];
+        if (!L) continue;
+        gl.bindTexture(gl.TEXTURE_2D, L.tex);
+        gl.uniform4f(glU.r, px + L.box.x * pw, py + L.box.y * ph, L.box.w * pw, L.box.h * ph);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
+  };
+
+  let sharpBusy = false;
+
+  /**
+   * Once the camera rests, print at the resolution of the zoom the visible part of each screen in view whose still is coarser
+   * than the screen shows it (zoom × device pixel ratio above STILL_SCALE) and whose live page does not show: one screen at a
+   * time, nearest the centre first, at 1× or 2× of the page's CSS px, by the desktop app (see `nativePrint`) or else by the
+   * server (`/api/render`). The picture becomes the frame's `sharp` layer; a frame keeps one sharp layer, which is dropped when
+   * the frame leaves the view. Does nothing without WebGL.
+   * @returns {Promise<void>}
+   */
+  const sharpen = async () => {
+    if (!gl || !S || sharpBusy) return;
+    const d = devicePixelRatio || 1, { x, y, s } = cv.cam, W = STAGE.w, H = STAGE.h, need = s * d;
+    const lvl = need > 1 ? 2 : 1;
+    let best = null, bestD = Infinity;
+    for (const a of S.artboards) {
+      const b = cv.box(a.id), f = frames.get(a.id);
+      if (!b || !f || a.state === "generating") continue;
+      const fw = widthOf(a), fh = heightOf(a), top = b.y + (f.frTop || 0);
+      const l = x + b.x * s, t = y + top * s;
+      const inView = l < W && t < H && l + fw * s > 0 && t + fh * s > 0;
+      if (!inView) { if (f.sharp) { gl.deleteTexture(f.sharp.tex); f.sharp = null; } continue; }
+      if (need <= STILL_SCALE || (f.iframe && f.ready)) continue;
+      const cx0 = Math.max(0, (0 - l) / s), cy0 = Math.max(0, (0 - t) / s), cx1 = Math.min(fw, (W - l) / s), cy1 = Math.min(fh, (H - t) / s);
+      const clip = { x: Math.floor(cx0), y: Math.floor(cy0), w: Math.ceil(cx1 - Math.floor(cx0)), h: Math.ceil(cy1 - Math.floor(cy0)) };
+      const sh = f.sharp, k = sh && sh.box;
+      if (sh && sh.lvl >= lvl && sh.key === f.glKey && k.x * fw <= clip.x + 1 && k.y * fh <= clip.y + 1 && (k.x + k.w) * fw >= clip.x + clip.w - 1 && (k.y + k.h) * fh >= clip.y + clip.h - 1) continue;
+      const dist = Math.hypot(l + (fw * s) / 2 - W / 2, t + (fh * s) / 2 - H / 2);
+      if (dist < bestD) { bestD = dist; best = { a, f, clip, fw, fh }; }
+    }
+    if (!best) return;
+    sharpBusy = true;
+    const { a, f, clip, fw, fh } = best, key = f.glKey, src = a.src || "/a/" + a.id;
+    try {
+      let blob = null;
+      if (NATIVE) {
+        const data = await nativePrint(location.origin + src + "?r=" + a.rev, Math.round(fw), Math.round(fh), lvl, clip);
+        if (data) blob = await (await fetch("data:image/jpeg;base64," + data)).blob();
+      } else {
+        const res = await fetch(`/api/render?src=${encodeURIComponent(src)}&w=${Math.round(fw)}&h=${Math.round(fh)}&x=${clip.x}&y=${clip.y}&cw=${clip.w}&ch=${clip.h}&scale=${lvl}&fmt=jpeg`);
+        if (res.ok) blob = await res.blob();
+      }
+      if (blob && key === f.glKey) {
+        await glLayer(f, "sharp", blob, { x: clip.x / fw, y: clip.y / fh, w: clip.w / fw, h: clip.h / fh }, key);
+        if (f.sharp) Object.assign(f.sharp, { lvl, key });
+      }
+    } catch {}
+    sharpBusy = false;
+    if (performance.now() - camAt > 250) sharpen();
+  };
+
+  const NATIVE = window.chrome && window.chrome.webview;
+  const html = new WeakMap();
+
+  /**
+   * Return `t` with `&`, `<`, `>` and `"` written as HTML entities, safe to put as markup text.
+   * @param {string} t text
+   * @returns {string} escaped text
+   */
+  const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+
+  /**
+   * Set property `prop` of `node` to `v` only when it differs, so a render that changes nothing restyles nothing: a name starting
+   * with "@" is an attribute (compared with its current value), "innerHTML" is compared with the last markup written through
+   * here, and any other name is a property compared with its current value.
+   * @param {Object} node element or style declaration
+   * @param {string} prop property, "@attribute" or "innerHTML"
+   * @param {*} v value
+   * @returns {void}
+   */
+  const put = (node, prop, v) => {
+    if (prop[0] === "@") { if (node.getAttribute(prop.slice(1)) !== v) node.setAttribute(prop.slice(1), v); }
+    else if (prop === "innerHTML") { if (html.get(node) !== v) { html.set(node, v); node.innerHTML = v; } }
+    else if (node[prop] !== v) node[prop] = v;
+  };
+
+  const STILL_SCALE = 0.5, LIVE_ZOOM = 0.5, LOADS = 4;
+  let stillRunning = 0, loading = 0;
+  const STILL_JOBS = 3;
+
+  /**
+   * Start the pages waiting to load (`loadWant`, the address a frame's iframe should open), the frame nearest the centre of
+   * the view first, keeping at most LOADS loading at once: a page counts as loading from the moment its address is set until
+   * its iframe fires `load` or leaves the frame (`unload`).
+   * @returns {void}
+   */
+  const pumpLoads = () => {
+    while (loading < LOADS) {
+      const r = stage.getBoundingClientRect(), mid = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+      let best = null, bestD = Infinity;
+      for (const [id, f] of frames) {
+        const b = f.loadWant && f.iframe && cv.box(id);
+        if (!b) continue;
+        const d = Math.hypot(b.x + b.w / 2 - mid.x, b.y + b.h / 2 - mid.y);
+        if (d < bestD) { best = f; bestD = d; }
+      }
+      if (!best) return;
+      const f = best, ifr = f.iframe;
+      ifr.src = f.loadWant;
+      f.loadWant = null;
+      f.loading = ifr;
+      loading++;
+      ifr.addEventListener("load", () => { if (f.loading === ifr) { f.loading = null; loading--; pumpLoads(); } }, { once: true });
+    }
+  };
+
+  /**
+   * Take the page of frame `f` away: remove its iframe and the one fading in, free its place among the loading pages
+   * (`pumpLoads`) and mark it not ready.
+   * @param {Object} f frame record
+   * @returns {void}
+   */
+  const unload = (f) => {
+    if (f.loading) { f.loading = null; loading--; }
+    if (f.iframe) f.iframe.remove();
+    if (f.next) f.next.remove();
+    Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0, loadWant: null });
+    pumpLoads();
+  };
+
+  /**
+   * Ask for a still of the whole page of artboard `a` in frame `f` at the artboard's revision and shown size (see
+   * `pumpStills`), unless the frame has one of that revision and size or the artboard is generating. A frame whose page
+   * height changes once measured asks again at the new size.
    * @param {Object} f frame record
    * @param {Object} a artboard
    * @returns {void}
    */
   const shotStill = (f, a) => {
-    const b = a && cv.box(a.id);
-    if (NATIVE || !b || a.state === "generating" || f.stillRev === a.rev) return;
-    f.stillRev = a.rev;
-    fetch(`/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}`)
-      .then((r) => (r.ok ? r.blob() : null))
-      .then((blob) => {
-        if (!blob || f.stillRev !== a.rev) return;
-        setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 });
-        if (!f.iframe) f.fr.classList.add("stilled");
-      })
-      .catch(() => {});
-  };
-  let capTimer = 0, capSeq = 0, capCam = "";
-
-  /**
-   * In the desktop app, ask it for a picture of the window as it is drawn now; the answer becomes the stills of the screens in
-   * view (see `takeCapture`). Does nothing in a browser, while the camera zooms, while a menu, thread or composer is open, or while
-   * activity lines are on screen (it tries again 2 s later).
-   * @returns {void}
-   */
-  const captureView = () => {
-    if (!NATIVE || stage.classList.contains("zooming") || composer || ctx || openId) return;
-    if ($("log").children.length) { scheduleCapture(2000); return; }
-    capCam = `${cv.cam.x},${cv.cam.y},${cv.cam.s}`;
-    NATIVE.postMessage(JSON.stringify({ anyfeedback: "capture", id: ++capSeq }));
+    const key = a && `${a.rev}:${widthOf(a)}:${Math.round(heightOf(a))}`;
+    if (!a || a.state === "generating" || f.stillKey === key) return;
+    f.stillWant = { a, key };
+    pumpStills();
   };
 
   /**
-   * Ask for a picture of the window `ms` milliseconds from now, replacing a request still waiting.
-   * @param {number} ms delay
-   * @returns {void}
-   */
-  const scheduleCapture = (ms) => { if (NATIVE) { clearTimeout(capTimer); capTimer = setTimeout(captureView, ms); } };
-
-  /**
-   * Cut the picture of the window `m` (base64 JPEG in `m.data`, answer to request `m.id`) into the stills of the loaded screens
-   * in view, each the part of the screen visible between the top bar, the side panel and the dock, at the resolution the window
-   * showed it. Drops an answer that is not to the latest request, or that arrives after the camera moved or while it zooms.
-   * @param {Object} m answer of the desktop app
+   * Make picture `blob` the still of frame `f` for wanted key `key` (revision and size), scaling a full-size PNG down to
+   * STILL_SCALE of the frame's `w` CSS px first; nothing happens when the frame wants another key by then.
+   * @param {Object} f frame record
+   * @param {Blob} blob picture
+   * @param {string} key revision and size the picture belongs to
+   * @param {number} w frame width in CSS px
    * @returns {Promise<void>}
    */
-  const takeCapture = async (m) => {
-    if (!m || m.anyfeedback !== "capture" || m.id !== capSeq || !m.data) return;
-    if (stage.classList.contains("zooming") || capCam !== `${cv.cam.x},${cv.cam.y},${cv.cam.s}`) return;
-    const bmp = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + m.data)).blob());
-    const k = bmp.width / innerWidth, nav = $("nav");
-    const safe = { l: nav.hidden ? 0 : nav.getBoundingClientRect().right, t: document.querySelector(".top").getBoundingClientRect().bottom, r: innerWidth, b: $("dock").getBoundingClientRect().top - 8 };
-    for (const f of frames.values()) {
-      if (!f.iframe || !f.ready || f.next) continue;
-      const r = f.fr.getBoundingClientRect();
-      const x0 = Math.max(r.left, safe.l), y0 = Math.max(r.top, safe.t), x1 = Math.min(r.right, safe.r), y1 = Math.min(r.bottom, safe.b);
-      if (x1 - x0 < 8 || y1 - y0 < 8) continue;
+  const useStill = async (f, blob, key, w) => {
+    if (f.stillKey !== key) return;
+    if (blob.type === "image/png") {
+      const bmp = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w * STILL_SCALE)), resizeQuality: "medium" });
       const c = document.createElement("canvas");
-      c.width = Math.round((x1 - x0) * k);
-      c.height = Math.round((y1 - y0) * k);
-      c.getContext("2d").drawImage(bmp, x0 * k, y0 * k, c.width, c.height, 0, 0, c.width, c.height);
-      const blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.9));
-      if (blob) setStill(f, blob, { x: (x0 - r.left) / r.width, y: (y0 - r.top) / r.height, w: (x1 - x0) / r.width, h: (y1 - y0) / r.height });
+      c.width = bmp.width;
+      c.height = bmp.height;
+      c.getContext("2d").drawImage(bmp, 0, 0);
+      bmp.close();
+      blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.85));
     }
-    bmp.close();
+    if (blob && f.stillKey === key) {
+      setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 });
+      if (!f.iframe) f.fr.classList.add("stilled");
+    }
   };
-  if (NATIVE) NATIVE.addEventListener("message", (e) => { takeCapture(e.data); });
 
   /**
-   * Tell whether artboard `id` should keep its page loaded: always on a canvas of at most LAZY_FROM screens (24, or none on a
-   * touch screen, so a phone keeps only the pages it can read), otherwise when its
-   * box on screen is at least LAZY_MIN_W px wide and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side.
+   * Fill the wanted stills (`shotStill`) of every frame, whole page at the wanted revision and size at STILL_SCALE of the frame
+   * size. First every frame asks the server at once for the picture it has cached (`/api/shot?only=1`); then the frames still
+   * without one get a picture, up to STILL_JOBS at a time, the frame nearest the centre of the view first, from the desktop app
+   * (see `nativePrint`, the server then caches it) or else from the server with the installed Chrome or Edge (`/api/shot`). A
+   * frame keeps what it has when no picture can be had.
+   * @returns {void}
+   */
+  const pumpStills = () => {
+    for (const [id, f] of frames) {
+      const want = f.stillWant;
+      if (!want || f.cacheTried === want.key || !cv.box(id)) continue;
+      f.cacheTried = want.key;
+      f.stillKey = want.key;
+      const { a, key } = want, b = cv.box(id), src = a.src || "/a/" + a.id;
+      fetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`)
+        .then((res) => (res.ok ? res.blob() : null))
+        .then((blob) => {
+          if (blob && f.stillWant === want) { f.stillWant = null; return useStill(f, blob, key, b.w); }
+          if (f.stillWant === want) want.miss = true;
+          pumpStills();
+        }, () => { if (f.stillWant === want) want.miss = true; pumpStills(); });
+    }
+    while (stillRunning < STILL_JOBS) {
+      const r = stage.getBoundingClientRect(), mid = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+      let best = null, bestD = Infinity;
+      for (const [id, f] of frames) {
+        const b = f.stillWant && f.stillWant.miss && cv.box(id);
+        if (!b) continue;
+        const d = Math.hypot(b.x + b.w / 2 - mid.x, b.y + b.h / 2 - mid.y);
+        if (d < bestD) { best = f; bestD = d; }
+      }
+      if (!best) return;
+      printStill(best);
+    }
+  };
+
+  /**
+   * Take a picture for the wanted still of frame `f` (see `pumpStills`) and make it the frame's still (see `useStill`).
+   * @param {Object} f frame record
+   * @returns {Promise<void>}
+   */
+  const printStill = async (f) => {
+    const { a, key } = f.stillWant, b = cv.box(a.id);
+    f.stillWant = null;
+    f.stillKey = key;
+    stillRunning++;
+    try {
+      const src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
+      let blob = null;
+      if (NATIVE) {
+        const data = await nativePrint(location.origin + src + "?r=" + a.rev, w, h, STILL_SCALE);
+        if (data) {
+          blob = await (await fetch("data:image/jpeg;base64," + data)).blob();
+          fetch("/api/shot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src, r: String(a.rev), w, h, s: STILL_SCALE, data }) }).catch(() => {});
+        }
+      }
+      if (!blob) { const res = await fetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`); blob = res.ok ? await res.blob() : null; }
+      if (blob) await useStill(f, blob, key, b.w);
+    } catch {}
+    stillRunning--;
+    pumpStills();
+  };
+  const prints = new Map();
+  let printSeq = 0;
+
+  /**
+   * Ask the desktop app for a picture of the page at `url` laid out `w` CSS px wide in a window `h` px high, the area `clip`
+   * {x, y, w, h} in CSS px of the page (the whole area when it is undefined) at `scale`, which a webview of the app kept off screen opens and prints, one page at a time; resolve with the base64 JPEG, or
+   * null when the app answers none or does not answer within 30 s.
+   * @param {string} url address of the page
+   * @param {number} w width in CSS px
+   * @param {number} h height in CSS px
+   * @param {number} scale scale of the picture
+   * @param {{x: number, y: number, w: number, h: number}} [clip] part of the page
+   * @returns {Promise<(string|null)>} base64 JPEG or null
+   */
+  const nativePrint = (url, w, h, scale, clip) => new Promise((ok) => {
+    const id = "p" + ++printSeq;
+    const timer = setTimeout(() => { prints.delete(id); ok(null); }, 30000);
+    prints.set(id, (data) => { clearTimeout(timer); ok(data || null); });
+    NATIVE.postMessage(JSON.stringify({ anyfeedback: "print", id, url, w, h, scale, clip }));
+  });
+  if (NATIVE) NATIVE.addEventListener("message", (e) => {
+    const m = e.data;
+    if (m && m.anyfeedback === "print") { const k = prints.get(m.id); if (k) { prints.delete(m.id); k(m.data); } }
+  });
+
+  const IDLE_MS = 15000;
+  let away = false, idleTimer = 0;
+
+  /**
+   * Mark the person away (`on` true) or back, telling every loaded page to pause or resume its animations and media; a page
+   * that gets ready while the person is away is paused too (see the "ready" message). Does nothing when nothing changes.
+   * @param {boolean} on whether the person is away
+   * @returns {void}
+   */
+  const setAway = (on) => {
+    if (away === on) return;
+    away = on;
+    for (const f of frames.values()) if (f.iframe && f.ready) post(f, { type: "pause", on });
+  };
+
+  /**
+   * Count activity of the person: back from away when this window has focus and shows, and away again after IDLE_MS without
+   * pointer, wheel or key activity here or over a page.
+   * @returns {void}
+   */
+  const awake = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => setAway(true), IDLE_MS);
+    if (document.hasFocus() && !document.hidden) setAway(false);
+  };
+  for (const t of ["pointermove", "pointerdown", "wheel", "keydown"]) addEventListener(t, awake, { capture: true, passive: true });
+  addEventListener("focus", awake);
+  addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) setAway(true); }, 0));
+  document.addEventListener("visibilitychange", () => (document.hidden ? setAway(true) : awake()));
+  if (!new URLSearchParams(location.search).has("stress")) awake();
+
+  /**
+   * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN and it is among the LAZY_KEEP
+   * artboards nearest the centre of the view whose box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side. Readable is
+   * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen) and may
+   * reach twice as far, so pages do not load and unload while the camera zooms and moves; the choice is made once per camera
+   * position. An
+   * artboard without a box, or one a comment on its still is being bound to (`forceLive`), counts as near.
    * @param {string} id artboard id
    * @returns {boolean} whether its page stays loaded
    */
   const nearView = (id) => {
-    const b = cv.box(id);
-    if (!S || S.artboards.length <= LAZY_FROM || !b) return true;
-    const r = stage.getBoundingClientRect(), mx = r.width * LAZY_MARGIN, my = r.height * LAZY_MARGIN;
-    const p = cv.toScreen(null, b.x, b.y), q = cv.toScreen(null, b.x + b.w, b.y + b.h);
-    return q.x - p.x >= LAZY_MIN_W && p.x < r.right + mx && q.x > r.left - mx && p.y < r.bottom + my && q.y > r.top - my;
+    if (!S || !cv.box(id) || forceLive.has(id)) return true;
+    const { x: cx, y: cy, s } = cv.cam, key = `${cx},${cy},${s},${S.artboards.length}`;
+    if (keepCache.key !== key) {
+      const w = STAGE.w, h = STAGE.h, near = [];
+      for (const a of S.artboards) {
+        const b = cv.box(a.id), f = frames.get(a.id);
+        if (!b) continue;
+        const k = f && f.iframe ? 2 : 1, mx = w * LAZY_MARGIN * k, my = h * LAZY_MARGIN * k;
+        const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
+        if (s >= LIVE_MIN && rr - l >= (k === 2 && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
+          near.push([Math.hypot((l + rr - w) / 2, (t + bb - h) / 2), a.id]);
+        }
+      }
+      keepCache = { key, ids: new Set(near.sort((u, v) => u[0] - v[0]).slice(0, LAZY_KEEP).map((n) => n[1])) };
+    }
+    return keepCache.ids.has(id);
   };
 
   /**
-   * Unload the pages of artboards that moved away from the view or became too small to read (their frame, label, pins and size stay, and in a browser the frame shows a picture of its page, see `shotStill`) and reload, through a
-   * render, the ones that came near it again at a readable size.
+   * Unload the pages of artboards that moved away from the view or became too small to read (their frame, label, pins and size stay, and in a browser the frame shows a picture of its page, see `shotStill`) and reload, by drawing
+   * that artboard again, the ones that came near it again at a readable size once the camera has rested 250 ms (it checks
+   * again then); the stills wanted near the view are taken (see `pumpStills`) and the screens in view get sharp at the zoom
+   * (see `sharpen`); every still gets the size that fits its frame
+   * on screen (`stillSize`).
    * @returns {void}
    */
   const lazyCheck = () => {
-    let reload = false;
+    pumpStills();
+    sharpen();
     for (const [id, f] of frames) {
+      stillSize(f);
       const near = nearView(id);
       if (f.iframe && !near) {
         if (f.still) f.fr.classList.add("stilled");
         shotStill(f, S.artboards.find((x) => x.id === id));
-        f.iframe.remove();
-        if (f.next) f.next.remove();
-        Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0 });
-      } else if (!f.iframe && near && !f.sk) reload = true;
+        unload(f);
+      } else if (!f.iframe && near && !f.sk) {
+        if (performance.now() - camAt < 250) { clearTimeout(settleTimer); settleTimer = setTimeout(lazyCheck, 300); continue; }
+        const a = S.artboards.find((x) => x.id === id);
+        if (a) drawArtboard(a, f.sec);
+      }
     }
-    if (reload) render();
   };
+  let settleTimer = 0;
+
+  const STRESS = new URLSearchParams(location.search).get("stress");
+
+  /**
+   * The camera of the stress run `t` seconds after it starts, on a board whose screens span `b` (world x, y, w, h), seen
+   * through a `vw` x `vh` px stage, as {x, y, s} for `cv.look`: the zoom swings geometrically between 5% and 150% every
+   * 3 s while the view centre runs over the middle 90% of the board, across in 5 s and down in 3.7 s.
+   * @param {number} t seconds since the run started
+   * @param {{x: number, y: number, w: number, h: number}} b board box
+   * @param {number} vw stage width
+   * @param {number} vh stage height
+   * @returns {{x: number, y: number, s: number}} camera
+   */
+  const stressCamera = (t, b, vw, vh) => {
+    const k = 0.5 - 0.5 * Math.cos(2 * Math.PI * t / 3);
+    const s = Math.exp(Math.log(0.05) + k * Math.log(1.5 / 0.05));
+    const cx = b.x + b.w * (0.5 + 0.45 * Math.sin(2 * Math.PI * t / 5));
+    const cy = b.y + b.h * (0.5 + 0.45 * Math.sin(2 * Math.PI * t / 3.7));
+    return { x: vw / 2 - cx * s, y: vh / 2 - cy * s, s };
+  };
+
+  /**
+   * With `?stress=1` in the page address, once the canvas has screens, drive the camera on every frame along
+   * `stressCamera` (with `?stress=hold`, keep it at 75% on the top-left corner of the board instead; with `?stress=still`, put it
+   * there once and stop, writing no more lines) and append to
+   * `window.__stress`, and to the console prefixed with "stress", one line per second: frames per second, mean and worst gap between frames, their 95th percentile,
+   * zoom, live pages, pages ready and the JS heap in MB; the first line notes the time to the first frame and the first
+   * time every live page is ready. Does nothing without `stress` in the address.
+   * @returns {void}
+   */
+  const stressRun = () => {
+    if (!STRESS) return;
+    const lines = (window.__stress = []), started = performance.now(), say = (t) => { lines.push(t); console.log("stress " + t); };
+    let t0 = 0, last = 0, gaps = [], since = 0, allReady = false, placed = false;
+    const tick = (now) => {
+      if (STRESS !== "still" || !placed) requestAnimationFrame(tick);
+      const ids = S ? S.artboards.map((a) => cv.box(a.id)).filter(Boolean) : [];
+      if (!ids.length) return;
+      if (!t0) { t0 = since = last = now; say(`primeiro quadro ${Math.round(now - started)} ms, ${ids.length} telas`); return; }
+      gaps.push(now - last);
+      last = now;
+      const x0 = Math.min(...ids.map((b) => b.x)), y0 = Math.min(...ids.map((b) => b.y));
+      const b = { x: x0, y: y0, w: Math.max(...ids.map((b) => b.x + b.w)) - x0, h: Math.max(...ids.map((b) => b.y + b.h)) - y0 };
+      const r = stage.getBoundingClientRect();
+      if (STRESS === "still" ? !placed : true) cv.look(STRESS === "hold" || STRESS === "still" ? { x: -b.x * 0.75, y: -b.y * 0.75, s: 0.75 } : stressCamera((now - t0) / 1000, b, r.width, r.height));
+      placed = true;
+      const live = [...frames.values()].filter((f) => f.iframe), ready = live.filter((f) => f.ready).length;
+      if (!allReady && live.length && ready === live.length) { allReady = true; say(`telas vivas prontas: ${ready} em ${Math.round(now - started)} ms`); }
+      if (now - since < 1000) return;
+      const g = gaps.slice().sort((p, q) => p - q), mean = g.reduce((p, q) => p + q, 0) / g.length;
+      const heap = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : -1;
+      say(`${Math.round(g.length * 1000 / (now - since))} fps, média ${mean.toFixed(1)} ms, pior ${g[g.length - 1].toFixed(0)} ms, p95 ${g[Math.floor(g.length * 0.95)].toFixed(0)} ms, zoom ${cv.cam.s.toFixed(2)}, vivas ${live.length}, prontas ${ready}, heap ${heap} MB`);
+      gaps = [];
+      since = now;
+    };
+    requestAnimationFrame(tick);
+  };
+  stressRun();
 
   const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
 
@@ -1221,21 +1801,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Keep the zoom label current and the composer next to its target after every camera move; the open thread follows its pin through `follow`.
+   * Keep the zoom label current and the composer next to its target after every camera move, and mark the stage `far` below
+   * LIVE_ZOOM, where every screen with a still shows it in place of its live page; while the camera moves, which pages stay
+   * loaded (`lazyCheck`) is checked at most every 150 ms. The open thread follows its pin through `follow`.
    * @returns {void}
    */
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
+    stage.classList.toggle("far", cv.cam.s < LIVE_ZOOM);
+    kickBoard();
     if (cv.cam.s !== zoomS) {
       zoomS = cv.cam.s;
       stage.classList.add("zooming");
       clearTimeout(zoomEnd);
       zoomEnd = setTimeout(() => stage.classList.remove("zooming"), 220);
     }
-    scheduleCapture(450);
     kick();
-    clearTimeout(lazyTimer);
-    lazyTimer = setTimeout(lazyCheck, 150);
+    if (!lazyTimer) lazyTimer = setTimeout(() => { lazyTimer = 0; lazyCheck(); }, 150);
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
       if (composer && composer.at) placeComposer(composer.node, toScreen(composer.id, composer.at.x, composer.at.y));
@@ -1267,7 +1849,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!f || !f.ready) return;
     post(f, { type: "edits", items: S.comments.filter((c) => c.artboard_id === id && c.meta && c.meta.edit && c.state !== "resolved")
       .map((c) => ({ id: c.id, anchor: c.anchor, before: c.meta.edit.before, after: c.meta.edit.after })) });
-    const items = S.comments.filter((c) => c.artboard_id === id).map((c) => ({ id: c.id, anchor: c.anchor }));
+    const items = S.comments.filter((c) => c.artboard_id === id && !(c.anchor && c.anchor.kind === "verdict" && c.anchor.verdict !== "rejected")).map((c) => ({ id: c.id, anchor: c.anchor }));
     for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
     for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
     for (const e of S.edges || []) if (e.from_selector && leadOf(e.from) === id) items.push({ id: "e:" + e.id, anchor: { selector: e.from_selector, rel: { x: 1, y: 0.5 } } });
@@ -1356,7 +1938,27 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       ver.append(verN);
       const verNext = verBtn("vx", "›", () => cycleVersion(f.aid, 1));
       const verExp = verBtn("ve", "", () => toggleVersions(f.aid));
-      lab.append(name, rev, ver, tag, pick, pre);
+      const vd = el("span", "vd");
+      const vdBtn = (cls, icon, fn) => {
+        const b = el("button", cls);
+        b.type = "button";
+        b.innerHTML = icon;
+        b.addEventListener("pointerdown", (e) => e.stopPropagation());
+        b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+        vd.append(b);
+        return b;
+      };
+      const vdOk = vdBtn("ok", ICON.check, () => decide(f.aid, "approved"));
+      const vdNo = vdBtn("no", ICON.cross, () => decide(f.aid, "rejected"));
+      const vdArc = vdBtn("arc", ICON.box, () => archiveScreen(f.aid));
+      lab.append(name, rev, ver, tag, pick, pre, vd);
+      name.title = L.renameScreen;
+      lab.addEventListener("dblclick", (e) => {
+        const r = name.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+        e.stopPropagation();
+        editInPlace(name, (v) => relabel(a.id, v));
+      });
       const fr = el("div", "frame");
       const dither = el("canvas", "dither");
       dither.setAttribute("aria-hidden", "true");
@@ -1384,7 +1986,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdArc, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       frames.set(a.id, f);
       if (verIn && verIn.id === a.id) {
         sec.classList.add(verIn.dir > 0 ? "ver-r" : "ver-l");
@@ -1392,46 +1994,53 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         verIn = null;
       }
     }
-    f.fr.style.width = widthOf(a) + "px";
-    if (document.activeElement !== f.wl) f.wl.textContent = String(widthOf(a));
-    f.wl.parentNode.title = L.width;
-    f.wl.setAttribute("role", "textbox");
-    f.wl.setAttribute("aria-label", L.width);
+    put(f.fr.style, "width", widthOf(a) + "px");
+    if (document.activeElement !== f.wl) put(f.wl, "textContent", String(widthOf(a)));
+    put(f.wl.parentNode, "title", L.width);
+    put(f.wl, "@role", "textbox");
+    put(f.wl, "@aria-label", L.width);
     for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
     f.pre.classList.toggle("custom", viewW.has(a.id));
-    f.fr.style.height = heightOf(a) + "px";
-    f.name.textContent = a.label;
-    f.rev.textContent = a.src ? "" : "v" + a.rev;
+    put(f.fr.style, "height", heightOf(a) + "px");
+    put(f.name, "textContent", a.label);
+    put(f.rev, "textContent", a.src ? "" : "v" + a.rev);
     const vg = verOf(a.id);
-    f.ver.hidden = !vg;
+    put(f.ver, "hidden", !vg);
     if (vg) {
       const open = expanded.has(vg[0]);
-      f.verN.textContent = `${vg[1].findIndex((x) => x.id === a.id) + 1}/${vg[1].length}`;
-      f.verPrev.hidden = f.verNext.hidden = open;
-      f.verPrev.title = L.verPrev;
-      f.verNext.title = L.verNext;
-      f.verPrev.setAttribute("aria-label", L.verPrev);
-      f.verNext.setAttribute("aria-label", L.verNext);
-      f.verExp.textContent = open ? "⤡" : "⤢";
-      f.verExp.title = open ? L.verCollapse : L.verExpand;
-      f.verExp.setAttribute("aria-label", f.verExp.title);
+      put(f.verN, "textContent", `${vg[1].findIndex((x) => x.id === a.id) + 1}/${vg[1].length}`);
+      put(f.verPrev, "hidden", open);
+      put(f.verNext, "hidden", open);
+      put(f.verPrev, "title", L.verPrev);
+      put(f.verNext, "title", L.verNext);
+      put(f.verPrev, "@aria-label", L.verPrev);
+      put(f.verNext, "@aria-label", L.verNext);
+      put(f.verExp, "textContent", open ? "⤡" : "⤢");
+      put(f.verExp, "title", open ? L.verCollapse : L.verExpand);
+      put(f.verExp, "@aria-label", f.verExp.title);
     }
     f.sec.classList.toggle("archived", a.state === "archived" && !vg);
+    f.sec.classList.toggle("rejected-s", a.state === "rejected");
     f.sec.classList.toggle("can-pick", (a.state === "archived" || (vg && a.state !== "chosen")) && !!a.src);
-    f.pick.innerHTML = ICON.check;
-    f.pick.title = L.choose;
-    f.pick.setAttribute("aria-label", L.choose);
+    put(f.pick, "innerHTML", ICON.check);
+    put(f.pick, "title", L.choose);
+    put(f.pick, "@aria-label", L.choose);
+    for (const [b, on, yes, no] of [[f.vdOk, a.state === "approved", L.unapprove, L.approve], [f.vdNo, a.state === "rejected", L.unreject, L.reject],
+      [f.vdArc, a.state === "archived", L.unarchive, L.archive]]) {
+      put(b, "@aria-pressed", String(on));
+      put(b, "title", on ? yes : no);
+      put(b, "@aria-label", on ? yes : no);
+    }
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
     const rel = releaseOf(a.id);
     f.sec.classList.toggle("dev", rel === "dev");
     f.sec.classList.toggle("shipped", rel === "done");
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
-    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], archived: vg ? null : ["arc", L.archived] }[a.state];
-    f.tag.className = "tag" + (tags ? " show " + tags[0] : "");
-    if (a.state === "archived" && !vg) f.tag.innerHTML = ICON.box;
-    else f.tag.textContent = tags ? tags[1] : "";
-    f.tag.title = a.state === "archived" && !vg ? L.archived : "";
+    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
+    put(f.tag, "className", "tag" + (tags ? " show " + tags[0] : ""));
+    put(f.tag, "innerHTML", a.state === "archived" && !vg ? ICON.box : esc(tags ? tags[1] : ""));
+    put(f.tag, "title", a.state === "archived" && !vg ? L.archived : "");
     if (a.state === "generating") {
       if (!f.sk) {
         f.sk = el("div", "sk");
@@ -1441,7 +2050,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       return;
     }
     if (f.sk) { f.sk.remove(); f.sk = null; }
-    if (!f.iframe && !nearView(a.id)) { shotStill(f, a); return; }
+    shotStill(f, a);
+    if (!f.iframe && !nearView(a.id)) return;
     if (!f.iframe) {
       f.iframe = el("iframe");
       f.iframe.setAttribute("sandbox", "allow-scripts");
@@ -1463,7 +2073,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.rev0 = a.rev;
       if (first) {
         f.ready = false;
-        f.iframe.src = `${a.src || "/a/" + a.id}?r=${a.rev}`;
+        f.loadWant = `${a.src || "/a/" + a.id}?r=${a.rev}`;
+        pumpLoads();
       } else {
         if (f.next) f.next.remove();
         const next = el("iframe", "next");
@@ -1502,7 +2113,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (!snapped.has(c.id)) { snapped.add(c.id); pin.classList.add("snap"); setTimeout(() => pin.classList.remove("snap"), 700); }
       }
       const lost = c.state !== "resolved" && (p.found === "none" || p.found === "changed");
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
+      const st = " " + stateOf(c).pin;
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
       pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
@@ -1528,7 +2139,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         world.append(pin);
         canvasPins.set(c.id, pin);
       }
-      const st = c.state === "open" ? (c.delivered_at ? " recv" : " sending") : ({ held: " held", claimed: " busy", resolved: " ok", failed: " fail", asking: " ask", answered: " ans" }[c.state] || "");
+      const st = " " + stateOf(c).pin;
       pin.className = "pin canvas-pin" + st + (shown(c) ? "" : " aged");
       pin.textContent = c.state === "resolved" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : String(c.number);
       const here = k === "node" || k === "wire" ? mode === "backend" : k === "canvas" ? (c.anchor.mode || "wire") === mode : mode === "wire";
@@ -1559,13 +2170,119 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Build one message of the conversation; `typing` renders the agent typing indicator instead of text.
+   * Describe the state of top-level comment `c` for the person: the one the agent works on now shows what it is doing (or
+   * "Working"), one sent and waiting shows its place in the agent's queue, and the others their state.
+   * @param {Object} c comment
+   * @returns {{cls: string, label: string, pin: string}} class of its state chip, its label and the class of its pin
+   */
+  const stateOf = (c) => {
+    const q = c.queue || {};
+    if (q.now) return { cls: "claimed", label: q.step || L.claimed, pin: "busy" };
+    if (q.pos) return { cls: "open", label: L.queued.replace("{n}", q.pos).replace("{of}", q.of), pin: c.state === "open" && !c.delivered_at ? "sending" : "recv" };
+    const pin = c.state === "open" ? (c.delivered_at ? "recv" : "sending") : ({ held: "held", claimed: "busy", resolved: "ok", failed: "fail", asking: "ask", answered: "ans" }[c.state] || "");
+    return { cls: c.state, label: L[c.state] || c.state, pin };
+  };
+
+  /**
+   * Show image `url` large over the page until a click or Escape.
+   * @param {string} url image address
+   * @returns {void}
+   */
+  const lightbox = (url) => {
+    const box = el("div", "lightbox"), img = el("img");
+    img.src = url;
+    img.alt = "";
+    box.append(img);
+    const close = () => { box.remove(); removeEventListener("keydown", key, true); };
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    box.addEventListener("click", close);
+    addEventListener("keydown", key, true);
+    document.body.append(box);
+  };
+
+  /**
+   * Read image file `f` as a `data:` URL ready to attach: a GIF as it is, any other image drawn again at most 2000 px on its
+   * longer side as WebP. Resolve null for a file that is not a PNG, JPEG, WebP or GIF image or cannot be read.
+   * @param {File} f image file
+   * @returns {Promise<(string|null)>} the data URL
+   */
+  const shrinkImage = async (f) => {
+    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(f.type)) return null;
+    const read = (b) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(null); r.readAsDataURL(b); });
+    if (f.type === "image/gif") return read(f);
+    try {
+      const bmp = await createImageBitmap(f), k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+      const c = el("canvas");
+      c.width = Math.max(1, Math.round(bmp.width * k));
+      c.height = Math.max(1, Math.round(bmp.height * k));
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => c.toBlob(res, "image/webp", 0.85));
+      return blob ? read(blob) : null;
+    } catch (e) { return null; }
+  };
+
+  /**
+   * Let message box `box` (with its text field `ta`) take up to 5 images into `list`, data URLs kept by the caller: pasted into
+   * the text field, dropped on the box, or picked with the returned paperclip button; each shows as a thumbnail with a button
+   * that removes it, in the returned strip.
+   * @param {HTMLElement} box element that takes dropped files
+   * @param {HTMLTextAreaElement} ta text field that takes pasted images
+   * @param {string[]} list images attached so far, changed in place
+   * @returns {{strip: HTMLElement, clip: HTMLButtonElement}} thumbnail strip and paperclip button
+   */
+  const imageDraft = (box, ta, list) => {
+    const strip = el("div", "att"), clip = el("button", "clip", "📎"), input = el("input");
+    clip.type = "button";
+    clip.title = L.attach;
+    clip.setAttribute("aria-label", L.attach);
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/webp,image/gif";
+    input.multiple = true;
+    const draw = () => strip.replaceChildren(...list.map((u, i) => {
+      const t = el("span"), img = el("img"), x = el("button", "", "×");
+      img.src = u;
+      img.alt = "";
+      x.type = "button";
+      x.setAttribute("aria-label", L.remove);
+      x.addEventListener("click", (e) => { e.stopPropagation(); list.splice(i, 1); draw(); });
+      t.append(img, x);
+      return t;
+    }));
+    const add = async (files) => {
+      for (const f of [...files]) {
+        if (list.length >= 5) { log("📎", L.tooMany); break; }
+        const u = await shrinkImage(f);
+        if (u) list.push(u); else log("📎", L.badImage);
+      }
+      draw();
+    };
+    clip.addEventListener("click", (e) => { e.stopPropagation(); input.click(); });
+    input.addEventListener("change", () => { add(input.files); input.value = ""; });
+    ta.addEventListener("paste", (e) => {
+      const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter((f) => f.type.startsWith("image/"));
+      if (!files.length) return;
+      e.preventDefault();
+      add(files);
+    });
+    box.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("drop-on"); } });
+    box.addEventListener("dragleave", () => box.classList.remove("drop-on"));
+    box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("drop-on"); if (e.dataTransfer) add(e.dataTransfer.files); });
+    draw();
+    return { strip, clip };
+  };
+  const imgDrafts = new Map();
+
+  /**
+   * Build one message of the conversation; a null `text` renders the agent typing indicator instead, with `live`, what the
+   * agent says it is doing, under it when given.
    * @param {string} who author name, "agent" for the agent
    * @param {(string|null)} text message text
    * @param {string[]} files files touched by the agent
+   * @param {string} [live] what the agent is doing now
+   * @param {Object[]} [images] images attached to it ({url}), shown as thumbnails that open large in a lightbox
    * @returns {HTMLElement} message element
    */
-  const msg = (who, text, files) => {
+  const msg = (who, text, files, live, images) => {
     const agent = who === "agent";
     const m = el("div", "m");
     const body = el("div");
@@ -1577,13 +2294,27 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const t = el("span", "typing");
       t.append(el("i"), el("i"), el("i"));
       body.append(t);
-      if (S.status.text) body.append(el("div", "live", S.status.text));
+      if (live) body.append(el("div", "live", live));
     } else {
       body.append(el("div", "tx", text));
       if (files && files.length) {
         const fl = el("div", "files");
         for (const f of files) fl.append(el("span", "", f));
         body.append(fl);
+      }
+      if (images && images.length) {
+        const box = el("div", "imgs");
+        for (const im of images) {
+          const b = el("button"), img = el("img");
+          b.type = "button";
+          img.src = im.url;
+          img.loading = "lazy";
+          img.alt = "";
+          b.append(img);
+          b.addEventListener("click", (e) => { e.stopPropagation(); lightbox(im.url); });
+          box.append(b);
+        }
+        body.append(box);
       }
     }
     m.append(el("div", agent ? "av c" : "av", agent ? "AI" : initials(who || L.you)), body);
@@ -1605,6 +2336,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ov.querySelectorAll(".thread").forEach((n) => n.remove());
     const c = S && S.comments.find((x) => x.id === openId);
     if (!c) return;
+    markSeen([c]);
     const art = S.artboards.find((a) => a.id === c.artboard_id);
     const th = el("div", "thread");
     th.dataset.id = c.id;
@@ -1626,25 +2358,26 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       later(L.removed.replace("{n}", c.number), (d) => { d.comments = d.comments.filter((x) => x.id !== c.id); },
         () => fetch(`/api/comments/${c.id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
     });
-    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + c.state, L[c.state] || c.state), del, x);
+    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + stateOf(c).cls, stateOf(c).label), del, x);
     const meta = el("div", "meta-line");
     const a = c.anchor || {};
-    meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : (a.tag || "")));
+    meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : a.kind === "verdict" ? L[a.verdict] || "" : (a.tag || "")));
     if (c.meta && c.meta.via === "context-menu") meta.append(el("span", "int", "◉ " + L.intent + (c.meta.layer ? " · " + c.meta.layer : "")));
     const msgs = el("div", "msgs");
-    msgs.append(msg(c.author || L.you, c.text, []));
+    msgs.append(msg(c.author || L.you, c.text, [], undefined, c.images));
     const replies = c.replies || [];
-    for (const r of replies) msgs.append(msg(r.author, r.text, r.files));
+    for (const r of replies) msgs.append(msg(r.author, r.text, r.files, undefined, r.images));
     const last = replies[replies.length - 1];
-    if (c.state === "claimed" && (!last || last.author !== "agent")) msgs.append(msg("agent", null, []));
+    const q = c.queue || {};
+    if (q.now && (!last || last.author !== "agent")) msgs.append(msg("agent", null, [], q.step || S.status.text));
     th.append(hd, meta, msgs);
     if (c.state === "asking" && c.meta && c.meta.options && c.meta.options.length) th.append(optionsOf(c));
     if (c.state !== "held") {
-      if (c.state === "open") {
+      if (q.pos) {
         const w = el("div", "waitline");
         const t = el("span", "typing");
         t.append(el("i"), el("i"), el("i"));
-        w.append(t, el("span", "", c.delivered_at ? L.recvLine : L.waitLine));
+        w.append(t, el("span", "", c.state === "open" && !c.delivered_at ? L.waitLine : L.queueLine.replace("{n}", q.pos).replace("{of}", q.of)));
         th.append(w);
       }
     }
@@ -1654,15 +2387,35 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ta.placeholder = L.answer;
     ta.rows = 1;
     ta.value = draft;
-    ta.addEventListener("keydown", async (e) => {
-      if (e.key !== "Enter" || e.shiftKey) return;
-      e.preventDefault();
+    const save = el("button", "save"), send = el("button", "send"), btns = el("div", "btns");
+    save.type = send.type = "button";
+    save.append(document.createTextNode(L.save), el("kbd", "", KEY.save));
+    send.append(document.createTextNode(L.sendNow), el("kbd", "", KEY.send));
+    btns.append(save, send);
+
+    /**
+     * Post the reply typed in the box to comment `c`: sent to the agent now when `now` is true, otherwise kept with the held
+     * comments until they are sent; an empty box does nothing.
+     * @param {boolean} now whether to send it now
+     * @returns {Promise<void>}
+     */
+    const reply = async (now) => {
       const text = ta.value.trim();
       if (!text) return;
-      const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author() }) });
-      if (r.ok) { ta.value = ""; log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
+      const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author(), held: !now, images: pics }) });
+      if (r.ok) { ta.value = ""; imgDrafts.delete(c.id); log("#" + c.number, now ? L.logAnswer + " " + (S.chat_label || "") : L.logHeld); refresh(); }
+    };
+    ta.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey) return;
+      e.preventDefault();
+      reply(e.ctrlKey || e.metaKey);
     });
-    ans.append(ta);
+    save.addEventListener("click", () => reply(false));
+    send.addEventListener("click", () => reply(true));
+    if (!imgDrafts.has(c.id)) imgDrafts.set(c.id, []);
+    const pics = imgDrafts.get(c.id), att = imageDraft(ans, ta, pics);
+    btns.prepend(att.clip);
+    ans.append(ta, att.strip, btns);
     th.append(ans);
     ov.append(th);
     const p = wasId !== String(c.id) && pos.get(c.id);
@@ -2082,6 +2835,78 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     .sort((a, b) => (a.state === "asking" ? 0 : 1) - (b.state === "asking" ? 0 : 1) || b.id - a.id);
 
   /**
+   * Return the latest agent reply of comment `c`, or undefined when the agent has not replied.
+   * @param {Object} c comment
+   * @returns {(Object|undefined)} reply
+   */
+  const agentReply = (c) => (c.replies || []).filter((r) => r.author === "agent").pop();
+
+  /**
+   * Return the id of the latest agent reply the person has seen, by comment id, as kept in this browser for this canvas.
+   * @returns {Object<string, number>} seen reply ids, empty when none was kept or it is unreadable
+   */
+  const seenMap = () => { try { return JSON.parse(getPref("anyfeedback.seen." + ID, "{}")) || {}; } catch (e) { return {}; } };
+
+  /**
+   * Return the comments of this canvas whose latest agent reply the person has not seen yet, newest reply first. Resolved
+   * comments, which the agent only concluded, and the agent's own questions do not count.
+   * @returns {Object[]} comments
+   */
+  const unseen = () => {
+    const m = seenMap();
+    return S.comments.filter((c) => { const r = c.state !== "resolved" && !(c.meta && c.meta.via === "agent") && agentReply(c); return r && r.id > (m[c.id] || 0); })
+      .sort((a, b) => agentReply(b).id - agentReply(a).id);
+  };
+
+  /**
+   * Record in this browser that the person has seen the latest agent reply of each comment in `list`, and redraw the panel.
+   * @param {Object[]} list comments
+   * @returns {void}
+   */
+  const markSeen = (list) => {
+    const m = seenMap();
+    let changed = false;
+    for (const c of list) { const r = agentReply(c); if (r && r.id > (m[c.id] || 0)) { m[c.id] = r.id; changed = true; } }
+    if (!changed) return;
+    setPref("anyfeedback.seen." + ID, JSON.stringify(m));
+    drawPanel();
+  };
+
+  /**
+   * Open comment `c` from the panel: switch to the view it belongs to; for a comment on a screen, zoom so the screen fills most
+   * of the stage (at least LIVE_MIN, so its page and pins load) and wait up to 3 s for its pin; then bring the pin to the middle
+   * of the stage, make it blink and open its thread beside it.
+   * @param {Object} c comment
+   * @returns {void}
+   */
+  const goTo = (c) => {
+    const k = c.anchor && c.anchor.kind;
+    const back = k === "node" || k === "wire" || (k === "canvas" && c.anchor.mode === "backend");
+    if (k !== "question" && back !== (mode === "backend")) setMode(back ? "backend" : "wire");
+    const st = $("stage").getBoundingClientRect();
+    const pinOf = () => { const f = frames.get(c.artboard_id); return (f && f.pins.get(c.id)) || canvasPins.get(c.id); };
+    const b = c.artboard_id && cv.box(c.artboard_id);
+    if (b && !pinOf()) {
+      const z = Math.min(1, Math.max(LIVE_MIN, Math.min((st.width * 0.85) / b.w, (st.height * 0.85) / b.h)));
+      cv.look({ x: st.width / 2 - (b.x + b.w / 2) * z, y: st.height / 2 - (b.y + Math.min(b.h, st.height / z) / 2) * z, s: z });
+      lazyCheck();
+    }
+    const t0 = performance.now();
+    const land = () => {
+      const pin = pinOf();
+      if (!pin && performance.now() - t0 < 3000) { setTimeout(land, 100); return; }
+      if (pin) {
+        const r = pin.getBoundingClientRect();
+        cv.panBy(st.left + st.width / 2 - (r.left + r.width / 2), st.top + st.height / 2 - (r.top + r.height / 2));
+        pin.classList.remove("hit"); void pin.offsetWidth; pin.classList.add("hit");
+      }
+      openId = c.id;
+      drawThread();
+    };
+    land();
+  };
+
+  /**
    * Return where comment `c` sits, for its card and the questions panel: a screen, an arrow, a back-end node or wire, or the canvas.
    * @param {Object} c comment
    * @returns {string} place name
@@ -2127,17 +2952,31 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Build the button of a panel card that opens comment `c` on the canvas (see `goTo`).
+   * @param {Object} c comment
+   * @returns {HTMLButtonElement} the button
+   */
+  const goButton = (c) => {
+    const b = el("button", "bp-go", L.goTo.replace("{n}", c.number));
+    b.type = "button";
+    b.addEventListener("click", () => goTo(c));
+    return b;
+  };
+
+  /**
    * Draw the right panel: the step-by-step list of the back-end view (with the walk-through button) and the agent's questions,
-   * each with its place, its offered answers and a box for another answer; the dock button shows how many questions wait. The
-   * panel shows while it is open and there is something to show, and keeps a half-typed answer and its focus across redraws.
+   * each with its place, its offered answers and a box for another answer, and the agent replies the person has not seen (see
+   * `unseen`), each card with a button that opens its comment; the dock button shows how many questions wait plus how many replies
+   * are unseen. The panel shows while it is open and there is something to show, stays on the replies tab once the last one is
+   * seen until it is closed, and keeps a half-typed answer and its focus across redraws.
    * @returns {void}
    */
   const drawPanel = () => {
     const p = $("bp"), tq = $("t-q");
-    const qs = questions(), waiting = qs.filter((c) => c.state === "asking").length;
+    const qs = questions(), waiting = qs.filter((c) => c.state === "asking").length, news = unseen();
     const steps = mode === "backend" && S.backend ? S.backend.steps : [];
-    tq.hidden = !qs.length && !steps.length;
-    tq.querySelector("b").textContent = waiting ? String(waiting) : "";
+    tq.hidden = !qs.length && !steps.length && !news.length && (panelTab !== "new" || p.hidden);
+    tq.querySelector("b").textContent = waiting + news.length ? String(waiting + news.length) : "";
     tq.dataset.tip = L.questions;
     tq.setAttribute("aria-label", L.questions);
     tq.setAttribute("aria-pressed", String(panelOpen && !tq.hidden));
@@ -2145,7 +2984,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     p.hidden = !show;
     document.body.classList.toggle("bp-open", show);
     if (!show) return;
-    if (!steps.length) panelTab = "q";
+    if (panelTab === "steps" && !steps.length) panelTab = news.length ? "new" : "q";
     const focus = document.activeElement && document.activeElement.closest("#bp textarea") ? Number(document.activeElement.dataset.id) : null;
     const tabs = el("div", "bp-tabs");
     const tab = (key, text, n) => {
@@ -2156,6 +2995,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       tabs.append(b);
     };
     if (steps.length) tab("steps", L.steps, 0);
+    tab("new", L.unseen, news.length);
     tab("q", L.questions, waiting);
     const x = el("button", "x", "×");
     x.type = "button";
@@ -2177,19 +3017,30 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         it.addEventListener("click", () => { walk(false); lightStep(hotStep === i + 1 ? 0 : i + 1); drawPanel(); });
         body.append(it);
       });
+    } else if (panelTab === "new") {
+      if (!news.length) body.append(el("div", "bp-empty", L.noUnseen));
+      else {
+        const all = el("button", "bp-all", L.seenAll);
+        all.type = "button";
+        all.addEventListener("click", () => markSeen(news));
+        body.append(all);
+      }
+      for (const c of news) {
+        const q = el("div", "bp-q new");
+        q.dataset.id = c.id;
+        const w = el("div", "w");
+        w.append(el("span", "", "#" + c.number + " · " + whereOf(c)), el("span", "", stateOf(c).label));
+        q.append(w, el("div", "tx", c.text), el("div", "got", "↳ " + agentReply(c).text), goButton(c));
+        body.append(q);
+      }
     } else if (!qs.length) body.append(el("div", "bp-empty", L.noQuestions));
     for (const c of panelTab === "q" ? qs : []) {
       const q = el("div", "bp-q " + c.state);
       q.dataset.id = c.id;
       const w = el("div", "w");
-      w.append(el("span", "", whereOf(c)), el("span", "", L[c.state] || c.state));
-      if (c.anchor && c.anchor.kind !== "question") w.addEventListener("click", () => {
-        const k = c.anchor.kind;
-        if ((k === "node" || k === "wire") !== (mode === "backend")) setMode(k === "node" || k === "wire" ? "backend" : "wire");
-        openId = c.id;
-        drawThread();
-      });
+      w.append(el("span", "", whereOf(c)), el("span", "", stateOf(c).label));
       q.append(w, el("div", "tx", c.text));
+      if (c.anchor && c.anchor.kind !== "question") q.append(goButton(c));
       const last = (c.replies || []).filter((r) => r.author !== "agent").pop();
       if (c.state !== "asking") { if (last) q.append(el("div", "got", "↳ " + last.text)); }
       else {
@@ -2240,6 +3091,64 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Render the whole canvas from the latest API state.
    * @returns {void}
    */
+  /**
+   * Show the flow's reading on the screens: the step number of each screen (a variant shows its screen's, see AnyCanvas `path`)
+   * before its name, its flow.json caption (`note`) under it, and the storyboard (no arrows on the main path) when this file
+   * reads as one in this browser. Back-end mode shows none of them.
+   * @returns {void}
+   */
+  const drawSteps = () => {
+    const { steps } = mode === "backend" ? { steps: new Map() } : cv.path();
+    cv.story(mode !== "backend" && getPref(`anyfeedback.story.${S.file_id}`, "trail") === "story");
+    for (const sec of world.querySelectorAll(".ac-node.ab")) {
+      const a = S.artboards.find((x) => x.id === sec.dataset.id), lab = sec.querySelector(".ab-lab");
+      if (!a || !lab) continue;
+      const st = steps.get(a.id) || (a.group && steps.get(a.group)) || "";
+      let i = lab.querySelector(".step");
+      if (st && !i) { i = el("i", "step"); lab.prepend(i); }
+      if (i) { if (st) i.textContent = st; else i.remove(); }
+      let n = sec.querySelector(":scope > .ab-note");
+      const note = mode === "backend" ? "" : a.note || "";
+      if (note && !n) { n = el("div", "ab-note"); sec.append(n); }
+      if (n) { if (note) n.textContent = note; else n.remove(); }
+    }
+  };
+
+  const focusCard = el("div", "focus-card ac-keep-focus");
+  focusCard.hidden = true;
+  stage.append(focusCard);
+  let focusHide = 0;
+  /**
+   * Hide the card of the screen in focus after `ms` milliseconds, unless the pointer comes back to it or another screen takes
+   * the focus first.
+   * @param {number} ms delay
+   * @returns {void}
+   */
+  const hideFocus = (ms) => { clearTimeout(focusHide); focusHide = setTimeout(() => { focusCard.hidden = true; }, ms); };
+  cv.on("focus", (m) => {
+    if (!m.id || mode === "backend") { hideFocus(400); return; }
+    clearTimeout(focusHide);
+    const name = (id) => (S.artboards.find((a) => a.id === id) || (S.decisions || []).find((d) => d.id === id) || { label: id }).label;
+    focusCard.replaceChildren(el("b", "", name(m.id)));
+    for (const [title, list, arrow] of [[L.reachedFrom, m.from, "←"], [L.leadsTo, m.to, "→"]]) {
+      if (!list.length) continue;
+      focusCard.append(el("h6", "", title));
+      for (const it of list) {
+        const b = el("button", "", `${arrow} ${name(it.id)}${it.label ? ` (${it.label})` : ""}`);
+        b.type = "button";
+        b.addEventListener("click", () => {
+          const box = cv.box(it.id), sr = stage.getBoundingClientRect(), z = cv.cam.s;
+          if (box) cv.look({ x: sr.width / 2 - (box.x + box.w / 2) * z, y: sr.height / 2 - (box.y + box.h / 2) * z, s: z });
+        });
+        focusCard.append(b);
+      }
+    }
+    focusCard.hidden = false;
+  });
+  focusCard.addEventListener("pointerdown", (e) => e.stopPropagation());
+  focusCard.addEventListener("mouseenter", () => clearTimeout(focusHide));
+  focusCard.addEventListener("mouseleave", () => hideFocus(300));
+
   const render = () => {
     if (!S) return;
     document.title = S.title + " · AnyFeedback";
@@ -2268,7 +3177,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (mode === "backend") cv.set(backView());
     else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
       .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
-    for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) frames.delete(id);
+    for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
+    drawShapes();
+    drawSteps();
     const ta = $("t-arch");
     ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");
     document.body.classList.toggle("hide-arch", hideArchived);
@@ -2323,7 +3234,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {Array<{id: string, label: string}>} released screens in canvas order
    */
   const releasedScreens = () => {
-    const live = S.artboards.filter((a) => a.state !== "archived" && a.state !== "generating");
+    const live = S.artboards.filter((a) => !["archived", "generating", "rejected"].includes(a.state));
+    if (live.some((a) => a.state === "approved")) return live.filter((a) => a.state === "approved").map((a) => ({ id: a.id, label: a.label }));
     const chosen = new Set(live.filter((a) => a.state === "chosen").map((a) => a.group || a.id));
     return live.filter((a) => a.state === "chosen" || !chosen.has(a.group || a.id)).map((a) => ({ id: a.id, label: a.label }));
   };
@@ -2331,7 +3243,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Show the release button in the top bar while the canvas has screens: "Release for development" before any release, then
    * the state of the latest release (sent and waiting, in development while the agent works on it, developed once it is
-   * resolved or answered), each click releasing again.
+   * resolved or answered), each click releasing again. The label is also the button's accessible name, and its tooltip until the
+   * first release, after which the tooltip offers to release again; screens up to 600 px wide show only the icon.
    * @returns {void}
    */
   const drawRelease = () => {
@@ -2343,8 +3256,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const icon = { "": '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 13l-3-3 3.5-4.5C12 2.5 16 2 21 3c1 5 .5 9-2.5 11.5L14 18l-3-3M9 13l2 2M15 9a1.5 1.5 0 1 0 0-.01"/>',
       sent: '<path d="M4 12l16-8-6 16-3-7z"/>', busy: "", done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>' }[st];
     b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`;
-    b.append(document.createTextNode({ "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st]));
-    b.title = last ? L.relAgain : "";
+    const label = { "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st];
+    b.append(Object.assign(document.createElement("span"), { className: "rel-l", textContent: label }));
+    b.setAttribute("aria-label", label);
+    b.title = last ? L.relAgain : label;
   };
 
   /**
@@ -2361,6 +3276,43 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     later(L.relNotice, (d) => { if (!d.comments.some((c) => c.id === -1)) d.comments.push({ id: -1, anchor, state: "open", replies: [] }); },
       () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
         body: JSON.stringify({ artboard_id: null, anchor, text, author: author(), held: false, meta: { via: "release" } }) }));
+  };
+
+  /**
+   * Record a person's decision `verdict` ("approved" or "rejected") on screen `id`, or undo it ("active") when the screen already
+   * has it. Approving and undoing show at once, hold 5 s with Undo, then send the agent a comment anchored as a verdict, which
+   * sets the screen's state on the server. Rejecting opens the composer at the top right of the screen for the reason, sent as a
+   * verdict comment the agent treats as a change request.
+   * @param {string} id artboard id
+   * @param {string} verdict "approved" or "rejected"
+   * @returns {void}
+   */
+  const decide = (id, verdict) => {
+    const a = S.artboards.find((x) => x.id === id);
+    if (!a) return;
+    const v = a.state === verdict ? "active" : verdict;
+    const anchor = { kind: "verdict", verdict: v, selector: "body", tag: "body", text: "", rel: { x: 1, y: 0 }, rect: { x: 0, y: 0, w: a.width || 0, h: 0 } };
+    if (v === "rejected") {
+      openComposer(id, { kind: "verdict", anchor, x: Math.max(0, (a.width || 0) - 24), y: 24, label: L.reject, name: "", placeholder: L.rejectWhy, meta: { via: "verdict" } });
+      return;
+    }
+    const text = L.vdText[v].replace("{label}", a.label);
+    later(L.vdNotice[v], (d) => { const x = d.artboards.find((b) => b.id === id); if (x) x.state = v; },
+      () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ artboard_id: id, anchor, text, author: author(), held: false, meta: { via: "verdict" } }) }));
+  };
+
+  /**
+   * Archive screen `id`, or bring it back when it is archived: shown at once, held 5 s with Undo, then saved as the screen's state.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const archiveScreen = (id) => {
+    const a = S.artboards.find((x) => x.id === id);
+    if (!a) return;
+    const v = a.state === "archived" ? "active" : "archived";
+    later(v === "archived" ? L.archNotice : L.unarchNotice, (d) => { const x = d.artboards.find((b) => b.id === id); if (x) x.state = v; },
+      () => fetch(`/api/artboards/${id}/state`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: JSON.stringify({ state: v }) }));
   };
 
   /**
@@ -2440,7 +3392,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
-        if (!prev && TOUCH && innerWidth < 600) widthAll(390);
         if (!prev && !$("nav").hidden) loadNav();
         if (!prev) openFromLink();
       } catch (e) { setTimeout(refresh, 1000); }
@@ -2454,6 +3405,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const setPick = (on) => {
     if (on && texting) setText(false);
+    if (on && sectioning) setSec(false);
     picking = on;
     $("t-com").classList.toggle("on", on);
     $("t-com").setAttribute("aria-pressed", String(on));
@@ -2469,18 +3421,36 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Turn text mode on or off in the toolbar and in every artboard: while it is on, a click on a text of a screen edits it in
-   * place, and each change becomes a held comment suggesting the new text (see the "edited" message). Turning it on leaves
+   * place, and each change becomes a held comment suggesting the new text (see the "edited" message), and a click on the empty
+   * canvas writes a new text there (see `addShape`), unless it only ends the editing of another one. Turning it on leaves
    * comment mode.
    * @param {boolean} on new mode
    * @returns {void}
    */
   const setText = (on) => {
     if (on && picking) setPick(false);
+    if (on && sectioning) setSec(false);
     texting = on;
     $("t-text").classList.toggle("on", on);
     $("t-text").setAttribute("aria-pressed", String(on));
     $("t-move").setAttribute("aria-pressed", String(!on && !picking));
     for (const f of frames.values()) post(f, { type: "text", on });
+  };
+
+  /**
+   * Turn the section tool on or off in the toolbar: while it is on, dragging on the empty canvas of the screens view draws a new
+   * section over that rectangle, and a click puts one of the default size there; either way the tool turns off. Turning it on
+   * leaves comment and text mode.
+   * @param {boolean} on new mode
+   * @returns {void}
+   */
+  const setSec = (on) => {
+    if (on) { setPick(false); setText(false); }
+    sectioning = on;
+    $("t-sec").classList.toggle("on", on);
+    $("t-sec").setAttribute("aria-pressed", String(on));
+    $("t-move").setAttribute("aria-pressed", String(!on && !picking && !texting));
+    document.body.classList.toggle("sectioning", on);
   };
 
   /**
@@ -2577,7 +3547,31 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Remove the open comment composer, if any.
    * @returns {void}
    */
-  const closeComposer = () => { if (composer) { composer.node.remove(); composer = null; } clearGroup(); };
+  const closeComposer = () => { if (composer) { composer.node.remove(); composer = null; } forceLive.clear(); clearGroup(); };
+
+  /**
+   * Start a comment at viewport point (`cx`, `cy`) on the screen artboard `id` while its page is not live (a still, or a page
+   * still loading): the composer opens at once, saying it is finding the element, and the person can type; the page loads
+   * behind the still and is kept loaded (`forceLive`) until the composer closes, the point is picked on it (a `tap`) and the
+   * composer then names the element the comment binds to, keeping the text, and the element flashes on the screen. A comment
+   * sent before that waits up to 5 s for the element, then binds to the point on the page body.
+   * @param {string} id artboard id
+   * @param {number} cx viewport x
+   * @param {number} cy viewport y
+   * @returns {void}
+   */
+  const pickStill = (id, cx, cy) => {
+    const f = frames.get(id), a = S.artboards.find((x) => x.id === id);
+    if (!f || !a) return;
+    const r = f.fr.getBoundingClientRect(), x = (cx - r.left) / cv.cam.s, y = (cy - r.top) / cv.cam.s;
+    const w = widthOf(a), h = heightOf(a);
+    openComposer(id, { kind: "point", pending: true, x, y, label: "", name: L.binding,
+      anchor: { selector: "body", tag: "body", text: "", rel: { x: x / w, y: y / h }, rect: { x: 0, y: 0, w, h } } });
+    composer.pending = { x, y };
+    forceLive.add(id);
+    if (f.iframe && f.ready) post(f, { type: "tap", x, y });
+    else if (!f.iframe) drawArtboard(a, f.sec);
+  };
 
   /**
    * Handle Escape, one layer at a time: close the context menu; or keep the open composer's text as a held draft on its pin (an
@@ -2638,7 +3632,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const closeCtx = () => { if (ctx) { const n = ctx; ctx = null; n.classList.add("closing"); setTimeout(() => n.remove(), 150); } };
 
   /**
-   * Convert a point inside artboard `id` (iframe px) into viewport px.
+   * Convert a point inside artboard `id` (page px) into viewport px, measured on its live page or, before that loads, on its frame.
    * @param {string} id artboard id
    * @param {number} x x in iframe px
    * @param {number} y y in iframe px
@@ -2646,14 +3640,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const toScreen = (id, x, y) => {
     if (id == null) return cv.toScreen(null, x, y);
-    const r = frames.get(id).iframe.getBoundingClientRect();
+    const f = frames.get(id);
+    const r = (f.iframe || f.fr).getBoundingClientRect();
     return { x: r.left + x * cv.cam.s, y: r.top + y * cv.cam.s };
   };
 
   /**
    * Open the comment composer for a picked target: element, chosen layer or area; the checkbox decides between sending now and holding.
+   * A target with `pending` set is still being found (see `pickStill`): the composer's `retarget` puts the found one in its place,
+   * and sending waits for it.
    * @param {string} id artboard id
-   * @param {Object} t target: {kind, anchor, x, y, name, label, meta}
+   * @param {Object} t target: {kind, anchor, x, y, name, label, meta, pending}
    * @param {Array<{id: string, t: Object}>} [many] every target of a Shift group, in the order they were picked; the first is `t`
    * @returns {void}
    */
@@ -2665,16 +3662,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const sp = toScreen(id, t.x, t.y);
     const node = el("div", "composer");
     const tgt = el("div", "tgt");
-    if (many) {
-      const boards = [...new Set(many.map((g) => frames.get(g.id).name.textContent))].join(", ");
-      tgt.append(el("code", "", `${L.group} · ${many.length} ${L.targets}`), el("span", "", L.on + " " + boards));
-    } else if (t.kind === "edge" || t.kind === "node" || t.kind === "wire") tgt.append(el("code", "", L[t.kind]), el("span", "", t.label));
-    else if (!f) tgt.append(el("code", "", L.canvas), el("span", "", L.canvasHint));
-    else tgt.append(el("code", "", t.kind === "area" ? `${L.area} · ${t.label}` : t.label || ""), el("b", "", t.name), el("span", "", L.on + " " + f.name.textContent));
+    const name = () => {
+      tgt.replaceChildren();
+      tgt.classList.toggle("pending", !!t.pending);
+      if (many) {
+        const boards = [...new Set(many.map((g) => frames.get(g.id).name.textContent))].join(", ");
+        tgt.append(el("code", "", `${L.group} · ${many.length} ${L.targets}`), el("span", "", L.on + " " + boards));
+      } else if (t.kind === "edge" || t.kind === "node" || t.kind === "wire") tgt.append(el("code", "", L[t.kind]), el("span", "", t.label));
+      else if (!f) tgt.append(el("code", "", L.canvas), el("span", "", L.canvasHint));
+      else tgt.append(el("code", "", t.kind === "area" ? `${L.area} · ${t.label}` : t.label || ""), el("b", "", t.name), el("span", "", L.on + " " + f.name.textContent));
+    };
+    name();
     const meta = many ? { via: "group", targets: many.map((g) => ({ artboard_id: g.id, artboard_label: frames.get(g.id).name.textContent, kind: g.t.kind, anchor: g.t.anchor, label: g.t.label, name: g.t.name })) }
       : t.meta || { via: ["area", "canvas", "edge", "node", "wire"].includes(t.kind) ? t.kind : "click" };
     const ta = el("textarea");
-    ta.placeholder = L.placeholder;
+    ta.placeholder = t.placeholder || L.placeholder;
     const ft = el("div", "ft");
     const save = el("button", "save");
     save.type = "button";
@@ -2684,20 +3686,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     send.append(document.createTextNode(L.sendNow), el("kbd", "", KEY.send));
     const btns = el("div", "btns");
     btns.append(save, send);
-    ft.append(btns);
-    node.append(tgt, ta, ft);
+    const pics = [], att = imageDraft(node, ta, pics);
+    ft.append(att.clip, btns);
+    node.append(tgt, ta, att.strip, ft);
     placeComposer(node, sp);
     ov.append(node);
     sheet(node, sp);
     composer = { node, id, at: { x: t.x, y: t.y } };
+    composer.retarget = (nt) => { t = nt; composer.pending = null; name(); };
     const submit = composer.submit = async (now) => {
       const text = ta.value.trim();
       if (!text) return;
       save.disabled = send.disabled = true;
+      const end = performance.now() + 5000;
+      while (t.pending && performance.now() < end) await new Promise((res) => setTimeout(res, 100));
       let r = null;
       try {
         r = await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ artboard_id: id, anchor: t.anchor, text, author: author(), held: !now, meta }) });
+          body: JSON.stringify({ artboard_id: id, anchor: t.anchor, text, author: author(), held: !now, meta, images: pics }) });
       } catch (e) { r = null; }
       save.disabled = send.disabled = false;
       if (!r || !r.ok) {
@@ -2734,7 +3740,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     laptop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10" rx="1.2"/><path d="M2 18.5h20l-1.5-3.5h-17z"/></svg>',
     tablet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/></svg>',
     phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 5.5h2M11.5 18.5h1"/></svg>',
-    box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>', check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' };
+    box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>', check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    cross: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>' };
   const ARROW = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M1.5 1.5 L1.5 21 L7 16 L10.5 24 L14 22.5 L10.5 14.5 L18 14.5 Z" fill="currentColor" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
   /**
@@ -2834,13 +3841,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     next.dataset.artboard = id;
     f.iframe = next;
     f.ready = true;
-    if (m.height && m.height !== f.h) { f.h = m.height; render(); }
+    if (m.height && m.height !== f.h) { measured(id, f, m.height); render(); }
     post(f, { type: "pick", on: picking });
     sendLinks(id);
     askPositions(id);
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
     const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });
-    fade.onfinish = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); scheduleCapture(300); };
+    fade.onfinish = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); };
   };
 
   /**
@@ -3013,7 +4020,231 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Open the right-click menu of the canvas background or of an artboard frame: comment mode and the send actions.
+   * Make `node` editable in place with its text selected: Enter or leaving it saves the trimmed text through `save` (when it
+   * changed), Shift+Enter breaks the line, Escape puts the text back; keys and pointer presses stay inside it meanwhile.
+   * @param {HTMLElement} node element whose text is edited
+   * @param {function(string): void} save called with the new text
+   * @returns {void}
+   */
+  const editInPlace = (node, save) => {
+    if (node.isContentEditable) return;
+    const was = node.textContent;
+    let undo = false;
+    node.contentEditable = "plaintext-only";
+    node.focus();
+    getSelection().selectAllChildren(node);
+    const stop = (e) => e.stopPropagation();
+    const key = (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); node.blur(); }
+      if (e.key === "Escape") { undo = true; node.blur(); }
+    };
+    node.addEventListener("pointerdown", stop);
+    node.addEventListener("keydown", key);
+    node.addEventListener("blur", () => {
+      node.removeEventListener("pointerdown", stop);
+      node.removeEventListener("keydown", key);
+      node.contentEditable = "false";
+      if (undo) { node.textContent = was; return; }
+      const v = node.textContent.trim();
+      if (v !== was.trim()) save(v);
+    }, { once: true });
+  };
+
+  /**
+   * Rename screen artboard `id` to `label`, shown at once and saved (into flow.json for a flow canvas); an empty label keeps the
+   * old one.
+   * @param {string} id artboard id
+   * @param {string} label new label
+   * @returns {void}
+   */
+  const relabel = (id, label) => {
+    const a = S.artboards.find((x) => x.id === id);
+    if (!a || !label) { render(); return; }
+    a.label = label;
+    render();
+    fetch(`/api/canvas/${ID}/label`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, label }) })
+      .finally(() => refresh());
+  };
+
+  const shapeLayer = el("div", "shapes"), shapeEls = new Map();
+  let editingAtDown = false;
+  stage.addEventListener("pointerdown", (e) => {
+    const ed = document.querySelector('[contenteditable="plaintext-only"]');
+    editingAtDown = !!ed;
+    if (ed && !ed.contains(e.target)) ed.blur();
+  }, true);
+  world.prepend(shapeLayer);
+  addEventListener("pointerdown", (e) => {
+    if (!sectioning || e.button !== 0 || mode === "backend" || (e.target !== stage && e.target !== world)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const a = cv.toWorld(e.clientX, e.clientY);
+    const draft = el("div", "shape section draft");
+    shapeLayer.append(draft);
+    const box = (ev) => {
+      const b = cv.toWorld(ev.clientX, ev.clientY);
+      return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+    };
+    const move = (ev) => { const r = box(ev); Object.assign(draft.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" }); };
+    const up = (ev) => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", up, true);
+      draft.remove();
+      setSec(false);
+      const r = box(ev);
+      if (r.w * cv.cam.s < 24 && r.h * cv.cam.s < 24) addShape("section", a.x, a.y);
+      else saveShape({ kind: "section", x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)), text: L.section });
+    };
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", up, true);
+  }, true);
+
+  /**
+   * Save shape `sh` (see the store's `shape`), or remove the shape with id `drop`, and draw the shapes the server returns.
+   * @param {(Object|null)} sh shape {id, kind, x, y, w, h, text}, a new one without id
+   * @param {string} [drop] id of the shape to remove
+   * @returns {Promise<(Object[]|null)>} the shapes, or null when the server refused
+   */
+  const saveShape = async (sh, drop) => {
+    try {
+      const r = await fetch(`/api/canvas/${ID}/shapes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(drop ? { drop } : { shape: sh }) });
+      if (!r.ok) { refresh(); return null; }
+      S.shapes = (await r.json()).shapes;
+      drawShapes();
+      return S.shapes;
+    } catch (e) { refresh(); return null; }
+  };
+
+  /**
+   * Follow a drag that started with pointer event `e` on `node`: `step(dx, dy)` runs with the distance in world px each time the
+   * pointer moves more than 3 px in all, and `done(dx, dy)` once on release after such a move.
+   * @param {PointerEvent} e pointerdown event
+   * @param {HTMLElement} node element that captures the pointer
+   * @param {function(number, number): void} step called while moving
+   * @param {function(number, number): void} done called on release
+   * @returns {void}
+   */
+  const dragWorld = (e, node, step, done) => {
+    if (e.button !== 0 || e.target.isContentEditable) return;
+    e.stopPropagation();
+    e.preventDefault();
+    node.setPointerCapture(e.pointerId);
+    const x0 = e.clientX, y0 = e.clientY;
+    let moving = false, d = [0, 0];
+    const move = (m) => {
+      if (!moving && Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) <= 3) return;
+      moving = true;
+      d = [(m.clientX - x0) / cv.cam.s, (m.clientY - y0) / cv.cam.s];
+      step(d[0], d[1]);
+    };
+    const up = () => {
+      node.removeEventListener("pointermove", move);
+      node.removeEventListener("pointerup", up);
+      if (!moving) return;
+      addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
+      done(d[0], d[1]);
+    };
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", up);
+  };
+
+  /**
+   * Build the element of shape `sh`: a text, moved by dragging it, or a section, moved by dragging its title together with the
+   * screens whose box lies inside it when the drag starts, and resized by its corner grip. A double click edits the text or the
+   * title (an emptied text is deleted, an emptied title becomes "Section"); right-click offers Delete.
+   * @param {Object} sh shape
+   * @returns {HTMLElement} the element
+   */
+  const makeShape = (sh) => {
+    const n = el("div", "shape " + sh.kind), tx = el("div", "tx");
+    n.dataset.id = sh.id;
+    n.append(tx);
+    const cur = () => (S.shapes || []).find((x) => x.id === n.dataset.id);
+    const handle = sh.kind === "text" ? n : tx;
+    handle.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      editInPlace(tx, (v) => {
+        const c = cur();
+        if (!c) return;
+        if (!v && c.kind === "text") saveShape(null, c.id);
+        else saveShape(Object.assign({}, c, { text: v || L.section, h: c.kind === "text" ? Math.max(1, Math.round(n.offsetHeight)) : c.h }));
+      });
+    });
+    handle.addEventListener("pointerdown", (e) => {
+      const c = cur();
+      if (!c) return;
+      const inside = c.kind !== "section" ? [] : S.artboards.map((a) => [a, cv.box(a.id)])
+        .filter(([, b]) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h).map(([a, b]) => [a, b.x, b.y]);
+      let raf = 0;
+      dragWorld(e, handle, (dx, dy) => {
+        n.style.left = c.x + dx + "px";
+        n.style.top = c.y + dy + "px";
+        for (const [a, x, y] of inside) Object.assign(a, { x: Math.round(x + dx), y: Math.round(y + dy) });
+        if (inside.length && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
+      }, (dx, dy) => {
+        saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
+        for (const [a] of inside) fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id, x: a.x, y: a.y }) });
+      });
+    });
+    if (sh.kind === "section") {
+      const grip = el("div", "grip");
+      grip.addEventListener("pointerdown", (e) => {
+        const c = cur();
+        if (!c) return;
+        dragWorld(e, grip, (dx, dy) => { n.style.width = Math.max(200, c.w + dx) + "px"; n.style.height = Math.max(120, c.h + dy) + "px"; },
+          (dx, dy) => saveShape(Object.assign({}, c, { w: Math.max(200, c.w + dx), h: Math.max(120, c.h + dy) })));
+      });
+      n.append(grip);
+    }
+    n.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCtx();
+      const menu = el("div", "ctx"), del = el("button", "act");
+      del.type = "button";
+      del.append(el("i", "", "×"), el("span", "", L.delShape));
+      del.addEventListener("click", () => { closeCtx(); saveShape(null, n.dataset.id); });
+      menu.append(del);
+      showMenu(menu, e.clientX, e.clientY);
+    });
+    return n;
+  };
+
+  /**
+   * Draw the texts and sections of the canvas (`S.shapes`) under the screens, leaving alone the one being edited.
+   * @returns {void}
+   */
+  const drawShapes = () => {
+    const list = (S && S.shapes) || [], ids = new Set(list.map((x) => x.id));
+    for (const [k, n] of shapeEls) if (!ids.has(k)) { n.remove(); shapeEls.delete(k); }
+    for (const sh of list) {
+      let n = shapeEls.get(sh.id);
+      if (!n) { n = makeShape(sh); shapeEls.set(sh.id, n); shapeLayer.append(n); }
+      const tx = n.querySelector(".tx");
+      if (tx.isContentEditable) continue;
+      Object.assign(n.style, { left: sh.x + "px", top: sh.y + "px", width: sh.w + "px", height: sh.kind === "text" ? "" : sh.h + "px" });
+      tx.textContent = sh.text;
+    }
+  };
+
+  /**
+   * Add a shape of kind `kind` at world point (`x`, `y`) and, for a text, start typing in it.
+   * @param {("text"|"section")} kind shape kind
+   * @param {number} x world x
+   * @param {number} y world y
+   * @returns {Promise<void>} resolves once it is drawn
+   */
+  const addShape = async (kind, x, y) => {
+    const sh = kind === "text" ? { kind, x, y: y - 20, w: 480, h: 44, text: "" } : { kind, x, y, w: 1600, h: 1000, text: L.section };
+    const list = await saveShape(sh);
+    const n = list && shapeEls.get(list[list.length - 1].id);
+    if (n && kind === "text") n.querySelector(".tx").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  };
+
+  /**
+   * Open the right-click menu of the canvas background or of an artboard frame: comment mode, on the background of the screens
+   * view a new section or text at that point, and the send actions.
    * @param {MouseEvent} e contextmenu event on the stage
    * @returns {void}
    */
@@ -3027,7 +4258,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cm.type = "button";
     cm.append(el("i", "", "✎"), el("span", "", L.comment), el("kbd", "", KEY.com));
     cm.addEventListener("click", () => { closeCtx(); setPick(true); });
-    menu.append(cm, el("hr"));
+    menu.append(cm);
+    if (!sec && mode !== "backend") {
+      const at = cv.toWorld(e.clientX, e.clientY);
+      for (const [kind, text, icon] of [["section", L.newSection, "▢"], ["text", L.newText, "T"]]) {
+        const b = el("button", "act");
+        b.type = "button";
+        b.append(el("i", "", icon), el("span", "", text));
+        b.addEventListener("click", () => { closeCtx(); addShape(kind, at.x, at.y); });
+        menu.append(b);
+      }
+    }
+    menu.append(el("hr"));
     sendActions(menu, sec ? sec.dataset.id : null);
     showMenu(menu, e.clientX, e.clientY);
   };
@@ -3043,6 +4285,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
     if (!id) return;
     const f = frames.get(id);
+    if (m.type === "active" || m.type === "wheel" || m.type === "touched") awake();
+    if (m.type === "ready" && away) post({ iframe: e.source === (f.next && f.next.contentWindow) ? f.next : f.iframe }, { type: "pause", on: true });
     if (incoming) {
       if (m.type === "ready") crossfade(id, m);
       return;
@@ -3051,17 +4295,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.ready = true;
       f.fr.classList.remove("waiting");
       f.fr.classList.remove("stilled");
-      scheduleCapture(700);
-      if (m.height && m.height !== f.h) { f.h = m.height; render(); }
+      if (m.height && m.height !== f.h) { measured(id, f, m.height); render(); }
       post(f, { type: "pick", on: picking });
       post(f, { type: "text", on: texting });
+      if (composer && composer.pending && composer.id === id) post(f, { type: "tap", x: composer.pending.x, y: composer.pending.y });
       sendLinks(id);
       askPositions(id);
-    } else if (m.type === "touched") {
-      scheduleCapture(500);
     } else if (m.type === "resized") {
-      if (m.height && m.height !== f.h) { f.h = m.height; f.fr.style.height = heightOf(S.artboards.find((x) => x.id === id)) + "px"; }
+      if (m.height && m.height !== f.h) { measured(id, f, m.height); f.fr.style.height = heightOf(S.artboards.find((x) => x.id === id)) + "px"; }
       askPositions(id);
+    } else if (m.type === "picked" && picking && composer && composer.pending && composer.id === id) {
+      composer.retarget(m);
+      post(f, { type: "flash", anchor: m.anchor });
     } else if (m.type === "picked" && picking) {
       if (m.shift) { addToGroup(id, m); if (!shiftHeld) commitGroup(); }
       else if (group.length) { addToGroup(id, m); commitGroup(); }
@@ -3168,7 +4413,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Turn a touch on the canvas into its action. In comment mode a tap pins the element under the finger, or, with Area chosen,
    * a drag marks an area; with Several at once each pick joins one group. Out of comment mode a tap zooms to the width of the
    * screen under the finger. In both modes one finger drags the canvas (except while marking an area) and two fingers pinch to
-   * zoom and drag together. Screens never receive touches directly: their pages get the pick as a `tap` message.
+   * zoom and drag together. Screens never receive touches directly: their pages get the pick as a `tap` message; a tap on a screen
+   * whose page is not live starts the comment on its still (see `pickStill`).
    * @param {number} x viewport x where the touch ended
    * @param {number} y viewport y where the touch ended
    * @param {?{x: number, y: number}} from start of an area drag, or null for a tap
@@ -3178,6 +4424,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const p = from || { x, y };
     const node = document.elementsFromPoint(p.x, p.y).find((n) => n.classList && n.classList.contains("ac-node"));
     const f = node && frames.get(node.dataset.id);
+    if (picking && !from && f && !(f.iframe && f.ready)) { if (!composer) pickStill(node.dataset.id, x, y); return; }
     if (!f || !f.iframe) return;
     if (!picking) {
       const b = cv.box(node.dataset.id), sr = stage.getBoundingClientRect();
@@ -3765,6 +5012,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("t-com").addEventListener("click", () => setPick(!picking));
   $("t-move").addEventListener("click", () => { setPick(false); setText(false); });
   $("t-text").addEventListener("click", () => setText(!texting));
+  $("t-sec").addEventListener("click", () => setSec(!sectioning));
+  $("t-sec").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("sec", e.currentTarget); });
   $("t-text").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("text", e.currentTarget); });
   for (const b of document.querySelectorAll("[data-icon]")) b.innerHTML = ICON[b.dataset.icon];
   for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => widthAll(Number(b.dataset.dev)));
@@ -3779,6 +5028,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("t-send").addEventListener("click", () => release(null));
   stage.addEventListener("click", (e) => {
     closeCtx();
+    const still = picking && !composer && e.target.closest && e.target.closest(".frame");
+    const sn = still && still.closest(".ac-node");
+    if (sn && frames.has(sn.dataset.id)) { pickStill(sn.dataset.id, e.clientX, e.clientY); return; }
+    if (texting && (e.target === stage || e.target === world) && mode !== "backend" && !editingAtDown) {
+      const { x, y } = cv.toWorld(e.clientX, e.clientY);
+      addShape("text", x, y);
+      return;
+    }
     if (picking && !composer && (e.target === stage || e.target === world)) {
       const { x, y } = cv.toWorld(e.clientX, e.clientY);
       openComposer(null, { kind: "canvas", anchor: Object.assign({ kind: "canvas", x, y }, mode === "backend" ? { mode } : {}), x, y });
@@ -3801,8 +5058,39 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     openComposer(null, { kind: "edge", anchor: { kind: "edge", edge: e.id, t: Math.round(m.t * 1000) / 1000, from: e.from, to: e.to, x: p.x, y: p.y }, x: p.x, y: p.y, label });
   });
 
+  /**
+   * Show the loading screen until every screen in the view has its page or a still, or for 15 s at most, with how many of them
+   * are ready, then fade it out.
+   * @returns {void}
+   */
+  const openLoader = () => {
+    const t0 = performance.now(), box = $("loader");
+    const tick = setInterval(() => {
+      if (!S || !L) return;
+      const { x, y, s } = cv.cam, W = STAGE.w, H = STAGE.h;
+      let need = 0, done = 0;
+      for (const a of S.artboards) {
+        const b = cv.box(a.id);
+        if (!b) continue;
+        const l = x + b.x * s, t = y + b.y * s;
+        if (l > W || t > H || l + b.w * s < 0 || t + b.h * s < 0) continue;
+        need++;
+        const f = frames.get(a.id);
+        if (f && (f.ready || f.still)) done++;
+      }
+      $("ld-title").textContent = L.opening;
+      $("ld-txt").textContent = L.openReady.replace("{n}", done).replace("{m}", need);
+      $("ld-bar").style.width = (need ? (done / need) * 100 : 100) + "%";
+      if (done < need && performance.now() - t0 < 15000) return;
+      clearInterval(tick);
+      box.classList.add("gone");
+      setTimeout(() => { box.hidden = true; }, 300);
+    }, 100);
+  };
+
   (async () => {
     cv.look(savedCam());
+    openLoader();
     let cfg = {};
     try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
     L = STR[cfg.lang] || STR.en;

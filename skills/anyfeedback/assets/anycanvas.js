@@ -14,6 +14,11 @@
     + "opacity:0;pointer-events:none;transition:opacity .12s}"
     + ".ac-edge-label.ac-show{opacity:1;pointer-events:auto}"
     + ".ac-edge.ac-hover{stroke-width:calc(3px * var(--inv,1))}"
+    + ".ac-edge.ac-jump{stroke-dasharray:calc(8px * var(--inv,1)) calc(6px * var(--inv,1))}"
+    + ".ac-edge,.ac-edge-dot,.ac-edge-label{transition:opacity .15s}"
+    + ".ac-focus .ac-edge:not([data-lit]),.ac-focus .ac-edge-dot:not([data-lit]){opacity:.12}"
+    + ".ac-focus .ac-edge[data-lit]{stroke-width:calc(3px * var(--inv,1))}.ac-focus .ac-edge-label[data-lit]{opacity:1}"
+    + ".ac-story [data-main]{display:none!important}"
     + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
     + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
   const SVG = "http://www.w3.org/2000/svg";
@@ -125,7 +130,9 @@
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, look, setLook, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * set, fit, look, setLook, focus, story, path, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
+   * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
    * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
@@ -156,7 +163,7 @@
     joinLayer.setAttribute("class", "ac-joins");
     svg.append(joinLayer);
     let skin = { join: "uml", colors: "one", palette: null, words: { all: "AND", any: "OR" } };
-    let nodes = [], edges = [], layoutKey = "", fitTimer = 0;
+    let nodes = [], edges = [], layoutKey = "", fitTimer = 0, main = [], steps = new Map(), rankOf = new Map(), focused = null;
     const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
 
     /**
@@ -167,15 +174,28 @@
      */
     const emit = (event, data) => { for (const fn of handlers[event] || []) fn(data); };
 
+    let inv = 1, invTimer = 0, invAt = 0, glide = null;
+
     /**
-     * Write the camera to the world transform and the `--inv` property (1 / scale), then emit `camera`.
+     * Write `--inv` (1 / scale) on the stage, which every element under it inherits, and note when.
+     * @returns {void}
+     */
+    const setInv = () => { invTimer = 0; inv = 1 / c.cam.s; invAt = performance.now(); stage.style.setProperty("--inv", String(inv)); };
+
+    /**
+     * Write the camera to the world transform and emit `camera`. Since every write of `--inv` restyles the whole world, it is
+     * written at once for an animated move, or when it is 10% or more off and was last written 150 ms or more ago; otherwise it
+     * is written 150 ms after the last move.
      * @param {boolean} anim whether the move animates; the world carries the class `ac-anim` while it does
      * @returns {void}
      */
     const apply = (anim) => {
       world.classList.toggle("ac-anim", !!anim);
       world.style.transform = `translate(${c.cam.x}px, ${c.cam.y}px) scale(${c.cam.s})`;
-      world.style.setProperty("--inv", String(1 / c.cam.s));
+      const want = 1 / c.cam.s;
+      clearTimeout(invTimer);
+      if (anim || (Math.abs(want / inv - 1) >= 0.1 && performance.now() - invAt >= 150)) setInv();
+      else if (want !== inv) invTimer = setTimeout(setInv, 150);
       emit("camera", { x: c.cam.x, y: c.cam.y, s: c.cam.s });
     };
 
@@ -252,12 +272,42 @@
         for (const n of heads) if (!seen.has(n.id)) visit(n.id);
         const rank = new Map(heads.map((n) => [n.id, 0]));
         for (let i = 0; i < heads.length; i++) for (const [f, t] of forward) rank.set(t, Math.max(rank.get(t), rank.get(f) + 1));
+        rankOf = rank;
+        const first = heads.find((n) => !into.has(n.id)) || heads[0];
+        main = first ? [first.id] : [];
+        const depth = new Map();
+        for (const n of heads.slice().sort((p, q) => rank.get(q.id) - rank.get(p.id))) {
+          depth.set(n.id, Math.max(0, ...forward.filter(([f]) => f === n.id).map(([, t]) => 1 + (depth.get(t) || 0))));
+        }
+        for (let cur = main[0]; cur;) {
+          const next = forward.filter(([f, t]) => f === cur && rank.get(t) === rank.get(cur) + 1 && !main.includes(t)).map(([, t]) => t);
+          cur = next.reduce((best, t) => (best === undefined || depth.get(t) > depth.get(best) ? t : best), undefined);
+          if (cur) main.push(cur);
+        }
+        steps = new Map();
+        const base = new Map(), letters = new Map();
+        for (const id of main) {
+          const n = byId.get(id);
+          if (n.diamond) base.set(id, String(steps.size || ""));
+          else { steps.set(id, String(steps.size + 1)); base.set(id, String(steps.size)); }
+        }
+        for (const n of heads.slice().sort((a, b) => rank.get(a.id) - rank.get(b.id))) {
+          if (base.has(n.id)) continue;
+          const from = forward.find(([f, t]) => t === n.id && base.has(f));
+          const b = from ? base.get(from[0]) : "";
+          base.set(n.id, b);
+          if (!b || n.diamond) continue;
+          const k = (letters.get(b) || 0) + 1;
+          letters.set(b, k);
+          steps.set(n.id, b + String.fromCharCode(96 + Math.min(k, 26)));
+        }
         const cells = heads.map((h) => {
           const members = nodes.filter((n) => n.group === h.id);
           return { h, members, w: members.reduce((t, m) => t + gap + m.width, h.width), hgt: Math.max(h.height, ...members.map((m) => m.height)) };
         });
         const cols = [];
         for (const cell of cells) (cols[rank.get(cell.h.id)] = cols[rank.get(cell.h.id)] || []).push(cell);
+        for (const col of cols) if (col) col.sort((a, b) => main.includes(b.h.id) - main.includes(a.h.id));
         let x = 0;
         for (const col of cols) {
           if (!col) continue;
@@ -592,6 +642,11 @@
         const bare = merging.has(e.to) && skin.join !== "uml";
         if (bare) g.path.removeAttribute("marker-end"); else g.path.setAttribute("marker-end", arrowFor(color));
         g.path.style.strokeDasharray = kind === "any" && skin.join === "line" ? "calc(8px * var(--inv,1)) calc(6px * var(--inv,1))" : "";
+        const i = main.indexOf(e.from), onMain = i >= 0 && main[i + 1] === e.to;
+        const jump = rankOf.has(e.from) && rankOf.has(e.to) && rankOf.get(e.to) !== rankOf.get(e.from) + 1;
+        const lit = focused != null && (e.from === focused || e.to === focused);
+        for (const n of [g.path, g.dot, g.hit, g.label]) { n.toggleAttribute("data-main", onMain); n.toggleAttribute("data-lit", lit); }
+        g.path.classList.toggle("ac-jump", jump && !onMain);
       }
       const drawn = edges.filter((e) => curves.has(e.id));
       paths(drawn.map((e) => curves.get(e.id))).forEach((d, k) => edgeEls.get(drawn[k].id).path.setAttribute("d", d));
@@ -721,10 +776,11 @@
 
     /**
      * Fit the camera so every node and its label is visible with 60 px side margins and 55 px top and bottom
-     * margins, never above 100%, animating the move.
+     * margins, never above 100%, animating the move and dropping what a mouse wheel glide still owed.
      * @returns {void}
      */
     const fit = () => {
+      if (glide) { cancelAnimationFrame(glide.raf); glide = null; }
       if (!nodes.length) return;
       const all = nodes.map((n) => boxes.get(n.id));
       const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
@@ -758,11 +814,11 @@
     };
 
     /**
-     * Put the camera at `cam` without animating and mark it as moved by the person, so layout changes stop refitting.
+     * Put the camera at `cam` without animating, dropping what a mouse wheel glide still owed, and mark it as moved by the person, so layout changes stop refitting.
      * @param {{x: number, y: number, s: number}} cam screen offset of the world origin and scale, the scale kept between 0.02 and 8
      * @returns {void}
      */
-    const look = (cam) => { c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(false); };
+    const look = (cam) => { if (glide) { cancelAnimationFrame(glide.raf); glide = null; } c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(false); };
 
     /**
      * Move the camera by a screen delta and mark it as moved by the person, so layout changes stop refitting.
@@ -791,9 +847,31 @@
     };
 
     /**
-     * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise. A zoom step
-     * under 50 px is a touchpad pinch, which the browser reports as 100 times the log of its scale, so the camera follows the
-     * fingers exactly; a larger step is a mouse wheel notch and zooms by 0.25% per px.
+     * Advance the glide of mouse wheel notches by one frame: move the camera by the share 1 - e^(-dt / 45 ms) of the zoom and pan
+     * still owed, so a notch settles in about 150 ms at any frame rate, and finish the rest once it is under 0.2% of zoom and
+     * half a pixel of pan.
+     * @param {number} now frame time in milliseconds
+     * @returns {void}
+     */
+    const glideStep = (now) => {
+      const g = glide;
+      if (!g) return;
+      const k = 1 - Math.exp(-Math.max(1, now - g.t) / 45);
+      g.t = now;
+      const done = Math.abs(Math.log(g.f)) < 0.002 && Math.abs(g.dx) < 0.5 && Math.abs(g.dy) < 0.5;
+      const f = done ? g.f : Math.exp(Math.log(g.f) * k), dx = done ? g.dx : g.dx * k, dy = done ? g.dy : g.dy * k;
+      g.f /= f; g.dx -= dx; g.dy -= dy;
+      if (dx || dy) panBy(dx, dy);
+      if (f !== 1) zoomAt(f, g.cx, g.cy);
+      if (done) glide = null;
+      else g.raf = requestAnimationFrame(glideStep);
+    };
+
+    /**
+     * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise. A step
+     * under 50 px comes from a touchpad, which the browser reports at every frame of the fingers, so the camera follows it
+     * at once: a pinch step is 100 times the log of its scale. A larger step is a mouse wheel notch, which zooms by 0.25%
+     * per px or pans by its pixels, gliding there (see `glideStep`); notches that come before the glide ends add to it.
      * @param {number} dx deltaX in pixels
      * @param {number} dy deltaY in pixels
      * @param {boolean} zoom whether Ctrl or Cmd was held (trackpad pinch sets it too)
@@ -802,8 +880,15 @@
      * @returns {void}
      */
     const wheel = (dx, dy, zoom, cx, cy) => {
-      if (zoom) zoomAt(Math.exp(-dy * (Math.abs(dy) < 50 ? 0.01 : 0.0025)), cx, cy);
-      else panBy(-dx, -dy);
+      if (Math.abs(dx) < 50 && Math.abs(dy) < 50) {
+        if (zoom) zoomAt(Math.exp(-dy * 0.01), cx, cy);
+        else panBy(-dx, -dy);
+        return;
+      }
+      if (!glide) glide = { f: 1, dx: 0, dy: 0, t: performance.now(), raf: requestAnimationFrame(glideStep) };
+      Object.assign(glide, { cx, cy });
+      if (zoom) glide.f *= Math.exp(-dy * 0.0025);
+      else { glide.dx -= dx; glide.dy -= dy; }
     };
 
     /**
@@ -940,7 +1025,55 @@
       drawEdges();
     };
 
-    Object.assign(c, { set, fit, look, setLook, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    /**
+     * Put the screen of node `id` (a variant counts as its screen) in focus, or none with null: while a screen with edges is in
+     * focus the world carries `ac-focus`, the edges entering or leaving it carry `data-lit` and stay bright while the others
+     * fade, and `focus` is emitted with {id, from, to} (the screens and decisions it is reached from and leads to, each
+     * {id, label}, label being the edge's) or {id: null} when the focus leaves.
+     * @param {(string|null)} id node id
+     * @returns {void}
+     */
+    const focus = (id) => {
+      const n = id && nodes.find((x) => x.id === id);
+      const h = n ? (n.group && nodes.some((x) => x.id === n.group) ? n.group : n.id) : null;
+      const near = h ? edges.filter((e) => e.from === h || e.to === h) : [];
+      const next = near.length ? h : null;
+      if (next === focused) return;
+      focused = next;
+      world.classList.toggle("ac-focus", !!next);
+      for (const e of edges) {
+        const g = edgeEls.get(e.id);
+        if (g) for (const x of [g.path, g.dot, g.hit, g.label]) x.toggleAttribute("data-lit", !!next && (e.from === next || e.to === next));
+      }
+      emit("focus", next ? { id: next, from: near.filter((e) => e.to === next).map((e) => ({ id: e.from, label: e.label || "" })),
+        to: near.filter((e) => e.from === next).map((e) => ({ id: e.to, label: e.label || "" })) } : { id: null });
+    };
+    stage.addEventListener("mouseover", (ev) => {
+      const el = ev.target.closest && ev.target.closest(".ac-node");
+      if (el) focus(el.dataset.id);
+      else if (!ev.target.closest || !ev.target.closest(".ac-edge-label, .ac-keep-focus")) focus(null);
+    });
+    stage.addEventListener("mouseleave", () => focus(null));
+
+    /**
+     * Show the flow as a storyboard (`on` true), hiding the edges of the main path so its screens read as a numbered strip, or
+     * with every edge (false).
+     * @param {boolean} on storyboard or not
+     * @returns {void}
+     */
+    const story = (on) => { world.classList.toggle("ac-story", !!on); };
+
+    /**
+     * Return the step of every screen of the flow as laid out last: the screens of the main path (from the first screen nobody
+     * points to, each time following the edge to the next column that starts the longest chain, the first such edge on a tie) are
+     * "1", "2", ... in order, decisions taking none, and a
+     * screen off that path is the step it branches from followed by a letter ("3a", "3b"), in column order; screens of a flow
+     * without edges, and screens reached from no numbered one, have none. Also return the main path's ids in order.
+     * @returns {{steps: Map<string, string>, main: string[]}} steps by node id and the main path
+     */
+    const path = () => ({ steps: new Map(edges.length ? steps : []), main: edges.length ? main.slice() : [] });
+
+    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };
