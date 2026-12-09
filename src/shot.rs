@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 static WARM: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
+static LIVE: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
+static LIVE_GPU: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
 static CLOSER: std::sync::Once = std::sync::Once::new();
 const IDLE: Duration = Duration::from_secs(120);
 
@@ -92,8 +94,15 @@ impl Ws {
 /// its profile in `home/chrome-warm` when none answers (a browser left from an earlier run is used again). The browser closes
 /// itself after two idle minutes. Fails with Internal when it does not start within 10 s.
 fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
-    let mut g = WARM.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = home.join("chrome-warm");
+    kept(&WARM, exe, &home.join("chrome-warm"), &["--disable-gpu"])
+}
+
+/// Return the DevTools port and browser WebSocket path of the browser kept in `slot`, starting `exe` headless with the
+/// extra arguments `extra` and its profile in `dir` when none answers (a browser left from an earlier run is used again).
+/// The browser closes itself after two idle minutes. Fails with Internal when it does not start within 10 s.
+fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str]) -> Result<(u16, String)> {
+    let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = dir.to_path_buf();
     let file = dir.join("DevToolsActivePort");
     let read = || -> Option<(u16, String)> {
         let t = std::fs::read_to_string(&file).ok()?;
@@ -109,7 +118,8 @@ fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
             std::fs::create_dir_all(&dir)?;
             let _ = std::fs::remove_file(&file);
             let child = Command::new(exe)
-                .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
+                .args(["--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
+                .args(extra)
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg("about:blank")
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
@@ -149,21 +159,38 @@ fn tie(child: &std::process::Child) {
 #[cfg(not(windows))]
 fn tie(_child: &std::process::Child) {}
 
-/// Every 15 s, close the browser kept for pictures once it has been idle for two minutes.
+/// Every 15 s, close each kept browser (for pictures and for `render`) once it has been idle for two minutes.
 fn close_when_idle() {
     loop {
         std::thread::sleep(Duration::from_secs(15));
-        let mut g = WARM.lock().unwrap_or_else(|e| e.into_inner());
-        let Some((port, path, used)) = g.clone() else { continue };
-        if used.elapsed() < IDLE { continue; }
-        *g = None;
-        if let Ok(mut ws) = Ws::connect(&format!("ws://127.0.0.1:{port}{path}")) { let _ = ws.send(&json!({"id": 1, "method": "Browser.close"})); }
+        for slot in [&WARM, &LIVE, &LIVE_GPU] {
+            let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+            let Some((port, path, used)) = g.clone() else { continue };
+            if used.elapsed() < IDLE { continue; }
+            *g = None;
+            if let Ok(mut ws) = Ws::connect(&format!("ws://127.0.0.1:{port}{path}")) { let _ = ws.send(&json!({"id": 1, "method": "Browser.close"})); }
+        }
     }
 }
 
-/// Take a PNG of `url` at `w`×`h` px in a new tab of the browser kept running for pictures, waiting for the page to load
-/// (30 s at most), and close the tab; fails with Internal on any DevTools error.
-fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32) -> Result<Vec<u8>> {
+/// Return the DevTools port and browser WebSocket path of the browser kept for `render` and `cast`, started as [`kept`]
+/// starts it: with `gpu`, one drawing on the GPU with its profile in `home/chrome-live-gpu`; otherwise one drawing on the
+/// CPU only with its profile in `home/chrome-live`.
+fn live_browser(exe: &Path, home: &Path, gpu: bool) -> Result<(u16, String)> {
+    if gpu { kept(&LIVE_GPU, exe, &home.join("chrome-live-gpu"), &[]) } else { kept(&LIVE, exe, &home.join("chrome-live"), &["--disable-gpu"]) }
+}
+
+/// Return the script run in a page before its picture: after 300 ms it takes every running animation and transition that ends to its end
+/// state, so entrance effects show finished, waits two frames, and repeats while that started new ones (an effect that begins
+/// when another ends), ten rounds at most; then waits two frames for the result to be drawn.
+pub fn settle() -> &'static str {
+    "new Promise((ok) => { let n = 0; const two = (f) => requestAnimationFrame(() => requestAnimationFrame(f)); const round = () => { let left = 0; for (const a of document.getAnimations()) { if (a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations !== Infinity) { left++; try { a.finish(); } catch (e) {} } } if (left && ++n < 10) two(round); else two(ok); }; setTimeout(round, 300); })"
+}
+
+/// Take a picture of `url` at `w`×`h` px in a new tab of the browser kept running for pictures, waiting for the page to load
+/// (30 s at most) and its entrance effects to end (see `settle`), and close the tab: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`. Fails with
+/// Internal on any DevTools error.
+fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64) -> Result<Vec<u8>> {
     let (port, _) = warm(exe, home)?;
     let base = format!("http://127.0.0.1:{port}");
     let tab: Value = ureq::put(&format!("{base}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
@@ -180,7 +207,9 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32) -> Result<Vec<u
             if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal("the page did not load".into())); }
             if ws.recv()?["method"] == "Page.loadEventFired" { loaded = true; }
         }
-        let r = ws.call(4, "Page.captureScreenshot", json!({"format": "png"}), "", &mut loaded)?;
+        ws.call(5, "Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}), "", &mut loaded)?;
+        let how = if scale < 1.0 { json!({"format": "webp", "quality": 85, "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": scale}}) } else { json!({"format": "png"}) };
+        let r = ws.call(4, "Page.captureScreenshot", how, "", &mut loaded)?;
         base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))
     };
     let out = run();
@@ -212,18 +241,19 @@ pub fn browser() -> Option<PathBuf> {
     list.into_iter().find(|p| p.is_file())
 }
 
-/// Take a PNG picture of `url` in a `w`×`h` px window (each clamped to 100–4000) and write it to `out`, waiting for the page to
+/// Take a picture of `url` in a `w`×`h` px window (each clamped to 100–4000) and write it to `out`, waiting for the page to
 /// load; one picture at a time, each giving up after 30 s. When `keep` is true the picture comes from a tab of the browser
-/// kept running for pictures (see `warm`); otherwise, or when that fails, it comes from a browser started for it alone with its profile in `home/chrome`; both
-/// profiles stay apart from the person's own. Fails with NotFound when no browser is installed and with Internal when the browser makes no picture.
-pub fn shot(home: &Path, url: &str, w: u32, h: u32, out: &Path, keep: bool) -> Result<()> {
+/// kept running for pictures (see `warm`), as a PNG at `scale` 1 and a WebP scaled by `scale` below 1; otherwise, or when that
+/// fails, it is a PNG at full size from a browser started for it alone with its profile in `home/chrome`; both profiles stay
+/// apart from the person's own. Fails with NotFound when no browser is installed and with Internal when the browser makes no picture.
+pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep: bool) -> Result<()> {
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let (w, h) = (w.clamp(100, 4000), h.clamp(100, 4000));
     if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
     let part = out.with_extension("part.png");
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let _ = std::fs::remove_file(&part);
-    if let Some(Ok(png)) = keep.then(|| warm_shot(&exe, home, url, w, h)) {
+    if let Some(Ok(png)) = keep.then(|| warm_shot(&exe, home, url, w, h, scale)) {
         std::fs::write(&part, png)?;
         std::fs::rename(&part, out)?;
         return Ok(());
@@ -246,14 +276,303 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, out: &Path, keep: bool) -> R
     Ok(())
 }
 
-/// Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`×`h` window,
-/// taking it from the server at `port` when it is not in `home/shots` yet. Fails with Bad for any other `src`.
-pub fn cached(home: &Path, port: u16, src: &str, rev: &str, w: u32, h: u32) -> Result<PathBuf> {
+/// Return the file in `home/shots` that holds the picture of the local page `src` (a path starting with /a/ or /f/) at revision
+/// `rev` in a `w`×`h` window at `scale` (clamped to 0.05–1), whether or not it exists yet;
+/// the name starts from version 2 of how pictures settle (see `settle`), so each version keeps its own pictures.
+/// Fails with Bad for any other `src`.
+fn shot_file(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
     if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
         return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
     }
-    let key = format!("{:x}", Sha256::digest(format!("{src}\n{rev}\n{w}\n{h}")));
-    let out = home.join("shots").join(format!("{}.png", &key[..24]));
-    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, &out, true)?; }
+    let scale = if scale.is_finite() { scale.clamp(0.05, 1.0) } else { 1.0 };
+    let key = format!("{:x}", Sha256::digest(if scale < 1.0 { format!("2\n{src}\n{rev}\n{w}\n{h}\n{scale}") } else { format!("2\n{src}\n{rev}\n{w}\n{h}") }));
+    Ok(home.join("shots").join(format!("{}.{}", &key[..24], if scale < 1.0 { "webp" } else { "png" })))
+}
+
+/// Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`×`h` window
+/// at `scale` (clamped to 0.05–1, see `shot` for the format), taking it from the server at `port` when it is not in
+/// `home/shots` yet. Fails with Bad for any other `src`.
+pub fn cached(home: &Path, port: u16, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
+    let out = shot_file(home, src, rev, w, h, scale)?;
+    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true)?; }
     Ok(out)
+}
+
+/// Return the cached picture of the local page `src` at revision `rev` in a `w`×`h` window at `scale` (see `cached`), or None
+/// when none is cached. Fails with Bad for a `src` that is not a page of this server.
+pub fn stored(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<Option<PathBuf>> {
+    let out = shot_file(home, src, rev, w, h, scale)?;
+    Ok(out.is_file().then_some(out))
+}
+
+/// Cache `img`, a JPEG, WebP or PNG picture taken elsewhere (by the desktop app), as the picture of the local page `src` at
+/// revision `rev` in a `w`×`h` window at `scale` (see `cached`), replacing the one cached before. Fails with Bad when `src` is
+/// not a page of this server or `img` is none of those formats, and with TooLarge above 8 MB.
+pub fn keep(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64, img: &[u8]) -> Result<()> {
+    let out = shot_file(home, src, rev, w, h, scale)?;
+    let known = img.starts_with(b"\xFF\xD8\xFF") || img.starts_with(b"\x89PNG") || (img.len() > 12 && &img[..4] == b"RIFF" && &img[8..12] == b"WEBP");
+    if !known { return Err(Error::Bad("the picture must be a JPEG, WebP or PNG".into())); }
+    if img.len() > 8 << 20 { return Err(Error::TooLarge); }
+    std::fs::create_dir_all(home.join("shots"))?;
+    let part = out.with_extension("part");
+    std::fs::write(&part, img)?;
+    std::fs::rename(&part, &out)?;
+    Ok(())
+}
+
+struct Tab {
+    ws: Ws,
+    id: String,
+    next: u64,
+    used: Instant,
+}
+
+static TABS: Mutex<Vec<((String, u32, u32), std::sync::Arc<Mutex<Tab>>)>> = Mutex::new(Vec::new());
+static TAB_CLOSER: std::sync::Once = std::sync::Once::new();
+const TAB_IDLE: Duration = Duration::from_secs(60);
+
+impl Tab {
+    /// Send command `method` with `params` and return its result, skipping the events that arrive before it; fails with
+    /// Internal when DevTools answers with an error or the connection breaks.
+    fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.next += 1;
+        let mut seen = false;
+        self.ws.call(self.next, method, params, "", &mut seen)
+    }
+}
+
+/// Open `url` in a new tab of the browser kept for `render` and `cast` (see `live_browser`, which `gpu` is passed to) with a `w`×`h` px viewport, focus and
+/// running animations as a visible tab has, wait for its load event and its fonts (30 s at most) and return the tab;
+/// fails with Internal on any DevTools error.
+fn open_tab(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> Result<Tab> {
+    let (port, _) = live_browser(exe, home, gpu)?;
+    let tab: Value = ureq::put(&format!("http://127.0.0.1:{port}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
+        .map_err(|e| Error::Internal(e.to_string()))?.into_json()?;
+    let mut t = Tab { ws: Ws::connect(tab["webSocketDebuggerUrl"].as_str().unwrap_or(""))?, id: tab["id"].as_str().unwrap_or("").to_string(), next: 0, used: Instant::now() };
+    t.call("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}))?;
+    t.call("Emulation.setFocusEmulationEnabled", json!({"enabled": true}))?;
+    t.call("Page.enable", json!({}))?;
+    t.call("Page.setWebLifecycleState", json!({"state": "active"}))?;
+    t.next += 1;
+    let mut loaded = false;
+    t.ws.call(t.next, "Page.navigate", json!({"url": url}), "Page.loadEventFired", &mut loaded)?;
+    let start = Instant::now();
+    while !loaded {
+        if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal("the page did not load".into())); }
+        if t.ws.recv()?["method"] == "Page.loadEventFired" { loaded = true; }
+    }
+    t.call("Runtime.evaluate", json!({"expression": "document.fonts.ready.then(() => 1)", "awaitPromise": true}))?;
+    Ok(t)
+}
+
+/// Every 15 s, close the tabs kept by `render` and by `cast` that went unused for a minute.
+fn close_idle_tabs() {
+    loop {
+        std::thread::sleep(Duration::from_secs(15));
+        let mut gone = Vec::new();
+        CASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, c)| {
+            if c.used.lock().unwrap_or_else(|e| e.into_inner()).elapsed() < TAB_IDLE { return true; }
+            gone.push(c.id.clone());
+            false
+        });
+        TABS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, t)| {
+            let Ok(t) = t.try_lock() else { return true };
+            if t.used.elapsed() < TAB_IDLE { return true; }
+            gone.push(t.id.clone());
+            false
+        });
+        for slot in [&LIVE, &LIVE_GPU] {
+            let Some(port) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.0) else { continue };
+            for id in &gone { let _ = ureq::get(&format!("http://127.0.0.1:{port}/json/close/{id}")).timeout(Duration::from_secs(5)).call(); }
+        }
+    }
+}
+
+/// Picture of the local page `src` (a path starting with /a/ or /f/) as Chrome draws it now, from a tab of the browser
+/// kept for it (see `live_browser`) that stays open, with its animations running, while asked for at least once a minute (one
+/// tab per `src`, `w` and `h`). The tab's viewport is `w`×`h` px (each clamped to 100–20000) and the picture covers the
+/// rectangle `clip` (x, y, width, height in CSS px of the page, the whole viewport when none) at `scale` device pixels
+/// per CSS px (clamped to 0.05–4), as JPEG at quality 90 when `jpeg` is true and PNG otherwise. Returns the picture and
+/// whether the page runs animations right now. A tab whose browser went away is opened again once. Fails with Bad for
+/// any other `src`, NotFound when no browser is installed and Internal on any DevTools error.
+pub fn render(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: Option<(f64, f64, f64, f64)>, scale: f64, jpeg: bool) -> Result<(Vec<u8>, bool)> {
+    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
+        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
+    }
+    let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
+    let (w, h, scale) = (w.clamp(100, 20000), h.clamp(100, 20000), scale.clamp(0.05, 4.0));
+    let key = (src.to_string(), w, h);
+    TAB_CLOSER.call_once(|| { std::thread::spawn(close_idle_tabs); });
+    if let Some(g) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { g.2 = Instant::now(); }
+    let (x, y, cw, ch) = clip.unwrap_or((0.0, 0.0, w as f64, h as f64));
+    let mut params = json!({"format": if jpeg { "jpeg" } else { "png" }, "optimizeForSpeed": true, "clip": {"x": x, "y": y, "width": cw, "height": ch, "scale": scale}});
+    if jpeg { params["quality"] = json!(90); }
+    for attempt in 0..2 {
+        let found = TABS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, t)| t.clone());
+        let tab = match found {
+            Some(t) => t,
+            None => {
+                let t = std::sync::Arc::new(Mutex::new(open_tab(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, false)?));
+                TABS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), t.clone()));
+                t
+            }
+        };
+        let mut t = tab.lock().unwrap_or_else(|e| e.into_inner());
+        t.used = Instant::now();
+        let shot = t.call("Page.captureScreenshot", params.clone()).and_then(|r| {
+            let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))?;
+            let busy = t.call("Runtime.evaluate", json!({"expression": "document.getAnimations().some(a => a.playState === 'running')", "returnByValue": true}))?;
+            Ok((png, busy["result"]["value"].as_bool().unwrap_or(false)))
+        });
+        match shot {
+            Ok(v) => return Ok(v),
+            Err(e) if attempt == 1 => return Err(e),
+            Err(_) => { drop(t); TABS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| *k != key); }
+        }
+    }
+    unreachable!()
+}
+
+struct Cast {
+    out: Mutex<Ws>,
+    latest: Mutex<(u64, Vec<u8>)>,
+    fresh: std::sync::Condvar,
+    view: Mutex<Option<(f64, f64, f64, f64, f64)>>,
+    valid_from: std::sync::atomic::AtomicU64,
+    next: std::sync::atomic::AtomicU64,
+    id: String,
+    used: Mutex<Instant>,
+}
+
+static CASTS: Mutex<Vec<((String, u32, u32, bool), std::sync::Arc<Cast>)>> = Mutex::new(Vec::new());
+const CAST_WAIT: Duration = Duration::from_millis(250);
+
+impl Cast {
+    /// Send command `method` with `params` without waiting for its answer, which the reading thread drops.
+    fn send(&self, method: &str, params: Value) -> Result<()> {
+        let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.out.lock().unwrap_or_else(|e| e.into_inner()).send(&json!({"id": id, "method": method, "params": params}))
+    }
+}
+
+/// Open `url` as [`open_tab`] does and start the thread that reads the tab's screencast frames: each frame is
+/// acknowledged and kept, decoded, as the latest with the next sequence number, waking those waiting in [`cast`]; the
+/// thread ends when the tab's connection breaks.
+fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> Result<std::sync::Arc<Cast>> {
+    let t = open_tab(exe, home, url, w, h, gpu)?;
+    let mut reader = Ws(t.ws.0.try_clone()?);
+    reader.0.set_read_timeout(None)?;
+    let c = std::sync::Arc::new(Cast {
+        out: Mutex::new(t.ws),
+        latest: Mutex::new((0, Vec::new())),
+        fresh: std::sync::Condvar::new(),
+        view: Mutex::new(None),
+        valid_from: std::sync::atomic::AtomicU64::new(u64::MAX),
+        next: std::sync::atomic::AtomicU64::new(t.next + 1),
+        id: t.id,
+        used: Mutex::new(Instant::now()),
+    });
+    let me = std::sync::Arc::downgrade(&c);
+    std::thread::spawn(move || {
+        while let Ok(v) = reader.recv() {
+            if v["method"] != "Page.screencastFrame" { continue; }
+            let Some(c) = me.upgrade() else { return };
+            let _ = c.send("Page.screencastFrameAck", json!({"sessionId": v["params"]["sessionId"]}));
+            let Ok(img) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, v["params"]["data"].as_str().unwrap_or("")) else { continue };
+            let mut l = c.latest.lock().unwrap_or_else(|e| e.into_inner());
+            *l = (l.0 + 1, img);
+            c.fresh.notify_all();
+        }
+    });
+    Ok(c)
+}
+
+/// The latest frame Chrome streams of the local page `src` (a path starting with /a/ or /f/), laid out in a `w`×`h` px
+/// viewport (each clamped to 100–20000), showing the rectangle `clip` (x, y, width, height in CSS px of the page) at
+/// `scale` device pixels per CSS px (clamped to 0.05–4), as JPEG. One tab per `src`, `w` and `h` stays open and streams
+/// while asked for at least once a minute; a new `clip` or `scale` moves its visible area, and frames from before the
+/// move are not given. Waits up to `CAST_WAIT` for a frame newer than `since` and returns it with its sequence number,
+/// or none when the page did not change in that time. With `gpu` the tab draws on the GPU, otherwise on the CPU only. A tab whose browser went away is opened again once. Fails with
+/// Bad for any other `src`, NotFound when no browser is installed and Internal on any DevTools error.
+pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, f64, f64), scale: f64, since: u64, gpu: bool) -> Result<Option<(Vec<u8>, u64)>> {
+    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
+        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
+    }
+    let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
+    let (w, h, scale) = (w.clamp(100, 20000), h.clamp(100, 20000), scale.clamp(0.05, 4.0));
+    let key = (src.to_string(), w, h, gpu);
+    TAB_CLOSER.call_once(|| { std::thread::spawn(close_idle_tabs); });
+    if let Some(g) = if gpu { &LIVE_GPU } else { &LIVE }.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { g.2 = Instant::now(); }
+    for attempt in 0..2 {
+        let found = CASTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone());
+        let c = match found {
+            Some(c) => c,
+            None => {
+                let c = open_cast(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, gpu)?;
+                CASTS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), c.clone()));
+                c
+            }
+        };
+        *c.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        let want = (clip.0, clip.1, clip.2, clip.3, scale);
+        let moved = {
+            let mut v = c.view.lock().unwrap_or_else(|e| e.into_inner());
+            let moved = *v != Some(want);
+            *v = Some(want);
+            moved
+        };
+        let sent = if moved {
+            c.valid_from.store(c.latest.lock().unwrap_or_else(|e| e.into_inner()).0 + 1, std::sync::atomic::Ordering::Relaxed);
+            let (cw, ch) = ((clip.2 * scale).ceil().max(1.0), (clip.3 * scale).ceil().max(1.0));
+            c.send("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false, "viewport": {"x": clip.0, "y": clip.1, "width": clip.2, "height": clip.3, "scale": scale}}))
+                .and_then(|_| c.send("Page.stopScreencast", json!({})))
+                .and_then(|_| c.send("Page.startScreencast", json!({"format": "jpeg", "quality": 85, "maxWidth": cw, "maxHeight": ch, "everyNthFrame": 2})))
+        } else { Ok(()) };
+        if let Err(e) = sent {
+            CASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| *k != key);
+            if attempt == 1 { return Err(e); }
+            continue;
+        }
+        let floor = since.max(c.valid_from.load(std::sync::atomic::Ordering::Relaxed).saturating_sub(1));
+        let l = c.latest.lock().unwrap_or_else(|e| e.into_inner());
+        let (l, _) = c.fresh.wait_timeout_while(l, CAST_WAIT, |l| l.0 <= floor).unwrap_or_else(|e| e.into_inner());
+        return Ok((l.0 > floor).then(|| (l.1.clone(), l.0)));
+    }
+    unreachable!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_picture_is_found_again_and_other_data_is_refused() {
+        let home = std::env::temp_dir().join(format!("anyfeedback-keep-{}", rand::random::<u64>()));
+        assert!(stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().is_none());
+        keep(&home, "/a/x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFFjpeg").unwrap();
+        let p = stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap();
+        assert_eq!(std::fs::read(p).unwrap(), b"\xFF\xD8\xFFjpeg");
+        assert!(stored(&home, "/a/x", "2", 1100, 900, 0.5).unwrap().is_none());
+        assert!(keep(&home, "/a/x", "1", 1100, 900, 0.5, b"<html>").is_err());
+        assert!(keep(&home, "https://x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFF").is_err());
+    }
+
+    #[test]
+    fn settling_finishes_an_entrance_effect_that_the_end_of_another_starts() {
+        let Some(exe) = browser() else { return };
+        let home = std::env::temp_dir().join(format!("anyfeedback-settle-{}", rand::random::<u64>()));
+        let (port, _) = warm(&exe, &home).unwrap();
+        let base = format!("http://127.0.0.1:{port}");
+        let tab: Value = ureq::put(&format!("{base}/json/new?about:blank")).call().unwrap().into_json().unwrap();
+        let mut ws = Ws::connect(tab["webSocketDebuggerUrl"].as_str().unwrap()).unwrap();
+        let mut seen = false;
+        let page = "data:text/html,<div id=m style='width:50px;height:50px;background:red'></div><script>m.animate([{transform: 'scale(.9)'}, {transform: 'none'}], 2000).onfinish = () => m.animate([{opacity: 0}, {opacity: 1}], 5000)</script>";
+        ws.call(1, "Page.enable", json!({}), "", &mut seen).unwrap();
+        ws.call(2, "Page.navigate", json!({"url": page}), "Page.loadEventFired", &mut seen).unwrap();
+        while !seen { if ws.recv().unwrap()["method"] == "Page.loadEventFired" { seen = true; } }
+        ws.call(3, "Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}), "", &mut seen).unwrap();
+        let r = ws.call(4, "Runtime.evaluate", json!({"returnByValue": true, "expression": "getComputedStyle(m).opacity"}), "", &mut seen).unwrap();
+        let _ = ureq::get(&format!("{base}/json/close/{}", tab["id"].as_str().unwrap())).call();
+        assert_eq!(r["result"]["value"], "1");
+    }
 }
