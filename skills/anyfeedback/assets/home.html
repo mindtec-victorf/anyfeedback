@@ -220,6 +220,7 @@ body { padding-left: var(--rail, 0px); }
     binView = false;
     pref("anyfeedback.folder", v);
     load.sig = null;
+    draw();
     load();
   };
 
@@ -472,6 +473,18 @@ body { padding-left: var(--rail, 0px); }
     } catch (e) { return; }
     bin = bin.concat(gone.filter((c) => c.title.toLowerCase().includes(q.toLowerCase())).map((c) => Object.assign(c, { kind: "canvas" })));
     if (mine !== asked) return;
+    load.data = { list, bin, fos, q };
+    draw();
+  };
+
+  /**
+   * Draw the side list and the cards from the lists `load` fetched last, for the current view, so choosing a folder shows its
+   * files at once, without waiting for the server.
+   * @returns {void}
+   */
+  const draw = () => {
+    if (!load.data) return;
+    let { list, bin, fos, q } = load.data;
     if (!bin.length && !q) binView = false;
     if (view !== "all" && view !== "drafts" && !fos.some((x) => x.id === view)) view = "all";
     const sig = JSON.stringify([list, bin, binView, q, fos, view]);
@@ -545,5 +558,6 @@ body { padding-left: var(--rail, 0px); }
 })();
 </script>
 <script src="/rail.js"></script>
+<script src="/local.js"></script>
 </body>
 </html>
