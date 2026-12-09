@@ -9,13 +9,18 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
+#[cfg(windows)]
+mod printer;
+
 static WAITING: AtomicUsize = AtomicUsize::new(0);
+#[cfg(windows)]
+const PRINTERS: usize = 3;
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
 /// started with `--hidden`, as the system does at login; Ctrl+wheel, touchpad pinch and Ctrl+plus, minus or zero never zoom
-/// the page itself, on any page or frame: the webview delivers a touchpad pinch to the page as cancelable Ctrl+wheel events and
-/// only the canvas turns them into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
+/// the page itself, on any page or frame: the webview delivers a touchpad pinch to the page as cancelable Ctrl+wheel events,
+/// which every frame cancels and only the canvas turns into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
@@ -64,7 +69,24 @@ fn main() {
                 })
                 .build()?;
             #[cfg(windows)]
-            capture(&win);
+            {
+                for n in 0..PRINTERS {
+                    let printer = WebviewWindowBuilder::new(app, format!("printer{n}"), WebviewUrl::External("about:blank".parse()?))
+                        .title("AnyFeedback printer")
+                        .inner_size(800.0, 600.0)
+                        .position(-32000.0, -32000.0)
+                        .decorations(false)
+                        .skip_taskbar(true)
+                        .focused(false)
+                        .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,TouchpadAsyncPinchEvents")
+                        .on_navigation(move |u| u.scheme() == "about" || (u.host_str() == Some("127.0.0.1") && u.port() == Some(port)))
+                        .build()?;
+                    printer.set_position(tauri::PhysicalPosition::new(-32000, -32000))?;
+                    printer::attach(&printer);
+                }
+                capture(&win);
+                recover(&win);
+            }
             tray(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
@@ -82,7 +104,8 @@ fn main() {
 
 /// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
 /// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
-/// fails), taken through the DevTools protocol of the webview without a debugging port. Other web messages are left to Tauri.
+/// fails), taken through the DevTools protocol of the webview without a debugging port. A web message holding
+/// `{"anyfeedback": "print", ...}` asks for a picture of a page instead (see `printer::add`). Other web messages are left to Tauri.
 #[cfg(windows)]
 fn capture(win: &tauri::WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
@@ -99,6 +122,10 @@ fn capture(win: &tauri::WebviewWindow) {
                     return Ok(());
                 }
                 let msg: serde_json::Value = serde_json::from_str(&webview2_com::take_pwstr(raw)).unwrap_or_default();
+                if msg["anyfeedback"] == "print" {
+                    printer::add(&me, &msg);
+                    return Ok(());
+                }
                 if msg["anyfeedback"] != "capture" {
                     return Ok(());
                 }
@@ -114,6 +141,35 @@ fn capture(win: &tauri::WebviewWindow) {
                         Ok(())
                     })),
                 )
+            })),
+            &mut token,
+        );
+    });
+}
+
+/// Reloads the page of the window `win` when its page process exits or stops answering, so a crashed or hung page comes back
+/// by itself instead of staying blank.
+#[cfg(windows)]
+fn recover(win: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+    };
+    use webview2_com::ProcessFailedEventHandler;
+    let _ = win.with_webview(|wv| unsafe {
+        let ctl = wv.controller();
+        let Ok(core) = ctl.CoreWebView2() else { return };
+       
+        let me = core.clone();
+        let mut token = 0;
+        let _ = core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut kind)?;
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
+                    let _ = me.Reload();
+                }
+                Ok(())
             })),
             &mut token,
         );
