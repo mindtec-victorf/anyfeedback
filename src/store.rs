@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS refs (artboard_id TEXT, sha TEXT, PRIMARY KEY (artboa
 CREATE INDEX IF NOT EXISTS refs_sha ON refs(sha);
 ";
 
+/// Return the file extension of image media type `mime`: png, jpg, webp or gif, and "bin" for any other.
+fn ext_of(mime: &str) -> &'static str {
+    match mime { "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", _ => "bin" }
+}
+
 pub struct Store {
     path: PathBuf,
     flows: Mutex<HashMap<String, Flow>>,
@@ -95,8 +100,13 @@ impl Store {
         }
         if !cols("canvases")?.contains(&"file_id".into()) { db.execute("ALTER TABLE canvases ADD COLUMN file_id TEXT", [])?; }
         if !cols("artboards")?.contains(&"view_h".into()) { db.execute("ALTER TABLE artboards ADD COLUMN view_h REAL", [])?; }
+        if !cols("comments")?.contains(&"step".into()) {
+            db.execute("ALTER TABLE comments ADD COLUMN step TEXT DEFAULT ''", [])?;
+            db.execute("ALTER TABLE comments ADD COLUMN step_at REAL", [])?;
+        }
         if !cols("files")?.contains(&"deleted_at".into()) { db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL", [])?; }
         if !cols("files")?.contains(&"folder_id".into()) { db.execute("ALTER TABLE files ADD COLUMN folder_id TEXT", [])?; }
+        if !cols("files")?.contains(&"archived_at".into()) { db.execute("ALTER TABLE files ADD COLUMN archived_at REAL", [])?; }
         if !cols("canvases")?.contains(&"deleted_at".into()) {
             db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL", [])?;
             db.execute("ALTER TABLE canvases ADD COLUMN pos REAL", [])?;
@@ -173,11 +183,14 @@ impl Store {
     }
 
     /// Return the id of the file a new canvas of `chat_id` goes into, never one in the trash: with `name`, the file whose id is
-    /// `name` or whose title is `name` (case ignored), created with that title when there is none; without it, the oldest file of
-    /// the chat, created with `title` (or "Untitled") when the chat has none.
-    pub fn file_for(&self, chat_id: &str, name: &str, title: &str) -> Result<String> {
+    /// `name` or whose title is `name` (case ignored), created with that title when there is none; without it, a new file titled
+    /// `title` when `new_file` is set, otherwise the oldest file of the chat, created with `title` (or "Untitled") when the chat
+    /// has none.
+    pub fn file_for(&self, chat_id: &str, name: &str, title: &str, new_file: bool) -> Result<String> {
         let (rows, title) = if !name.is_empty() {
             (self.all("SELECT id FROM files WHERE (id=?1 OR lower(title)=lower(?1)) AND deleted_at IS NULL ORDER BY created_at LIMIT 1", params![name])?, name)
+        } else if new_file {
+            (Vec::new(), title)
         } else {
             (self.all("SELECT id FROM files WHERE chat_id=? AND deleted_at IS NULL ORDER BY created_at LIMIT 1", params![chat_id])?, title)
         };
@@ -187,21 +200,22 @@ impl Store {
         Ok(fid)
     }
 
-    /// Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, chat_label or title)` and return
-    /// {id, title, chat_id, chat_label, file_id}.
-    pub fn create_canvas(&self, title: &str, chat_id: &str, chat_label: &str, file: &str) -> Result<Value> {
+    /// Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, name, new_file)` and return
+    /// {id, title, chat_id, chat_label, file_id}; `name` is `title` for a new file and the chat label (or `title`) otherwise.
+    pub fn create_canvas(&self, title: &str, chat_id: &str, chat_label: &str, file: &str, new_file: bool) -> Result<Value> {
         let cid = new_id();
-        let fid = self.file_for(chat_id, file, if chat_label.is_empty() { title } else { chat_label })?;
+        let fid = self.file_for(chat_id, file, if chat_label.is_empty() || new_file { title } else { chat_label }, new_file)?;
         self.write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, file_id) VALUES (?,?,?,?,?,?)",
                    params![cid, title, chat_id, chat_label, now(), fid])?;
         Ok(json!({"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label, "file_id": fid}))
     }
 
     /// Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), with its title
-    /// set to the flow's title, creating it with that title in the file chosen by `file_for(chat_id, file, chat_label or title)` when none exists and binding it to
+    /// set to the flow's title, creating it with that title in the file chosen by `file_for(chat_id, file, name, new_file)` (`name`
+    /// as in `create_canvas`) when none exists and binding it to
     /// `chat_id` when it belongs to another chat; return {id, title, chat_id, chat_label, flow_dir, file_id}; fail with `Bad` when
     /// the folder holds no valid flow.json.
-    pub fn open_flow(&self, folder: &str, chat_id: &str, chat_label: &str, file: &str) -> Result<Value> {
+    pub fn open_flow(&self, folder: &str, chat_id: &str, chat_label: &str, file: &str, new_file: bool) -> Result<Value> {
         let root = flow::canon(Path::new(folder)).to_string_lossy().into_owned();
         let fl = flow::load(Path::new(&root))?;
         let ftitle = fl.data["title"].as_str().unwrap_or("").to_string();
@@ -213,7 +227,7 @@ impl Store {
             cid
         } else {
             let cid = new_id();
-            let fid = self.file_for(chat_id, file, if chat_label.is_empty() { &ftitle } else { chat_label })?;
+            let fid = self.file_for(chat_id, file, if chat_label.is_empty() || new_file { &ftitle } else { chat_label }, new_file)?;
             self.write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir, file_id) VALUES (?,?,?,?,?,?,?)",
                        params![cid, ftitle, chat_id, chat_label, now(), root, fid])?;
             cid
@@ -270,8 +284,11 @@ impl Store {
         Ok((s(&r, "html"), r["view_h"].as_f64().unwrap_or(if narrow { 844.0 } else { 900.0 })))
     }
 
-    /// Convert a comments row into its JSON form, with `anchor`, `files` and `meta` decoded from their JSON text.
+    /// Convert a comments row into its JSON form, with `anchor`, `files` and `meta` decoded from their JSON text and its
+    /// `images` (see `images_of`).
     fn comment_of(&self, mut m: Map<String, Value>) -> Value {
+        let images = m.get("id").and_then(Value::as_i64).map(|id| self.images_of(id).unwrap_or_else(|_| json!([]))).unwrap_or_else(|| json!([]));
+        m.insert("images".into(), images);
         let anchor = decoded(&m, "anchor", json!({}));
         let files = decoded(&m, "files", json!([]));
         let meta = decoded(&m, "meta", json!({}));
@@ -282,12 +299,15 @@ impl Store {
     }
 
     /// Return the canvas with its artboards (each with the `src` its page loads from), edges, back-end view, links
-    /// {key: [{artboard, selector}]}, comments (each with replies), live status, flow error, and `file_held`, the number of held
+    /// {key: [{artboard, selector}]}, comments (each with replies and its `queue` place, see `queue_of`, null when it is not
+    /// waiting for the agent), live status, flow error, `chat_host` (the app session id
+    /// recorded for its chat by [`Store::set_host`], empty when none) and `file_held`, the number of held
     /// comments in every canvas of its file. A canvas bound to a flow folder
     /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
     /// invalid, and `flow_error` names the problem, with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
+    /// `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
@@ -326,7 +346,9 @@ impl Store {
         }
         let rows: Vec<Value> = self.all("SELECT * FROM comments WHERE canvas_id=? ORDER BY id", params![canvas_id])?.into_iter().map(|r| self.comment_of(r)).collect();
         let mut top: Vec<Value> = rows.iter().filter(|r| r["parent_id"].is_null()).cloned().collect();
+        let queue = self.queue_of(&s(&c, "chat_id"))?;
         for t in top.iter_mut() {
+            t["queue"] = t["id"].as_i64().and_then(|id| queue.get(&id)).cloned().unwrap_or(Value::Null);
             let replies: Vec<Value> = rows.iter().filter(|r| r["parent_id"] == t["id"]).cloned().collect();
             t["replies"] = Value::Array(replies);
         }
@@ -335,9 +357,10 @@ impl Store {
         let file_held = self.all("SELECT COUNT(*) n FROM comments WHERE parent_id IS NULL AND state='held' AND canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?))", params![canvas_id])?[0]["n"].clone();
         let ftitle = self.all("SELECT title FROM files WHERE id=?", params![c.get("file_id").and_then(Value::as_str)])?
             .first().map(|r| s(r, "title")).unwrap_or_default();
+        let host = self.all("SELECT v FROM meta WHERE k=?", params![format!("host:{}", s(&c, "chat_id"))])?.first().map(|r| s(r, "v")).unwrap_or_default();
         Ok(json!({
-            "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
-            "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held,
+            "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host,
+            "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "shapes": self.shapes(canvas_id)?,
             "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
@@ -389,6 +412,54 @@ impl Store {
         }
         tx.commit()?;
         self.artboard(&aid)
+    }
+
+    /// Decode `list`, the images attached to one message as `data:<type>;base64,<bytes>` URLs, into blobs in the same order: at
+    /// most 5, each a PNG, JPEG, WebP or GIF of at most 5 MiB once decoded; fail with `Bad` for anything else.
+    pub fn images(list: &[Value]) -> Result<Vec<blob::Blob>> {
+        use base64::Engine;
+        use sha2::{Digest, Sha256};
+        if list.len() > 5 { return Err(Error::Bad("a message holds at most 5 images".into())); }
+        list.iter().map(|v| {
+            let (head, b64) = v.as_str().and_then(|s| s.strip_prefix("data:")).and_then(|r| r.split_once(";base64,"))
+                .ok_or_else(|| Error::Bad("an image must be a base64 data: URL".into()))?;
+            let mime = head.to_ascii_lowercase();
+            if !["image/png", "image/jpeg", "image/webp", "image/gif"].contains(&mime.as_str()) {
+                return Err(Error::Bad(format!("images must be PNG, JPEG, WebP or GIF, not {mime}")));
+            }
+            let data = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| Error::Bad(format!("image is not base64: {e}")))?;
+            if data.len() > 5 << 20 { return Err(Error::Bad("an image holds at most 5 MiB".into())); }
+            Ok(blob::Blob { sha: format!("{:x}", Sha256::digest(&data)), mime, data })
+        }).collect()
+    }
+
+    /// Store `imgs` (see `images`) as the images of comment or reply `comment_id`, after those it has, each blob once, and write
+    /// each to `attachments/<sha>.<ext>` beside the database, where the agent opens it.
+    pub fn attach(&self, comment_id: i64, imgs: &[blob::Blob]) -> Result<()> {
+        if imgs.is_empty() { return Ok(()); }
+        let dir = self.path.parent().map(|p| p.join("attachments")).unwrap_or_else(|| PathBuf::from("attachments"));
+        std::fs::create_dir_all(&dir)?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for b in imgs {
+            tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
+            tx.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![format!("c:{comment_id}"), b.sha])?;
+            let f = dir.join(format!("{}.{}", b.sha, ext_of(&b.mime)));
+            if !f.exists() { std::fs::write(&f, &b.data)?; }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Return the images of comment or reply `comment_id` in the order they were attached, as [{sha, mime, url, path}]: `url`
+    /// serves it from this server and `path` is its file in `attachments/` beside the database.
+    fn images_of(&self, comment_id: i64) -> Result<Value> {
+        let dir = self.path.parent().map(|p| p.join("attachments")).unwrap_or_default();
+        Ok(Value::Array(self.all("SELECT r.sha, b.mime FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id=? ORDER BY r.rowid", params![format!("c:{comment_id}")])?
+            .into_iter().map(|r| {
+                let (sha, mime) = (s(&r, "sha"), s(&r, "mime"));
+                json!({"sha": sha, "mime": mime, "url": format!("/b/{sha}"), "path": dir.join(format!("{sha}.{}", ext_of(&mime))).to_string_lossy()})
+            }).collect()))
     }
 
     /// Return (media type, bytes) of the stored blob `sha`; fail with `NotFound` when there is none.
@@ -495,6 +566,23 @@ impl Store {
         Ok(json!({"id": artboard_id, "width": w}))
     }
 
+    /// Set the label of artboard `artboard_id` of canvas `canvas_id` to `label` (trimmed, at most 120 characters) and return {id,
+    /// label}: written into flow.json for a flow canvas, kept in the database otherwise; fail with `Bad` for an empty label and
+    /// `NotFound` when the canvas has no such artboard.
+    pub fn relabel(&self, canvas_id: &str, artboard_id: &str, label: &str) -> Result<Value> {
+        let label: String = label.trim().chars().take(120).collect();
+        if label.is_empty() { return Err(Error::Bad("label is empty".into())); }
+        match self.flow_dir(canvas_id)? {
+            Some(d) => flow::relabel(Path::new(&d), artboard_id, &label)?,
+            None => {
+                if self.write("UPDATE artboards SET label=? WHERE id=? AND canvas_id=?", params![label, artboard_id, canvas_id])?.0 != 1 {
+                    return Err(Error::NotFound(artboard_id.into()));
+                }
+            }
+        }
+        Ok(json!({"id": artboard_id, "label": label}))
+    }
+
     /// Make version `artboard_id` the chosen one of its screen in the flow canvas `canvas_id`, written into flow.json, and return
     /// {id}; fail with `NotFound` when the canvas has no folder or the flow has no such version in a screen with variants.
     pub fn choose(&self, canvas_id: &str, artboard_id: &str) -> Result<Value> {
@@ -504,9 +592,9 @@ impl Store {
     }
 
     /// Set the display state of artboard `artboard_id` and return it; fail with `Bad` for a state other than active, chosen,
-    /// archived or generating, and `NotFound` for an unknown artboard.
+    /// archived, generating, approved or rejected, and `NotFound` for an unknown artboard.
     pub fn set_artboard_state(&self, artboard_id: &str, state: &str) -> Result<Value> {
-        if !["active", "chosen", "archived", "generating"].contains(&state) {
+        if !["active", "chosen", "archived", "generating", "approved", "rejected"].contains(&state) {
             return Err(Error::Bad(state.into()));
         }
         self.write("UPDATE artboards SET state=? WHERE id=?", params![state, artboard_id])?;
@@ -531,11 +619,18 @@ impl Store {
     }
 
     /// Add a top-level comment and return it: open (delivered to the chat inbox) or held (kept until release); `meta` records how
-    /// it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas. Fail
-    /// with `NotFound` for an unknown canvas.
+    /// it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas. A comment
+    /// whose anchor has kind "verdict" is a person's decision on artboard `artboard_id`: it also sets that artboard's state to the
+    /// anchor's `verdict`, "approved", "rejected" or "active" (decision undone). Fail with `NotFound` for an unknown canvas and
+    /// `Bad` for a verdict without an artboard or with another value.
     #[allow(clippy::too_many_arguments)]
     pub fn add_comment(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
                        meta: &Value) -> Result<Value> {
+        let verdict = if anchor["kind"] == "verdict" {
+            let v = anchor["verdict"].as_str().filter(|v| ["approved", "rejected", "active"].contains(v))
+                .ok_or_else(|| Error::Bad(format!("verdict must be approved, rejected or active: {}", anchor["verdict"])))?;
+            Some((artboard_id.ok_or_else(|| Error::Bad("a verdict needs an artboard".into()))?, v))
+        } else { None };
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let n: i64 = tx.query_row("SELECT next_number FROM canvases WHERE id=?", params![canvas_id], |r| r.get(0)).optional()?
@@ -546,6 +641,9 @@ impl Store {
         tx.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta) VALUES (?,?,?,?,?,?,?,?,?,?)",
                    params![canvas_id, artboard_id, n, anchor.to_string(), text, author, if held { "held" } else { "open" }, now(), seq, meta])?;
         let cid = tx.last_insert_rowid();
+        if let Some((aid, v)) = verdict {
+            tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
+        }
         tx.commit()?;
         self.comment(cid)
     }
@@ -655,23 +753,50 @@ impl Store {
                       params![parent["canvas_id"].as_str(), parent["artboard_id"].as_str(), parent["id"].as_i64(), parent["number"].as_i64(), text, author, files, now()])?.1)
     }
 
-    /// Add a reply from a person to the top-level comment `comment_id` and send the comment back to the chat inbox with its whole
-    /// thread (a held comment stays held); return the reply; fail with `Bad` when `comment_id` is itself a reply.
-    pub fn answer(&self, comment_id: i64, text: &str, author: &str) -> Result<Value> {
+    /// Add a reply from a person to the top-level comment `comment_id` and return it. With `held` the comment waits with the
+    /// held comments until they are released (see `release`); otherwise it goes back to the chat inbox with its whole thread,
+    /// unless it is held already. Fails with `Bad` when `comment_id` is itself a reply.
+    pub fn answer(&self, comment_id: i64, text: &str, author: &str, held: bool) -> Result<Value> {
         let parent = self.comment(comment_id)?;
         if !parent["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; answer comment {}", parent["parent_id"])));
         }
         let id = self.add_reply(&parent, text, author, "[]")?;
-        if parent["state"] != "held" { self.reopen("id=?", vec![Sql::Integer(comment_id)])?; }
+        if held { self.write("UPDATE comments SET state='held' WHERE id=?", params![comment_id])?; }
+        else if parent["state"] != "held" { self.reopen("id=?", vec![Sql::Integer(comment_id)])?; }
         self.comment(id)
+    }
+
+    /// Record `text`, what the agent is doing on comment `comment_id` now (planning, editing a screen), making it the comment
+    /// its chat works on now (see `queue_of`), and return the comment; fail with `NotFound` when it does not exist.
+    pub fn set_step(&self, comment_id: i64, text: &str) -> Result<Value> {
+        self.comment(comment_id)?;
+        self.write("UPDATE comments SET step=?, step_at=? WHERE id=?", params![text, now(), comment_id])?;
+        self.comment(comment_id)
+    }
+
+    /// Return, by comment id, the place in the queue of chat `chat_id` of each of its top-level comments sent and not done
+    /// (open or claimed): the claimed one with the latest claim or step is the one worked on now, `{now: true, step}`, and the
+    /// others are numbered in the order they were made, `{pos, of}`, `of` counting them all.
+    fn queue_of(&self, chat_id: &str) -> Result<HashMap<i64, Value>> {
+        let rows = self.all("SELECT c.id, c.state, c.step, c.step_at FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.chat_id=?                              AND v.deleted_at IS NULL AND c.parent_id IS NULL AND c.state IN ('open','claimed') ORDER BY c.created_at, c.id", params![chat_id])?;
+        let at = |r: &Map<String, Value>| r.get("step_at").and_then(Value::as_f64).unwrap_or(0.0);
+        let now_id = rows.iter().filter(|r| r["state"] == "claimed").max_by(|a, b| at(a).total_cmp(&at(b))).and_then(|r| r["id"].as_i64());
+        let mut out = HashMap::new();
+        let waiting: Vec<i64> = rows.iter().filter_map(|r| r["id"].as_i64()).filter(|id| Some(*id) != now_id).collect();
+        for (i, id) in waiting.iter().enumerate() { out.insert(*id, json!({"pos": i + 1, "of": waiting.len()})); }
+        if let Some(id) = now_id {
+            let r = rows.iter().find(|r| r["id"].as_i64() == Some(id)).unwrap();
+            out.insert(id, json!({"now": true, "step": s(r, "step")}));
+        }
+        Ok(out)
     }
 
     /// Claim the open top-level comment `comment_id` for `chat_id` and return it with its `thread`; fail with `Conflict` when it is
     /// not open or its canvas belongs to another chat, and `NotFound` when it does not exist.
     pub fn claim(&self, comment_id: i64, chat_id: &str) -> Result<Value> {
         self.comment(comment_id)?;
-        let n = self.write("UPDATE comments SET state='claimed', claimed_by=?1, claimed_at=?2 WHERE id=?3 AND parent_id IS NULL AND state='open' \
+        let n = self.write("UPDATE comments SET state='claimed', claimed_by=?1, claimed_at=?2, step='', step_at=?2 WHERE id=?3 AND parent_id IS NULL AND state='open' \
                             AND canvas_id IN (SELECT id FROM canvases WHERE chat_id=?1)", params![chat_id, now(), comment_id])?.0;
         if n != 1 {
             return Err(Error::Conflict(format!("comment {comment_id} is not open for chat {chat_id}")));
@@ -681,10 +806,11 @@ impl Store {
         Ok(out)
     }
 
-    /// Return the replies under comment `comment_id`, oldest first, as {author, text, files}.
+    /// Return the replies under comment `comment_id`, oldest first, as {author, text, files, images} (see `images_of`).
     fn thread(&self, comment_id: i64) -> Result<Value> {
-        Ok(Value::Array(self.all("SELECT author, text, files FROM comments WHERE parent_id=? ORDER BY id", params![comment_id])?.into_iter()
-            .map(|t| json!({"author": t["author"], "text": t["text"], "files": decoded(&t, "files", json!([]))})).collect()))
+        self.all("SELECT id, author, text, files FROM comments WHERE parent_id=? ORDER BY id", params![comment_id])?.into_iter()
+            .map(|t| Ok(json!({"author": t["author"], "text": t["text"], "files": decoded(&t, "files", json!([])),
+                               "images": self.images_of(t["id"].as_i64().unwrap_or(0))?}))).collect::<Result<Vec<_>>>().map(Value::Array)
     }
 
     /// Add an agent reply listing the touched `files` under the top-level comment `comment_id` and return the reply; fail with
@@ -711,7 +837,12 @@ impl Store {
         if !c["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; delete comment {}", c["parent_id"])));
         }
-        self.write("DELETE FROM comments WHERE id=?1 OR parent_id=?1", params![comment_id])?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT 'c:'||id FROM comments WHERE id=?1 OR parent_id=?1)", params![comment_id])?;
+        tx.execute("DELETE FROM comments WHERE id=?1 OR parent_id=?1", params![comment_id])?;
+        tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
+        tx.commit()?;
         Ok(json!({"id": comment_id, "canvas_id": c["canvas_id"]}))
     }
 
@@ -728,6 +859,15 @@ impl Store {
         self.write("UPDATE canvases SET status_text=?, status_artboards=?, status_until=? WHERE id=?",
                    params![text, Value::Array(artboards.to_vec()).to_string(), until, canvas_id])?;
         Ok(json!({"text": text, "artboards": if text.is_empty() { vec![] } else { artboards.to_vec() }}))
+    }
+
+    /// Record `host`, the id under which the app running chat `chat_id` shows it (a `local_…` session of the Claude desktop
+    /// app, or a `session_…` / `cse_…` session of claude.ai/code), replacing the one recorded before; an empty `host` changes
+    /// nothing.
+    pub fn set_host(&self, chat_id: &str, host: &str) -> Result<()> {
+        if chat_id.is_empty() || host.is_empty() { return Ok(()); }
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("host:{chat_id}"), host])?;
+        Ok(())
     }
 
     /// Set the picture of agent `chat_id` on the rail and return {chat_id, avatar}: a text of 1 to 16 characters without `<` or
@@ -776,6 +916,45 @@ impl Store {
         Ok(Value::Array(out))
     }
 
+    /// Return the shapes drawn on canvas `canvas_id`, in drawing order, as [{id, kind, x, y, w, h, text}]: a "text" is a free
+    /// text on the canvas, a "section" a titled frame that groups the screens inside it; fail with `NotFound` for an unknown
+    /// canvas.
+    pub fn shapes(&self, canvas_id: &str) -> Result<Value> {
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let v = self.all("SELECT v FROM meta WHERE k=?", params![format!("shapes:{canvas_id}")])?.first().map(|r| s(r, "v"));
+        Ok(v.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| json!([])))
+    }
+
+    /// Put `shape` {id, kind, x, y, w, h, text} on canvas `canvas_id`, replacing the shape with its id in place or adding it at
+    /// the end with a new id when it has none or an unknown one, or remove shape `drop` when given; return the shapes as `shapes`
+    /// does. `kind` is "text" or "section", x and y are numbers, w and h numbers from 1 to 100000, and `text` (trimmed) holds at
+    /// most 4000 characters; a canvas holds at most 500 shapes. Fail with `NotFound` for an unknown canvas and `Bad` for a shape
+    /// outside these bounds.
+    pub fn shape(&self, canvas_id: &str, shape: &Value, drop: Option<&str>) -> Result<Value> {
+        let mut out: Vec<Value> = self.shapes(canvas_id)?.as_array().cloned().unwrap_or_default();
+        match drop {
+            Some(d) => out.retain(|x| x["id"].as_str() != Some(d)),
+            None => {
+                let kind = shape["kind"].as_str().filter(|k| *k == "text" || *k == "section")
+                    .ok_or_else(|| Error::Bad("kind must be text or section".into()))?;
+                let n = |k: &str| shape[k].as_f64().filter(|v| v.is_finite()).ok_or_else(|| Error::Bad(format!("{k} must be a number")));
+                let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
+                if !(1.0..=100000.0).contains(&w) || !(1.0..=100000.0).contains(&h) { return Err(Error::Bad("w and h go from 1 to 100000".into())); }
+                let text = shape["text"].as_str().unwrap_or("").trim().to_string();
+                if text.chars().count() > 4000 { return Err(Error::Bad("text holds at most 4000 characters".into())); }
+                let id = shape["id"].as_str().filter(|i| out.iter().any(|x| x["id"].as_str() == Some(i))).map(str::to_string);
+                let item = json!({"id": id.clone().unwrap_or_else(new_id), "kind": kind, "x": x.round(), "y": y.round(), "w": w.round(), "h": h.round(), "text": text});
+                match id.and_then(|i| out.iter().position(|x| x["id"].as_str() == Some(&i))) {
+                    Some(p) => out[p] = item,
+                    None if out.len() >= 500 => return Err(Error::Bad("a canvas holds at most 500 shapes".into())),
+                    None => out.push(item),
+                }
+            }
+        }
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("shapes:{canvas_id}"), Value::Array(out.clone()).to_string()])?;
+        Ok(Value::Array(out))
+    }
+
     /// Return the picture of agent `chat_id` set with `set_avatar`, or "" when it has none.
     pub fn avatar(&self, chat_id: &str) -> Result<String> {
         Ok(self.all("SELECT v FROM meta WHERE k=?", params![format!("avatar:{chat_id}")])?.first().map(|r| s(r, "v")).unwrap_or_default())
@@ -804,8 +983,9 @@ impl Store {
         Ok(rows.first().map(|r| json!({"src": format!("/a/{}", s(r, "id")), "width": r["width"], "height": r["height"]})).unwrap_or(Value::Null))
     }
 
-    /// Return the files, most recently changed first, as {id, title, chat_id, folder_id, chat_label, canvases, first_canvas, open,
-    /// asking, updated_at, cover}: `folder_id` is the folder holding the file (null for Drafts), `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a
+    /// Return the files, most recently changed first, as {id, title, chat_id, folder_id, archived_at, chat_label, canvases,
+    /// first_canvas, open, asking, updated_at, cover}: `folder_id` is the folder holding the file (null for Drafts),
+    /// `archived_at` the time the file was archived (null when it is not), `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a
     /// person, `updated_at` is the latest change to the file, its screens or its comments, and `cover` the first screen of its
     /// first canvas, or null. With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
     /// (case ignored) are returned. Files in the trash are left out; with `trash`, only they are returned, each with the
@@ -825,8 +1005,8 @@ impl Store {
         };
         let where_ = format!("WHERE {cond} {search}");
         let rows = self.all(&format!(
-            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, \
-             (SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1) chat_label, \
+            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, f.archived_at, \
+             COALESCE((SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1), '') chat_label, \
              (SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, \
              (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, \
              (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='asking') asking, \
@@ -849,11 +1029,12 @@ impl Store {
         Ok(Value::Array(out))
     }
 
-    /// Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, pending, updated_at}:
+    /// Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, host, pending, updated_at}:
     /// `label` is the newest non-empty chat label of its canvases, else the title of its newest file; `active` is true while one
     /// of its canvases shows a live status, one of its comments is claimed, or one of its files changed in the last 120 seconds;
     /// `status` is the newest live status text, or ""; `files` holds its 8 most recently changed files as {id, title,
-    /// first_canvas}; `questions` its questions waiting for a person, oldest first, as {id, text, canvas_id, artboard_id}; `pending`
+    /// first_canvas}; `questions` its questions waiting for a person, oldest first, as {id, text, canvas_id, artboard_id}; `host` the
+    /// Claude app session id recorded for the chat, or ""; `pending`
     /// its first 20 comments still waiting for it (open or claimed), oldest first, as {id, text, canvas_id, artboard_id, state}.
     /// Agents with questions come first, then those with pending comments, then active ones, then the most recently changed; at most 30 are returned.
     pub fn agents(&self) -> Result<Value> {
@@ -884,6 +1065,8 @@ impl Store {
                     a.insert("questions".into(), Value::Array(questions));
                     a.insert("pending".into(), Value::Array(pending));
                     a.insert("updated_at".into(), json!(updated));
+                    let host = self.all("SELECT v FROM meta WHERE k=?", params![format!("host:{chat}")])?.first().map(|r| s(r, "v")).unwrap_or_default();
+                    a.insert("host".into(), json!(host));
                     out.push(a);
                     out.len() - 1
                 }
@@ -1014,7 +1197,7 @@ impl Store {
         if c["deleted_at"].is_null() { return Err(Error::Bad(format!("canvas {canvas_id} is not in the trash"))); }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1)", params![canvas_id])?;
+        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
@@ -1038,6 +1221,15 @@ impl Store {
         Ok(Value::Object(self.one("SELECT id, deleted_at FROM files WHERE id=?", params![file_id], file_id)?))
     }
 
+    /// Archive file `file_id` when `on` (it keeps its first `archived_at`), or take it out of the archive otherwise; an archived
+    /// file keeps working for agents and people and is only listed apart. Return {id, archived_at}; fail with `NotFound` for
+    /// an unknown file.
+    pub fn archive_file(&self, file_id: &str, on: bool) -> Result<Value> {
+        let at = if on { Sql::Real(now()) } else { Sql::Null };
+        self.write("UPDATE files SET archived_at=CASE WHEN ?1 IS NULL THEN NULL ELSE COALESCE(archived_at, ?1) END WHERE id=?2", params![at, file_id])?;
+        Ok(Value::Object(self.one("SELECT id, archived_at FROM files WHERE id=?", params![file_id], file_id)?))
+    }
+
     /// Take file `file_id` out of the trash and return {id}; fail with `NotFound` for an unknown file.
     pub fn restore_file(&self, file_id: &str) -> Result<Value> {
         if self.write("UPDATE files SET deleted_at=NULL WHERE id=?", params![file_id])?.0 != 1 {
@@ -1053,7 +1245,8 @@ impl Store {
         if f["deleted_at"].is_null() { return Err(Error::Bad(format!("file {file_id} is not in the trash"))); }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1))", params![file_id])?;
+        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1) \
+                    UNION SELECT 'c:'||id FROM comments WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1))", params![file_id])?;
         for t in ["comments", "links", "artboards"] {
             tx.execute(&format!("DELETE FROM {t} WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1)"), params![file_id])?;
         }
@@ -1142,7 +1335,7 @@ impl Store {
     }
 
     /// Return (title, bytes) of file `file_id` packed as .anyc: its canvases, their artboards with HTML and the blobs it names,
-    /// links and comments with replies; a canvas bound to a flow folder carries the folder path and not its screens. Fail with `NotFound` for an unknown
+    /// links and comments with replies and the images attached to them; a canvas bound to a flow folder carries the folder path and not its screens. Fail with `NotFound` for an unknown
     /// file.
     pub fn export_file(&self, file_id: &str) -> Result<(String, Vec<u8>)> {
         let f = self.one("SELECT id, title FROM files WHERE id=?", params![file_id], file_id)?;
@@ -1153,11 +1346,18 @@ impl Store {
         let links = self.all(&format!("SELECT canvas_id, key, artboard_id, selector FROM links WHERE canvas_id IN ({q}) ORDER BY rowid"), params_from_iter(ids.clone()))?;
         let comments = self.all(&format!("SELECT id, canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, meta \
                                           FROM comments WHERE canvas_id IN ({q}) ORDER BY id"), params_from_iter(ids.clone()))?;
+        let pics = self.all(&format!("SELECT substr(r.artboard_id, 3) id, r.sha FROM refs r JOIN comments c ON 'c:'||c.id=r.artboard_id \
+                                      WHERE c.canvas_id IN ({q}) ORDER BY r.rowid"), params_from_iter(ids.clone()))?;
+        let mut images = Map::new();
+        for p in &pics {
+            if let Some(list) = images.entry(s(p, "id")).or_insert_with(|| json!([])).as_array_mut() { list.push(json!(s(p, "sha"))); }
+        }
         let assets = {
             let db = self.db()?;
             let mut st = db.prepare(&format!("SELECT sha, mime, data FROM blobs WHERE sha IN (SELECT r.sha FROM refs r JOIN artboards a ON a.id=r.artboard_id \
-                                              WHERE a.canvas_id IN ({q}))"))?;
-            let rows = st.query_map(params_from_iter(ids), |r| Ok(Blob { sha: r.get(0)?, mime: r.get(1)?, data: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                                              WHERE a.canvas_id IN ({q}) UNION SELECT r.sha FROM refs r JOIN comments c ON 'c:'||c.id=r.artboard_id \
+                                              WHERE c.canvas_id IN ({q}))"))?;
+            let rows = st.query_map(params_from_iter(ids.iter().chain(ids.iter())),|r| Ok(Blob { sha: r.get(0)?, mime: r.get(1)?, data: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows
         };
         let title = s(&f, "title");
@@ -1165,13 +1365,15 @@ impl Store {
         meta.insert("title".into(), json!(title));
         meta.insert("exported_at".into(), json!(now().to_string()));
         meta.insert("app".into(), json!("anyfeedback"));
+        if !images.is_empty() { meta.insert("comment_images".into(), Value::Object(images)); }
         Ok((title.clone(), anyc::pack(&meta, &canvases, &artboards, &links, &comments, &assets)?))
     }
 
     /// Load the .anyc bytes `data` as a new file with new canvas, artboard and comment ids, bound to `chat_id` ("" for none),
     /// titled `title` or the title stored in the file, and return {id, title, canvases}; comments claimed when the file was saved
     /// come back open. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
-    /// their SHA-256 are stored too, and each artboard's `refs` are the blobs its HTML names. Fail with `Bad` when `data` is not
+    /// their SHA-256 are stored too, each artboard's `refs` are the blobs its HTML names, and each comment gets back the images
+    /// the file lists for it under the meta key `comment_images`. Fail with `Bad` when `data` is not
     /// a valid .anyc file, with the `Limit` of [`crate::check_page`] when one of its canvases fails it, and with a `Limit` of kind
     /// "file_bytes" when its screens' HTML and distinct blobs pass [`crate::MAX_FILE_BYTES`].
     pub fn import_file(&self, data: &[u8], chat_id: &str, title: &str) -> Result<Value> {
@@ -1251,6 +1453,13 @@ impl Store {
             if let Some(old) = c["id"].as_i64() { mmap.insert(old, tx.last_insert_rowid()); }
         }
         tx.commit()?;
+        let pics: Map<String, Value> = d.meta.get("comment_images").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+        for (old, shas) in &pics {
+            let Some(new) = old.parse::<i64>().ok().and_then(|o| mmap.get(&o)) else { continue };
+            let blobs: Vec<Blob> = shas.as_array().into_iter().flatten().filter_map(|h| assets.get(h.as_str()?))
+                .map(|b| Blob { sha: b.sha.clone(), mime: b.mime.clone(), data: b.data.clone() }).collect();
+            self.attach(*new, &blobs)?;
+        }
         Ok(json!({"id": fid, "title": title, "canvases": cmap.len()}))
     }
 
@@ -1268,12 +1477,150 @@ mod tests {
     use base64::Engine;
 
     #[test]
+    fn a_file_without_canvases_lists_an_empty_chat_label() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-label-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let fid = st.file_for("chat", "", "t", false).unwrap();
+        st.trash_file(&fid).unwrap();
+        assert_eq!(st.list_files("", true).unwrap()[0]["chat_label"], json!(""));
+    }
+
+    #[test]
+    fn a_held_reply_keeps_the_comment_held_until_it_is_released() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-heldreply-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let id = st.add_comment(&cid, None, &json!({}), "first", "p", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.resolve(id, false).unwrap();
+        st.answer(id, "later", "p", true).unwrap();
+        assert_eq!(st.comment(id).unwrap()["state"], json!("held"));
+        assert_eq!(st.release(&cid, None).unwrap(), 1);
+        assert_eq!(st.comment(id).unwrap()["state"], json!("open"));
+        st.answer(id, "now", "p", false).unwrap();
+        assert_eq!(st.comment(id).unwrap()["state"], json!("open"));
+    }
+
+    #[test]
+    fn the_queue_shows_the_comment_worked_on_now_and_numbers_the_ones_waiting() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-queue-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let ids: Vec<i64> = (0..4).map(|i| st.add_comment(&cid, None, &json!({}), &format!("c{i}"), "p", false, &json!({})).unwrap()["id"].as_i64().unwrap()).collect();
+        st.claim(ids[0], "chat").unwrap();
+        st.claim(ids[2], "chat").unwrap();
+        st.set_step(ids[0], "Planejando").unwrap();
+        let q = |i: usize| st.get_canvas(&cid).unwrap()["comments"].as_array().unwrap().iter().find(|c| c["id"] == json!(ids[i])).unwrap()["queue"].clone();
+        assert_eq!(q(0), json!({"now": true, "step": "Planejando"}));
+        assert_eq!(q(1), json!({"pos": 1, "of": 3}));
+        assert_eq!(q(2), json!({"pos": 2, "of": 3}));
+        assert_eq!(q(3), json!({"pos": 3, "of": 3}));
+        st.resolve(ids[0], false).unwrap();
+        assert_eq!(q(0), Value::Null);
+        assert_eq!(q(2), json!({"now": true, "step": ""}));
+        assert_eq!(q(1), json!({"pos": 1, "of": 2}));
+    }
+
+    #[test]
+    fn a_verdict_comment_sets_the_state_of_its_screen_and_reaches_the_chat() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-verdict-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let aid = st.publish(&cid, "one", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let verdict = |v: &str| st.add_comment(&cid, Some(&aid), &json!({"kind": "verdict", "verdict": v}), "why", "p", false, &json!({"via": "verdict"}));
+        assert_eq!(verdict("approved").unwrap()["state"], json!("open"));
+        assert_eq!(st.artboard(&aid).unwrap()["state"], json!("approved"));
+        verdict("rejected").unwrap();
+        assert_eq!(st.artboard(&aid).unwrap()["state"], json!("rejected"));
+        verdict("active").unwrap();
+        assert_eq!(st.artboard(&aid).unwrap()["state"], json!("active"));
+        assert!(verdict("chosen").is_err());
+        assert!(st.add_comment(&cid, None, &json!({"kind": "verdict", "verdict": "approved"}), "x", "p", false, &json!({})).is_err());
+        assert_eq!(st.set_artboard_state(&aid, "approved").unwrap()["state"], json!("approved"));
+    }
+
+    #[test]
+    fn relabel_renames_an_artboard_and_refuses_an_empty_label() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-relabel-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let aid = st.publish(&cid, "one", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(st.relabel(&cid, &aid, "  Login  ").unwrap()["label"], json!("Login"));
+        assert_eq!(st.artboard(&aid).unwrap()["label"], json!("Login"));
+        assert!(st.relabel(&cid, &aid, " ").is_err());
+        assert!(st.relabel(&cid, "nope", "x").is_err());
+    }
+
+    #[test]
+    fn shapes_hold_texts_and_sections_and_refuse_bad_ones() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-shapes-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let out = st.shape(&cid, &json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "  Login flow "}), None).unwrap();
+        let id = out[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(out[0]["text"], json!("Login flow"));
+        st.shape(&cid, &json!({"id": id, "kind": "text", "x": 30, "y": 0, "w": 200, "h": 40, "text": "Sign in"}), None).unwrap();
+        st.shape(&cid, &json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"}), None).unwrap();
+        let all = st.get_canvas(&cid).unwrap()["shapes"].clone();
+        assert_eq!(all.as_array().unwrap().len(), 2);
+        assert_eq!(all[0]["text"], json!("Sign in"));
+        assert!(st.shape(&cid, &json!({"kind": "circle", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
+        assert!(st.shape(&cid, &json!({"kind": "text", "x": 0, "y": 0, "w": 0, "h": 1, "text": "x"}), None).is_err());
+        assert_eq!(st.shape(&cid, &json!({}), Some(&id)).unwrap().as_array().unwrap().len(), 1);
+        assert!(st.shape("nope", &json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
+    }
+
+    #[test]
+    fn images_attach_to_comments_and_replies_and_go_with_them() {
+        use base64::Engine;
+        let dir = std::env::temp_dir().join(format!("anyfeedback-img-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let png = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b"PNG fake bytes"));
+        let imgs = Store::images(&[json!(png)]).unwrap();
+        let c = st.add_comment(&cid, None, &json!({"kind": "canvas"}), "like this", "Ana", false, &json!({})).unwrap();
+        let id = c["id"].as_i64().unwrap();
+        st.attach(id, &imgs).unwrap();
+        let got = st.comment(id).unwrap()["images"].clone();
+        assert_eq!(got[0]["mime"], json!("image/png"));
+        let path = std::path::PathBuf::from(got[0]["path"].as_str().unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"PNG fake bytes");
+        let r = st.answer(id, "and this", "Ana", false).unwrap();
+        st.attach(r["id"].as_i64().unwrap(), &imgs).unwrap();
+        assert_eq!(st.inbox("chat", 0).unwrap()[0]["thread"][0]["images"][0]["sha"], got[0]["sha"]);
+        assert!(Store::images(&[json!("data:text/html;base64,PGI+")]).is_err());
+        assert!(Store::images(&vec![json!(png); 6]).is_err());
+        let fid = st.get_canvas(&cid).unwrap()["file_id"].as_str().unwrap().to_string();
+        let (_, anyc) = st.export_file(&fid).unwrap();
+        let back = st.import_file(&anyc, "chat2", "copy").unwrap();
+        let cid2 = s(&st.all("SELECT id FROM canvases WHERE file_id=?", params![back["id"].as_str()]).unwrap()[0], "id");
+        let c2 = &st.get_canvas(&cid2).unwrap()["comments"][0];
+        assert_eq!(c2["images"][0]["sha"], got[0]["sha"]);
+        assert_eq!(c2["replies"][0]["images"][0]["sha"], got[0]["sha"]);
+        st.delete(id).unwrap();
+        assert!(st.blob(got[0]["sha"].as_str().unwrap()).is_ok());
+        st.delete(c2["id"].as_i64().unwrap()).unwrap();
+        assert!(st.blob(got[0]["sha"].as_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn archiving_keeps_the_first_time_and_unarchiving_clears_it() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-arch-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let fid = st.file_for("chat", "", "t", false).unwrap();
+        let first = st.archive_file(&fid, true).unwrap()["archived_at"].clone();
+        assert!(first.is_number());
+        assert_eq!(st.archive_file(&fid, true).unwrap()["archived_at"], first);
+        assert_eq!(st.list_files("", false).unwrap()[0]["archived_at"], first);
+        assert!(st.archive_file(&fid, false).unwrap()["archived_at"].is_null());
+    }
+
+    #[test]
     fn blobs_dedupe_and_round_trip_through_anyc() {
         let dir = std::env::temp_dir().join(format!("anyfeedback-blob-{}", rand::random::<u64>()));
         let st = Store::open(&dir.join("a.db")).unwrap();
         let img = vec![9u8; 5000];
         let html = format!(r#"<img src="data:image/jpeg;base64,{}">"#, base64::engine::general_purpose::STANDARD.encode(&img));
-        let c = st.create_canvas("t", "chat", "", "").unwrap();
+        let c = st.create_canvas("t", "chat", "", "", false).unwrap();
         let cid = c["id"].as_str().unwrap();
         let a1 = st.publish(cid, "one", Some(&html), None, None, None, None, None, None).unwrap();
         st.publish(cid, "two", Some(&html), None, None, None, None, None, None).unwrap();
