@@ -313,7 +313,7 @@ def test_files_export_and_import(env, anyfeedback_home, tmp_path):
     cli(env, "publish", "--canvas", c["id"], "--label", "List", "--file", str(page))
     other = cli(env, "create-canvas", "--title", "Ideas", "--chat", "chat-f", "--file", "Explorations")
     assert other["file_id"] != c["file_id"]
-    assert [f["title"] for f in cli(env, "files", "--q", "custom")] == ["crm"]
+    assert [f["title"] for f in cli(env, "files", "--q", "custom")] == ["Customers"]
     out = tmp_path / "crm.anyc"
     saved = cli(env, "export", "--file", c["file_id"], "--out", str(out))
     assert saved["bytes"] == out.stat().st_size > 0
@@ -426,3 +426,23 @@ def test_snapshot_warns_about_resources_left_on_the_network(env: dict, tmp_path:
     out = cli(env, "snapshot", "--url", page.as_uri(), "--out", str(tmp_path / "o.html"))
     net = [w for w in out["warnings"] if "from the network" in w]
     assert net == ["3 resource(s) still load from the network (http://127.0.0.1:9/a.css): the screen shows without them when that server is off; freeze again with it reachable"]
+
+
+def test_each_new_canvas_opens_a_file_of_its_own_unless_file_is_given(env, anyfeedback_home):
+    a = cli(env, "create-canvas", "--title", "Login", "--chat", "chat-n", "--label", "l")
+    b = cli(env, "create-canvas", "--title", "Billing", "--chat", "chat-n", "--label", "l")
+    page = cli(env, "create-canvas", "--title", "Billing · errors", "--chat", "chat-n", "--file", b["file_id"])
+    assert a["file_id"] != b["file_id"] and page["file_id"] == b["file_id"]
+    assert sorted(f["title"] for f in cli(env, "files") if f["id"] in (a["file_id"], b["file_id"])) == ["Billing", "Login"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
+def test_reply_attaches_images_the_inbox_lists_as_files(env, anyfeedback_home, tmp_path):
+    import base64
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-i", "--label", "l")["id"]
+    m = _post_comment(env, anyfeedback_home, c, "logo?")
+    png = tmp_path / "logo.png"
+    png.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="))
+    r = cli(env, "reply", "--comment", str(m["id"]), "--text", "this one", "--image", str(png))
+    assert r["images"][0]["mime"] == "image/png"
+    assert open(r["images"][0]["path"], "rb").read() == png.read_bytes()

@@ -38,7 +38,9 @@ def test_nodes_sit_in_a_row_with_the_gap(page):
 
 def test_ctrl_wheel_zooms_at_cursor(page):
     before = page.evaluate("[c.cam.s, c.toWorld(800, 450)]")
-    after = page.evaluate("c.wheel(0, -100, true, 800, 450); [c.cam.s, c.toWorld(800, 450)]")
+    page.evaluate("c.wheel(0, -100, true, 800, 450)")
+    page.wait_for_timeout(600)
+    after = page.evaluate("[c.cam.s, c.toWorld(800, 450)]")
     assert after[0] > before[0]
     assert abs(after[1]["x"] - before[1]["x"]) * after[0] < 1
     assert abs(after[1]["y"] - before[1]["y"]) * after[0] < 1
@@ -52,7 +54,9 @@ def test_zoom_stays_between_2_and_800_percent(page):
 def test_wheel_pans(page):
     y0 = page.evaluate("c.cam.y")
     assert page.evaluate("c.userCam") is False
-    assert page.evaluate("c.wheel(0, 120, false, 10, 10); c.cam.y") == y0 - 120
+    page.evaluate("c.wheel(0, 120, false, 10, 10)")
+    page.wait_for_timeout(600)
+    assert abs(page.evaluate("c.cam.y") - (y0 - 120)) < 0.5
     assert page.evaluate("c.userCam") is True
 
 

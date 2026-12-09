@@ -448,3 +448,35 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, tm
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 3
     page.close()
+
+
+def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_the_screen_in_focus(browser, base, tmp_path):
+    ids = ["a", "b", "c", "d", "x"]
+    pages = {f"screens/{i}.html": PAGE for i in ids}
+    screens = [{"id": i, "label": i.upper(), "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids]
+    screens[0]["note"] = "Sign in with the company e-mail"
+    edges = [{"id": "ab", "from": "a", "to": "b"}, {"id": "bx", "from": "b", "to": "x", "label": "No access"},
+             {"id": "bc", "from": "b", "to": "c"}, {"id": "cd", "from": "c", "to": "d"}, {"id": "db", "from": "d", "to": "b", "label": "Back"}]
+    write_flow(tmp_path, {"version": 1, "title": "Trail", "screens": screens, "edges": edges}, pages)
+    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator('iframe[data-artboard="a"]').locator("a.go").wait_for()
+    steps = {i: page.locator(f'.ab[data-id="{i}"] .ab-lab .step').text_content() for i in ids}
+    assert steps == {"a": "1", "b": "2", "c": "3", "d": "4", "x": "2a"}
+    tops = page.evaluate("['a','b','c','d','x'].map(i => document.querySelector(`.ac-node[data-id=\"${i}\"]`).style.top)")
+    assert len(set(tops[:4])) == 1 and tops[4] != tops[0]
+    assert page.locator('.ab[data-id="a"] .ab-note').text_content() == "Sign in with the company e-mail"
+    assert "ac-jump" in page.locator('path.ac-edge[data-id="db"]').get_attribute("class")
+    page.locator("#t-arrows").click(button="right")
+    page.locator(".ctx button", has_text="Storyboard").click()
+    page.keyboard.press("Escape")
+    expect(page.locator('path.ac-edge[data-id="ab"]')).to_be_hidden()
+    expect(page.locator('path.ac-edge[data-id="bx"]')).to_be_visible()
+    page.locator('.ab[data-id="b"] .ab-lab b').hover()
+    card = page.locator(".focus-card")
+    expect(card).to_be_visible()
+    expect(card).to_contain_text("Reached from")
+    assert [t.strip() for t in card.locator("button").all_text_contents()] == ["← A", "← D (Back)", "→ X (No access)", "→ C"]
+    assert page.locator('path.ac-edge[data-lit]').count() == 4
+    page.close()

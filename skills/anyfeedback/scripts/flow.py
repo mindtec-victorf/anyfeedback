@@ -127,7 +127,7 @@ def _backend(data: object) -> dict | None:
 
 def load(folder: str | Path) -> dict:
     """Read and validate `folder`/flow.json (version 1) and return {"title", "screens", "decisions", "edges", "files", "backend"}. `screens` lists every
-    screen followed by its variants as {id, label, path, width, height, x, y, group, state, rev}: `path` is the file's path
+    screen followed by its variants as {id, label, note, path, width, height, x, y, group, state, rev}: `note` is the caption flow.json gives it (up to 200 characters; a variant without one takes its screen's); `path` is the file's path
     inside the folder with / separators; `x` and `y` are the position set in
     flow.json, or None to let the canvas lay it out; a variant has `group` set to its screen id and
     takes the screen's size unless it sets its own; in a screen with variants, the version named by `chosen` (the screen itself when
@@ -164,7 +164,7 @@ def load(folder: str | Path) -> dict:
             raise ValueError(f"chosen {chosen!r} is not a version of screen {sid}")
         for vid, v, group in versions:
             files[vid] = _file(root, v.get("file"))
-            screens.append({"id": vid, "label": str(v.get("label") or vid), "path": files[vid].relative_to(root).as_posix(), "width": _size(v.get("width"), width),
+            screens.append({"id": vid, "label": str(v.get("label") or vid), "note": _text(v.get("note") or (s.get("note") if group else ""), 200), "path": files[vid].relative_to(root).as_posix(), "width": _size(v.get("width"), width),
                             "height": _size(v.get("height"), height), "x": _coord(v.get("x")), "y": _coord(v.get("y")), "group": group,
                             "state": ("chosen" if vid == chosen else "archived") if variants else "active",
                             "rev": max(files[vid].stat().st_mtime_ns, assets) // 1_000_000})

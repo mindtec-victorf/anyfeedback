@@ -1483,3 +1483,171 @@ def test_left_menu_orders_renames_and_trashes_canvases(browser, base):
     expect(card).to_have_count(0)
     assert ids["Screen 2"] not in [c["id"] for c in api(base, "GET", "/api/canvases/trash")]
     page.close()
+
+
+def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
+    page, base, c, a = setup
+    ids = {}
+    for t in ("why blue?", "fix spacing"):
+        ids[t] = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": t, "author": "Ana",
+                     "anchor": {"kind": "canvas", "x": 100 + 80 * len(ids), "y": -60}})["id"]
+    for t, answered in (("why blue?", True), ("fix spacing", False)):
+        api(base, "POST", f"/api/comments/{ids[t]}/claim", {"chat_id": "chat-x"})
+        api(base, "POST", f"/api/comments/{ids[t]}/reply", {"text": "Reply to " + t, "files": []})
+        api(base, "POST", f"/api/comments/{ids[t]}/resolve", {"answered": answered})
+    card = page.locator(".bp-q.new")
+    expect(card).to_have_count(1, timeout=3000)
+    expect(card).to_contain_text("Reply to why blue?")
+    expect(page.locator("#t-q b")).to_have_text("1")
+    card.locator(".bp-go").click()
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(ids["why blue?"]))
+    expect(card).to_have_count(0)
+    expect(page.locator(".bp-empty")).to_be_visible()
+    page.reload()
+    expect(page.locator(".canvas-pin")).to_have_count(2)
+    expect(page.locator(".bp-q.new")).to_have_count(0)
+
+
+def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_thread_beside_it(setup):
+    page, base, c, a = setup
+    cid = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": "move it", "author": "V"})["id"]
+    api(base, "POST", f"/api/comments/{cid}/claim", {"chat_id": "chat-x"})
+    api(base, "POST", f"/api/comments/{cid}/reply", {"text": "Moved", "files": []})
+    api(base, "POST", f"/api/comments/{cid}/resolve", {"answered": True})
+    for _ in range(8):
+        page.keyboard.press("Control+Minus")
+    page.wait_for_timeout(600)
+    page.locator(".bp-q.new .bp-go").click()
+    thread = page.locator(".thread")
+    expect(thread).to_have_attribute("data-id", str(cid))
+    pin = page.locator(f'.ab[data-id="{a}"] .pin').first
+    expect(pin).to_be_visible()
+    page.wait_for_timeout(700)
+    pb, sb, tb = pin.bounding_box(), page.locator("#stage").bounding_box(), thread.bounding_box()
+    assert abs(pb["x"] + pb["width"] / 2 - (sb["x"] + sb["width"] / 2)) < 40
+    assert abs(pb["y"] + pb["height"] / 2 - (sb["y"] + sb["height"] / 2)) < 40
+    assert abs(tb["x"] - (pb["x"] + pb["width"])) < 120 or abs(tb["x"] + tb["width"] - pb["x"]) < 120
+
+
+def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
+    page, base, c, a = setup
+    ifr = page.locator(f'iframe[data-artboard="{a}"]')
+    fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    bb = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
+    rel = ((bb["x"] + bb["width"] / 2 - fb["x"]) / fb["width"], (bb["y"] + bb["height"] / 2 - fb["y"]) / fb["height"])
+    for _ in range(8):
+        page.keyboard.press("Control+Minus")
+    expect(ifr).to_have_count(0, timeout=5000)
+    page.keyboard.press("KeyC")
+    fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    page.mouse.click(fb["x"] + rel[0] * fb["width"], fb["y"] + rel[1] * fb["height"])
+    box = page.locator(".composer textarea")
+    box.wait_for(timeout=2000)
+    box.type("Rename to Download")
+    expect(page.locator(".composer .tgt code")).to_have_text("button", timeout=8000)
+    expect(box).to_have_value("Rename to Download")
+    box.press("Control+Enter")
+    m = _inbox(base)[0]
+    assert m["text"] == "Rename to Download"
+    assert m["anchor"]["selector"] == '[data-testid="export"]'
+    assert m["artboard_id"] == a
+
+
+def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_screens(setup):
+    page, base, c, a = setup
+    label = page.locator(f'.ab[data-id="{a}"] .ab-lab b')
+    label.dblclick()
+    page.keyboard.press("Control+A")
+    page.keyboard.type("Customer list")
+    page.keyboard.press("Enter")
+    expect(label).to_have_text("Customer list")
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["label"] == "Customer list"
+    fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    page.keyboard.press("KeyT")
+    page.mouse.click(fb["x"] - 60, fb["y"] + 40)
+    expect(page.locator('.shape.text [contenteditable="plaintext-only"]')).to_be_focused()
+    page.keyboard.type("Login flow")
+    page.mouse.click(fb["x"] - 60, fb["y"] + fb["height"] - 20)
+    expect(page.locator(".shape.text")).to_have_text("Login flow")
+    end = time.time() + 3
+    while api(base, "GET", f"/api/canvas/{c}")["shapes"][0]["text"] != "Login flow" and time.time() < end:
+        time.sleep(0.1)
+    shapes = api(base, "GET", f"/api/canvas/{c}")["shapes"]
+    assert [(s["kind"], s["text"]) for s in shapes] == [("text", "Login flow")]
+    page.keyboard.press("KeyV")
+    page.mouse.click(fb["x"] - 60, fb["y"] + fb["height"] - 20, button="right")
+    page.locator(".ctx button", has_text="New section").click()
+    expect(page.locator(".shape.section")).to_have_count(1)
+    sec = api(base, "GET", f"/api/canvas/{c}")["shapes"][1]
+    api(base, "POST", f"/api/canvas/{c}/shapes", {"shape": dict(sec, x=-200, y=-200, w=4000, h=3000)})
+    for _ in range(4):
+        page.keyboard.press("Control+Minus")
+    title = page.locator(".shape.section .tx")
+    expect(title).to_be_visible()
+    x0 = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["x"] or 0
+    tb = title.bounding_box()
+    page.mouse.move(tb["x"] + 10, tb["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(tb["x"] + 60, tb["y"] + 5, steps=5)
+    page.mouse.move(tb["x"] + 110, tb["y"] + 5, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    st = api(base, "GET", f"/api/canvas/{c}")
+    assert st["shapes"][1]["x"] > -200
+    assert st["artboards"][0]["x"] > x0
+
+
+def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
+    page, base, c, a = setup
+    fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    page.locator("#t-sec").click()
+    expect(page.locator("#t-sec")).to_have_attribute("aria-pressed", "true")
+    x, y = fb["x"] + fb["width"] + 40, fb["y"] + 20
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 80, y + 60, steps=4)
+    page.mouse.move(x + 150, y + 100, steps=4)
+    page.mouse.up()
+    expect(page.locator(".shape.section:not(.draft)")).to_have_count(1)
+    expect(page.locator("#t-sec")).to_have_attribute("aria-pressed", "false")
+    sh = api(base, "GET", f"/api/canvas/{c}")["shapes"][0]
+    z = page.evaluate("() => { const m = new DOMMatrix(getComputedStyle(document.getElementById('world')).transform); return m.a; }")
+    assert sh["kind"] == "section" and abs(sh["w"] * z - 150) < 3 and abs(sh["h"] * z - 100) < 3
+    page.keyboard.press("Shift+KeyS")
+    page.mouse.click(x, fb["y"] + fb["height"] - 20)
+    expect(page.locator(".shape.section:not(.draft)")).to_have_count(2)
+    assert api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["w"] == 1600
+
+
+DROP_PNG ="""(sel) => new Promise((res) => {
+    const c = document.createElement('canvas'); c.width = 40; c.height = 30;
+    const g = c.getContext('2d'); g.fillStyle = '#e0457b'; g.fillRect(0, 0, 40, 30);
+    c.toBlob((b) => {
+        const dt = new DataTransfer(); dt.items.add(new File([b], 'ref.png', { type: 'image/png' }));
+        document.querySelector(sel).dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        res();
+    }, 'image/png');
+})"""
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
+def test_images_attached_to_a_comment_reach_the_agent_as_files_and_open_large(setup):
+    import os
+    page, base, c, a = setup
+    page.keyboard.press("KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    box = page.locator(".composer textarea")
+    box.wait_for()
+    page.evaluate(DROP_PNG, ".composer")
+    expect(page.locator(".composer .att img")).to_have_count(1)
+    box.fill("like this one")
+    box.press("Control+Enter")
+    m = _inbox(base)[0]
+    assert m["images"][0]["mime"] == "image/webp" and os.path.getsize(m["images"][0]["path"]) > 0
+    api(base, "POST", f"/api/comments/{m['id']}/reply", {"text": "Like this?", "files": []})
+    thumb = page.locator(".thread .imgs button")
+    expect(thumb).to_have_count(1, timeout=3000)
+    thumb.click()
+    expect(page.locator(".lightbox img")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".lightbox")).to_have_count(0)

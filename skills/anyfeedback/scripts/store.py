@@ -156,11 +156,14 @@ class Store:
         """Apply expire_claims, discarding the list of changed canvases."""
         self.expire_claims()
 
-    def file_for(self, chat_id: str, name: str = "", title: str = "") -> str:
+    def file_for(self, chat_id: str, name: str = "", title: str = "", new_file: bool = False) -> str:
         """Return the id of the file a new canvas of `chat_id` goes into, never one in the trash: with `name`, the file whose id is
-        `name` or whose title is `name` (case ignored), created with that title when there is none; without it, the oldest file of the chat, created with
-        `title` (or "Untitled") when the chat has none."""
-        if name:
+        `name` or whose title is `name` (case ignored), created with that title when there is none; without it, a new file titled
+        `title` when `new_file` is set, otherwise the oldest file of the chat, created with `title` (or "Untitled") when the chat
+        has none."""
+        if not name and new_file:
+            rows = []
+        elif name:
             rows = self._all("SELECT id FROM files WHERE (id=? OR lower(title)=lower(?)) AND deleted_at IS NULL ORDER BY created_at LIMIT 1", (name, name))
             title = name
         else:
@@ -171,15 +174,15 @@ class Store:
         self._write("INSERT INTO files (id, title, chat_id, created_at) VALUES (?,?,?,?)", (fid, title or "Untitled", chat_id, self.now()))
         return fid
 
-    def create_canvas(self, title: str, chat_id: str, chat_label: str, file: str = "") -> dict:
+    def create_canvas(self, title: str, chat_id: str, chat_label: str, file: str = "", new_file: bool = False) -> dict:
         """Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, chat_label or title)` and return
         {id, title, chat_id, chat_label, file_id}."""
-        cid, fid = _id(), self.file_for(chat_id, file, chat_label or title)
+        cid, fid = _id(), self.file_for(chat_id, file, title if new_file else chat_label or title, new_file)
         self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, file_id) VALUES (?,?,?,?,?,?)",
                     (cid, title, chat_id, chat_label, self.now(), fid))
         return {"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label, "file_id": fid}
 
-    def open_flow(self, folder: str, chat_id: str, chat_label: str, file: str = "") -> dict:
+    def open_flow(self, folder: str, chat_id: str, chat_label: str, file: str = "", new_file: bool = False) -> dict:
         """Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), with its title set
         to the flow's title, creating it with that title in the file chosen by `file_for(chat_id, file, chat_label or title)` when none exists and binding it to `chat_id`
         when it belongs to another chat; return {id, title, chat_id, chat_label, flow_dir, file_id}; raise ValueError when the folder
@@ -195,7 +198,7 @@ class Store:
         else:
             cid = _id()
             self._write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir, file_id) VALUES (?,?,?,?,?,?,?)",
-                        (cid, fl["title"], chat_id, chat_label, self.now(), root, self.file_for(chat_id, file, chat_label or fl["title"])))
+                        (cid, fl["title"], chat_id, chat_label, self.now(), root, self.file_for(chat_id, file, fl["title"] if new_file else chat_label or fl["title"], new_file)))
         self._flows[cid] = fl
         c = self._one("SELECT id, title, chat_id, chat_label, flow_dir, file_id FROM canvases WHERE id=?", (cid,))
         return dict(c)
