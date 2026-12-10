@@ -684,7 +684,7 @@
     const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
     send("wheel", { dx: e.deltaX * k, dy: e.deltaY * k, zoom: e.ctrlKey || e.metaKey, x: e.clientX, y: e.clientY });
   }, { passive: false, capture: true });
-  document.documentElement.style.overscrollBehavior = "none";
+  document.documentElement.style.setProperty("overscroll-behavior", "auto", "important");
 
   /**
    * Announce this artboard to the parent with its content height.
