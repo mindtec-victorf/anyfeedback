@@ -216,6 +216,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .att button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: 0; border-radius: 50%; background: rgba(5,47,65,.8); color: #fff; font: 700 11px/18px var(--f); padding: 0; cursor: pointer; }
 .clip { border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; padding: 4px 6px; border-radius: 6px; margin-right: auto; }
 .clip:hover { background: var(--hover); color: var(--text); }
+.clip svg { width: 18px; height: 18px; display: block; }
 .drop-on { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .imgs button { width: 72px; height: 72px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; padding: 0; cursor: zoom-in; background: var(--hover); }
@@ -724,6 +725,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-chat .msg.agent { align-self: flex-start; background: var(--accent-soft); }
 .bp-chat .msg .who { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
 .bp-chat .msg .tx { white-space: pre-wrap; line-height: 1.45; }
+.bp-send { display: flex; flex-direction: column; gap: 6px; border-radius: 8px; }
+.bp-send .att { padding: 0; }
+.bp-send .clip { align-self: flex-start; margin: 0; }
 .bp-body > textarea { border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; resize: vertical; background: var(--panel); color: var(--text); }
 .bp-q.new { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .bp-go { align-self: flex-start; border: 0; border-radius: 6px; background: var(--hover); color: var(--text); font: 600 11px var(--f); padding: 5px 9px; cursor: pointer; }
@@ -2271,7 +2275,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {{strip: HTMLElement, clip: HTMLButtonElement}} thumbnail strip and paperclip button
    */
   const imageDraft = (box, ta, list) => {
-    const strip = el("div", "att"), clip = el("button", "clip", "📎"), input = el("input");
+    const strip = el("div", "att"), clip = el("button", "clip"), input = el("input");
+    clip.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-5-5-8.5 9"/></svg>';
     clip.type = "button";
     clip.title = L.attach;
     clip.setAttribute("aria-label", L.attach);
@@ -2313,6 +2318,26 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const imgDrafts = new Map();
 
   /**
+   * Build the thumbnails of the images attached to a message; each opens large in the lightbox.
+   * @param {Object[]} images attached images ({url})
+   * @returns {HTMLElement} thumbnail row
+   */
+  const imageThumbs = (images) => {
+    const box = el("div", "imgs");
+    for (const im of images) {
+      const b = el("button"), img = el("img");
+      b.type = "button";
+      img.src = im.url;
+      img.loading = "lazy";
+      img.alt = "";
+      b.append(img);
+      b.addEventListener("click", (e) => { e.stopPropagation(); lightbox(im.url); });
+      box.append(b);
+    }
+    return box;
+  };
+
+  /**
    * Build one message of the conversation; a null `text` renders the agent typing indicator instead, with `live`, what the
    * agent says it is doing, under it when given.
    * @param {string} who author name, "agent" for the agent
@@ -2342,20 +2367,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         for (const f of files) fl.append(el("span", "", f));
         body.append(fl);
       }
-      if (images && images.length) {
-        const box = el("div", "imgs");
-        for (const im of images) {
-          const b = el("button"), img = el("img");
-          b.type = "button";
-          img.src = im.url;
-          img.loading = "lazy";
-          img.alt = "";
-          b.append(img);
-          b.addEventListener("click", (e) => { e.stopPropagation(); lightbox(im.url); });
-          box.append(b);
-        }
-        body.append(box);
-      }
+      if (images && images.length) body.append(imageThumbs(images));
     }
     m.append(el("div", agent ? "av c" : "av", agent ? "AI" : initials(who || L.you)), body);
     return m;
@@ -3092,15 +3104,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     && !(c.anchor && c.anchor.kind === "canvas")).sort((a, b) => a.number - b.number);
 
   /**
-   * Send `text` to the agent as a canvas-wide comment from the chat tab, placed in the middle of the view, and reload the state.
+   * Send `text` and `images` to the agent as a canvas-wide comment from the chat tab, placed in the middle of the view, and
+   * reload the state.
    * @param {string} text message
-   * @returns {Promise<void>} resolves once sent
+   * @param {string[]} images attached images as data URLs
+   * @returns {Promise<boolean>} whether the server took it
    */
-  const sendChat = async (text) => {
+  const sendChat = async (text, images) => {
     const r = stage.getBoundingClientRect(), at = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
-    await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artboard_id: null, anchor: { kind: "canvas", x: Math.round(at.x), y: Math.round(at.y) }, text, author: author(), held: false }) });
+    const res = await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artboard_id: null, anchor: { kind: "canvas", x: Math.round(at.x), y: Math.round(at.y) }, text, author: author(), held: false, images }) });
     refresh();
+    return res.ok;
   };
   let panelForced = false, panelPicked = false;
 
@@ -3176,29 +3191,35 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       for (const c of chat) {
         const m = el("div", "msg me");
         m.append(el("span", "who", c.author || L.you), el("div", "tx", c.text));
+        if (c.images && c.images.length) m.append(imageThumbs(c.images));
         log.append(m);
         for (const r of c.replies || []) {
           const a = el("div", "msg" + (r.author === "agent" ? " agent" : " me"));
           a.append(el("span", "who", r.author === "agent" ? L.agentName : r.author), el("div", "tx", r.text));
+          if (r.images && r.images.length) a.append(imageThumbs(r.images));
           log.append(a);
         }
       }
-      const ta = el("textarea");
+      const ta = el("textarea"), box = el("div", "bp-send");
       ta.rows = 2;
       ta.dataset.id = "chat";
       ta.placeholder = L.chatPlaceholder;
       ta.value = drafts.get("chat") || "";
       ta.addEventListener("input", () => drafts.set("chat", ta.value));
-      ta.addEventListener("keydown", (e) => {
+      if (!imgDrafts.has("chat")) imgDrafts.set("chat", []);
+      const pics = imgDrafts.get("chat"), att = imageDraft(box, ta, pics);
+      ta.addEventListener("keydown", async (e) => {
         if (e.key !== "Enter" || e.shiftKey) return;
         e.preventDefault();
         const t = ta.value.trim();
         if (!t) return;
+        if (!(await sendChat(t, pics.slice()))) return;
         drafts.delete("chat");
+        imgDrafts.delete("chat");
         ta.value = "";
-        sendChat(t);
       });
-      body.append(log, ta);
+      box.append(att.strip, ta, att.clip);
+      body.append(log, box);
       requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     } else if (panelTab === "queue") {
       const kinds = [["agent", "", ["open", "claimed", "held"]], ["doing", "doing", ["doing"]], ["review", "rev", ["review"]], ["delivered", "ok", ["delivered", "resolved"]]];
