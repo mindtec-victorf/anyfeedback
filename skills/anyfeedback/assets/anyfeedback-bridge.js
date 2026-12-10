@@ -266,7 +266,7 @@
    */
   const startEdit = (el, e) => {
     edit = { el, nodes: [...el.childNodes].map((n) => n.cloneNode(true)), before: textOf(el, 2000), anchor: anchorOf(el, e.clientX, e.clientY),
-      x: e.clientX + scrollX, y: e.clientY + scrollY };
+      x: e.clientX, y: e.clientY };
     el.setAttribute("contenteditable", "plaintext-only");
     el.setAttribute("data-rf-editing", "");
     el.addEventListener("blur", () => finishEdit(true), { once: true });
@@ -437,11 +437,11 @@
       const box = { l: Math.min(start.x, end.x), t: Math.min(start.y, end.y), r: Math.max(start.x, end.x), b: Math.max(start.y, end.y) };
       const a = areaAnchor(box);
       if (!a) return;
-      send("picked", { kind: "area", shift, anchor: a.anchor, x: box.l + scrollX, y: box.t + scrollY, w: box.r - box.l, h: box.b - box.t, name: nameOf(a.el), label: labelOf(a.el) });
+      send("picked", { kind: "area", shift, anchor: a.anchor, x: box.l, y: box.t, w: box.r - box.l, h: box.b - box.t, name: nameOf(a.el), label: labelOf(a.el) });
       return;
     }
     if (!t) return;
-    send("picked", { kind: "point", shift, anchor: anchorOf(t, end.x, end.y), x: end.x + scrollX, y: end.y + scrollY, name: nameOf(t), label: labelOf(t) });
+    send("picked", { kind: "point", shift, anchor: anchorOf(t, end.x, end.y), x: end.x, y: end.y, name: nameOf(t), label: labelOf(t) });
   };
 
   addEventListener("mouseup", (e) => {
@@ -468,9 +468,9 @@
       const r = el.getBoundingClientRect();
       const cx = el === t ? e.clientX : r.left + r.width / 2, cy = el === t ? e.clientY : r.top + r.height / 2;
       layers.push({ label: labelOf(el), name: el.getAttribute("data-rf") || textOf(el, 34) || labelOf(el), size: `${Math.round(r.width)}×${Math.round(r.height)}`,
-        anchor: anchorOf(el, cx, cy), x: Math.round(cx + scrollX), y: Math.round(cy + scrollY) });
+        anchor: anchorOf(el, cx, cy), x: Math.round(cx), y: Math.round(cy) });
     }
-    send("context", { x: e.clientX + scrollX, y: e.clientY + scrollY, layers, picking });
+    send("context", { x: e.clientX, y: e.clientY, layers, picking });
   }, true);
 
   const ANIM_FPS = 60;
@@ -535,21 +535,71 @@
       const start = { x: m.x, y: m.y }, end = { x: m.x2 ?? m.x, y: m.y2 ?? m.y };
       pick(start, end, pinTarget({ target: document.elementFromPoint(m.x, m.y) }), !!m.area, !!m.shift);
     } else if (m.type === "anchors") {
-      send("positions", {
-        items: (m.items || []).map((it) => {
+      anchors = m.items || [];
+      placeAnchors(anchors);
+    } else if (m.type === "links") {
+      links = m.items || [];
+      drawLinks(null);
+    } else if (m.type === "twin") {
+      if (m.on) twins.add(m.key); else twins.delete(m.key);
+      drawLinks(null);
+    } else if (m.type === "reveal" && m.anchor) {
+      const { el } = resolve(m.anchor.kind === "area" ? m.anchor.base || {} : m.anchor);
+      if (el) el.scrollIntoView({ block: "center", inline: "nearest" });
+    } else if (m.type === "flash" && m.anchor) {
+      const { el } = resolve(m.anchor.kind === "area" ? m.anchor.base : m.anchor);
+      if (el) { frame(hoverBox, el, true); setTimeout(() => frame(hoverBox, null, true), 1200); }
+    }
+  });
+
+  /**
+   * Return `rect`, kept in page coordinates when the comment was made, in the viewport coordinates of the current scroll.
+   * @param {{x: number, y: number, w: number, h: number}} rect
+   * @returns {{x: number, y: number, w: number, h: number}}
+   */
+  const stored = (rect) => ({ x: rect.x - scrollX, y: rect.y - scrollY, w: rect.w, h: rect.h });
+  let anchors = [];
+
+  /**
+   * Return true when the point (`x`, `y`), in viewport px, falls outside the box of an ancestor of `el` that clips its content
+   * (overflow other than visible), as when the element scrolled out of a side menu that scrolls on its own.
+   * @param {Element} el
+   * @param {number} x
+   * @param {number} y
+   * @returns {boolean}
+   */
+  const clipped = (el, x, y) => {
+    for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+      const b = n.getBoundingClientRect();
+      if (x < b.left || x > b.right || y < b.top || y > b.bottom) return true;
+    }
+    return false;
+  };
+
+  /**
+   * Send the canvas where each comment of `items` ({id, anchor}) sits now, in viewport px of this page, so its pin follows
+   * every scroll; `off` is true for a point outside the visible part of the page.
+   * @param {{id: (number|string), anchor: Object}[]} items
+   * @returns {void}
+   */
+  const placeAnchors = (items) => {
+    send("positions", {
+      items: items.map((it) => {
           const a = it.anchor || {};
           if (a.kind === "area" && a.members && a.members.length && a.pad) {
             const got = a.members.map(resolve).filter((x) => x.el && x.found !== "none").map((x) => x.el);
             if (got.length >= Math.ceil(a.members.length / 2)) {
               const u = union(got), p = a.pad;
-              return { id: it.id, kind: "area", found: "members", x: Math.round(u.l - p.l + scrollX), y: Math.round(u.t - p.t + scrollY),
+              return { id: it.id, kind: "area", found: "members", x: Math.round(u.l - p.l), y: Math.round(u.t - p.t),
                 w: Math.round(u.r - u.l + p.l + p.r), h: Math.round(u.b - u.t + p.t + p.b) };
             }
           }
           if (a.kind === "area") {
             const { el, found } = resolve(a.base || {});
             const r = el ? el.getBoundingClientRect() : null;
-            const rc = r ? { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } : (a.base && a.base.rect) || { x: 0, y: 0, w: 0, h: 0 };
+            const rc = r ? { x: r.left, y: r.top, w: r.width, h: r.height } : stored((a.base && a.base.rect) || { x: 0, y: 0, w: 0, h: 0 });
             const b = a.box || { x0: 0, y0: 0, x1: 1, y1: 1 };
             return { id: it.id, kind: "area", found, x: Math.round(rc.x + rc.w * b.x0), y: Math.round(rc.y + rc.h * b.y0),
               w: Math.round(rc.w * (b.x1 - b.x0)), h: Math.round(rc.h * (b.y1 - b.y0)) };
@@ -558,24 +608,16 @@
           const rel = a.rel || { x: 0.5, y: 0.5 };
           if (el) {
             const r = el.getBoundingClientRect();
-            return { id: it.id, x: Math.round(r.left + scrollX + r.width * rel.x), y: Math.round(r.top + scrollY + r.height * rel.y), found,
-              bx: Math.round(r.left + scrollX), by: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) };
+            return { id: it.id, x: Math.round(r.left + r.width * rel.x), y: Math.round(r.top + r.height * rel.y), found, hidden: clipped(el, r.left + r.width * rel.x, r.top + r.height * rel.y),
+              bx: Math.round(r.left), by: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
           }
-          const rc = a.rect || { x: 0, y: 0, w: 0, h: 0 };
+          const rc = stored(a.rect || { x: 0, y: 0, w: 0, h: 0 });
           return { id: it.id, x: Math.round(rc.x + rc.w * rel.x), y: Math.round(rc.y + rc.h * rel.y), found };
-        }),
+        }).map((o) => Object.assign(o, { off: !!o.hidden || o.x + (o.kind === "area" ? o.w : 0) < 0 || o.y + (o.kind === "area" ? o.h : 0) < 0 || o.x > innerWidth || o.y > innerHeight })),
       });
-    } else if (m.type === "links") {
-      links = m.items || [];
-      drawLinks(null);
-    } else if (m.type === "twin") {
-      if (m.on) twins.add(m.key); else twins.delete(m.key);
-      drawLinks(null);
-    } else if (m.type === "flash" && m.anchor) {
-      const { el } = resolve(m.anchor.kind === "area" ? m.anchor.base : m.anchor);
-      if (el) { frame(hoverBox, el, true); setTimeout(() => frame(hoverBox, null, true), 1200); }
-    }
-  });
+  };
+  let placing = 0;
+  addEventListener("scroll", () => { if (!placing && anchors.length) placing = requestAnimationFrame(() => { placing = 0; placeAnchors(anchors); }); }, true);
 
   addEventListener("scroll", () => { drawLinks(null); touched(); }, true);
   let touchTimer = 0;

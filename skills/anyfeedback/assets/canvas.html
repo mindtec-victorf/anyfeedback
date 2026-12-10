@@ -526,7 +526,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .pin.ok:not(.burst), .pin-sub.ok, .area.ok { opacity: .4; }
 .hide-arrows .ac-edges { display: none; }
 .hide-arch .pin.ok:not(.burst), .hide-arch .pin-sub.ok, .hide-arch .area.ok { display: none; }
-.hide-pins .pin, .hide-pins .pin-sub, .hide-pins .area, .pin.aged, .pin-sub.aged, .area.aged { display: none; }
+.hide-pins .pin, .hide-pins .pin-sub, .hide-pins .area, .pin.off, .area.off, .pin.aged, .pin-sub.aged, .area.aged { display: none; }
 #t-pins .caret { position: absolute; right: 3px; bottom: 3px; border-left: 4px solid transparent; border-bottom: 4px solid currentColor; opacity: .45; }
 .dock .ruler { display: none; align-items: center; gap: 2px; height: 32px; }
 .dock.rul > :not(.ruler) { display: none !important; }
@@ -2157,14 +2157,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
       pin.textContent = c.state === "resolved" || c.state === "delivered" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : c.state === "review" ? "👁" : String(c.number);
-      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "") + (shown(c) ? "" : " aged");
+      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "") + (shown(c) ? "" : " aged") + (p.off ? " off" : "");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
       pin.style.top = p.y + "px";
       if (p.kind === "area") {
         let box = f.areas.get(c.id);
         if (!box) { box = el("div", "area"); f.fr.append(box); f.areas.set(c.id, box); }
-        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (shown(c) ? "" : " aged");
+        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (shown(c) ? "" : " aged") + (p.off ? " off" : "");
         Object.assign(box.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
       }
     }
@@ -2915,8 +2915,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Open comment `c` from the panel: switch to the view it belongs to and, when the comments are hidden or the time ruler leaves
    * this one out, show every comment again; for a comment on a screen, zoom so the screen fills most
-   * of the stage (at least LIVE_MIN, so its page and pins load) and wait up to 3 s for its pin; then bring the pin to the middle
-   * of the stage, make it blink and open its thread beside it.
+   * of the stage (at least LIVE_MIN, so its page and pins load), have the page scroll its element into view, and wait up to 3 s
+   * for its pin to show; then bring the pin to the middle of the stage, make it blink and open its thread beside it.
    * @param {Object} c comment
    * @returns {void}
    */
@@ -2942,9 +2942,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       lazyCheck();
     }
     const t0 = performance.now();
+    let asked = false;
     const land = () => {
       const pin = pinOf();
-      if (!pin && performance.now() - t0 < 3000) { setTimeout(land, 100); return; }
+      const f = c.artboard_id && frames.get(c.artboard_id);
+      if (pin && f && !asked && pin.classList.contains("off")) { asked = true; post(f, { type: "reveal", anchor: c.anchor }); }
+      if ((!pin || pin.classList.contains("off")) && performance.now() - t0 < 3000) { setTimeout(land, 100); return; }
       if (pin) {
         const r = pin.getBoundingClientRect();
         cv.panBy(st.left + st.width / 2 - (r.left + r.width / 2), st.top + st.height / 2 - (r.top + r.height / 2));
