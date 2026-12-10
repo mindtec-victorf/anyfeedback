@@ -85,6 +85,8 @@ pub enum Verb {
     },
     #[command(about = "Link the same element across artboards under one key, so a comment on one shows on all.")]
     Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
+    #[command(about = "Open the canvas for a phone on the same Wi-Fi, as the phone button does: turn the local network access on when it is off (keeping the running key when it is on) and print {on, url, qr}, the link with its key and that link as a text QR code. --off turns the access off.")]
+    Phone { #[arg(long, default_value = "")] canvas: String, #[arg(long)] off: bool },
     #[command(about = "Send a resolved or failed comment back to open in this chat's inbox, with --text as your reply saying why.")]
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
@@ -273,6 +275,19 @@ pub fn call(method: &str, path: &str, body: Option<Value>, secs: u64) -> Value {
         Err(ureq::Error::Status(code, r)) => die(format!("{code} {}", r.into_string().unwrap_or_default())),
         Err(e) => die(e),
     }
+}
+
+/// Turn the local network access off when `off`, returning `{"on": false}`; otherwise turn it on only when it is off and
+/// return `{"on": true, "url", "qr"}`: the address of the canvas `canvas` (the home when empty) for another device, with its
+/// key, and that address as a QR code drawn with Unicode half blocks for a terminal.
+fn phone(canvas: &str, off: bool) -> Value {
+    if off { return json!({"on": call("POST", "/api/lan", Some(json!({"on": false})), 15)["on"]}); }
+    let path = if canvas.is_empty() { "/api/lan?path=/".to_string() } else { format!("/api/lan?path=/c/{canvas}") };
+    let mut info = call("GET", &path, None, 15);
+    if info["on"] != true { call("POST", "/api/lan", Some(json!({"on": true})), 30); info = call("GET", &path, None, 15); }
+    let url = info["url"].as_str().unwrap_or_default().to_string();
+    let qr = qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::unicode::Dense1x2>().quiet_zone(true).build()).unwrap_or_default();
+    json!({"on": info["on"], "url": url, "qr": qr})
 }
 
 /// Return the file `p` as a base64 `data:` URL whose media type follows its extension (png, jpg or jpeg, webp, gif); exit
@@ -765,6 +780,7 @@ pub fn run(cli: Cli) {
             call("POST", &format!("/api/canvas/{canvas}/links"), Some(json!({"key": key, "pairs": pairs})), 15)
         }
         Verb::Mark { artboard, state } => mark(&artboard, &state),
+        Verb::Phone { canvas, off } => phone(&canvas, off),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),
         Verb::Diverge { canvas, artboard, text } => call("POST", &format!("/api/canvas/{canvas}/diverge"), Some(json!({"artboard_id": artboard, "text": text})), 15),
         Verb::Verify { canvas, artboard, url, out, max_diff, width, height } => {

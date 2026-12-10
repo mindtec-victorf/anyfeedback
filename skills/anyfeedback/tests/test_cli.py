@@ -541,3 +541,12 @@ def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_di
     assert verify()[1]["divergences"][0]["state"] == "accepted"
     last = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/artboards/{a}/verify", timeout=10).read())
     assert last["approved"] is True and last["latest"]["ok"] is False and last["latest"]["delivered_artboard"] == w["delivered_artboard"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the local network access is served by the Rust engine")
+def test_phone_turns_the_network_on_once_and_gives_the_canvas_link_with_a_text_qr(env):
+    first = cli(env, "phone", "--canvas", "abc")
+    assert first["on"] and "/c/abc?k=" in first["url"] and any(c in first["qr"] for c in "█▀▄")
+    again = cli(env, "phone", "--canvas", "abc")
+    assert again["url"] == first["url"]
+    cli(env, "phone", "--off")
