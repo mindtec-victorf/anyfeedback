@@ -1787,7 +1787,9 @@ def test_an_image_pasted_in_the_side_panel_chat_reaches_the_agent_and_shows_in_t
     expect(page.locator(".bp-send .att img")).to_have_count(1)
     box.fill("like this print")
     box.press("Enter")
+    box.press("Enter")
     expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
+    assert [x["text"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]].count("like this print") == 1
     expect(page.locator(".bp-send .att img")).to_have_count(0)
     m = next(x for x in _inbox(base) if x["text"] == "like this print")
     assert m["images"][0]["mime"] == "image/webp" and os.path.getsize(m["images"][0]["path"]) > 0

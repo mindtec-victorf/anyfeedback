@@ -3113,9 +3113,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const sendChat = async (text, images) => {
     const r = stage.getBoundingClientRect(), at = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
     const res = await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artboard_id: null, anchor: { kind: "canvas", x: Math.round(at.x), y: Math.round(at.y) }, text, author: author(), held: false, images }) });
+      body: JSON.stringify({ artboard_id: null, anchor: { kind: "canvas", x: Math.round(at.x), y: Math.round(at.y) }, text, author: author(), held: false, images }) }).catch(() => null);
     refresh();
-    return res.ok;
+    return Boolean(res && res.ok);
   };
   let panelForced = false, panelPicked = false;
 
@@ -3213,10 +3213,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         e.preventDefault();
         const t = ta.value.trim();
         if (!t) return;
-        if (!(await sendChat(t, pics.slice()))) return;
+        const sent = pics.splice(0);
         drafts.delete("chat");
-        imgDrafts.delete("chat");
         ta.value = "";
+        if (await sendChat(t, sent)) return;
+        drafts.set("chat", t);
+        pics.push(...sent);
+        log(L.tabChat, L.sendFail);
       });
       box.append(att.strip, ta, att.clip);
       body.append(log, box);
