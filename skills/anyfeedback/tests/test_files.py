@@ -404,3 +404,20 @@ def test_each_page_of_a_file_says_what_the_agent_works_on_what_waits_for_it_and_
     store.ask(a, "Keep the serif?")
     page = store.get_file(store.get_canvas(a)["file_id"])["canvases"][0]
     assert (page["working"], page["open"], page["asking"]) == (1, 1, 1)
+
+
+def test_pin_states_doing_delivered_and_review_stay_until_changed_and_count_for_the_page(store):
+    a = store.create_canvas("Shell", "chat-x", "ds")["id"]
+    c = store.add_comment(a, None, {"kind": "canvas", "x": 0, "y": 0}, "bigger", "Ana")["id"]
+    doing = store.set_comment_state(c, "doing", "Making the button bigger")
+    assert doing["state"] == "doing" and [r["text"] for r in store._thread(c)] == ["Making the button bigger"]
+    page = lambda: store.get_file(store.get_canvas(a)["file_id"])["canvases"][0]
+    assert (page()["working"], page()["open"]) == (1, 0)
+    with pytest.raises(ValueError):
+        store.set_comment_state(c, "delivered", "")
+    assert store.set_comment_state(c, "review", "Is 48 px right?")["state"] == "review"
+    assert page()["asking"] == 1
+    assert store.set_comment_state(c, "delivered", "verify ok, diff 0.2%")["state"] == "delivered"
+    assert store.reopen_comment(c, "")["state"] == "open"
+    with pytest.raises(ValueError):
+        store.set_comment_state(c, "done", "")

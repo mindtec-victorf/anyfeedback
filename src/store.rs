@@ -876,7 +876,7 @@ impl Store {
     /// not open or its canvas belongs to another chat, and `NotFound` when it does not exist.
     pub fn claim(&self, comment_id: i64, chat_id: &str) -> Result<Value> {
         self.comment(comment_id)?;
-        let n = self.write("UPDATE comments SET state='claimed', claimed_by=?1, claimed_at=?2, step='', step_at=?2 WHERE id=?3 AND parent_id IS NULL AND state='open' \
+        let n = self.write("UPDATE comments SET state='claimed', claimed_by=?1, claimed_at=?2, step='', step_at=?2 WHERE id=?3 AND parent_id IS NULL AND state IN ('open','doing') \
                             AND canvas_id IN (SELECT id FROM canvases WHERE chat_id=?1)", params![chat_id, now(), comment_id])?.0;
         if n != 1 {
             return Err(Error::Conflict(format!("comment {comment_id} is not open for chat {chat_id}")));
@@ -904,12 +904,26 @@ impl Store {
         self.comment(id)
     }
 
-    /// Send the resolved, answered or failed top-level comment `comment_id` back to open in its chat's inbox, after posting `text`
+    /// Put the top-level comment `comment_id` in `state` and return it, after posting `text` as an agent reply when it is not
+    /// empty: "doing" while the agent works on it, "delivered" once done with `text` as the proof, "review" when it waits for the
+    /// person to check it. The state stays until it changes again, the agent reopens it or the person replies. Fail with `Bad`
+    /// for another state, a reply, or "delivered" without `text`, and `NotFound` for an unknown comment.
+    pub fn set_comment_state(&self, comment_id: i64, state: &str, text: &str) -> Result<Value> {
+        let c = self.comment(comment_id)?;
+        if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() || (state == "delivered" && text.is_empty()) {
+            return Err(Error::Bad(format!("comment {comment_id}: state must be doing, review, or delivered with the proof as text")));
+        }
+        if !text.is_empty() { self.reply(comment_id, text, &[])?; }
+        self.write("UPDATE comments SET state=? WHERE id=?", params![state, comment_id])?;
+        self.comment(comment_id)
+    }
+
+    /// Send the resolved, answered, failed, delivered or review top-level comment `comment_id` back to open in its chat's inbox, after posting `text`
     /// as an agent reply when it is not empty, and return it. Fail with `Bad` for a reply or a comment that is not closed and
     /// `NotFound` for an unknown comment.
     pub fn reopen_comment(&self, comment_id: i64, text: &str) -> Result<Value> {
         let c = self.comment(comment_id)?;
-        if !c["parent_id"].is_null() || !["resolved", "answered", "failed"].contains(&c["state"].as_str().unwrap_or("")) {
+        if !c["parent_id"].is_null() || !["resolved", "answered", "failed", "delivered", "review"].contains(&c["state"].as_str().unwrap_or("")) {
             return Err(Error::Bad(format!("comment {comment_id} is not a closed comment")));
         }
         if !text.is_empty() { self.reply(comment_id, text, &[])?; }
@@ -1113,7 +1127,7 @@ impl Store {
              COALESCE((SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1), '') chat_label, \
              (SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, \
              (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, \
-             (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='asking') asking, \
+             (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state IN ('asking','review')) asking, \
              MAX(f.created_at, COALESCE((SELECT MAX(v.created_at) FROM canvases v WHERE v.file_id=f.id), 0), \
              COALESCE((SELECT MAX(a.updated_at) FROM artboards a JOIN canvases v ON v.id=a.canvas_id WHERE v.file_id=f.id), 0), \
              COALESCE((SELECT MAX(c.created_at) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id), 0)) updated_at \
@@ -1195,14 +1209,14 @@ impl Store {
 
     /// Return the file `file_id` as {id, title, chat_id, canvases}, each canvas outside the trash as {id, title, chat_label, flow,
     /// open, working, asking} in the order of `ordered`: `open` counts the comments waiting for the agent, `working` those the
-    /// agent holds now and `asking` the questions waiting for the person; fail with `NotFound` for an unknown file.
+    /// agent holds now or marked doing and `asking` the questions and the reviews waiting for the person; fail with `NotFound` for an unknown file.
     pub fn get_file(&self, file_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut f = self.one("SELECT id, title, chat_id FROM files WHERE id=?", params![file_id], file_id)?;
         let mut rows = self.all("SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, \
-                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='claimed') working, \
-                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking \
+                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing')) working, \
+                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('asking','review')) asking \
                              FROM canvases v WHERE v.file_id=? AND v.deleted_at IS NULL", params![file_id])?;
         let order = self.ordered(file_id)?;
         rows.sort_by_key(|r| order.iter().position(|id| *id == s(r, "id")).unwrap_or(usize::MAX));
@@ -1853,6 +1867,24 @@ mod tests {
         st.ask(cid, "Keep the serif?", None, None, None, 0.0, None, None, &[], None).unwrap();
         let page = st.get_file(c["file_id"].as_str().unwrap()).unwrap()["canvases"][0].clone();
         assert_eq!((page["working"].clone(), page["open"].clone(), page["asking"].clone()), (json!(1), json!(1), json!(1)));
+    }
+
+    #[test]
+    fn pin_states_doing_delivered_and_review_stay_until_changed_and_count_for_the_page() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-pin-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let v = st.create_canvas("Shell", "chat", "ds", "", false).unwrap();
+        let (cid, fid) = (v["id"].as_str().unwrap(), v["file_id"].as_str().unwrap());
+        let c = st.add_comment(cid, None, &json!({"kind": "canvas"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        assert_eq!(st.set_comment_state(c, "doing", "Making it bigger").unwrap()["state"], json!("doing"));
+        let page = || st.get_file(fid).unwrap()["canvases"][0].clone();
+        assert_eq!((page()["working"].clone(), page()["open"].clone()), (json!(1), json!(0)));
+        assert!(st.set_comment_state(c, "delivered", "").is_err());
+        assert_eq!(st.set_comment_state(c, "review", "Is 48 px right?").unwrap()["state"], json!("review"));
+        assert_eq!(page()["asking"], json!(1));
+        assert_eq!(st.set_comment_state(c, "delivered", "verify ok").unwrap()["state"], json!("delivered"));
+        assert_eq!(st.reopen_comment(c, "").unwrap()["state"], json!("open"));
+        assert!(st.set_comment_state(c, "done", "").is_err());
     }
 
     #[test]

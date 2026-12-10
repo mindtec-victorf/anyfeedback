@@ -2643,7 +2643,7 @@
   },
   "/api/comments/{id}/reopen": {
    "post": {
-    "summary": "Send a resolved, answered or failed top-level comment back to open in its chat's inbox, posting `text` as an agent reply first when given.",
+    "summary": "Send a resolved, answered, failed, delivered or review top-level comment back to open in its chat's inbox, posting `text` as an agent reply first when given.",
     "tags": [
      "agent"
     ],
@@ -2664,6 +2664,61 @@
        "schema": {
         "type": "object",
         "properties": {
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the comment"
+     },
+     "400": {
+      "description": "not a closed top-level comment, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/state": {
+   "post": {
+    "summary": "Put a top-level comment in state doing (the agent works on it), delivered (done; `text` is the proof and is required) or review (waits for the person to check it), posting `text` as an agent reply first when given. The state stays until it changes, the agent reopens it or the person replies.",
+    "tags": [
+     "agent"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "state"
+        ],
+        "properties": {
+         "state": {
+          "type": "string",
+          "enum": [
+           "doing",
+           "delivered",
+           "review"
+          ]
+         },
          "text": {
           "type": "string"
          }

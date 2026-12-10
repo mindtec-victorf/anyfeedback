@@ -178,10 +178,10 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    `$AF create-canvas --title "<title>" --chat <chat-id> --label <topic>` and
    `$AF publish --canvas <canvas> --label "<label>" --file <screen.html>`, or `--url <page of a running app>` to freeze a live artboard (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
-3. For each comment, in order (keep tool calls to a minimum):
+3. Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text "<what you will do>"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text "<what you are doing>"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
-   - `$AF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file>` republishes, replies, resolves and clears the status.
+   - `$AF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work delivered outside `finish` (built in the real project) is marked with `$AF state --comment <id> --state delivered --text "<the proof: verify result, commit, link>" or `--state review`.
    - Read `warnings` in every `publish`/`finish`/`snapshot` result and fix them before showing the artboard: use 127.0.0.1, not localhost; files that could not be inlined show missing; `vh` shows as pixels of a 900 px window (`--viewport-height`, `--keep-vh`); 12000 px is the height cap. With `--file`, pass `--width` and `--height`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
    - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
@@ -331,6 +331,8 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the approved artboard"); s.add_argument("--url", required=True, help="the real page")
     s.add_argument("--out", help="folder for side-by-side.png and report.html (default: a temp folder)"); s.add_argument("--max-diff", type=float, default=0.02)
     s.add_argument("--width", type=int); s.add_argument("--height", type=int)
+    s = sub.add_parser("state", help="mark a comment on its pin: doing while you work on it, delivered when done (--text is the proof, required) or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies")
+    s.add_argument("--comment", type=int, required=True); s.add_argument("--state", required=True, choices=["doing", "delivered", "review"]); s.add_argument("--text", default="")
     s = sub.add_parser("reopen", help="send a resolved or failed comment back to open in this chat's inbox, with --text as your reply saying why")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", default="")
     s = sub.add_parser("diverge", help="ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself")
@@ -369,6 +371,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", required=True); s.add_argument("--files", default="")
     s.add_argument("--publish", action="append", default=[], metavar="ARTBOARD=FILE_OR_URL")
     s.add_argument("--answer", action="store_true", help="the comment was a question: close it as answered (its own pin icon) instead of resolved")
+    s.add_argument("--review", action="store_true", help="leave it waiting for the person to check it (state review, its own pin icon) instead of resolved")
     s.add_argument("--viewport-height", type=float, help="viewport height in px the canvas shows vh/dvh/svh/lvh with (default 900, 844 below 768 px wide)")
     s.add_argument("--keep-vh", action="store_true", help="leave vh lengths as they are: they then follow the frame, which grows with the page")
     s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
@@ -437,7 +440,7 @@ def main(argv: list[str] | None = None) -> None:
             if not a.files:
                 touched.append(Path(path).name)
         call("POST", f"/api/comments/{a.comment}/reply", {"text": a.text, "files": touched})
-        done = call("POST", f"/api/comments/{a.comment}/resolve", {"answered": a.answer})
+        done = call("POST", f"/api/comments/{a.comment}/state", {"state": "review"}) if a.review else call("POST", f"/api/comments/{a.comment}/resolve", {"answered": a.answer})
         call("POST", f"/api/canvas/{c['canvas_id']}/status", {"text": "", "artboards": []})
         print(json.dumps({"comment": done, "published": published}, ensure_ascii=False))
         return
@@ -506,6 +509,8 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", f"/api/canvas/{a.canvas}/links", {"key": a.key, "pairs": pairs})
     elif a.verb == "mark":
         out = mark(a.artboard, a.state)
+    elif a.verb == "state":
+        out = call("POST", f"/api/comments/{a.comment}/state", {"state": a.state, "text": a.text})
     elif a.verb == "reopen":
         out = call("POST", f"/api/comments/{a.comment}/reopen", {"text": a.text})
     elif a.verb == "diverge":

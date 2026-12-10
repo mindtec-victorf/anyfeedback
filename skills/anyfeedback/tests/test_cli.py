@@ -550,3 +550,16 @@ def test_phone_turns_the_network_on_once_and_gives_the_canvas_link_with_a_text_q
     again = cli(env, "phone", "--canvas", "abc")
     assert again["url"] == first["url"]
     cli(env, "phone", "--off")
+
+
+def test_a_pin_is_answered_marked_doing_then_started_and_left_for_review(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    page = tmp_path / "a.html"
+    page.write_text("<p>v1</p>")
+    a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
+    m = _post_comment(env, anyfeedback_home, c, "change")["id"]
+    assert cli(env, "state", "--comment", str(m), "--state", "doing", "--text", "I will change it")["state"] == "doing"
+    assert cli(env, "start", "--comment", str(m), "--chat", "chat-x", "--text", "Changing")["comment"]["state"] == "claimed"
+    out = cli(env, "finish", "--comment", str(m), "--text", "Changed", "--publish", f"{a}={page}", "--review")
+    assert out["comment"]["state"] == "review"
+    assert cli(env, "state", "--comment", str(m), "--state", "delivered", "--text", "verify ok")["state"] == "delivered"

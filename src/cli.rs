@@ -21,10 +21,10 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and
    `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`, or `--url <page of a running app>` to freeze a live artboard (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
-3. For each comment, in order (keep tool calls to a minimum):
+3. Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
-   - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, resolves and clears the status.
+   - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work delivered outside `finish` (built in the real project) is marked with `$AF state --comment <id> --state delivered --text \"<the proof: verify result, commit, link>\" or `--state review`.
    - Read `warnings` in every `publish`/`finish`/`snapshot` result and fix them before showing the artboard: use 127.0.0.1, not localhost; files that could not be inlined show missing; `vh` shows as pixels of a 900 px window (`--viewport-height`, `--keep-vh`); 12000 px is the height cap. With `--file`, pass `--width` and `--height`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
    - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
@@ -87,6 +87,8 @@ pub enum Verb {
     Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
     #[command(about = "Open the canvas for a phone on the same Wi-Fi, as the phone button does: turn the local network access on when it is off (keeping the running key when it is on) and print {on, url, qr}, the link with its key and that link as a text QR code. --off turns the access off.")]
     Phone { #[arg(long, default_value = "")] canvas: String, #[arg(long)] off: bool },
+    #[command(about = "Mark a comment on its pin: doing while you work on it, delivered when done (--text is the proof, required) or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies.")]
+    State { #[arg(long)] comment: i64, #[arg(long, value_parser = ["doing", "delivered", "review"])] state: String, #[arg(long, default_value = "")] text: String },
     #[command(about = "Send a resolved or failed comment back to open in this chat's inbox, with --text as your reply saying why.")]
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
@@ -144,7 +146,7 @@ pub enum Verb {
     #[command(about = "Republish artboards, reply, resolve and clear the status in one call.")]
     Finish {
         #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
-        #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
+        #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool, #[arg(long)] review: bool, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Option<String>,
     },
     #[command(about = "Show this agent's named cursor on an element of an artboard, or remove it with --leave.")]
@@ -661,7 +663,7 @@ pub fn run(cli: Cli) {
             let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
             json!({"comment": got, "status": st})
         }
-        Verb::Finish { comment, text, files, publish, answer, viewport_height, keep_vh, before, state, click, clip, clip_seconds, wait } => {
+        Verb::Finish { comment, text, files, publish, answer, review, viewport_height, keep_vh, before, state, click, clip, clip_seconds, wait } => {
             let view_h = if keep_vh { Some(0.0) } else { viewport_height };
             let c = call("GET", &format!("/api/comments/{comment}"), None, 15);
             let cid = c["canvas_id"].as_str().unwrap_or("").to_string();
@@ -693,7 +695,8 @@ pub fn run(cli: Cli) {
                 if files.is_empty() { touched.push(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()); }
             }
             call("POST", &format!("/api/comments/{comment}/reply"), Some(json!({"text": text, "files": touched})), 15);
-            let done = call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({"answered": answer})), 15);
+            let done = if review { call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": "review"})), 15) }
+                       else { call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({"answered": answer})), 15) };
             call("POST", &format!("/api/canvas/{cid}/status"), Some(json!({"text": "", "artboards": []})), 15);
             json!({"comment": done, "published": published})
         }
@@ -781,6 +784,7 @@ pub fn run(cli: Cli) {
         }
         Verb::Mark { artboard, state } => mark(&artboard, &state),
         Verb::Phone { canvas, off } => phone(&canvas, off),
+        Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),
         Verb::Diverge { canvas, artboard, text } => call("POST", &format!("/api/canvas/{canvas}/diverge"), Some(json!({"artboard_id": artboard, "text": text})), 15),
         Verb::Verify { canvas, artboard, url, out, max_diff, width, height } => {

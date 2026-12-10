@@ -467,6 +467,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
                     hub.emit(r["canvas_id"], "comment")
                     return self._json(200, r)
+                if m := re.fullmatch(r"/api/comments/(\d+)/state", p):
+                    r = store.set_comment_state(int(m[1]), str(b.get("state") or ""), str(b.get("text") or ""))
+                    hub.emit(r["canvas_id"], "comment")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/comments/(\d+)/reopen", p):
                     r = store.reopen_comment(int(m[1]), str(b.get("text") or ""))
                     hub.emit(r["canvas_id"], "comment")
