@@ -218,13 +218,16 @@ HANGS_ON_WHEEL = """<html><head><style>body{overflow:hidden}.logo svg{width:34px
 <body><button class="logo"><svg><svg height="100%" viewBox="0 0 30 24" width="100%" x="0" y="0"><rect height="6" opacity=".45" width="8"></rect></svg></svg></button></body></html>"""
 
 
-async def _responsive_after_wheel(base, html):
-    """Publish `html` as an artboard, show it in the harness iframe, wheel over it once and tell whether the harness page and
-    the artboard frame still answer within 3 s each.
+async def _responsive_after_wheel(base, html, click):
+    """Publish `html` as an artboard, show it in the harness iframe, click into it first when `click` is set (so the bridge
+    lets the page scroll itself), wheel over it once at the same point and tell whether the harness page and the artboard
+    frame still answer within 3 s each.
 
     :param str base: server base URL
     :param str html: page of the artboard
-    :returns bool: True when both answer, False when the wheel or either answer times out
+    :param bool click: whether to click into the artboard before the wheel; the wheel is then horizontal
+    :returns bool: True when both answer and, after a click, the element with overflow-x of the page scrolled sideways;
+        False when the wheel or either answer times out, or the clicked page did not scroll
     """
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "l"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": html})["id"]
@@ -234,19 +237,28 @@ async def _responsive_after_wheel(base, html):
             page = await b.new_page()
             await page.set_content(HARNESS.format(src=f"{base}/a/{a}"))
             await page.wait_for_function("window.__m.some(m => m.type === 'ready')", timeout=5000)
-            await page.mouse.move(500, 300)
-            await asyncio.wait_for(page.mouse.wheel(0, -150), 3)
+            if click:
+                await page.mouse.click(500, 150)
+            await page.mouse.move(500, 150)
+            await asyncio.wait_for(page.mouse.wheel(150, 0) if click else page.mouse.wheel(0, -150), 3)
             await page.wait_for_timeout(1500)
             await asyncio.wait_for(page.evaluate("1"), 3)
-            await asyncio.wait_for(page.frames[1].evaluate("1"), 3)
-            return True
+            scrolled = await asyncio.wait_for(page.frames[1].evaluate("document.querySelector('[style*=overflow-x]')?.scrollLeft > 0"), 3)
+            return scrolled or not click
         except asyncio.TimeoutError:
             return False
         finally:
             await b.close()
 
 
-@pytest.mark.parametrize("html", [HANGS_ON_WHEEL, HANGS_ON_WHEEL.replace("<style>", "<style>html{overscroll-behavior:none !important}")])
-def test_wheel_over_a_page_keeps_it_responsive(base, html):
+WIDE = '<div style="overflow-x:auto;height:200px"><div style="width:4000px;height:10px"></div></div></body>'
+
+
+@pytest.mark.parametrize("html,click", [
+    (HANGS_ON_WHEEL, False),
+    (HANGS_ON_WHEEL.replace("<style>", "<style>html{overscroll-behavior:none !important}"), False),
+    (HANGS_ON_WHEEL.replace("</body>", WIDE), True),
+])
+def test_wheel_over_a_page_keeps_it_responsive(base, html, click):
     with ThreadPoolExecutor(1) as pool:
-        assert pool.submit(asyncio.run, _responsive_after_wheel(base, html)).result()
+        assert pool.submit(asyncio.run, _responsive_after_wheel(base, html, click)).result()
