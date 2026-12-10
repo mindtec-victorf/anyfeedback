@@ -595,6 +595,23 @@ html, body { overscroll-behavior: none; }
 .touch .dock #t-more { order: 4; }
 .touch .dock #t-q, .touch .dock #t-send { order: 5; }
 .touch .dock #t-pins .caret { display: none; }
+.phone .top, .phone #t-q b { display: none !important; }
+.phone .stage, .phone.bp-open .stage, .phone.nav-open .stage { inset: 0; }
+.phone .dock { flex-wrap: wrap; padding-top: 0; }
+.grab { flex: 1 0 100% !important; height: 22px; display: grid; place-items: center; touch-action: none; cursor: grab; }
+.grab::before, .sheet .sh-grab::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .25; }
+.sheet { position: fixed; inset: 0; z-index: 70; background: var(--panel); color: var(--text); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); transition: transform .22s ease; }
+.sheet[hidden] { display: flex; transform: translateY(100%); pointer-events: none; }
+.sheet .sh-grab { height: 26px; display: grid; place-items: center; touch-action: none; flex: none; }
+.sheet .sh-head { display: flex; align-items: center; gap: 10px; padding: 0 14px 10px; }
+.sheet .sh-head .title-wrap { flex: 1; min-width: 0; }
+.sheet .sh-tabs { display: flex; gap: 4px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
+.sheet .sh-tabs button { flex: 1; height: 38px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 600 14px var(--f); }
+.sheet .sh-tabs button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.phone .nav, .phone .bp { display: none !important; }
+.phone.sh-pages .nav, .phone.sh-comments .bp { display: flex !important; flex-direction: column; position: fixed; z-index: 71; left: 0; right: 0; width: auto; top: var(--sh-h, 140px); bottom: 0; border: 0; }
+.phone.sh-pages .nav { display: block !important; padding: 8px 12px env(safe-area-inset-bottom, 0px); font-size: 15px; }
+.phone.sh-pages .nav .back, .phone.sh-pages .nav .fh { display: none; }
 .touch .dock > * { flex: none; }
 .touch .dock button { width: 52px; height: 52px; border-radius: 14px; }
 .touch .dock button svg { width: 25px; height: 25px; }
@@ -815,7 +832,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
-          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", unseen: "Replies", noUnseen: "No agent reply you have not seen.", goTo: "Open #{n} on the canvas →", tabChat: "Chat", tabQuestions: "Questions", tabUpdates: "Updates", tabQueue: "Queue", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", noChat: "Write to the agent about the whole canvas.", noQueue: "No comment waiting for the agent.", chatPlaceholder: "Message the agent (Enter sends)", agentName: "Agent", seenAll: "Mark all as seen", otherAnswer: "Another answer… (Enter sends)",
+          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", unseen: "Replies", noUnseen: "No agent reply you have not seen.", goTo: "Open #{n} on the canvas →", tabChat: "Chat", tabQuestions: "Questions", tabUpdates: "Updates", tabQueue: "Queue", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", noChat: "Write to the agent about the whole canvas.", noQueue: "No comment waiting for the agent.", chatPlaceholder: "Message the agent (Enter sends)", agentName: "Agent", seenAll: "Mark all as seen", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
           release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
           relNotice: "Released for development", relText: "Released for development: {list}",
@@ -832,7 +849,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
-          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", unseen: "Retornos", noUnseen: "Nenhum retorno do agente que você ainda não viu.", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", tabQuestions: "Perguntas", tabUpdates: "Atualizações", tabQueue: "Fila", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", noChat: "Escreva ao agente sobre o canvas todo.", noQueue: "Nenhum comentário esperando o agente.", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", seenAll: "Marcar tudo como visto", otherAnswer: "Outra resposta… (Enter envia)",
+          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", unseen: "Retornos", noUnseen: "Nenhum retorno do agente que você ainda não viu.", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", tabQuestions: "Perguntas", tabUpdates: "Atualizações", tabQueue: "Fila", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", noChat: "Escreva ao agente sobre o canvas todo.", noQueue: "Nenhum comentário esperando o agente.", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", seenAll: "Marcar tudo como visto", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
           release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
@@ -3595,7 +3612,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
-        if (!$("nav").hidden) loadNav();
+        if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
@@ -5373,6 +5390,60 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (open) loadNav();
   };
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+
+  /**
+   * On a phone (touch screen narrower than 700 px), turn the tools bar into the only menu: a bottom sheet with a grab bar that,
+   * pulled up or tapped, covers the screen with the page title, its status, the release button and two tabs, the file's pages
+   * and the comment panel; pulled down, tapped again or left by opening a page, it goes back to the tools bar. The "?" tool
+   * opens it on the comments.
+   * @returns {void}
+   */
+  const phoneSheet = () => {
+    if (!TOUCH || innerWidth >= 700) return;
+    document.body.classList.add("phone");
+    const grab = el("div", "grab"), sheet = el("div", "sheet"), sg = el("div", "sh-grab"), head = el("div", "sh-head"), tabs = el("div", "sh-tabs");
+    sheet.hidden = true;
+    head.append($("tw"), $("t-release"));
+    const pick = (k) => {
+      document.body.classList.toggle("sh-pages", k === "pages");
+      document.body.classList.toggle("sh-comments", k === "comments");
+      for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.k === k));
+      if (k === "pages") loadNav();
+      else { panelOpen = true; panelForced = true; drawPanel(); }
+    };
+    for (const [k, t] of [["pages", L.canvases], ["comments", L.sheetComments]]) {
+      const b = el("button", "", t);
+      b.type = "button";
+      b.dataset.k = k;
+      b.addEventListener("click", () => pick(k));
+      tabs.append(b);
+    }
+    const open = (k) => {
+      sheet.hidden = false;
+      requestAnimationFrame(() => document.body.style.setProperty("--sh-h", sheet.querySelector(".sh-tabs").getBoundingClientRect().bottom + "px"));
+      pick(k || "pages");
+    };
+    const close = () => { sheet.hidden = true; document.body.classList.remove("sh-pages", "sh-comments"); };
+    const drag = (node, up) => {
+      let y0 = null;
+      node.addEventListener("pointerdown", (e) => { y0 = e.clientY; node.setPointerCapture(e.pointerId); });
+      node.addEventListener("pointerup", (e) => {
+        if (y0 == null) return;
+        const dy = e.clientY - y0;
+        y0 = null;
+        if (Math.abs(dy) < 8) (up ? open() : close());
+        else if (up ? dy < -30 : dy > 30) (up ? open() : close());
+      });
+    };
+    drag(grab, true);
+    drag(sg, false);
+    sheet.append(sg, head, tabs);
+    document.body.append(sheet);
+    $("dock").prepend(grab);
+    $("t-q").addEventListener("click", (e) => { e.stopImmediatePropagation(); open("comments"); }, true);
+    $("nav").addEventListener("click", (e) => { if (e.target.closest("a[data-id]")) close(); });
+  };
+  phoneSheet();
   $("t-release").addEventListener("click", releaseForDev);
   $("t-arrange").addEventListener("click", () => {
     later(L.arranged, (d) => { for (const a of [...d.artboards, ...(d.backend ? d.backend.nodes : [])]) { a.x = null; a.y = null; } },
