@@ -201,7 +201,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"),
-     ("verify", r"^/api/artboards/([a-z0-9]+)/verify$")]
+     ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
 
@@ -261,6 +261,7 @@ impl App {
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.briefs(brief_kind(m[0]), m[1])?)); }
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
+        if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
         if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
@@ -374,6 +375,7 @@ impl App {
         let st = &self.store;
         if let Some(m) = route("brief", path) { return st.set_brief(brief_kind(m[0]), m[1], &text(b, "brief")); }
         if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
+        if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
         if path == "/api/shot" {
             let img = base64::engine::general_purpose::STANDARD.decode(need(b, "data")?.as_bytes()).map_err(|e| Error::Bad(format!("data is not base64: {e}")))?;
             let n = |k: &str, d: f64| b.get(k).and_then(Value::as_f64).unwrap_or(d);

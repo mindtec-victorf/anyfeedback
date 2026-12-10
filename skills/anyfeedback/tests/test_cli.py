@@ -604,3 +604,20 @@ def test_publish_many_freezes_the_pages_in_one_browser_and_names_the_one_that_fa
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     arts = {a["id"]: a for a in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]}
     assert (arts[first]["label"], arts[out[1]["id"]]["label"], len(arts)) == ("Home", "List", 2)
+
+
+def test_an_artboard_frozen_from_a_url_is_frozen_again_by_its_id_alone(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Again", "--chat", "chat-again")["id"]
+    page = tmp_path / "home.html"
+    page.write_text("<body style='margin:0'><h1>First</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Home", "--url", page.as_uri(), "--width", "500")
+    page.write_text("<body style='margin:0'><h1>Second</h1></body>", encoding="utf-8")
+    b = cli(env, "publish", "--canvas", c, "--artboard", a["id"])
+    assert (b["id"], b["rev"]) == (a["id"], a["rev"] + 1)
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    art = next(x for x in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"] if x["id"] == a["id"])
+    assert (art["label"], art["width"]) == ("Home", 500)
+    assert "Second" in urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    other = cli(env, "publish", "--canvas", c, "--label", "Hand", "--file", str(page), "--width", "300", "--height", "200")
+    r = subprocess.run([*CMD, "publish", "--canvas", c, "--artboard", other["id"]], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "--url" in r.stderr

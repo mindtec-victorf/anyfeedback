@@ -256,6 +256,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/verify", p):
                     return self._json(200, {"approved": store.approved(m[1]), "latest": store.last_verify(m[1])})
+                if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/source", p):
+                    return self._json(200, {"source": store.source(m[1])})
                 if m := re.fullmatch(r"/api/(files|canvas|artboards)/([a-z0-9]+)/brief", p):
                     return self._json(200, store.briefs({"files": "file", "canvas": "page", "artboards": "artboard"}[m[1]], m[2]))
                 if p == "/api/files":
@@ -341,6 +343,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             p = urlparse(self.path).path
             try:
                 b = self._body(MAX_IMPORT if p == "/api/files/import" else MAX_BODY)
+                if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/source", p):
+                    return self._json(200, store.set_source(m[1], b))
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/verify", p):
                     store.approved(m[1])
                     return self._json(200, store.record_verify(m[1], b))

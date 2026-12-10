@@ -305,8 +305,8 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--title", default="")
     s = sub.add_parser("publish-many", help="freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?}; prints one result per page in order and exits 1 when any page failed")
     s.add_argument("--canvas", required=True); s.add_argument("--pages", required=True); s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
-    s = sub.add_parser("publish", help="publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url); read the warnings"); s.add_argument("--canvas", required=True); s.add_argument("--label", required=True)
-    g = s.add_mutually_exclusive_group(required=True); g.add_argument("--file"); g.add_argument("--url", help="snapshot this page (scripts run, then frozen) and publish it")
+    s = sub.add_parser("publish", help="publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url); read the warnings"); s.add_argument("--canvas", required=True); s.add_argument("--label", help="name of the artboard; required for a new one")
+    g = s.add_mutually_exclusive_group(); g.add_argument("--file"); g.add_argument("--url", help="snapshot this page (scripts run, then frozen) and publish it")
     g.add_argument("--generating", action="store_true")
     s.add_argument("--artboard"); s.add_argument("--width", type=int, help="artboard width in px (default 1100; a republished artboard keeps its own)")
     s.add_argument("--height", type=int, help="artboard height in px (default: the measured page height with --url, 700 otherwise; a republished artboard keeps its own)")
@@ -491,6 +491,17 @@ def main(argv: list[str] | None = None) -> None:
         out = snapshot.snapshot(a.url, Path(a.out), width=a.width, wait_for=a.wait, before=a.before, state=a.state, click=a.click, clip=a.clip, clip_seconds=a.clip_seconds, css_dir=a.css_dir)
         out["warnings"] = snapshot.warnings(Path(out["file"]).read_text(encoding="utf-8"), a.url, out.get("height") or 0)
     elif a.verb == "publish":
+        if not (a.file or a.url or a.generating):
+            if not a.artboard:
+                raise SystemExit("publish needs --file, --url or --generating, or --artboard of an artboard frozen from a page")
+            src = call("GET", f"/api/artboards/{a.artboard}/source")["source"]
+            if not src:
+                raise SystemExit(f"artboard {a.artboard} was not frozen from a page: give --file, --url or --generating")
+            for k, v in src.items():
+                if getattr(a, k, None) in (None, [], False):
+                    setattr(a, k, v)
+        if not a.label:
+            raise SystemExit("publish needs --label")
         height, width, measured = a.height, a.width, 0
         if a.url:
             width = width or 1100
@@ -504,6 +515,10 @@ def main(argv: list[str] | None = None) -> None:
                     "viewport_height": 0.0 if a.keep_vh else a.viewport_height,
                     "base": a.url or (str(Path(a.file).resolve().parent) if a.file else "")})
         out["warnings"] = out.get("warnings", []) + snapshot.warnings(html or "", a.url or "", measured, out.get("view_h"))
+        if a.url:
+            call("POST", f"/api/artboards/{out['id']}/source", {"label": a.label, "url": a.url, "width": width, "height": a.height,
+                                                               "viewport_height": a.viewport_height, "wait": a.wait, "click": a.click,
+                                                               "before": a.before, "state": a.state, "clip": a.clip, "clip_seconds": a.clip_seconds})
     elif a.verb == "publish-many":
         out = publish_many(a.canvas, json.loads(Path(a.pages).read_text(encoding="utf-8")), a.before, a.state)
         print(json.dumps(out, ensure_ascii=False))

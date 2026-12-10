@@ -62,7 +62,7 @@ pub enum Verb {
     Import { #[arg(long)] path: PathBuf, #[arg(long, default_value = "")] chat: String, #[arg(long, default_value = "")] title: String },
     #[command(about = "Publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url); read the warnings.")]
     Publish {
-        #[arg(long)] canvas: String, #[arg(long)] label: String,
+        #[arg(long)] canvas: String, #[arg(long, help = "name of the artboard; required for a new one")] label: Option<String>,
         #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
         #[arg(long)] artboard: Option<String>, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
@@ -791,6 +791,22 @@ pub fn run(cli: Cli) {
             r
         }
         Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, viewport_height, keep_vh, before, state, click, clip, clip_seconds, wait } => {
+            let src = if file.is_none() && url.is_none() && !generating {
+                let id = artboard.as_deref().unwrap_or_else(|| die("publish needs --file, --url or --generating, or --artboard of an artboard frozen from a page"));
+                let v = call("GET", &format!("/api/artboards/{id}/source"), None, 15)["source"].clone();
+                if v.is_null() { die(format!("artboard {id} was not frozen from a page: give --file, --url or --generating")); }
+                v
+            } else { Value::Null };
+            let strs = |k: &str| -> Vec<String> { src[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
+            let or_vec = |v: Vec<String>, k: &str| if v.is_empty() { strs(k) } else { v };
+            let label = label.or_else(|| src["label"].as_str().map(str::to_string)).unwrap_or_else(|| die("publish needs --label"));
+            let url = url.or_else(|| src["url"].as_str().map(str::to_string));
+            let (width, height) = (width.or(src["width"].as_i64()), height.or(src["height"].as_i64()));
+            let viewport_height = viewport_height.or(src["viewport_height"].as_f64());
+            let (before, click, clip) = (or_vec(before, "before"), or_vec(click, "click"), or_vec(clip, "clip"));
+            let state = state.or_else(|| src["state"].as_str().map(str::to_string));
+            let wait = wait.or_else(|| src["wait"].as_str().map(str::to_string));
+            let clip_seconds = clip_seconds.or(src["clip_seconds"].as_u64().map(|n| n as u32));
             let (mut w, mut h, mut measured) = (width, height, 0);
             let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
             let html = if let Some(u) = &url {
@@ -811,6 +827,10 @@ pub fn run(cli: Cli) {
             let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
             w.extend(warnings(html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), measured, r["view_h"].as_f64()).into_iter().map(Value::String));
             r["warnings"] = json!(w);
+            if let (Some(u), Some(id)) = (&url, r["id"].as_str()) {
+                call("POST", &format!("/api/artboards/{id}/source"), Some(json!({"label": label, "url": u, "width": width.or(Some(1100)), "height": height,
+                    "viewport_height": viewport_height, "wait": wait, "click": click, "before": before, "state": state, "clip": clip, "clip_seconds": clip_seconds})), 15);
+            }
             r
         }
         Verb::PublishMany { canvas, pages, before, state } => {

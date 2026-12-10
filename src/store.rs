@@ -679,6 +679,21 @@ impl Store {
         Ok(result.clone())
     }
 
+    /// Keep `source`, how artboard `artboard_id` was frozen from a running page ({label, url, width, height, viewport_height,
+    /// wait, click, before, state, clip, clip_seconds}), so it can be frozen again by its id alone, and return it; fail with
+    /// `NotFound` for an unknown artboard.
+    pub fn set_source(&self, artboard_id: &str, source: &Value) -> Result<Value> {
+        self.one("SELECT id FROM artboards WHERE id=?", params![artboard_id], artboard_id)?;
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("source:{artboard_id}"), source.to_string()])?;
+        Ok(source.clone())
+    }
+
+    /// Return how artboard `artboard_id` was last frozen from a running page (see `set_source`), or null when it never was.
+    pub fn source(&self, artboard_id: &str) -> Result<Value> {
+        let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("source:{artboard_id}")])?;
+        Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
+    }
+
     /// Return the latest verify kept for artboard `artboard_id` by `record_verify`, or null when there is none.
     pub fn last_verify(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("verify:{artboard_id}")])?;

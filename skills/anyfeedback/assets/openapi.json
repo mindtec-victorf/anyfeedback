@@ -2506,6 +2506,65 @@
     }
    }
   },
+ "/api/artboards/{id}/source": {
+  "get": {
+   "summary": "Return how the artboard was last frozen from a running page, {source} ({label, url, width, height, viewport_height, wait, click, before, state, clip, clip_seconds}; null when it never was).",
+   "tags": [
+    "artboards"
+   ],
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "JSON result {approved, latest: {delivered_artboard, diff, max_diff, ok, at, ...} | null}"
+    },
+    "404": {
+     "description": "unknown id, {error}"
+    }
+   }
+  },
+  "post": {
+   "summary": "Keep how the artboard was frozen from a running page, so `publish --artboard <id>` freezes it again by its id alone; returns it.",
+   "tags": [
+    "artboards"
+   ],
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "requestBody": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object"
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "JSON result: the record"
+    },
+    "404": {
+     "description": "unknown id, {error}"
+    }
+   }
+  }
+ },
   "/api/artboards/{id}/verify": {
    "get": {
     "summary": "Return whether the artboard is approved (approved or chosen, or it was when it went into development) and the latest verify recorded against it, {approved, latest} (latest is null when none).",

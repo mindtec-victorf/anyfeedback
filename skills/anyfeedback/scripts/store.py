@@ -419,6 +419,18 @@ class Store:
         self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("verify:" + artboard_id, json.dumps(result)))
         return result
 
+    def set_source(self, artboard_id: str, source: dict) -> dict:
+        """Keep `source`, how artboard `artboard_id` was frozen from a running page ({label, url, width, height, viewport_height,
+        wait, click, before, state, clip, clip_seconds}), so it can be frozen again by its id alone, and return it."""
+        self._artboard(artboard_id)
+        self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("source:" + artboard_id, json.dumps(source)))
+        return source
+
+    def source(self, artboard_id: str) -> dict | None:
+        """Return how artboard `artboard_id` was last frozen from a running page (see `set_source`), or None when it never was."""
+        r = self._all("SELECT v FROM meta WHERE k=?", ("source:" + artboard_id,))
+        return json.loads(r[0]["v"]) if r else None
+
     def last_verify(self, artboard_id: str) -> dict | None:
         """Return the latest verify kept for artboard `artboard_id` by `record_verify`, or None when there is none."""
         r = self._all("SELECT v FROM meta WHERE k=?", ("verify:" + artboard_id,))
