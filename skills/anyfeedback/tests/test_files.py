@@ -416,7 +416,7 @@ def test_pin_states_doing_delivered_and_review_stay_until_changed_and_count_for_
     with pytest.raises(ValueError):
         store.set_comment_state(c, "delivered", "")
     assert store.set_comment_state(c, "review", "Is 48 px right?")["state"] == "review"
-    assert page()["asking"] == 1
+    assert (page()["review"], page()["asking"]) == (1, 0)
     assert store.set_comment_state(c, "delivered", "verify ok, diff 0.2%")["state"] == "delivered"
     assert store.reopen_comment(c, "")["state"] == "open"
     with pytest.raises(ValueError):
