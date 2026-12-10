@@ -112,7 +112,7 @@ def call(method: str, path: str, body: dict | None = None, timeout: float = 15) 
 
 
 def _line(item: dict) -> str:
-    """Format one inbox item as the single watcher line read by the agent: ids, kind, the arrow (edge=from→to) of a comment on an edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, chosen layer), whether it is a new answer from a person, then the latest human message."""
+    """Format one inbox item as the single watcher line read by the agent: ids, kind, the arrow (edge=from→to) of a comment on an edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, chosen layer), whether it is a new answer from a person, the briefs still empty (brief=missing:artboard,page,file), then the latest human message."""
     thread = item.get("thread") or []
     last = thread[-1] if thread else None
     answer = bool(last and last.get("author") != "agent")
@@ -135,6 +135,9 @@ def _line(item: dict) -> str:
         extra += f" layer={meta['layer']}"
     if answer:
         extra += " answer=yes"
+    missing = [k for k, v in (item.get("briefs") or {}).items() if not v]
+    if missing:
+        extra += " brief=missing:" + ",".join(missing)
     return f'ANYFEEDBACK comment={item["id"]} canvas={item["canvas_id"]} n={item["number"]} artboard="{label}"{extra} :: {text}'
 
 
@@ -178,10 +181,10 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    `$AF create-canvas --title "<title>" --chat <chat-id> --label <topic>` and
    `$AF publish --canvas <canvas> --label "<label>" --file <screen.html>`, or `--url <page of a running app>` to freeze a live artboard (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
-3. Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text "<what you will do>"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
+3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text "<goal, who it is for, the person's tastes, what matters>"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text "<what you will do>"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text "<what you are doing>"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
-   - `$AF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work delivered outside `finish` (built in the real project) is marked with `$AF state --comment <id> --state delivered --text "<the proof: verify result, commit, link>" or `--state review`.
+   - `$AF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
    - Read `warnings` in every `publish`/`finish`/`snapshot` result and fix them before showing the artboard: use 127.0.0.1, not localhost; files that could not be inlined show missing; `vh` shows as pixels of a 900 px window (`--viewport-height`, `--keep-vh`); 12000 px is the height cap. With `--file`, pass `--width` and `--height`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
    - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
@@ -337,7 +340,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", default="")
     s = sub.add_parser("diverge", help="ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the delivered or approved artboard"); s.add_argument("--text", required=True, help='"<item>: <reason>"')
-    s = sub.add_parser("mark", help="mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (returns the verify command to run next)"); s.add_argument("--artboard", required=True); s.add_argument("--state", required=True, choices=["chosen", "archived", "active", "developing", "delivered"])
+    s = sub.add_parser("mark", help="mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence)"); s.add_argument("--artboard", required=True); s.add_argument("--state", required=True, choices=["chosen", "archived", "active", "developing", "delivered"])
     s = sub.add_parser("inbox", help="list the pending comments of this chat without waiting"); s.add_argument("--chat", required=True); s.add_argument("--since", type=int, default=0)
     s = sub.add_parser("claim", help="claim a comment so no other agent works on it (409 when someone else has it)"); s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True)
     s = sub.add_parser("status", help="show or clear (empty --text) the live status the people see on the canvas"); s.add_argument("--canvas", required=True); s.add_argument("--text", required=True)
@@ -619,7 +622,8 @@ def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: 
         f"reference {'approved' if info['approved'] else 'NOT approved'}, version {ref['rev']}; {at}</p><ul>{rows}</ul>"
         "<p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p></body>", encoding="utf-8")
     call("POST", f"/api/artboards/{artboard}/verify", {"delivered_artboard": did, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at})
-    call("POST", f"/api/artboards/{did}/state", {"state": "delivered"})
+    if ok or any(d["state"] == "accepted" for d in divergences):
+        call("POST", f"/api/artboards/{did}/state", {"state": "delivered"})
     return {"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": ref["rev"], "delivered_artboard": did, "diff": diff,
             "max_diff": max_diff, "image": str((out / "side-by-side.png").resolve()), "report": str((out / "report.html").resolve()),
             "compare_url": f"{base}/c/{canvas}?compare={artboard},{did}&mode=diff", "brief": brief, "divergences": divergences, "at": at}
@@ -627,23 +631,14 @@ def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: 
 
 def mark(artboard: str, state: str) -> dict:
     """Set the state of `artboard` and return it; developing adds its `briefs` {artboard, page, file} and `html_url`, the address
-    of its HTML on the running server, and delivered adds its `briefs` and `next`, the verify command line to run against the
-    approved reference (the artboard itself when approved, else the approved or chosen artboard of the canvas labeled like it
-    without " · Delivered"), or a sentence starting with "none" when there is no approved reference."""
+    of its HTML on the running server, and delivered adds its `briefs`. Delivered is refused, with the verify command line to
+    run, until a verify against the approved artboard passes or the person accepts a divergence."""
     out = call("POST", f"/api/artboards/{artboard}/state", {"state": state})
     if state not in ("developing", "delivered"):
         return out
     out["briefs"] = call("GET", f"/api/artboards/{artboard}/brief")
     if state == "developing":
         out["html_url"] = ensure() + "/a/" + artboard
-        return out
-    ref = artboard if out.get("approved") else None
-    if not ref:
-        base = out["label"].removesuffix(" · Delivered")
-        ref = next((x["id"] for x in call("GET", f"/api/canvas/{out['canvas_id']}")["artboards"]
-                    if x["id"] != artboard and x["label"] == base and x["state"] in ("approved", "chosen")), None)
-    out["next"] = (f"anyfeedback verify --canvas {out['canvas_id']} --artboard {ref} --url <page of the running app>" if ref else
-                   "none: no approved artboard of this screen to verify against; ask the person to approve one")
     return out
 
 

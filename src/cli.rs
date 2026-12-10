@@ -21,10 +21,10 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and
    `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`, or `--url <page of a running app>` to freeze a live artboard (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
-3. Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
+3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
-   - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work delivered outside `finish` (built in the real project) is marked with `$AF state --comment <id> --state delivered --text \"<the proof: verify result, commit, link>\" or `--state review`.
+   - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
    - Read `warnings` in every `publish`/`finish`/`snapshot` result and fix them before showing the artboard: use 127.0.0.1, not localhost; files that could not be inlined show missing; `vh` shows as pixels of a 900 px window (`--viewport-height`, `--keep-vh`); 12000 px is the height cap. With `--file`, pass `--width` and `--height`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
    - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
@@ -99,7 +99,7 @@ pub enum Verb {
         #[arg(long, help = "folder for side-by-side.png and report.html (default: a temp folder)")] out: Option<PathBuf>,
         #[arg(long, default_value_t = 0.02)] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
     },
-    #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (returns the verify command to run next).")]
+    #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence).")]
     Mark { #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
     #[command(about = "List the pending comments of this chat without waiting.")]
     Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64 },
@@ -310,8 +310,8 @@ fn csv(v: &str) -> Vec<String> {
 
 /// Format one inbox item as the single watcher line read by the agent: ids, kind, the arrow (edge=from→to) of a comment on an
 /// edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, number of targets, chosen layer),
-/// whether it is a new answer from a person, the files of the images attached to that message (images=path,path), then the
-/// latest human message on one line, cut to 300 characters.
+/// whether it is a new answer from a person, the files of the images attached to that message (images=path,path), the briefs
+/// still empty (brief=missing:artboard,page,file), then the latest human message on one line, cut to 300 characters.
 pub fn line(item: &Value) -> String {
     let thread = item["thread"].as_array().cloned().unwrap_or_default();
     let last = thread.last();
@@ -332,6 +332,8 @@ pub fn line(item: &Value) -> String {
     if answer { extra += " answer=yes"; }
     let imgs: Vec<String> = (if answer { &last.unwrap()["images"] } else { &item["images"] }).as_array().map(|l| l.iter().filter_map(|i| i["path"].as_str().map(str::to_string)).collect()).unwrap_or_default();
     if !imgs.is_empty() { extra += &format!(" images={}", imgs.join(",")); }
+    let missing: Vec<&str> = item["briefs"].as_object().map(|m| m.iter().filter(|(_, v)| v.as_str().unwrap_or("").is_empty()).map(|(k, _)| k.as_str()).collect()).unwrap_or_default();
+    if !missing.is_empty() { extra += &format!(" brief=missing:{}", missing.join(",")); }
     format!("ANYFEEDBACK comment={} canvas={} n={} artboard=\"{label}\"{extra} :: {text}", item["id"], s(&item["canvas_id"]), item["number"])
 }
 
@@ -588,7 +590,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
         if ok { "OK" } else { "Not OK" }, diff * 100.0, max_diff * 100.0, if approved { "approved" } else { "NOT approved" }, r["rev"]);
     std::fs::write(out.join("report.html"), report).unwrap_or_else(|e| die(e));
     call("POST", &format!("/api/artboards/{artboard}/verify"), Some(json!({"delivered_artboard": did, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at})), 15);
-    call("POST", &format!("/api/artboards/{did}/state"), Some(json!({"state": "delivered"})), 15);
+    if ok || divergences.iter().any(|d| d["state"] == "accepted") { call("POST", &format!("/api/artboards/{did}/state"), Some(json!({"state": "delivered"})), 15); }
     let abs = |n: &str| crate::flow::canon(&out.join(n)).to_string_lossy().into_owned();
     json!({"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": r["rev"], "delivered_artboard": did, "diff": diff, "max_diff": max_diff,
            "image": abs("side-by-side.png"), "report": abs("report.html"), "compare_url": format!("{base}/c/{canvas}?compare={artboard},{did}&mode=diff"),
@@ -603,29 +605,13 @@ fn verdict_of(q: &Value) -> &'static str {
 }
 
 /// Set the state of `artboard` and return it; developing adds its `briefs` {artboard, page, file} and `html_url`, the address
-/// of its HTML on the running server, and delivered adds its `briefs` and `next`, the verify command line to run against the
-/// approved reference (the artboard itself when approved, else the approved or chosen artboard of the canvas labeled like it
-/// without " · Delivered"), or a sentence starting with "none" when there is no approved reference.
+/// of its HTML on the running server, and delivered adds its `briefs`. Delivered is refused, with the verify command line to
+/// run, until a verify against the approved artboard passes or the person accepts a divergence.
 fn mark(artboard: &str, state: &str) -> Value {
     let mut out = call("POST", &format!("/api/artboards/{artboard}/state"), Some(json!({"state": state})), 15);
     if state != "developing" && state != "delivered" { return out; }
     out["briefs"] = call("GET", &format!("/api/artboards/{artboard}/brief"), None, 15);
-    if state == "developing" {
-        out["html_url"] = json!(format!("{}/a/{artboard}", ensure()));
-        return out;
-    }
-    let cid = out["canvas_id"].as_str().unwrap_or("").to_string();
-    let reference = if out["approved"] == json!(true) { Some(artboard.to_string()) } else {
-        let label = out["label"].as_str().unwrap_or("");
-        let base = label.strip_suffix(" · Delivered").unwrap_or(label);
-        call("GET", &format!("/api/canvas/{cid}"), None, 15)["artboards"].as_array().cloned().unwrap_or_default().into_iter()
-            .find(|x| x["id"] != artboard && x["label"] == base && (x["state"] == "approved" || x["state"] == "chosen"))
-            .and_then(|x| x["id"].as_str().map(String::from))
-    };
-    out["next"] = json!(match reference {
-        Some(r) => format!("anyfeedback verify --canvas {cid} --artboard {r} --url <page of the running app>"),
-        None => "none: no approved artboard of this screen to verify against; ask the person to approve one".into(),
-    });
+    if state == "developing" { out["html_url"] = json!(format!("{}/a/{artboard}", ensure())); }
     out
 }
 

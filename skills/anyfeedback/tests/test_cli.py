@@ -41,6 +41,13 @@ def cli(env, *args):
     return json.loads(r.stdout)
 
 
+def _api(home, method, path, body):
+    port = json.loads((home / "server.json").read_text())["port"]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), method=method,
+                                 headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"})
+    return json.loads(urllib.request.urlopen(req, timeout=10).read())
+
+
 def _post_comment(env, home, canvas, text="hi"):
     port = json.loads((home / "server.json").read_text())["port"]
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/canvas/{canvas}/comments",
@@ -290,7 +297,7 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     items = cli(env, "inbox", "--chat", "chat-q")
     assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"author": "Ana", "text": "yes, managers only", "files": [], "images": []}
     import anyfeedback
-    assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
+    assert "via=agent answer=yes brief=missing:page,file :: yes, managers only" in anyfeedback._line(items[0])
     r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0
 
@@ -486,7 +493,7 @@ def test_reopen_sends_a_resolved_comment_back_to_the_inbox(env, anyfeedback_home
     assert [x["id"] for x in items] == [i] and items[0]["thread"][-1]["text"] == "the header is still small"
 
 
-def test_mark_developing_hands_the_work_over_and_delivered_names_the_verify_to_run(env, anyfeedback_home, tmp_path):
+def test_mark_developing_hands_the_work_over_and_delivered_waits_for_a_passing_verify(env, anyfeedback_home, tmp_path):
     c = cli(env, "create-canvas", "--title", "Dev", "--chat", "chat-dev")["id"]
     f = tmp_path / "s.html"
     f.write_text("<p>s</p>", encoding="utf-8")
@@ -498,11 +505,13 @@ def test_mark_developing_hands_the_work_over_and_delivered_names_the_verify_to_r
     assert d["state"] == "developing" and d["approved"] is True and "html" not in d
     assert d["briefs"] == {"artboard": "desktop", "page": "", "file": ""} and d["html_url"].endswith(f"/a/{a}")
     assert urllib.request.urlopen(d["html_url"], timeout=10).read().decode().count("<p>s</p>") == 1
+    refused = subprocess.run([*CMD, "mark", "--artboard", a, "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
+    assert refused.returncode != 0 and f"verify --canvas {c} --artboard {a} --url " in refused.stderr
+    refused = subprocess.run([*CMD, "mark", "--artboard", o, "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
+    assert refused.returncode != 0 and "--artboard <approved artboard>" in refused.stderr
+    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": o, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t"})
     v = cli(env, "mark", "--artboard", a, "--state", "delivered")
     assert v["state"] == "delivered" and v["briefs"]["artboard"] == "desktop"
-    assert f"verify --canvas {c} --artboard {a} --url " in v["next"]
-    n = cli(env, "mark", "--artboard", o, "--state", "delivered")
-    assert "--url" not in n["next"] and n["next"].startswith("none")
     assert "warning" in cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "x" * 801)
 
 
@@ -557,9 +566,19 @@ def test_a_pin_is_answered_marked_doing_then_started_and_left_for_review(env, an
     page = tmp_path / "a.html"
     page.write_text("<p>v1</p>")
     a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
-    m = _post_comment(env, anyfeedback_home, c, "change")["id"]
+    m = _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "p"}, "text": "change", "author": "V"})["id"]
     assert cli(env, "state", "--comment", str(m), "--state", "doing", "--text", "I will change it")["state"] == "doing"
     assert cli(env, "start", "--comment", str(m), "--chat", "chat-x", "--text", "Changing")["comment"]["state"] == "claimed"
     out = cli(env, "finish", "--comment", str(m), "--text", "Changed", "--publish", f"{a}={page}", "--review")
     assert out["comment"]["state"] == "review"
+    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": a, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t"})
     assert cli(env, "state", "--comment", str(m), "--state", "delivered", "--text", "verify ok")["state"] == "delivered"
+
+
+def test_the_watcher_line_asks_for_the_briefs_that_are_still_empty():
+    import anyfeedback
+    item = {"id": 3, "canvas_id": "c1", "number": 1, "text": "bigger", "thread": [], "meta": {}, "anchor": {},
+            "briefs": {"artboard": "", "page": "Login for the bank", "file": ""}}
+    assert " brief=missing:artboard,file :: bigger" in anyfeedback._line(item)
+    item["briefs"] = {"page": "Login", "file": "Bank"}
+    assert "brief=" not in anyfeedback._line(item)

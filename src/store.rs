@@ -605,13 +605,15 @@ impl Store {
 
     /// Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and delivered
     /// keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state drops
-    /// that kept approval. Fail with `Bad` for a state other than active, chosen, archived, generating, approved, rejected,
-    /// developing or delivered, and `NotFound` for an unknown artboard.
+    /// that kept approval. Delivered needs a delivery proof (see `delivery_proof`). Fail with `Bad` for a state other than
+    /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without proof, and
+    /// `NotFound` for an unknown artboard.
     pub fn set_artboard_state(&self, artboard_id: &str, state: &str) -> Result<Value> {
         if !["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"].contains(&state) {
             return Err(Error::Bad(state.into()));
         }
         let was = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
+        if state == "delivered" { self.require_delivery(Some(artboard_id), &format!("artboard {artboard_id}"))?; }
         let key = format!("approved:{artboard_id}");
         if !["developing", "delivered"].contains(&state) {
             self.write("DELETE FROM meta WHERE k=?", params![key])?;
@@ -629,6 +631,45 @@ impl Store {
     pub fn approved(&self, artboard_id: &str) -> Result<bool> {
         let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
         Ok(st == "approved" || st == "chosen" || !self.all("SELECT 1 FROM meta WHERE k=?", params![format!("approved:{artboard_id}")])?.is_empty())
+    }
+
+    /// Return what lets artboard `artboard_id` count as delivered, or null: a passing verify kept for it, either as the approved
+    /// reference or as the artboard that verify republished, else {"divergence": id} for a divergence on it, on its reference or
+    /// on its republished copy that the person accepted (their latest reply is Accept).
+    pub fn delivery_proof(&self, artboard_id: &str) -> Result<Value> {
+        let runs: Vec<(String, Value)> = self.all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'", params![])?.into_iter()
+            .map(|r| (s(&r, "k")["verify:".len()..].to_string(), serde_json::from_str(&s(&r, "v")).unwrap_or(Value::Null))).collect();
+        if let Some((_, v)) = runs.iter().find(|(r, v)| v["ok"] == true && (r == artboard_id || v["delivered_artboard"] == artboard_id)) { return Ok(v.clone()); }
+        let mut linked = vec![artboard_id.to_string()];
+        for (r, v) in &runs {
+            if v["delivered_artboard"] == artboard_id { linked.push(r.clone()); }
+            if r == artboard_id { if let Some(d) = v["delivered_artboard"].as_str() { linked.push(d.to_string()); } }
+        }
+        let marks = vec!["?"; linked.len()].join(",");
+        let args: Vec<Sql> = linked.into_iter().map(Sql::Text).collect();
+        for q in self.all(&format!("SELECT id FROM comments WHERE parent_id IS NULL AND artboard_id IN ({marks}) AND meta LIKE '%\"divergence\"%'"), params_from_iter(args))? {
+            let id = q["id"].as_i64().unwrap_or(0);
+            let said: Vec<String> = self.thread(id)?.as_array().cloned().unwrap_or_default().into_iter()
+                .filter(|t| t["author"] != "agent").filter_map(|t| t["text"].as_str().map(str::to_string)).collect();
+            if said.last().is_some_and(|t| t.trim().eq_ignore_ascii_case("accept")) { return Ok(json!({"divergence": id})); }
+        }
+        Ok(Value::Null)
+    }
+
+    /// Fail with `Bad` naming `what`, with the verify command line to run, unless artboard `artboard_id` (none for a comment off
+    /// any artboard) has a delivery proof (see `delivery_proof`).
+    fn require_delivery(&self, artboard_id: Option<&str>, what: &str) -> Result<()> {
+        if let Some(a) = artboard_id { if !self.delivery_proof(a)?.is_null() { return Ok(()); } }
+        let cmd = match artboard_id {
+            Some(a) => {
+                let cid = s(&self.one("SELECT canvas_id FROM artboards WHERE id=?", params![a], a)?, "canvas_id");
+                let reference = if self.approved(a)? { a.to_string() } else { "<approved artboard>".into() };
+                format!("`anyfeedback verify --canvas {cid} --artboard {reference} --url <page of the running app>`")
+            }
+            None => "`anyfeedback verify`".into(),
+        };
+        Err(Error::Bad(format!("{what} cannot be delivered without a passing verify against the approved artboard: run {cmd}, or have \
+                                the person accept a divergence (`anyfeedback diverge`); otherwise mark it review")))
     }
 
     /// Keep `result`, the outcome of a verify against the approved artboard `artboard_id` (delivered_artboard, diff, ok, at and
@@ -905,14 +946,16 @@ impl Store {
     }
 
     /// Put the top-level comment `comment_id` in `state` and return it, after posting `text` as an agent reply when it is not
-    /// empty: "doing" while the agent works on it, "delivered" once done with `text` as the proof, "review" when it waits for the
-    /// person to check it. The state stays until it changes again, the agent reopens it or the person replies. Fail with `Bad`
-    /// for another state, a reply, or "delivered" without `text`, and `NotFound` for an unknown comment.
+    /// empty: "doing" while the agent works on it, "delivered" once its artboard has a delivery proof (see `delivery_proof`),
+    /// "review" when it waits for the person to check it. The state stays until it changes again, the agent reopens it or the
+    /// person replies. Fail with `Bad` for another state, a reply, or "delivered" without proof (a comment with no artboard never
+    /// has one), and `NotFound` for an unknown comment.
     pub fn set_comment_state(&self, comment_id: i64, state: &str, text: &str) -> Result<Value> {
         let c = self.comment(comment_id)?;
-        if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() || (state == "delivered" && text.is_empty()) {
-            return Err(Error::Bad(format!("comment {comment_id}: state must be doing, review, or delivered with the proof as text")));
+        if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() {
+            return Err(Error::Bad(format!("comment {comment_id}: state must be doing, delivered or review")));
         }
+        if state == "delivered" { self.require_delivery(c["artboard_id"].as_str(), &format!("comment {comment_id}"))?; }
         if !text.is_empty() { self.reply(comment_id, text, &[])?; }
         self.write("UPDATE comments SET state=? WHERE id=?", params![state, comment_id])?;
         self.comment(comment_id)
@@ -1822,12 +1865,14 @@ mod tests {
         assert_eq!(st.set_artboard_state(&aid, "developing").unwrap()["approved"], json!(false));
         st.set_artboard_state(&aid, "approved").unwrap();
         assert_eq!(st.set_artboard_state(&aid, "developing").unwrap()["approved"], json!(true));
+        assert!(st.set_artboard_state(&aid, "delivered").is_err());
+        assert_eq!(st.last_verify(&aid).unwrap(), Value::Null);
+        st.record_verify(&aid, &json!({"delivered_artboard": "b", "diff": 0.0, "ok": true, "at": "t0"})).unwrap();
         let d = st.set_artboard_state(&aid, "delivered").unwrap();
         assert_eq!((d["state"].clone(), d["approved"].clone()), (json!("delivered"), json!(true)));
         assert_eq!(st.artboard_html(&aid).unwrap().0, "<p>x</p>");
         assert!(st.approved(&aid).unwrap());
         assert_eq!(st.set_artboard_state(&aid, "active").unwrap()["approved"], json!(false));
-        assert_eq!(st.last_verify(&aid).unwrap(), Value::Null);
         st.record_verify(&aid, &json!({"delivered_artboard": "b", "diff": 0.5, "ok": false, "at": "t1"})).unwrap();
         st.record_verify(&aid, &json!({"delivered_artboard": "b", "diff": 0.0, "ok": true, "at": "t2"})).unwrap();
         assert_eq!(st.last_verify(&aid).unwrap()["at"], json!("t2"));
@@ -1884,9 +1929,31 @@ mod tests {
         assert!(st.set_comment_state(c, "delivered", "").is_err());
         assert_eq!(st.set_comment_state(c, "review", "Is 48 px right?").unwrap()["state"], json!("review"));
         assert_eq!((page()["review"].clone(), page()["asking"].clone()), (json!(1), json!(0)));
-        assert_eq!(st.set_comment_state(c, "delivered", "verify ok").unwrap()["state"], json!("delivered"));
         assert_eq!(st.reopen_comment(c, "").unwrap()["state"], json!("open"));
         assert!(st.set_comment_state(c, "done", "").is_err());
+    }
+
+    #[test]
+    fn a_pin_or_an_artboard_is_delivered_only_with_a_passing_verify_or_an_accepted_divergence() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-proof-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("Shell", "chat", "ds", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let ab = st.publish(&cid, "Home", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let c = st.add_comment(&cid, Some(&ab), &json!({"selector": "p"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        assert!(st.set_comment_state(c, "delivered", "looks right").unwrap_err().to_string().contains("verify"));
+        assert!(st.set_artboard_state(&ab, "delivered").is_err());
+        st.record_verify(&ab, &json!({"ok": false, "delivered_artboard": "copy1"})).unwrap();
+        assert!(st.set_comment_state(c, "delivered", "").is_err());
+        st.record_verify(&ab, &json!({"ok": true, "delivered_artboard": "copy1"})).unwrap();
+        assert_eq!(st.set_comment_state(c, "delivered", "").unwrap()["state"], json!("delivered"));
+        assert_eq!(st.set_artboard_state(&ab, "delivered").unwrap()["state"], json!("delivered"));
+        let loose = st.add_comment(&cid, None, &json!({"kind": "canvas"}), "add a page", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        assert!(st.set_comment_state(loose, "delivered", "done").is_err());
+        let other = st.publish(&cid, "Other", Some("<p>y</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let q = st.diverge(&cid, &other, "Title: serif kept on purpose").unwrap()["id"].as_i64().unwrap();
+        assert!(st.set_artboard_state(&other, "delivered").is_err());
+        st.answer(q, "Accept", "Ana", false).unwrap();
+        assert_eq!(st.set_artboard_state(&other, "delivered").unwrap()["state"], json!("delivered"));
     }
 
     #[test]

@@ -367,11 +367,12 @@ def test_developing_and_delivered_keep_the_approval_and_the_html_and_verifies_ar
     assert store.set_artboard_state(a, "developing")["approved"] is False
     store.set_artboard_state(a, "approved")
     assert store.set_artboard_state(a, "developing")["approved"] is True
+    assert store.last_verify(a) is None
+    store.record_verify(a, {"delivered_artboard": "b", "diff": 0.0, "ok": True, "at": "t0"})
     d = store.set_artboard_state(a, "delivered")
     assert (d["state"], d["approved"]) == ("delivered", True)
     assert store.artboard_html(a) == "<p>x</p>" and store.approved(a)
     assert store.set_artboard_state(a, "active")["approved"] is False
-    assert store.last_verify(a) is None
     store.record_verify(a, {"delivered_artboard": "b", "diff": 0.5, "ok": False, "at": "t1"})
     store.record_verify(a, {"delivered_artboard": "b", "diff": 0.0, "ok": True, "at": "t2"})
     assert store.last_verify(a)["at"] == "t2"
@@ -417,7 +418,31 @@ def test_pin_states_doing_delivered_and_review_stay_until_changed_and_count_for_
         store.set_comment_state(c, "delivered", "")
     assert store.set_comment_state(c, "review", "Is 48 px right?")["state"] == "review"
     assert (page()["review"], page()["asking"]) == (1, 0)
-    assert store.set_comment_state(c, "delivered", "verify ok, diff 0.2%")["state"] == "delivered"
     assert store.reopen_comment(c, "")["state"] == "open"
     with pytest.raises(ValueError):
         store.set_comment_state(c, "done", "")
+
+
+def test_a_pin_or_an_artboard_is_delivered_only_with_a_passing_verify_or_an_accepted_divergence(store):
+    a = store.create_canvas("Shell", "chat-x", "ds")["id"]
+    ab = store.publish(a, "Home", "<p>x</p>", width=800, height=600)["id"]
+    c = store.add_comment(a, ab, {"selector": "p"}, "bigger", "Ana")["id"]
+    with pytest.raises(ValueError, match="verify"):
+        store.set_comment_state(c, "delivered", "looks right")
+    with pytest.raises(ValueError, match="verify"):
+        store.set_artboard_state(ab, "delivered")
+    store.record_verify(ab, {"ok": False, "delivered_artboard": "copy1"})
+    with pytest.raises(ValueError):
+        store.set_comment_state(c, "delivered", "")
+    store.record_verify(ab, {"ok": True, "delivered_artboard": "copy1"})
+    assert store.set_comment_state(c, "delivered", "")["state"] == "delivered"
+    assert store.set_artboard_state(ab, "delivered")["state"] == "delivered"
+    loose = store.add_comment(a, None, {"kind": "canvas", "x": 0, "y": 0}, "add a page", "Ana")["id"]
+    with pytest.raises(ValueError):
+        store.set_comment_state(loose, "delivered", "done")
+    other = store.publish(a, "Other", "<p>y</p>", width=800, height=600)["id"]
+    q = store.diverge(a, other, "Title: serif kept on purpose")
+    with pytest.raises(ValueError):
+        store.set_artboard_state(other, "delivered")
+    store.answer(q["id"], "Accept", "Ana")
+    assert store.set_artboard_state(other, "delivered")["state"] == "delivered"

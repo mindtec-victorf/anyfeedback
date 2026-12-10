@@ -365,16 +365,46 @@ class Store:
     def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"]) -> dict:
         """Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and
         delivered keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state
-        drops that kept approval. Raise ValueError for an unknown state and KeyError for an unknown artboard."""
+        drops that kept approval. Delivered needs a delivery proof (see `delivery_proof`). Raise ValueError for an unknown state or
+        a delivery without proof and KeyError for an unknown artboard."""
         if state not in ("active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"):
             raise ValueError(state)
         was = self._artboard(artboard_id)["state"]
+        if state == "delivered":
+            self._require_delivery(artboard_id, f"artboard {artboard_id}")
         if state not in ("developing", "delivered"):
             self._write("DELETE FROM meta WHERE k=?", ("approved:" + artboard_id,))
         elif was in ("approved", "chosen"):
             self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("approved:" + artboard_id, was))
         self._write("UPDATE artboards SET state=? WHERE id=?", (state, artboard_id))
         return {**self._artboard(artboard_id), "approved": self.approved(artboard_id)}
+
+    def delivery_proof(self, artboard_id: str) -> dict | None:
+        """Return what lets artboard `artboard_id` count as delivered, or None: a passing verify kept for it, either as the
+        approved reference or as the artboard that verify republished, else {"divergence": id} for a divergence on it, on its
+        reference or on its republished copy that the person accepted (their latest reply is Accept)."""
+        runs = [(r["k"][len("verify:"):], json.loads(r["v"])) for r in self._all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'")]
+        linked = {artboard_id} | {ref for ref, v in runs if v.get("delivered_artboard") == artboard_id}
+        linked |= {v.get("delivered_artboard") for ref, v in runs if ref == artboard_id and v.get("delivered_artboard")}
+        for ref, v in runs:
+            if v.get("ok") is True and (ref == artboard_id or v.get("delivered_artboard") == artboard_id):
+                return v
+        marks = ",".join("?" * len(linked))
+        for q in self._all(f"SELECT id FROM comments WHERE parent_id IS NULL AND artboard_id IN ({marks}) AND meta LIKE '%\"divergence\"%'", tuple(linked)):
+            said = [t["text"] for t in self._thread(q["id"]) if t["author"] != "agent"]
+            if said and said[-1].strip().lower() == "accept":
+                return {"divergence": q["id"]}
+        return None
+
+    def _require_delivery(self, artboard_id: str | None, what: str) -> None:
+        """Raise ValueError naming `what` unless artboard `artboard_id` has a delivery proof (see `delivery_proof`)."""
+        if artboard_id and self.delivery_proof(artboard_id) is not None:
+            return
+        ab = self._artboard(artboard_id) if artboard_id else None
+        cmd = (f"`anyfeedback verify --canvas {ab['canvas_id']} --artboard {artboard_id if self.approved(artboard_id) else '<approved artboard>'} "
+               "--url <page of the running app>`" if ab else "`anyfeedback verify`")
+        raise ValueError(f"{what} cannot be delivered without a passing verify against the approved artboard: run {cmd}, or have "
+                         "the person accept a divergence (`anyfeedback diverge`); otherwise mark it review")
 
     def approved(self, artboard_id: str) -> bool:
         """Return whether artboard `artboard_id` is approved: its state is approved or chosen, or it was when it went into
@@ -569,12 +599,15 @@ class Store:
 
     def set_comment_state(self, comment_id: int, state: str, text: str = "") -> dict:
         """Put the top-level comment `comment_id` in `state` and return it, after posting `text` as an agent reply when it is not
-        empty: "doing" while the agent works on it, "delivered" once done with `text` as the proof, "review" when it waits for the
-        person to check it. The state stays until it changes again, the agent reopens it or the person replies. Raise ValueError
-        for another state, a reply, or "delivered" without `text`, and KeyError for an unknown comment."""
+        empty: "doing" while the agent works on it, "delivered" once its artboard has a delivery proof (see `delivery_proof`),
+        "review" when it waits for the person to check it. The state stays until it changes again, the agent reopens it or the
+        person replies. Raise ValueError for another state, a reply, or "delivered" without proof (a comment with no artboard
+        never has one), and KeyError for an unknown comment."""
         c = self.comment(comment_id)
-        if state not in ("doing", "delivered", "review") or c["parent_id"] is not None or (state == "delivered" and not text):
-            raise ValueError(f"comment {comment_id}: state must be doing, review, or delivered with the proof as text")
+        if state not in ("doing", "delivered", "review") or c["parent_id"] is not None:
+            raise ValueError(f"comment {comment_id}: state must be doing, delivered or review")
+        if state == "delivered":
+            self._require_delivery(c["artboard_id"], f"comment {comment_id}")
         if text:
             self.reply(comment_id, text, [])
         self._write("UPDATE comments SET state=? WHERE id=?", (state, comment_id))
