@@ -196,13 +196,19 @@ fn param(q: &str, key: &str) -> String {
 
 static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
-     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge|archive|unarchive)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"),
+     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge|archive|unarchive)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"), ("fstatus", r"^/api/files/([a-z0-9]+)/status$"),
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
-     ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/state$"), ("comment", r"^/api/comments/(\d+)$"),
-     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step)$")]
+     ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
+     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"),
+     ("verify", r"^/api/artboards/([a-z0-9]+)/verify$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
+
+/// Return the brief kind (file, page or artboard) that the collection `segment` of a brief route (files, canvas or artboards) names.
+fn brief_kind(segment: &str) -> &'static str {
+    match segment { "files" => "file", "canvas" => "page", _ => "artboard" }
+}
 
 /// Match `path` against the route named `name` and return its captured groups.
 fn route<'a>(name: &str, path: &'a str) -> Option<Vec<&'a str>> {
@@ -253,6 +259,8 @@ impl App {
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
+        if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.briefs(brief_kind(m[0]), m[1])?)); }
+        if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
@@ -364,6 +372,8 @@ impl App {
     /// `s` a GET of `/api/shot` asks with (see `crate::shot::keep`), and answers {"ok": true}.
     fn post(&self, path: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
+        if let Some(m) = route("brief", path) { return st.set_brief(brief_kind(m[0]), m[1], &text(b, "brief")); }
+        if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
         if path == "/api/shot" {
             let img = base64::engine::general_purpose::STANDARD.decode(need(b, "data")?.as_bytes()).map_err(|e| Error::Bad(format!("data is not base64: {e}")))?;
             let n = |k: &str, d: f64| b.get(k).and_then(Value::as_f64).unwrap_or(d);
@@ -387,6 +397,7 @@ impl App {
         if path == "/api/agents/avatar" { return st.set_avatar(&need(b, "chat_id")?, &text(b, "avatar")); }
         if let Some(m) = route("rename", path) { return st.rename_file(m[0], &need(b, "title")?); }
         if let Some(m) = route("fmove", path) { return st.move_file(m[0], &text(b, "folder_id")); }
+        if let Some(m) = route("fstatus", path) { return st.set_file_status(m[0], &text(b, "status")); }
         if path == "/api/folders" { return st.create_folder(&text(b, "name")); }
         if let Some(m) = route("folder", path) {
             return if m[1] == "rename" { st.rename_folder(m[0], &text(b, "name")) } else { st.delete_folder(m[0]) };
@@ -396,7 +407,7 @@ impl App {
                 "unarchive" => st.archive_file(m[0], false), _ => st.purge_file(m[0]) };
         }
         if let Some(m) = route("abstate", path) {
-            let r = st.set_artboard_state(m[0], &need(b, "state")?)?;
+            let r = if m[1] == "delete" { st.delete_artboard(m[0])? } else { st.set_artboard_state(m[0], &need(b, "state")?)? };
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
             return Ok(r);
         }
@@ -410,6 +421,7 @@ impl App {
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
                 "resolve" => st.resolve(cid, b.get("answered").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0))?,
                 "delete" => st.delete(cid)?,
+                "reopen" => st.reopen_comment(cid, &text(b, "text"))?,
                 _ => st.fail(cid, &text(b, "reason"))?,
             };
             if !imgs.is_empty() && matches!(m[1], "answer" | "reply") {
@@ -451,6 +463,7 @@ impl App {
                     .iter().map(|x| (text(x, "artboard"), text(x, "selector"))).collect();
                 (st.link(id, &need(b, "key")?, &pairs)?, "link")
             }
+            "diverge" => (st.diverge(id, &need(b, "artboard_id")?, &need(b, "text")?)?, "comment"),
             "ask" => {
                 let opts: Vec<String> = b.get("options").and_then(Value::as_array).map(|l| l.iter().map(|o| o.as_str().map(str::to_string).unwrap_or_else(|| o.to_string())).collect()).unwrap_or_default();
                 let suggest = match b.get("suggest") { None | Some(Value::Null) => None, Some(v) => Some(v.as_i64().ok_or_else(|| Error::Bad(format!("suggest must be an integer: {v}")))?) };

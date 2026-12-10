@@ -541,9 +541,244 @@ pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, 
     unreachable!()
 }
 
+struct Bits<'a> { d: &'a [u8], pos: usize }
+
+impl Bits<'_> {
+    /// Read `n` bits, least significant first, as DEFLATE packs them; fails with `Bad` past the end of the data.
+    fn get(&mut self, n: u32) -> Result<u32> {
+        let mut v = 0;
+        for i in 0..n {
+            let byte = *self.d.get(self.pos / 8).ok_or_else(|| Error::Bad("truncated picture data".into()))?;
+            v |= (((byte >> (self.pos % 8)) & 1) as u32) << i;
+            self.pos += 1;
+        }
+        Ok(v)
+    }
+
+    /// Decode one symbol of the canonical Huffman code given by `counts` (codes per length) and `symbols` (in code order).
+    fn sym(&mut self, counts: &[i32; 16], symbols: &[u16]) -> Result<u16> {
+        let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
+        for count in counts.iter().skip(1) {
+            code |= self.get(1)? as i32;
+            if code - count < first { return Ok(symbols[(index + code - first) as usize]); }
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        Err(Error::Bad("bad picture data".into()))
+    }
+}
+
+/// Build the canonical Huffman code (codes per length, symbols in code order) of the code `lengths`.
+fn huff(lengths: &[u8]) -> ([i32; 16], Vec<u16>) {
+    let mut counts = [0i32; 16];
+    for &l in lengths { counts[l as usize] += 1; }
+    counts[0] = 0;
+    let mut symbols = Vec::new();
+    for len in 1..16u8 { for (s, &l) in lengths.iter().enumerate() { if l == len { symbols.push(s as u16); } } }
+    (counts, symbols)
+}
+
+/// Inflate the zlib stream `data` (RFC 1950 around RFC 1951 DEFLATE) and return its bytes; fails with `Bad` on broken data.
+fn inflate(data: &[u8]) -> Result<Vec<u8>> {
+    const LBASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    const LEXT: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    const DBASE: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+    const DEXT: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    let bad = || Error::Bad("bad picture data".into());
+    let mut b = Bits { d: data, pos: 16 };
+    let mut out: Vec<u8> = Vec::new();
+    loop {
+        let last = b.get(1)?;
+        match b.get(2)? {
+            0 => {
+                b.pos = b.pos.div_ceil(8) * 8;
+                let n = b.get(16)? as usize;
+                b.get(16)?;
+                let at = b.pos / 8;
+                out.extend_from_slice(data.get(at..at + n).ok_or_else(bad)?);
+                b.pos += n * 8;
+            }
+            kind @ (1 | 2) => {
+                let (lit, dist) = if kind == 1 {
+                    let mut l = [8u8; 288];
+                    l[144..256].fill(9);
+                    l[256..280].fill(7);
+                    (huff(&l), huff(&[5u8; 30]))
+                } else {
+                    let (nlen, ndist, ncode) = (b.get(5)? as usize + 257, b.get(5)? as usize + 1, b.get(4)? as usize + 4);
+                    let mut cl = [0u8; 19];
+                    for &i in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15].iter().take(ncode) { cl[i] = b.get(3)? as u8; }
+                    let (cc, cs) = huff(&cl);
+                    let mut lens = Vec::with_capacity(nlen + ndist);
+                    while lens.len() < nlen + ndist {
+                        let (v, n) = match b.sym(&cc, &cs)? {
+                            s @ 0..=15 => (s as u8, 1),
+                            16 => (*lens.last().ok_or_else(bad)?, 3 + b.get(2)? as usize),
+                            17 => (0, 3 + b.get(3)? as usize),
+                            _ => (0, 11 + b.get(7)? as usize),
+                        };
+                        lens.extend(std::iter::repeat_n(v, n));
+                    }
+                    (huff(&lens[..nlen]), huff(&lens[nlen..nlen + ndist]))
+                };
+                loop {
+                    let s = b.sym(&lit.0, &lit.1)? as usize;
+                    if s < 256 { out.push(s as u8); continue; }
+                    if s == 256 { break; }
+                    let i = s - 257;
+                    let len = *LBASE.get(i).ok_or_else(bad)? as usize + b.get(LEXT[i] as u32)? as usize;
+                    let d = b.sym(&dist.0, &dist.1)? as usize;
+                    let back = *DBASE.get(d).ok_or_else(bad)? as usize + b.get(DEXT[d] as u32)? as usize;
+                    if back > out.len() { return Err(bad()); }
+                    let from = out.len() - back;
+                    for k in 0..len { out.push(out[from + k]); }
+                }
+            }
+            _ => return Err(bad()),
+        }
+        if last == 1 { return Ok(out); }
+    }
+}
+
+/// Return the CRC-32 (IEEE) of `data`, as PNG chunks carry it.
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = 0xFFFF_FFFFu32;
+    for &x in data {
+        c ^= x as u32;
+        for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 }; }
+    }
+    !c
+}
+
+/// Decode the 8-bit, non-interlaced PNG `data` (gray, gray with alpha, RGB, RGBA or palette) and return its width, height and
+/// pixels as RGBA bytes, row by row; fails with `Bad` for anything else.
+pub fn png_read(data: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") { return Err(Error::Bad("not a PNG".into())); }
+    let (mut pos, mut idat, mut pal, mut head) = (8, Vec::new(), Vec::new(), [0u8; 13]);
+    while pos + 8 <= data.len() {
+        let n = u32::from_be_bytes(data[pos..pos + 4].try_into().unwrap()) as usize;
+        let body = data.get(pos + 8..pos + 8 + n).ok_or_else(|| Error::Bad("truncated PNG".into()))?;
+        match &data[pos + 4..pos + 8] {
+            b"IHDR" => head.copy_from_slice(&body[..13]),
+            b"PLTE" => pal = body.to_vec(),
+            b"IDAT" => idat.extend_from_slice(body),
+            _ => {}
+        }
+        pos += n + 12;
+    }
+    let (w, h) = (u32::from_be_bytes(head[0..4].try_into().unwrap()) as usize, u32::from_be_bytes(head[4..8].try_into().unwrap()) as usize);
+    let (depth, kind, lace) = (head[8], head[9], head[12]);
+    let chans = match kind { 0 | 3 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 0 };
+    if depth != 8 || lace != 0 || chans == 0 { return Err(Error::Bad("only 8-bit non-interlaced PNG pictures are read".into())); }
+    let raw = inflate(&idat)?;
+    let stride = w * chans;
+    if raw.len() < h * (stride + 1) { return Err(Error::Bad("truncated PNG".into())); }
+    let (mut out, mut prev) = (Vec::with_capacity(w * h * 4), vec![0u8; stride]);
+    for y in 0..h {
+        let f = raw[y * (stride + 1)];
+        let mut row = raw[y * (stride + 1) + 1..(y + 1) * (stride + 1)].to_vec();
+        for i in 0..stride {
+            let a = if i >= chans { row[i - chans] as i32 } else { 0 };
+            let (b, c) = (prev[i] as i32, if i >= chans { prev[i - chans] as i32 } else { 0 });
+            let add = match f {
+                1 => a, 2 => b, 3 => (a + b) / 2,
+                4 => { let (pa, pb, pc) = ((b - c).abs(), (a - c).abs(), (a + b - 2 * c).abs()); if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c } }
+                _ => 0,
+            };
+            row[i] = (row[i] as i32 + add) as u8;
+        }
+        for x in 0..w {
+            let p = &row[x * chans..(x + 1) * chans];
+            match kind {
+                3 => { let i = p[0] as usize * 3; out.extend_from_slice(pal.get(i..i + 3).unwrap_or(&[0, 0, 0])); out.push(255); }
+                6 => out.extend_from_slice(p),
+                2 => { out.extend_from_slice(p); out.push(255); }
+                4 => out.extend_from_slice(&[p[0], p[0], p[0], p[1]]),
+                _ => out.extend_from_slice(&[p[0], p[0], p[0], 255]),
+            }
+        }
+        prev = row;
+    }
+    Ok((w, h, out))
+}
+
+/// Encode `rgba`, `w`×`h` pixels as RGBA bytes row by row, as a PNG (stored, uncompressed DEFLATE blocks) and return it.
+pub fn png_write(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(h * (w * 4 + 1));
+    for y in 0..h { raw.push(0); raw.extend_from_slice(&rgba[y * w * 4..(y + 1) * w * 4]); }
+    let mut z = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = if raw.is_empty() { vec![&[][..]] } else { raw.chunks(65535).collect() };
+    for (i, part) in blocks.iter().enumerate() {
+        z.push((i + 1 == blocks.len()) as u8);
+        z.extend_from_slice(&(part.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(!(part.len() as u16)).to_le_bytes());
+        z.extend_from_slice(part);
+    }
+    let (mut s1, mut s2) = (1u32, 0u32);
+    for &x in &raw { s1 = (s1 + x as u32) % 65521; s2 = (s2 + s1) % 65521; }
+    z.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut head = Vec::new();
+    head.extend_from_slice(&(w as u32).to_be_bytes());
+    head.extend_from_slice(&(h as u32).to_be_bytes());
+    head.extend_from_slice(&[8, 6, 0, 0, 0]);
+    for (tag, body) in [(&b"IHDR"[..], &head[..]), (b"IDAT", &z[..]), (b"IEND", &[][..])] {
+        png.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        let mut c = tag.to_vec();
+        c.extend_from_slice(body);
+        png.extend_from_slice(&c);
+        png.extend_from_slice(&crc32(&c).to_be_bytes());
+    }
+    png
+}
+
+/// Compare the PNG pictures `approved` and `delivered` pixel by pixel and return the fraction of pixels that differ (a channel
+/// apart by more than 16, or a pixel only one picture has when their sizes differ), writing to `out` a PNG with the approved
+/// picture on the left and the delivered one on the right, its differing pixels tinted red.
+pub fn compare(approved: &[u8], delivered: &[u8], out: &Path) -> Result<f64> {
+    let ((aw, ah, a), (bw, bh, b)) = (png_read(approved)?, png_read(delivered)?);
+    let (w, h) = (aw.max(bw), ah.max(bh));
+    let (mut pic, mut bad) = (vec![0u8; w * 2 * h * 4], 0usize);
+    const WHITE: [u8; 4] = [255; 4];
+    for y in 0..h {
+        for x in 0..w {
+            let pa = (x < aw && y < ah).then(|| &a[(y * aw + x) * 4..(y * aw + x) * 4 + 4]);
+            let pb = (x < bw && y < bh).then(|| &b[(y * bw + x) * 4..(y * bw + x) * 4 + 4]);
+            let differs = match (pa, pb) { (Some(p), Some(q)) => (0..3).any(|i| p[i].abs_diff(q[i]) > 16), _ => true };
+            bad += differs as usize;
+            let o = (y * w * 2 + x) * 4;
+            pic[o..o + 4].copy_from_slice(pa.unwrap_or(&WHITE));
+            let q = pb.unwrap_or(&WHITE);
+            let r = if differs { [((q[0] as u16 + 255) / 2) as u8, q[1] / 2, q[2] / 2, 255] } else { [q[0], q[1], q[2], q[3]] };
+            pic[o + w * 4..o + w * 4 + 4].copy_from_slice(&r);
+        }
+    }
+    if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
+    std::fs::write(out, png_write(w * 2, h, &pic))?;
+    Ok(if w * h == 0 { 0.0 } else { bad as f64 / (w * h) as f64 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compare_counts_differing_pixels_and_draws_them_side_by_side() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-cmp-{}", rand::random::<u64>()));
+        let a = [255u8; 16];
+        let mut b = [255u8; 16];
+        b[12..15].fill(0);
+        let (pa, pb) = (png_write(2, 2, &a), png_write(2, 2, &b));
+        assert_eq!(png_read(&pa).unwrap(), (2, 2, a.to_vec()));
+        assert_eq!(compare(&pa, &pa, &dir.join("same.png")).unwrap(), 0.0);
+        assert_eq!(compare(&pa, &pb, &dir.join("sbs.png")).unwrap(), 0.25);
+        let (w, h, px) = png_read(&std::fs::read(dir.join("sbs.png")).unwrap()).unwrap();
+        assert_eq!((w, h, &px[(4 + 3) * 4..(4 + 3) * 4 + 4]), (4, 2, &[127u8, 0, 0, 255][..]));
+        assert_eq!(compare(&pa, &png_write(1, 2, &[255u8; 8]), &dir.join("x.png")).unwrap(), 0.5);
+        let fixed = [120u8, 218, 99, 96, 96, 0, 0, 0, 3, 0, 1];
+        assert_eq!(inflate(&fixed).unwrap(), vec![0, 0, 0]);
+    }
 
     #[test]
     fn a_kept_picture_is_found_again_and_other_data_is_refused() {

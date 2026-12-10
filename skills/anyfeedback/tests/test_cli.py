@@ -288,7 +288,7 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
                                  data=json.dumps({"text": "yes, managers only", "author": "Ana"}).encode(), headers={"Content-Type": "application/json"})
     urllib.request.urlopen(req, timeout=10).read()
     items = cli(env, "inbox", "--chat", "chat-q")
-    assert [i["id"] for i in items] == [q["id"]] and items[0]["thread"][-1] == {"author": "Ana", "text": "yes, managers only", "files": []}
+    assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"author": "Ana", "text": "yes, managers only", "files": [], "images": []}
     import anyfeedback
     assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
     r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
@@ -339,6 +339,25 @@ def test_open_canvas_hands_the_address_to_the_recorded_app(env, anyfeedback_home
     while not seen.exists() and time.time() - t0 < 5:
         time.sleep(0.1)
     assert seen.read_text().strip() == out["url"]
+
+
+def test_file_status_is_set_by_the_agent_and_listed_with_the_file(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "St", "--chat", "chat-st")
+    assert cli(env, "file-status", "--canvas", c["id"], "--status", "approved") == {"id": c["file_id"], "status": "approved"}
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    files = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/files", timeout=10).read())
+    assert next(f for f in files if f["id"] == c["file_id"])["status"] == "approved"
+    r = subprocess.run([*CMD, "file-status", "--canvas", c["id"], "--status", "shipped"], env=env, capture_output=True, text=True)
+    assert r.returncode != 0
+
+
+def test_publish_url_keeps_a_viewport_tall_artboard_however_long_the_page(env, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Long", "--chat", "chat-v")["id"]
+    page = tmp_path / "long.html"
+    page.write_text("<body style='margin:0'>" + "<p style='height:100px;margin:0'>r</p>" * 40 + "</body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Long", "--url", page.as_uri(), "--width", "1200")
+    b = cli(env, "publish", "--canvas", c, "--label", "Long", "--url", page.as_uri(), "--width", "390", "--height", "700")
+    assert (a["width"], a["height"], b["height"]) == (1200, 900, 700)
 
 
 def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(env, anyfeedback_home, tmp_path):
@@ -446,3 +465,79 @@ def test_reply_attaches_images_the_inbox_lists_as_files(env, anyfeedback_home, t
     r = cli(env, "reply", "--comment", str(m["id"]), "--text", "this one", "--image", str(png))
     assert r["images"][0]["mime"] == "image/png"
     assert open(r["images"][0]["path"], "rb").read() == png.read_bytes()
+
+
+def test_brief_is_set_and_read_for_the_file_the_page_and_an_artboard(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Br", "--chat", "chat-br")
+    page = tmp_path / "s.html"; page.write_text("<p>x</p>")
+    a = cli(env, "publish", "--canvas", c["id"], "--label", "S", "--file", str(page))["id"]
+    assert cli(env, "brief", "--canvas", c["id"], "--whole-file", "--text", "CRM") == {"file": "CRM"}
+    assert cli(env, "brief", "--canvas", c["id"], "--text", "list") == {"page": "list", "file": "CRM"}
+    cli(env, "brief", "--canvas", c["id"], "--artboard", a, "--text", "desktop")
+    assert cli(env, "brief", "--canvas", c["id"], "--artboard", a) == {"artboard": "desktop", "page": "list", "file": "CRM"}
+
+def test_reopen_sends_a_resolved_comment_back_to_the_inbox(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "R", "--chat", "chat-ro")["id"]
+    i = _post_comment(env, anyfeedback_home, c)["id"]
+    cli(env, "resolve", "--comment", str(i))
+    assert cli(env, "inbox", "--chat", "chat-ro") == []
+    assert cli(env, "reopen", "--comment", str(i), "--text", "the header is still small")["state"] == "open"
+    items = cli(env, "inbox", "--chat", "chat-ro")
+    assert [x["id"] for x in items] == [i] and items[0]["thread"][-1]["text"] == "the header is still small"
+
+
+def test_mark_developing_hands_the_work_over_and_delivered_names_the_verify_to_run(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Dev", "--chat", "chat-dev")["id"]
+    f = tmp_path / "s.html"
+    f.write_text("<p>s</p>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "List", "--file", str(f))["id"]
+    o = cli(env, "publish", "--canvas", c, "--label", "Other", "--file", str(f))["id"]
+    cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "desktop")
+    cli(env, "mark", "--artboard", a, "--state", "chosen")
+    d = cli(env, "mark", "--artboard", a, "--state", "developing")
+    assert d["state"] == "developing" and d["approved"] is True and "html" not in d
+    assert d["briefs"] == {"artboard": "desktop", "page": "", "file": ""} and d["html_url"].endswith(f"/a/{a}")
+    assert urllib.request.urlopen(d["html_url"], timeout=10).read().decode().count("<p>s</p>") == 1
+    v = cli(env, "mark", "--artboard", a, "--state", "delivered")
+    assert v["state"] == "delivered" and v["briefs"]["artboard"] == "desktop"
+    assert f"verify --canvas {c} --artboard {a} --url " in v["next"]
+    n = cli(env, "mark", "--artboard", o, "--state", "delivered")
+    assert "--url" not in n["next"] and n["next"].startswith("none")
+    assert "warning" in cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "x" * 801)
+
+
+def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_difference(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Ver", "--chat", "chat-ver")["id"]
+    page = tmp_path / "home.html"
+    page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#1a5fff'>Hi</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Home", "--file", str(page), "--width", "400", "--height", "300")["id"]
+    cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "blue header")
+
+    def verify(*extra):
+        r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", page.as_uri(), *extra], env=env, capture_output=True, text=True, timeout=180)
+        return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
+
+    code, v = verify("--out", str(tmp_path / "out0"))
+    assert code == 1 and v["ok"] is False
+    cli(env, "mark", "--artboard", a, "--state", "chosen")
+    code, v = verify("--out", str(tmp_path / "out1"))
+    assert code == 0 and v["ok"] is True and v["diff"] <= v["max_diff"] == 0.02, v
+    assert v["artboard"] == a and v["brief"] == {"artboard": "blue header", "page": "", "file": ""} and v["divergences"] == []
+    assert Path(v["image"]).is_file() and "blue header" in Path(v["report"]).read_text(encoding="utf-8")
+    assert v["compare_url"].endswith(f"/c/{c}?compare={a},{v['delivered_artboard']}&mode=diff")
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = {x["id"]: x for x in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]}
+    assert (arts[v["delivered_artboard"]]["label"], arts[v["delivered_artboard"]]["state"]) == ("Home · Delivered", "delivered")
+    page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#e11'>Hi</h1></body>", encoding="utf-8")
+    code, w = verify()
+    assert code == 1 and w["ok"] is False and w["diff"] > 0.5 and w["delivered_artboard"] == v["delivered_artboard"]
+    d = cli(env, "diverge", "--canvas", c, "--artboard", a, "--text", "Header: red is the new brand color")
+    assert d["meta"]["kind"] == "divergence" and d["state"] == "asking"
+    code, x = verify()
+    assert code == 1 and x["divergences"] == [{"id": d["id"], "text": "Header: red is the new brand color", "state": "open"}]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/comments/{d['id']}/answer", data=json.dumps({"text": "Accept", "author": "Victor"}).encode(),
+                                 headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"}, method="POST")
+    urllib.request.urlopen(req, timeout=10)
+    assert verify()[1]["divergences"][0]["state"] == "accepted"
+    last = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/artboards/{a}/verify", timeout=10).read())
+    assert last["approved"] is True and last["latest"]["ok"] is False and last["latest"]["delivered_artboard"] == w["delivered_artboard"]

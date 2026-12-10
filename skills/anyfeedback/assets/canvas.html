@@ -43,6 +43,11 @@ button { font: inherit; }
 .chip.wait small, .chip.recv small { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
 .chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
 .pin.hit { animation: pinhit .6s ease 3; }
+.pin.clustered { visibility: hidden; }
+.far .pin, .far .pin-sub { transform-origin: 0 0; scale: min(3, max(1, calc(var(--inv, 1) * .6))); }
+.clusters { position: absolute; inset: 0; pointer-events: none; z-index: 9; overflow: hidden; }
+.clusters button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--text, #1e1e1e); color: var(--panel, #fff); font: 700 12px var(--f); border: 2px solid var(--panel, #fff); box-shadow: 0 4px 12px rgba(0,0,0,.2); cursor: zoom-in; }
+.clusters button.wait { background: var(--accent, #0d99ff); }
 @keyframes pinhit { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent, #0d99ff) 35%, transparent); } }
 .release { display: flex; align-items: center; gap: 7px; margin-right: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 99px; padding: 6px 14px; font: 600 13px var(--f); white-space: nowrap; cursor: pointer; }
 .release { margin: 0 0 0 4px; transition: transform .18s cubic-bezier(.2,1.4,.4,1), box-shadow .2s, background .2s, color .2s, border-color .2s; }
@@ -95,7 +100,7 @@ button { font: inherit; }
 .ab-lab b { color: var(--ink); }
 .ab-lab .step { font-style: normal; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: var(--text); color: var(--panel); font: 700 12px var(--f); }
 .ab-note { position: absolute; left: 4px; right: 4px; top: calc(100% + 10px); font: 400 18px/1.35 var(--f); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; pointer-events: none; }
-.focus-card { position: absolute; right: 16px; top: 16px; z-index: 30; min-width: 200px; max-width: 300px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.12); font: 13px var(--f); color: var(--ink); }
+.focus-card { position: absolute; right: 16px; bottom: 16px; z-index: 30; min-width: 200px; max-width: 300px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.12); font: 13px var(--f); color: var(--ink); }
 .focus-card h6 { margin: 10px 0 4px; font: 500 12px var(--f); color: var(--muted); }
 .focus-card button { display: block; border: 0; background: none; padding: 2px 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
 .ab-lab .rev { font: 600 12px var(--mono); color: var(--muted); }
@@ -122,7 +127,7 @@ button { font: inherit; }
 .far .frame.has-still iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: 0; padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: calc(14px + 4px * var(--inv, 1)); padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 .ab.dev .frame::before { background: conic-gradient(from var(--ang), transparent 0deg, var(--accent) 80deg, #8fd0ff 120deg, transparent 200deg, transparent 360deg); animation: orbit 1.6s linear infinite, blinkb 1.3s ease-in-out infinite; }
 .ab.shipped .frame::before { background: var(--ok); }
 @keyframes orbit { to { --ang: 360deg; } }
@@ -214,6 +219,33 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .drop-on { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .imgs button { width: 72px; height: 72px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; padding: 0; cursor: zoom-in; background: var(--hover); }
+.comparing .ab iframe { pointer-events: none; }
+.comparing .ab { cursor: copy; }
+.cmp { position: fixed; inset: 0; z-index: 190; background: var(--bg, #f4f5f7); display: flex; flex-direction: column; }
+.cmp header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line, rgba(127,127,127,.3)); background: var(--panel, #fff); }
+.cmp header .tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--line, rgba(127,127,127,.15)); }
+.cmp header .tabs button { border: 0; background: transparent; padding: 5px 10px; border-radius: 6px; font: inherit; color: var(--muted); cursor: pointer; }
+.cmp header .tabs button[aria-pressed="true"] { background: var(--panel, #fff); color: var(--fg, #052f41); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.cmp header .names { margin-left: auto; color: var(--muted); font-size: 12px; }
+.cmp header .x { border: 0; background: transparent; font-size: 20px; cursor: pointer; color: var(--muted); }
+.cmp .body { flex: 1; overflow: auto; padding: 18px; }
+.cmp img { display: block; width: 100%; height: auto; }
+.cmp .side { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 14px; }
+.cmp .side figure, .cmp .fam figure { margin: 0; }
+.cmp figcaption { font-size: 12px; color: var(--muted); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
+.cmp .stack { position: relative; max-width: 1400px; margin: 0 auto; }
+.cmp .stack .top { position: absolute; inset: 0; }
+.cmp .stack .handle { position: absolute; z-index: 2; top: 0; bottom: 0; width: 3px; margin-left: -1px; box-shadow: 0 0 0 1px #fff; background: var(--accent, #1e7cf2); pointer-events: none; }
+.cmp .ctl { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 0 0 12px; font-size: 13px; }
+.cmp .ctl input[type=range] { width: 320px; }
+.cmp canvas { display: block; max-width: 100%; margin: 0 auto; }
+.cmp .fam .parent { width: fit-content; max-width: 100%; margin: 0 auto 18px; }
+.cmp .fam .parent img { width: auto; max-width: 100%; max-height: 46vh; }
+.cmp .fam .row figure { width: fit-content; max-width: 100%; justify-self: center; }
+.cmp .fam .row img { width: auto; max-width: 100%; max-height: 36vh; }
+.cmp .fam .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: 14px; overflow-x: auto; }
+.cmp .fam .row button { margin-left: auto; font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line, rgba(127,127,127,.35)); background: var(--panel, #fff); cursor: pointer; }
+.cmp .fam .row button[aria-pressed="true"] { background: var(--ok, #1f9d55); border-color: var(--ok, #1f9d55); color: #fff; }
 .lightbox { position: fixed; inset: 0; z-index: 200; background: rgba(5,20,28,.82); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
 .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 10px; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
 .answer .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
@@ -369,6 +401,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: 12px; }
 .ab-lab .vd button { width: 20px; height: 18px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--line, rgba(127,127,127,.35)); border-radius: 4px; background: var(--panel, transparent); color: var(--muted); cursor: pointer; }
 .ab-lab .vd button svg { width: 12px; height: 12px; }
 .ab-lab .vd button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ab-lab .vd .del:hover { border-color: var(--red, #c2412d); color: #fff; background: var(--red, #c2412d); }
 .ab-lab .vd .ok:hover, .ab-lab .vd .ok[aria-pressed="true"] { border-color: var(--ok); color: #fff; background: var(--ok); }
 .ab-lab .vd .no:hover, .ab-lab .vd .no[aria-pressed="true"] { border-color: #d64545; color: #fff; background: #d64545; }
 .ab-lab .vd .arc:hover, .ab-lab .vd .arc[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
@@ -638,6 +671,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-tabs button { border: 0; background: transparent; color: var(--muted); font: 500 12px var(--f); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
 .bp-tabs button.on { color: var(--text); background: var(--hover); }
 .bp-tabs button b { margin-left: 5px; background: var(--amber); color: #1a1200; border-radius: 7px; font: 700 9px/14px var(--f); padding: 0 4px; display: inline-block; }
+.bp-tabs { gap: 0; padding: 8px 4px 8px 6px; }
+.bp-tabs button { white-space: nowrap; padding: 6px 6px; }
+.bp-tabs .x { padding: 4px 6px; }
+.bp-tabs button b { margin-left: 3px; }
 .bp-tabs .x { margin-left: auto; font-size: 16px; line-height: 1; padding: 4px 8px; }
 .bp-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .bp-walk { align-self: flex-start; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 6px 12px; font: 500 12px var(--f); cursor: pointer; }
@@ -653,6 +690,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-q .w { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
 .bp-q .tx { line-height: 1.45; white-space: pre-wrap; }
 .bp-q .got { color: var(--muted); }
+.bp-chat { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.bp-chat .msg { max-width: 88%; padding: 8px 10px; border-radius: 10px; background: var(--hover); align-self: flex-end; }
+.bp-chat .msg.agent { align-self: flex-start; background: var(--accent-soft); }
+.bp-chat .msg .who { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+.bp-chat .msg .tx { white-space: pre-wrap; line-height: 1.45; }
+.bp-body > textarea { border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; resize: vertical; background: var(--panel); color: var(--text); }
 .bp-q.new { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .bp-go { align-self: flex-start; border: 0; border-radius: 6px; background: var(--hover); color: var(--text); font: 600 11px var(--f); padding: 5px 9px; cursor: pointer; }
 .bp-go:hover { background: var(--accent); color: #fff; }
@@ -748,9 +791,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <script>
 (() => {
   const STR = {
-    en: { opening: "Opening the canvas", openReady: "{n} of {m} screens ready", ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
-          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No screens yet. The agent publishes them here.", unplaced: "{n} comment(s) on screens no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Screens arranged · comments stay on their elements", hideArch: "Hide archived screens and resolved comments", showArch: "Show archived screens and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this screen (px)", lost: "element changed",
+    en: { opening: "Opening the canvas", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
+          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
+          archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards and resolved comments", showArch: "Show archived artboards and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -760,14 +803,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
-          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", unseen: "Replies", noUnseen: "No agent reply you have not seen.", goTo: "Open #{n} on the canvas →", seenAll: "Mark all as seen", otherAnswer: "Another answer… (Enter sends)",
+          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", unseen: "Replies", noUnseen: "No agent reply you have not seen.", goTo: "Open #{n} on the canvas →", tabChat: "Chat", tabQuestions: "Questions", tabUpdates: "Updates", tabQueue: "Queue", panelTip: "Chat, questions and updates", noChat: "Write to the agent about the whole canvas.", noQueue: "No comment waiting for the agent.", chatPlaceholder: "Message the agent (Enter sends)", agentName: "Agent", seenAll: "Mark all as seen", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
           release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
           relNotice: "Released for development", relText: "Released for development: {list}",
-          approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Archive", unarchive: "Unarchive", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Screen approved", rejected: "Screen rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Screen archived", unarchNotice: "Screen back on the canvas" },
-    "pt-BR": { opening: "Abrindo o canvas", openReady: "{n} de {m} telas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
-          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma tela ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em telas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Telas organizadas · os comentários continuam nos elementos", hideArch: "Esconder telas arquivadas e comentários resolvidos", showArch: "Mostrar telas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta tela (px)", lost: "elemento mudou",
+          approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Hide", unarchive: "Show", cmpTitle: "Compare", cmpClose: "Close", cmpWith: "Compare with…", cmpPick: "Click the artboard to compare with (Shift-click to add more)", cmp_side: "Side by side", cmp_curtain: "Curtain", cmp_blink: "Overlay", cmp_diff: "Difference", cmp_family: "Parent and variants", cmpCurtain: "Curtain position", cmpOpacity: "Opacity of the second", cmpBlink: "Blink", cmpWorking: "Comparing pixels…", cmpDiff: "{p}% of the pixels differ", cmpFail: "Could not take the pictures", delArt: "Delete", delNotice: "Artboard deleted", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Artboard approved", rejected: "Artboard rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Artboard hidden", unarchNotice: "Artboard back on the canvas" },
+    "pt-BR": { opening: "Abrindo o canvas", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
+          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas e comentários resolvidos", showArch: "Mostrar pranchetas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -777,11 +820,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
-          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", unseen: "Retornos", noUnseen: "Nenhum retorno do agente que você ainda não viu.", goTo: "Abrir #{n} no canvas →", seenAll: "Marcar tudo como visto", otherAnswer: "Outra resposta… (Enter envia)",
+          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", unseen: "Retornos", noUnseen: "Nenhum retorno do agente que você ainda não viu.", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", tabQuestions: "Perguntas", tabUpdates: "Atualizações", tabQueue: "Fila", panelTip: "Chat, perguntas e atualizações", noChat: "Escreva ao agente sobre o canvas todo.", noQueue: "Nenhum comentário esperando o agente.", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", seenAll: "Marcar tudo como visto", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
           release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
-          approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Arquivar", unarchive: "Desarquivar", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Tela aprovada", rejected: "Tela recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Tela arquivada", unarchNotice: "Tela de volta ao canvas" },
+          approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
   let L = STR.en;
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
@@ -1135,11 +1178,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Return the displayed height of an artboard: its declared height or its content height, whichever is larger.
+   * Return the displayed height of an artboard: its declared height, which its page scrolls inside; the measured content height (900 px before any measure) only for an artboard without one.
    * @param {Object} a artboard from the API
    * @returns {number} height in px
    */
-  const heightOf = (a) => Math.max(a.height, (frames.get(a.id) || {}).h || knownH(a));
+  const heightOf = (a) => a.height > 0 ? a.height : (frames.get(a.id) || {}).h || knownH(a) || 900;
   const hMem = new Map();
 
   /**
@@ -1399,9 +1442,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Once the camera rests, print at the resolution of the zoom the visible part of each screen in view whose still is coarser
    * than the screen shows it (zoom × device pixel ratio above STILL_SCALE) and whose live page does not show: one screen at a
-   * time, nearest the centre first, at 1× or 2× of the page's CSS px, by the desktop app (see `nativePrint`) or else by the
+   * time, nearest the centre first, at 1× or 2× of the page's CSS px, by the
    * server (`/api/render`). The picture becomes the frame's `sharp` layer; a frame keeps one sharp layer, which is dropped when
-   * the frame leaves the view. Does nothing without WebGL.
+   * the frame leaves the view. A frame whose print fails is not printed again until its page changes. Does nothing without WebGL.
    * @returns {Promise<void>}
    */
   const sharpen = async () => {
@@ -1416,7 +1459,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const l = x + b.x * s, t = y + top * s;
       const inView = l < W && t < H && l + fw * s > 0 && t + fh * s > 0;
       if (!inView) { if (f.sharp) { gl.deleteTexture(f.sharp.tex); f.sharp = null; } continue; }
-      if (need <= STILL_SCALE || (f.iframe && f.ready)) continue;
+      if (need <= STILL_SCALE || (f.iframe && f.ready) || f.sharpMiss === f.glKey) continue;
       const cx0 = Math.max(0, (0 - l) / s), cy0 = Math.max(0, (0 - t) / s), cx1 = Math.min(fw, (W - l) / s), cy1 = Math.min(fh, (H - t) / s);
       const clip = { x: Math.floor(cx0), y: Math.floor(cy0), w: Math.ceil(cx1 - Math.floor(cx0)), h: Math.ceil(cy1 - Math.floor(cy0)) };
       const sh = f.sharp, k = sh && sh.box;
@@ -1429,23 +1472,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const { a, f, clip, fw, fh } = best, key = f.glKey, src = a.src || "/a/" + a.id;
     try {
       let blob = null;
-      if (NATIVE) {
-        const data = await nativePrint(location.origin + src + "?r=" + a.rev, Math.round(fw), Math.round(fh), lvl, clip);
-        if (data) blob = await (await fetch("data:image/jpeg;base64," + data)).blob();
-      } else {
-        const res = await fetch(`/api/render?src=${encodeURIComponent(src)}&w=${Math.round(fw)}&h=${Math.round(fh)}&x=${clip.x}&y=${clip.y}&cw=${clip.w}&ch=${clip.h}&scale=${lvl}&fmt=jpeg`);
-        if (res.ok) blob = await res.blob();
-      }
+      const res = await fetch(`/api/render?src=${encodeURIComponent(src)}&w=${Math.round(fw)}&h=${Math.round(fh)}&x=${clip.x}&y=${clip.y}&cw=${clip.w}&ch=${clip.h}&scale=${lvl}&fmt=jpeg`);
+      if (res.ok) blob = await res.blob();
       if (blob && key === f.glKey) {
         await glLayer(f, "sharp", blob, { x: clip.x / fw, y: clip.y / fh, w: clip.w / fw, h: clip.h / fh }, key);
         if (f.sharp) Object.assign(f.sharp, { lvl, key });
       }
+      if (!f.sharp || f.sharp.key !== key) f.sharpMiss = key;
     } catch {}
     sharpBusy = false;
     if (performance.now() - camAt > 250) sharpen();
   };
 
-  const NATIVE = window.chrome && window.chrome.webview;
   const html = new WeakMap();
 
   /**
@@ -1558,8 +1596,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Fill the wanted stills (`shotStill`) of every frame, whole page at the wanted revision and size at STILL_SCALE of the frame
    * size. First every frame asks the server at once for the picture it has cached (`/api/shot?only=1`); then the frames still
-   * without one get a picture, up to STILL_JOBS at a time, the frame nearest the centre of the view first, from the desktop app
-   * (see `nativePrint`, the server then caches it) or else from the server with the installed Chrome or Edge (`/api/shot`). A
+   * without one get a picture, up to STILL_JOBS at a time, the frame nearest the centre of the view first, from the server with the
+   * installed Chrome or Edge (`/api/shot`). A
    * frame keeps what it has when no picture can be had.
    * @returns {void}
    */
@@ -1604,45 +1642,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     stillRunning++;
     try {
       const src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
-      let blob = null;
-      if (NATIVE) {
-        const data = await nativePrint(location.origin + src + "?r=" + a.rev, w, h, STILL_SCALE);
-        if (data) {
-          blob = await (await fetch("data:image/jpeg;base64," + data)).blob();
-          fetch("/api/shot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src, r: String(a.rev), w, h, s: STILL_SCALE, data }) }).catch(() => {});
-        }
-      }
-      if (!blob) { const res = await fetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`); blob = res.ok ? await res.blob() : null; }
+      const res = await fetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`);
+      const blob = res.ok ? await res.blob() : null;
       if (blob) await useStill(f, blob, key, b.w);
     } catch {}
     stillRunning--;
     pumpStills();
   };
-  const prints = new Map();
-  let printSeq = 0;
-
-  /**
-   * Ask the desktop app for a picture of the page at `url` laid out `w` CSS px wide in a window `h` px high, the area `clip`
-   * {x, y, w, h} in CSS px of the page (the whole area when it is undefined) at `scale`, which a webview of the app kept off screen opens and prints, one page at a time; resolve with the base64 JPEG, or
-   * null when the app answers none or does not answer within 30 s.
-   * @param {string} url address of the page
-   * @param {number} w width in CSS px
-   * @param {number} h height in CSS px
-   * @param {number} scale scale of the picture
-   * @param {{x: number, y: number, w: number, h: number}} [clip] part of the page
-   * @returns {Promise<(string|null)>} base64 JPEG or null
-   */
-  const nativePrint = (url, w, h, scale, clip) => new Promise((ok) => {
-    const id = "p" + ++printSeq;
-    const timer = setTimeout(() => { prints.delete(id); ok(null); }, 30000);
-    prints.set(id, (data) => { clearTimeout(timer); ok(data || null); });
-    NATIVE.postMessage(JSON.stringify({ anyfeedback: "print", id, url, w, h, scale, clip }));
-  });
-  if (NATIVE) NATIVE.addEventListener("message", (e) => {
-    const m = e.data;
-    if (m && m.anyfeedback === "print") { const k = prints.get(m.id); if (k) { prints.delete(m.id); k(m.data); } }
-  });
-
   const IDLE_MS = 15000;
   let away = false, idleTimer = 0;
 
@@ -1891,7 +1897,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         b.append(String(w));
         b.type = "button";
         b.dataset.w = String(w);
-        b.addEventListener("click", (e) => { e.stopPropagation(); widthAll(w); });
+        b.addEventListener("click", (e) => { e.stopPropagation(); const x = S.artboards.find((y) => y.id === a.id); if (x) { setWidth(x.id, w === x.width ? null : w); render(); } });
         pre.append(b);
       }
       const cw = el("span", "cw");
@@ -1950,7 +1956,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       };
       const vdOk = vdBtn("ok", ICON.check, () => decide(f.aid, "approved"));
       const vdNo = vdBtn("no", ICON.cross, () => decide(f.aid, "rejected"));
-      const vdArc = vdBtn("arc", ICON.box, () => archiveScreen(f.aid));
+      const vdArc = vdBtn("arc", ICON.eyeOffSm, () => archiveScreen(f.aid));
+      const vdDel = vdBtn("del", ICON.bin, () => deleteScreen(f.aid));
       lab.append(name, rev, ver, tag, pick, pre, vd);
       name.title = L.renameScreen;
       lab.addEventListener("dblclick", (e) => {
@@ -1986,7 +1993,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdArc, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdArc, vdDel, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       frames.set(a.id, f);
       if (verIn && verIn.id === a.id) {
         sec.classList.add(verIn.dir > 0 ? "ver-r" : "ver-l");
@@ -2022,6 +2029,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.sec.classList.toggle("archived", a.state === "archived" && !vg);
     f.sec.classList.toggle("rejected-s", a.state === "rejected");
     f.sec.classList.toggle("can-pick", (a.state === "archived" || (vg && a.state !== "chosen")) && !!a.src);
+    f.vdDel.hidden = !!a.path;
+    put(f.vdDel, "title", L.delArt);
+    put(f.vdDel, "@aria-label", L.delArt);
     put(f.pick, "innerHTML", ICON.check);
     put(f.pick, "title", L.choose);
     put(f.pick, "@aria-label", L.choose);
@@ -2034,10 +2044,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const working = (S.status.artboards || []).includes(a.id);
     f.sec.classList.toggle("working", working);
     const rel = releaseOf(a.id);
-    f.sec.classList.toggle("dev", rel === "dev");
-    f.sec.classList.toggle("shipped", rel === "done");
+    f.sec.classList.toggle("dev", rel === "dev" || a.state === "developing");
+    f.sec.classList.toggle("shipped", rel === "done" || a.state === "delivered");
     Dither.set(f.dither, working ? ditherStyle : a.state === "generating" ? "build" : null);
-    const tags = { generating: ["gen", L.generating], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
+    const tags = { generating: ["gen", L.generating], developing: ["gen", L.developing], delivered: ["win", L.delivered], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
     put(f.tag, "className", "tag" + (tags ? " show " + tags[0] : ""));
     put(f.tag, "innerHTML", a.state === "archived" && !vg ? ICON.box : esc(tags ? tags[1] : ""));
     put(f.tag, "title", a.state === "archived" && !vg ? L.archived : "");
@@ -2091,6 +2101,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const drawPins = () => {
+    queueClusters();
     kick();
     const ids = new Set(S.comments.map((c) => c.id));
     for (const f of frames.values()) {
@@ -2873,7 +2884,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Open comment `c` from the panel: switch to the view it belongs to; for a comment on a screen, zoom so the screen fills most
+   * Open comment `c` from the panel: switch to the view it belongs to and, when the comments are hidden or the time ruler leaves
+   * this one out, show every comment again; for a comment on a screen, zoom so the screen fills most
    * of the stage (at least LIVE_MIN, so its page and pins load) and wait up to 3 s for its pin; then bring the pin to the middle
    * of the stage, make it blink and open its thread beside it.
    * @param {Object} c comment
@@ -2883,6 +2895,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const k = c.anchor && c.anchor.kind;
     const back = k === "node" || k === "wire" || (k === "canvas" && c.anchor.mode === "backend");
     if (k !== "question" && back !== (mode === "backend")) setMode(back ? "backend" : "wire");
+    if (hidePins || !shown(c)) {
+      setRange(null, null);
+      kinds = new Set(KINDS);
+      setPref("anyfeedback.kinds", JSON.stringify(KINDS));
+      hidePins = false;
+      setPref("anyfeedback.hidePins", "0");
+      render();
+      drawRuler();
+    }
     const st = $("stage").getBoundingClientRect();
     const pinOf = () => { const f = frames.get(c.artboard_id); return (f && f.pins.get(c.id)) || canvasPins.get(c.id); };
     const b = c.artboard_id && cv.box(c.artboard_id);
@@ -2905,6 +2926,66 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     land();
   };
+
+  /**
+   * Return the comments waiting for the person: the agent's questions not answered yet and the comments with an agent reply
+   * the person has not seen (see `unseen`), questions first, then by number.
+   * @returns {Object[]} comments
+   */
+  const waitingForMe = () => !S ? [] : S.comments.filter((c) => c.state === "asking").sort((a, b) => a.number - b.number).concat(unseen());
+
+  const clusterLayer = el("div", "clusters");
+  stage.append(clusterLayer);
+  let clusterRaf = 0, nextWait = 0;
+  /**
+   * Group the pins that sit less than 26 px apart on screen: each pin of a group is hidden and the group shows as one bubble
+   * with how many comments it holds, marked `wait` when one of them waits for the person (see `waitingForMe`). Clicking a
+   * bubble zooms in 2.5 times (up to 200%) around it, so its pins come apart. Runs after a render and after the camera moves.
+   * @returns {void}
+   */
+  const clusterPins = () => {
+    clusterRaf = 0;
+    const sr = stage.getBoundingClientRect(), wait = new Set(waitingForMe().map((c) => c.id)), pts = [];
+    const all = [...frames.values()].flatMap((f) => [...f.pins]).concat([...canvasPins]);
+    for (const [id, pin] of all) {
+      pin.classList.remove("clustered");
+      if (typeof id !== "number" || pin.offsetParent === null) continue;
+      const r = pin.getBoundingClientRect();
+      if (!r.width || r.right < sr.left || r.left > sr.right || r.bottom < sr.top || r.top > sr.bottom) continue;
+      pts.push({ id, pin, x: r.left + r.width / 2 - sr.left, y: r.top + r.height / 2 - sr.top });
+    }
+    pts.sort((a, b) => a.x - b.x);
+    const used = new Set(), bubbles = [];
+    for (const p of pts) {
+      if (used.has(p)) continue;
+      const g = pts.filter((q) => !used.has(q) && Math.hypot(q.x - p.x, q.y - p.y) < 26);
+      if (g.length < 2) continue;
+      for (const q of g) { used.add(q); q.pin.classList.add("clustered"); }
+      const x = g.reduce((t, q) => t + q.x, 0) / g.length, y = g.reduce((t, q) => t + q.y, 0) / g.length;
+      const b = el("button", g.some((q) => wait.has(q.id)) ? "wait" : "", String(g.length));
+      b.type = "button";
+      Object.assign(b.style, { left: x + "px", top: y + "px" });
+      b.addEventListener("click", () => {
+        const w = cv.toWorld(sr.left + x, sr.top + y), z = Math.min(2, cv.cam.s * 2.5);
+        cv.look({ x: sr.width / 2 - w.x * z, y: sr.height / 2 - w.y * z, s: z });
+      });
+      bubbles.push(b);
+    }
+    clusterLayer.replaceChildren(...bubbles);
+  };
+  /**
+   * Regroup the pins (see `clusterPins`) on the next frame, once however often it is asked before.
+   * @returns {void}
+   */
+  const queueClusters = () => { if (!clusterRaf) clusterRaf = requestAnimationFrame(clusterPins); };
+  cv.on("camera", queueClusters);
+  addEventListener("keydown", (e) => {
+    if (e.code !== "KeyN" || e.ctrlKey || e.metaKey || e.altKey || composer || e.target.closest("textarea, input, [contenteditable]")) return;
+    const list = waitingForMe();
+    if (!list.length) return;
+    e.preventDefault();
+    goTo(list[nextWait++ % list.length]);
+  });
 
   /**
    * Return where comment `c` sits, for its card and the questions panel: a screen, an arrow, a back-end node or wire, or the canvas.
@@ -2964,39 +3045,78 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Draw the right panel: the step-by-step list of the back-end view (with the walk-through button) and the agent's questions,
-   * each with its place, its offered answers and a box for another answer, and the agent replies the person has not seen (see
-   * `unseen`), each card with a button that opens its comment; the dock button shows how many questions wait plus how many replies
-   * are unseen. The panel shows while it is open and there is something to show, stays on the replies tab once the last one is
-   * seen until it is closed, and keeps a half-typed answer and its focus across redraws.
+   * Return the canvas-wide comments (anchored to the canvas, not to an artboard) that people wrote, oldest first: the chat with
+   * the agent.
+   * @returns {Object[]} comments
+   */
+  const chatOf = () => S.comments.filter((c) => c.anchor && c.anchor.kind === "canvas" && !(c.meta && c.meta.via === "agent")).sort((a, b) => a.id - b.id);
+
+  /**
+   * Return the comments still waiting for the agent (open, claimed or held to send), oldest first.
+   * @returns {Object[]} comments
+   */
+  const queueOf = () => S.comments.filter((c) => ["open", "claimed", "held"].includes(c.state) && !(c.meta && c.meta.via === "agent")
+    && !(c.anchor && c.anchor.kind === "canvas")).sort((a, b) => a.number - b.number);
+
+  /**
+   * Send `text` to the agent as a canvas-wide comment from the chat tab, placed in the middle of the view, and reload the state.
+   * @param {string} text message
+   * @returns {Promise<void>} resolves once sent
+   */
+  const sendChat = async (text) => {
+    const r = stage.getBoundingClientRect(), at = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+    await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artboard_id: null, anchor: { kind: "canvas", x: Math.round(at.x), y: Math.round(at.y) }, text, author: author(), held: false }) });
+    refresh();
+  };
+  let panelForced = false, panelPicked = false;
+
+  /**
+   * Draw the right panel, with tabs: Chat (the canvas-wide conversation with the agent and a box to write to it, see `chatOf`),
+   * Questions (the agent's questions waiting for the person, each with its place, its offered answers and a box for another
+   * answer), Updates (the agent replies the person has not seen, see `unseen`, then the answered questions) and Queue (the
+   * comments still waiting for the agent, see `queueOf`), plus the step-by-step list of the back-end view with its walk-through
+   * button; cards that point at the canvas have a button that opens their comment. The dock button is always there and shows how
+   * many questions wait plus how many replies are unseen. The panel shows by itself while it is open and has steps, questions or
+   * replies to show, and once showing it stays until the person closes it; until the person picks a tab it moves to the first that needs them (steps,
+   * questions, updates, then queue) and otherwise stays where it is (chat when it opens with nothing waiting), and it keeps a
+   * half-typed answer
+   * and its focus across redraws.
    * @returns {void}
    */
   const drawPanel = () => {
     const p = $("bp"), tq = $("t-q");
-    const qs = questions(), waiting = qs.filter((c) => c.state === "asking").length, news = unseen();
+    const qs = questions(), asking = qs.filter((c) => c.state === "asking"), answered = qs.filter((c) => c.state !== "asking"), news = unseen();
+    const chat = chatOf(), queue = queueOf();
     const steps = mode === "backend" && S.backend ? S.backend.steps : [];
-    tq.hidden = !qs.length && !steps.length && !news.length && (panelTab !== "new" || p.hidden);
-    tq.querySelector("b").textContent = waiting + news.length ? String(waiting + news.length) : "";
-    tq.dataset.tip = L.questions;
-    tq.setAttribute("aria-label", L.questions);
-    tq.setAttribute("aria-pressed", String(panelOpen && !tq.hidden));
-    const show = panelOpen && !tq.hidden;
+    tq.hidden = false;
+    tq.querySelector("b").textContent = asking.length + news.length ? String(asking.length + news.length) : "";
+    tq.dataset.tip = L.panelTip;
+    tq.setAttribute("aria-label", L.panelTip);
+    const any = steps.length || qs.length || news.length;
+    const show = panelOpen && (panelForced || !!any || !p.hidden);
+    tq.setAttribute("aria-pressed", String(show));
     p.hidden = !show;
     document.body.classList.toggle("bp-open", show);
     if (!show) return;
-    if (panelTab === "steps" && !steps.length) panelTab = news.length ? "new" : "q";
-    const focus = document.activeElement && document.activeElement.closest("#bp textarea") ? Number(document.activeElement.dataset.id) : null;
+    const need = steps.length ? "steps" : asking.length ? "q" : news.length ? "new" : queue.length ? "queue" : "";
+    if (!["steps", "chat", "q", "new", "queue"].includes(panelTab) || (panelTab === "steps" && !steps.length)) panelTab = need || "chat";
+    else if (!panelPicked && need) panelTab = need;
+    const focus = document.activeElement && document.activeElement.closest("#bp textarea") ? document.activeElement.dataset.id : null;
     const tabs = el("div", "bp-tabs");
     const tab = (key, text, n) => {
       const b = el("button", panelTab === key ? "on" : "", text);
       b.type = "button";
+      b.dataset.tab = key;
       if (n) b.append(el("b", "", String(n)));
-      b.addEventListener("click", () => { panelTab = key; drawPanel(); });
+      b.addEventListener("click", () => { panelTab = key; panelPicked = true; drawPanel(); });
       tabs.append(b);
     };
     if (steps.length) tab("steps", L.steps, 0);
-    tab("new", L.unseen, news.length);
-    tab("q", L.questions, waiting);
+    tab("chat", L.tabChat, 0);
+    tab("q", L.tabQuestions, asking.length);
+    tab("new", L.tabUpdates, news.length);
+    tab("queue", L.tabQueue, queue.length);
     const x = el("button", "x", "×");
     x.type = "button";
     x.setAttribute("aria-label", L.close);
@@ -3017,8 +3137,47 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         it.addEventListener("click", () => { walk(false); lightStep(hotStep === i + 1 ? 0 : i + 1); drawPanel(); });
         body.append(it);
       });
+    } else if (panelTab === "chat") {
+      const log = el("div", "bp-chat");
+      if (!chat.length) log.append(el("div", "bp-empty", L.noChat));
+      for (const c of chat) {
+        const m = el("div", "msg me");
+        m.append(el("span", "who", c.author || L.you), el("div", "tx", c.text));
+        log.append(m);
+        for (const r of c.replies || []) {
+          const a = el("div", "msg" + (r.author === "agent" ? " agent" : " me"));
+          a.append(el("span", "who", r.author === "agent" ? L.agentName : r.author), el("div", "tx", r.text));
+          log.append(a);
+        }
+      }
+      const ta = el("textarea");
+      ta.rows = 2;
+      ta.dataset.id = "chat";
+      ta.placeholder = L.chatPlaceholder;
+      ta.value = drafts.get("chat") || "";
+      ta.addEventListener("input", () => drafts.set("chat", ta.value));
+      ta.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.shiftKey) return;
+        e.preventDefault();
+        const t = ta.value.trim();
+        if (!t) return;
+        drafts.delete("chat");
+        ta.value = "";
+        sendChat(t);
+      });
+      body.append(log, ta);
+      requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+    } else if (panelTab === "queue") {
+      if (!queue.length) body.append(el("div", "bp-empty", L.noQueue));
+      for (const c of queue) {
+        const q = el("div", "bp-q " + c.state);
+        const w = el("div", "w");
+        w.append(el("span", "", "#" + c.number + " · " + whereOf(c)), el("span", "", stateOf(c).label));
+        q.append(w, el("div", "tx", c.text), goButton(c));
+        body.append(q);
+      }
     } else if (panelTab === "new") {
-      if (!news.length) body.append(el("div", "bp-empty", L.noUnseen));
+      if (!news.length && !answered.length) body.append(el("div", "bp-empty", L.noUnseen));
       else {
         const all = el("button", "bp-all", L.seenAll);
         all.type = "button";
@@ -3033,8 +3192,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         q.append(w, el("div", "tx", c.text), el("div", "got", "↳ " + agentReply(c).text), goButton(c));
         body.append(q);
       }
-    } else if (!qs.length) body.append(el("div", "bp-empty", L.noQuestions));
-    for (const c of panelTab === "q" ? qs : []) {
+    } else if (!asking.length) body.append(el("div", "bp-empty", L.noQuestions));
+    for (const c of panelTab === "q" ? asking : panelTab === "new" ? answered : []) {
       const q = el("div", "bp-q " + c.state);
       q.dataset.id = c.id;
       const w = el("div", "w");
@@ -3066,7 +3225,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (focus != null) { const t = p.querySelector(`textarea[data-id="${focus}"]`); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
   };
   $("t-mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); });
-  $("t-q").addEventListener("click", () => { panelOpen = !panelOpen; setPref("anyfeedback.panel", panelOpen ? "1" : "0"); drawPanel(); });
+  $("t-q").addEventListener("click", () => {
+    panelOpen = !$("bp").hidden ? false : true;
+    panelForced = panelOpen;
+    setPref("anyfeedback.panel", panelOpen ? "1" : "0");
+    drawPanel();
+  });
 
   /**
    * Show on the chat chip whether an agent of this canvas's chat is listening now (it runs `watch`), from `S.listening` and the
@@ -3180,6 +3344,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
     drawShapes();
     drawSteps();
+    queueClusters();
     const ta = $("t-arch");
     ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");
     document.body.classList.toggle("hide-arch", hideArchived);
@@ -3316,6 +3481,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Delete published artboard `id` with its comments after the 5 s undo window (see `later`); a flow's screens are files on disk
+   * and have no delete button.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const deleteScreen = (id) => {
+    later(L.delNotice, (d) => { d.artboards = d.artboards.filter((b) => b.id !== id); d.comments = d.comments.filter((c) => c.artboard_id !== id); },
+      () => fetch(`/api/artboards/${id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: "{}" }));
+  };
+
+  /**
    * Send the change held for undo to the server now and drop its notice; does nothing when no change is held.
    * @returns {void}
    */
@@ -3393,7 +3569,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         if (!prev && !$("nav").hidden) loadNav();
-        if (!prev) openFromLink();
+        if (!prev) { openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -3740,6 +3916,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     laptop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10" rx="1.2"/><path d="M2 18.5h20l-1.5-3.5h-17z"/></svg>',
     tablet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/></svg>',
     phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 5.5h2M11.5 18.5h1"/></svg>',
+    eyeOffSm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-2.6 3.3M6.6 7.6C4 9.3 2.5 12 2.5 12S6 18 12 18c1.6 0 3-.4 4.2-1"/></svg>',
+    bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg>',
     box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>', check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     cross: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>' };
   const ARROW = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M1.5 1.5 L1.5 21 L7 16 L10.5 24 L14 22.5 L10.5 14.5 L18 14.5 Z" fill="currentColor" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
@@ -4243,6 +4421,172 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Open the comparison of artboards `ids` over the canvas until Escape or ×, in mode `mode`, each artboard drawn from its
+   * picture (`/api/shot`) at its own size: `side` shows them side by side in one scroll, `curtain` the second over the first
+   * cut at a draggable line, `blink` the second over the first with an opacity slider and a switch that alternates them, `diff`
+   * the first dimmed with the pixels that differ in the second painted red and their share in percent, and `family` the first
+   * (the parent) on top and the others in a row below, each with its Approve button. The mode tabs switch between them; with
+   * one artboard only `family` applies, and an unknown mode falls back to `family` for three or more artboards and `side` else.
+   * @param {string[]} ids artboard ids, the first one the base or parent
+   * @param {string} [mode] side, curtain, blink, diff or family
+   * @returns {void}
+   */
+  const compare = (ids, mode) => {
+    const arts = ids.map((i) => S.artboards.find((x) => x.id === i)).filter(Boolean);
+    if (!arts.length) return;
+    const two = arts.length === 2, modes = two ? ["side", "curtain", "blink", "diff", "family"] : arts.length > 2 ? ["side", "family"] : ["family"];
+    if (!modes.includes(mode)) mode = arts.length > 2 || !two ? "family" : "side";
+    const shot = (a) => `/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${a.rev}&w=${widthOf(a)}&h=${Math.round(heightOf(a))}&s=1`;
+    const img = (a) => { const i = el("img"); i.src = shot(a); i.alt = a.label; i.crossOrigin = "anonymous"; return i; };
+    const box = el("div", "cmp"), head = el("header"), tabs = el("div", "tabs"), body = el("div", "body"), x = el("button", "x", "×");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", L.cmpTitle);
+    x.type = "button";
+    x.title = L.cmpClose;
+    x.setAttribute("aria-label", L.cmpClose);
+    let timer = 0;
+    const draw = () => {
+      clearInterval(timer);
+      body.replaceChildren();
+      for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.m === mode));
+      const [A, B] = arts;
+      if (mode === "side") {
+        const g = el("div", "side");
+        for (const a of arts) { const f = el("figure"); f.append(el("figcaption", "", a.label), img(a)); g.append(f); }
+        body.append(g);
+      } else if (mode === "curtain" || mode === "blink") {
+        const ctl = el("div", "ctl"), r = el("input"), st = el("div", "stack"), top = img(B);
+        r.type = "range";
+        r.min = "0";
+        r.max = "100";
+        r.value = "50";
+        r.setAttribute("aria-label", mode === "curtain" ? L.cmpCurtain : L.cmpOpacity);
+        top.className = "top";
+        st.append(img(A), top);
+        if (mode === "curtain") {
+          const h = el("div", "handle");
+          st.append(h);
+          const set = () => { top.style.clipPath = `inset(0 0 0 ${r.value}%)`; h.style.left = r.value + "%"; };
+          r.addEventListener("input", set);
+          st.addEventListener("pointermove", (e) => { if (e.buttons) { const b = st.getBoundingClientRect(); r.value = String(Math.round((e.clientX - b.left) / b.width * 100)); set(); } });
+          set();
+          ctl.append(el("span", "", A.label), r, el("span", "", B.label));
+        } else {
+          const sw = el("button", "", L.cmpBlink);
+          sw.type = "button";
+          sw.setAttribute("aria-pressed", "false");
+          const set = () => { top.style.opacity = String(r.value / 100); };
+          r.addEventListener("input", set);
+          sw.addEventListener("click", () => {
+            const on = sw.getAttribute("aria-pressed") !== "true";
+            sw.setAttribute("aria-pressed", String(on));
+            clearInterval(timer);
+            if (on) timer = setInterval(() => { r.value = r.value === "100" ? "0" : "100"; set(); }, 600);
+          });
+          set();
+          ctl.append(el("span", "", A.label), r, el("span", "", B.label), sw);
+        }
+        body.append(ctl, st);
+      } else if (mode === "diff") {
+        const ctl = el("div", "ctl", L.cmpWorking), cnv = el("canvas"), ia = img(A), ib = img(B);
+        body.append(ctl, cnv);
+        Promise.all([ia, ib].map((i) => i.decode())).then(() => {
+          const w = Math.max(ia.naturalWidth, ib.naturalWidth), h = Math.max(ia.naturalHeight, ib.naturalHeight);
+          const pa = el("canvas"), pb = el("canvas");
+          for (const [c, i] of [[pa, ia], [pb, ib]]) { c.width = w; c.height = h; c.getContext("2d").drawImage(i, 0, 0); }
+          const da = pa.getContext("2d").getImageData(0, 0, w, h), db = pb.getContext("2d").getImageData(0, 0, w, h).data, d = da.data;
+          let n = 0;
+          for (let k = 0; k < d.length; k += 4) {
+            const off = Math.abs(d[k] - db[k]) + Math.abs(d[k + 1] - db[k + 1]) + Math.abs(d[k + 2] - db[k + 2]) + Math.abs(d[k + 3] - db[k + 3]) > 48;
+            if (off) { n++; d[k] = 230; d[k + 1] = 40; d[k + 2] = 40; d[k + 3] = 255; }
+            else { const g = (d[k] + d[k + 1] + d[k + 2]) / 3; d[k] = d[k + 1] = d[k + 2] = 255 - (255 - g) * 0.25; }
+          }
+          cnv.width = w;
+          cnv.height = h;
+          cnv.getContext("2d").putImageData(da, 0, 0);
+          const pct = n / (w * h) * 100;
+          box.dataset.diff = pct.toFixed(2);
+          ctl.textContent = L.cmpDiff.replace("{p}", pct < 0.01 && n ? "<0.01" : pct.toFixed(2));
+        }, () => { ctl.textContent = L.cmpFail; });
+      } else {
+        const fam = el("div", "fam"), par = el("figure", "parent"), row = el("div", "row");
+        par.append(el("figcaption", "", arts[0].label), img(arts[0]));
+        for (const a of arts.slice(1)) {
+          const f = el("figure"), cap = el("figcaption", "", a.label), ok = el("button", "", L.approve);
+          ok.type = "button";
+          ok.setAttribute("aria-pressed", String(a.state === "approved"));
+          ok.addEventListener("click", () => { decide(a.id, "approved"); ok.setAttribute("aria-pressed", String(ok.getAttribute("aria-pressed") !== "true")); });
+          cap.append(ok);
+          f.append(cap, img(a));
+          row.append(f);
+        }
+        fam.append(par, row);
+        body.append(fam);
+      }
+    };
+    for (const m of modes) {
+      const b = el("button", "", L["cmp_" + m]);
+      b.type = "button";
+      b.dataset.m = m;
+      b.addEventListener("click", () => { mode = m; draw(); });
+      tabs.append(b);
+    }
+    const close = () => { clearInterval(timer); box.remove(); removeEventListener("keydown", key, true); };
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    x.addEventListener("click", close);
+    addEventListener("keydown", key, true);
+    head.append(el("strong", "", L.cmpTitle), tabs, el("span", "names", arts.map((a) => a.label).join(" · ")), x);
+    box.append(head, body);
+    document.body.append(box);
+    draw();
+  };
+
+  let comparing = null, cmpHint = null;
+
+  /**
+   * Start picking what to compare with artboard `id`: the next click on another artboard opens the comparison of the two, and
+   * a Shift-click adds an artboard and waits for more, so the comparison opens with the parent and its variants. Escape or a
+   * click outside the artboards cancels.
+   * @param {string} id artboard the comparison starts from
+   * @returns {void}
+   */
+  const pickCompare = (id) => {
+    comparing = [id];
+    stage.classList.add("comparing");
+    cmpHint = el("div", "hint on", L.cmpPick);
+    document.body.append(cmpHint);
+  };
+
+  /**
+   * Stop picking artboards to compare and return the ones picked.
+   * @returns {string[]} artboard ids, the first the one the comparison started from
+   */
+  const endPick = () => {
+    stage.classList.remove("comparing");
+    if (cmpHint) cmpHint.remove();
+    const ids = comparing || [];
+    comparing = cmpHint = null;
+    return ids;
+  };
+
+  addEventListener("pointerdown", () => { for (const f of frames.values()) post(f, { type: "inner", on: false }); }, true);
+
+  addEventListener("pointerdown", (e) => {
+    if (!comparing) return;
+    const ab = e.target.closest && e.target.closest(".ab");
+    e.preventDefault();
+    e.stopPropagation();
+    if (!ab) { endPick(); return; }
+    if (!comparing.includes(ab.dataset.id)) comparing.push(ab.dataset.id);
+    if (!e.shiftKey && comparing.length > 1) compare(endPick());
+  }, true);
+
+  addEventListener("keyup", (e) => {
+    if (comparing && e.key === "Shift" && comparing.length > 1) compare(endPick());
+    if (comparing && e.key === "Escape") endPick();
+  }, true);
+
+  /**
    * Open the right-click menu of the canvas background or of an artboard frame: comment mode, on the background of the screens
    * view a new section or text at that point, and the send actions.
    * @param {MouseEvent} e contextmenu event on the stage
@@ -4259,6 +4603,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cm.append(el("i", "", "✎"), el("span", "", L.comment), el("kbd", "", KEY.com));
     cm.addEventListener("click", () => { closeCtx(); setPick(true); });
     menu.append(cm);
+    if (sec) {
+      const cp = el("button", "act");
+      cp.type = "button";
+      cp.append(el("i", "", "⇄"), el("span", "", L.cmpWith));
+      cp.addEventListener("click", () => { closeCtx(); pickCompare(sec.dataset.id); });
+      menu.append(cp);
+    }
     if (!sec && mode !== "backend") {
       const at = cv.toWorld(e.clientX, e.clientY);
       for (const [kind, text, icon] of [["section", L.newSection, "▢"], ["text", L.newText, "T"]]) {
@@ -4291,6 +4642,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (m.type === "ready") crossfade(id, m);
       return;
     }
+    if (m.type === "inner") for (const [k, g] of frames) if (k !== id) post(g, { type: "inner", on: false });
     if (m.type === "ready") {
       f.ready = true;
       f.fr.classList.remove("waiting");

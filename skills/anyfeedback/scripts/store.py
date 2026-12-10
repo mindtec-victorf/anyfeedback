@@ -81,6 +81,11 @@ class Store:
                 db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL")
             if "folder_id" not in [r[1] for r in db.execute("PRAGMA table_info(files)")]:
                 db.execute("ALTER TABLE files ADD COLUMN folder_id TEXT")
+            if "status" not in [r[1] for r in db.execute("PRAGMA table_info(files)")]:
+                db.execute("ALTER TABLE files ADD COLUMN status TEXT DEFAULT ''")
+            for t in ("files", "canvases", "artboards"):
+                if "brief" not in [r[1] for r in db.execute(f"PRAGMA table_info({t})")]:
+                    db.execute(f"ALTER TABLE {t} ADD COLUMN brief TEXT DEFAULT ''")
             if "deleted_at" not in [r[1] for r in db.execute("PRAGMA table_info(canvases)")]:
                 db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL")
                 db.execute("ALTER TABLE canvases ADD COLUMN pos REAL")
@@ -357,12 +362,37 @@ class Store:
         flow.choose(c["flow_dir"], artboard_id)
         return {"id": artboard_id}
 
-    def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating"]) -> dict:
-        """Set the display state of artboard `artboard_id` and return it; raise ValueError for an unknown state."""
-        if state not in ("active", "chosen", "archived", "generating"):
+    def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"]) -> dict:
+        """Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and
+        delivered keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state
+        drops that kept approval. Raise ValueError for an unknown state and KeyError for an unknown artboard."""
+        if state not in ("active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"):
             raise ValueError(state)
+        was = self._artboard(artboard_id)["state"]
+        if state not in ("developing", "delivered"):
+            self._write("DELETE FROM meta WHERE k=?", ("approved:" + artboard_id,))
+        elif was in ("approved", "chosen"):
+            self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("approved:" + artboard_id, was))
         self._write("UPDATE artboards SET state=? WHERE id=?", (state, artboard_id))
-        return self._artboard(artboard_id)
+        return {**self._artboard(artboard_id), "approved": self.approved(artboard_id)}
+
+    def approved(self, artboard_id: str) -> bool:
+        """Return whether artboard `artboard_id` is approved: its state is approved or chosen, or it was when it went into
+        development (developing or delivered); raise KeyError for an unknown artboard."""
+        if self._artboard(artboard_id)["state"] in ("approved", "chosen"):
+            return True
+        return bool(self._all("SELECT 1 FROM meta WHERE k=?", ("approved:" + artboard_id,)))
+
+    def record_verify(self, artboard_id: str, result: dict) -> dict:
+        """Keep `result`, the outcome of a verify against the approved artboard `artboard_id` (delivered_artboard, diff, ok, at
+        and the rest), as its latest one, and return it."""
+        self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("verify:" + artboard_id, json.dumps(result)))
+        return result
+
+    def last_verify(self, artboard_id: str) -> dict | None:
+        """Return the latest verify kept for artboard `artboard_id` by `record_verify`, or None when there is none."""
+        r = self._all("SELECT v FROM meta WHERE k=?", ("verify:" + artboard_id,))
+        return json.loads(r[0]["v"]) if r else None
 
     def link(self, canvas_id: str, key: str, pairs: list[tuple[str, str]]) -> dict:
         """Replace the shared-component link `key` (one uppercase letter) with the given (artboard_id, selector) pairs."""
@@ -446,13 +476,24 @@ class Store:
         self._write("UPDATE comments SET state='asking' WHERE id=?", (q["id"],))
         return self.comment(q["id"])
 
+    def diverge(self, canvas_id: str, artboard_id: str, text: str) -> dict:
+        """Post on artboard `artboard_id` of `canvas_id` the agent's question asking the person to accept or refuse an intended
+        difference between the delivered page and the approved artboard, `text` being "<item>: <reason>", and return it: an `ask`
+        on the artboard's body with the options Accept and Refuse and `meta.kind` "divergence". Raise ValueError when `text` has
+        no "item: reason" form and KeyError for an unknown canvas or artboard."""
+        if ":" not in text or not text.split(":", 1)[1].strip():
+            raise ValueError('divergence text must read "<item>: <reason>"')
+        q = self.ask(canvas_id, text, artboard_id, "body", options=["Accept", "Refuse"])
+        self._write("UPDATE comments SET meta=? WHERE id=?", (json.dumps({**q["meta"], "kind": "divergence"}), q["id"]))
+        return self.comment(q["id"])
+
     def comment(self, comment_id: int) -> dict:
         """Return the comment `comment_id` with the chat_id of its canvas; raise KeyError when missing."""
         r = self._one("SELECT c.*, v.chat_id FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE c.id=?", (comment_id,))
         return self._comment(r)
 
     def inbox(self, chat_id: str, since: int = 0) -> list[dict]:
-        """Return the open top-level comments whose inbox sequence is > since from every canvas bound to `chat_id`, in sequence order, each with its artboard label."""
+        """Return the open top-level comments whose inbox sequence is > since from every canvas bound to `chat_id`, in sequence order, each with its artboard label, `thread` and `briefs` (see `briefs`: of its artboard, or of its page when it is on no stored artboard)."""
         self._expire_claims()
         rows = self._all(
             "SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id "
@@ -461,6 +502,10 @@ class Store:
         items = [self._comment(r) for r in rows]
         for it in items:
             it["thread"] = self._thread(it["id"])
+            try:
+                it["briefs"] = self.briefs("artboard", it["artboard_id"] or "")
+            except KeyError:
+                it["briefs"] = self.briefs("page", it["canvas_id"])
         return items
 
     def deliver(self, comment_ids: list[int]) -> list[str]:
@@ -522,6 +567,18 @@ class Store:
                            json.dumps(files, ensure_ascii=False), self.now()))
         return self.comment(cur.lastrowid)
 
+    def reopen_comment(self, comment_id: int, text: str = "") -> dict:
+        """Send the resolved, answered or failed top-level comment `comment_id` back to open in its chat's inbox, after posting
+        `text` as an agent reply when it is not empty, and return it. Raise ValueError for a reply or a comment that is not
+        closed and KeyError for an unknown comment."""
+        c = self.comment(comment_id)
+        if c["parent_id"] is not None or c["state"] not in ("resolved", "answered", "failed"):
+            raise ValueError(f"comment {comment_id} is not a closed comment")
+        if text:
+            self.reply(comment_id, text, [])
+        self._reopen("id=?", (comment_id,))
+        return self.comment(comment_id)
+
     def resolve(self, comment_id: int, answered: bool = False) -> dict:
         """Close comment `comment_id` and return it, in state "answered" when `answered` is true and "resolved" otherwise; the canvas
         shows an answered comment with its own pin."""
@@ -556,23 +613,31 @@ class Store:
         return {"id": canvas_id, "chat_id": chat_id, "chat_label": chat_label}
 
     def _cover(self, canvas_id: str, flow_dir: str | None) -> dict | None:
-        """Return {src, width, height} of the first screen of canvas `canvas_id` (the first of its flow folder, or its first published
-        artboard), or None when it has none that can be shown."""
+        """Return {src, width, height, rev} of the first artboard of canvas `canvas_id` (the first of its flow folder, or its first
+        published artboard), or None when it has none that can be shown; `rev` changes whenever that artboard does (its revision,
+        or the modification time of its flow file), so a picture of it can be cached under it."""
         if flow_dir:
             try:
                 fl = flow.load(flow_dir)
             except ValueError:
                 return None
             s = next(iter(fl["screens"]), None)
-            return {"src": f"/f/{canvas_id}/{s['path']}", "width": s["width"], "height": s["height"]} if s else None
-        rows = self._all("SELECT id, width, height FROM artboards WHERE canvas_id=? AND state!='generating' ORDER BY pos LIMIT 1", (canvas_id,))
-        return {"src": f"/a/{rows[0]['id']}", "width": rows[0]["width"], "height": rows[0]["height"]} if rows else None
+            if not s:
+                return None
+            try:
+                rev = str(int(os.path.getmtime(os.path.join(flow_dir, s["path"])) * 1000))
+            except OSError:
+                rev = ""
+            return {"src": f"/f/{canvas_id}/{s['path']}", "width": s["width"], "height": s["height"], "rev": rev}
+        rows = self._all("SELECT id, width, height, rev FROM artboards WHERE canvas_id=? AND state!='generating' ORDER BY pos LIMIT 1", (canvas_id,))
+        return {"src": f"/a/{rows[0]['id']}", "width": rows[0]["width"], "height": rows[0]["height"], "rev": str(rows[0]["rev"])} if rows else None
 
     def list_files(self, q: str = "", trash: bool = False) -> list[dict]:
-        """Return the files, most recently changed first, as {id, title, chat_id, folder_id, chat_label, canvases, first_canvas, open,
-        asking, updated_at, cover}: `folder_id` is the folder holding the file (None for Drafts), `canvases` counts those outside the trash and `first_canvas` is the first of them (see `ordered`); `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a person,
+        """Return the files, most recently changed first, as {id, title, chat_id, folder_id, status, chat_label, canvases, first_canvas, open,
+        asking, updated_at, cover}: `folder_id` is the folder holding the file (None for Drafts), `status` its situation (see
+        `set_file_status`, "" when none was set), `canvases` counts those outside the trash and `first_canvas` is the first of them (see `ordered`); `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a person,
         `updated_at` is the latest change to the file, its screens or its comments, and `cover` is the first screen of its first canvas (see `ordered`)
-        ({src, width, height}, or None). With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
+        ({src, width, height, rev}, or None). With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
         (case ignored) are returned. Files in the trash are left out; with `trash`, only they are returned, each with the `deleted_at`
         time it went there (None for the others). Files in the trash for more than 14 days are first deleted for good."""
         self._expire_claims()
@@ -586,7 +651,7 @@ class Store:
                      f"OR EXISTS (SELECT 1 FROM comments c WHERE c.canvas_id=v.id AND lower(c.text) LIKE ? {e}))))")
             args = (like,) * 4
         rows = self._all(
-            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, "
+            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, COALESCE(f.status, '') status, "
             "(SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1) chat_label, "
             "(SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, "
             "(SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, "
@@ -873,6 +938,45 @@ class Store:
         if self._write("UPDATE files SET folder_id=? WHERE id=?", (folder_id, file_id)).rowcount != 1:
             raise KeyError(file_id)
         return {"id": file_id, "folder_id": folder_id}
+
+    def briefs(self, kind: str, item_id: str) -> dict:
+        """Return the briefs of the `kind` item `item_id` and of the items that hold it: {artboard, page, file} for an artboard,
+        {page, file} for a page (canvas), {file} for a file; a missing brief is "". Raise ValueError for another kind and KeyError
+        for an unknown item."""
+        if kind == "artboard":
+            r = self._one("SELECT a.brief artboard, c.brief page, f.brief file FROM artboards a LEFT JOIN canvases c ON c.id=a.canvas_id "
+                          "LEFT JOIN files f ON f.id=c.file_id WHERE a.id=?", (item_id,))
+        elif kind == "page":
+            r = self._one("SELECT c.brief page, f.brief file FROM canvases c LEFT JOIN files f ON f.id=c.file_id WHERE c.id=?", (item_id,))
+        elif kind == "file":
+            r = self._one("SELECT brief file FROM files WHERE id=?", (item_id,))
+        else:
+            raise ValueError("kind must be file, page or artboard")
+        return {k: r[k] or "" for k in r.keys()}
+
+    def set_brief(self, kind: str, item_id: str, text: str) -> dict:
+        """Replace the brief of the `kind` item `item_id` (file, page or artboard) with `text`, the goal, the person's tastes and
+        what matters in about 800 characters or fewer, and return its briefs as `briefs` does, with `warning` when `text` is longer
+        than 800 characters (it is kept all the same). Raise ValueError for another kind and
+        KeyError for an unknown item."""
+        table = {"file": "files", "page": "canvases", "artboard": "artboards"}.get(kind)
+        if not table:
+            raise ValueError("kind must be file, page or artboard")
+        if self._write(f"UPDATE {table} SET brief=? WHERE id=?", (text, item_id)).rowcount != 1:
+            raise KeyError(item_id)
+        out = self.briefs(kind, item_id)
+        if len(text) > 800:
+            out["warning"] = "brief is over 800 characters; keep it about 800"
+        return out
+
+    def set_file_status(self, file_id: str, status: str) -> dict:
+        """Set the situation of file `file_id` to `status`, one of doing, abandoned, rejected, approved and delivered, or "" to
+        clear it, and return {id, status}; raise ValueError for any other value and KeyError for an unknown file."""
+        if status not in ("", "doing", "abandoned", "rejected", "approved", "delivered"):
+            raise ValueError("status must be doing, abandoned, rejected, approved, delivered or empty")
+        if self._write("UPDATE files SET status=? WHERE id=?", (status, file_id)).rowcount != 1:
+            raise KeyError(file_id)
+        return {"id": file_id, "status": status}
 
     def rename_file(self, file_id: str, title: str) -> dict:
         """Set the title of file `file_id` to `title` (stripped, at most 200 characters) and return {id, title}; raise ValueError for an

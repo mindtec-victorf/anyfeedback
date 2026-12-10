@@ -77,10 +77,21 @@ body { padding-left: var(--rail, 0px); }
 .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .thumb { position: relative; aspect-ratio: 16 / 10; background: var(--hover); overflow: hidden; border-bottom: 1px solid var(--line); }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
+.thumb img.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: #fff; }
 .thumb .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 11px; }
 .info { padding: 10px 12px 12px; }
 .info .t { font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 4px; }
 .info .t[contenteditable="true"] { box-shadow: 0 0 0 2px var(--accent); padding: 0 3px; cursor: text; }
+.info .tr { display: flex; align-items: center; gap: 6px; }
+.info .tr .t { flex: 1; min-width: 0; }
+.st { flex: none; border: 0; border-radius: 99px; padding: 2px 8px; font: 600 10.5px var(--f); cursor: pointer; background: var(--hover); color: var(--muted); }
+.st.none { opacity: 0; }
+.card:hover .st.none, .st.none:focus-visible { opacity: 1; }
+.st.doing { background: #e3efff; color: #1458b8; }
+.st.abandoned { background: #eceef1; color: #5d6670; }
+.st.rejected { background: #fde6e3; color: #b42318; }
+.st.approved { background: #e2f6ea; color: #157a3d; }
+.st.delivered { background: #ece6fb; color: #5b3cc4; }
 .info .m { margin-top: 3px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badges { position: absolute; top: 8px; left: 8px; display: flex; gap: 5px; }
 .badge { height: 20px; min-width: 20px; padding: 0 6px; border-radius: 10px 10px 10px 2px; font: 700 10.5px/20px var(--f); text-align: center; color: #fff; background: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
@@ -121,20 +132,22 @@ body { padding-left: var(--rail, 0px); }
 <script>
 (() => {
   const STR = {
-    en: { files: "Files", search: "Search files, screens and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", empty: "No files yet. Agents create one per chat when they publish screens.",
-          none: "No matches.", noScreen: "No screens yet", canvases: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
+    en: { files: "Files", search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", empty: "No files yet. Agents create one per chat when they publish artboards.",
+          none: "No matches.", noScreen: "No artboards yet", canvases: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
           trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
           left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
           open: (n) => `${n} waiting for the agent`, ask: (n) => `${n} question(s) from the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file", theme: "Theme",
+          status: { "": "Set status", doing: "In progress", abandoned: "Abandoned", rejected: "Rejected", approved: "Approved", delivered: "Delivered" }, noStatus: "No status",
           all: "All files", drafts: "Drafts", foldersH: "Folders", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
           renameFolder: "Rename folder", deleteFolder: "Delete folder", moved: (t, f) => `“${t}” moved to ${f}`,
           folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
           ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago` },
-    "pt-BR": { files: "Arquivos", search: "Buscar arquivos, telas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", empty: "Nenhum arquivo ainda. Os agentes criam um por chat quando publicam telas.",
-          none: "Nada encontrado.", noScreen: "Sem telas ainda", canvases: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
+    "pt-BR": { files: "Arquivos", search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", empty: "Nenhum arquivo ainda. Os agentes criam um por chat quando publicam pranchetas.",
+          none: "Nada encontrado.", noScreen: "Sem pranchetas ainda", canvases: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
           trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
           left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
           open: (n) => `${n} esperando o agente`, ask: (n) => `${n} dúvida(s) do agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc", theme: "Tema",
+          status: { "": "Situação", doing: "Em andamento", abandoned: "Abandonado", rejected: "Recusado", approved: "Aprovado", delivered: "Entregue" }, noStatus: "Sem situação",
           all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
           renameFolder: "Renomear pasta", deleteFolder: "Excluir pasta", moved: (t, f) => `“${t}” movido para ${f}`,
           folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
@@ -206,6 +219,41 @@ body { padding-left: var(--rail, 0px); }
     m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + "px";
     m.style.top = r.bottom + 4 + "px";
     if (m.firstChild) m.firstChild.focus();
+  };
+  /**
+   * Open the status menu under `btn` for file `f`: the five situations and No status; choosing one saves it and redraws `btn`.
+   * @param {Object} f file from /api/files
+   * @param {HTMLElement} btn status pill of its card
+   * @returns {void}
+   */
+  const statusMenu = (f, btn) => {
+    const m = $("menu");
+    m.replaceChildren(...["doing", "approved", "delivered", "rejected", "abandoned", ""].filter((k) => k !== (f.status || "")).map((k) => {
+      const b = el("button", "", k ? L.status[k] : L.noStatus);
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.addEventListener("click", async () => {
+        m.hidden = true;
+        if (await post(`/api/files/${f.id}/status`, { status: k })) { f.status = k; paintStatus(btn, k); load.sig = null; }
+      });
+      return b;
+    }));
+    const r = btn.getBoundingClientRect();
+    m.hidden = false;
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+    m.style.top = r.bottom + 4 + "px";
+    if (m.firstChild) m.firstChild.focus();
+  };
+
+  /**
+   * Show situation `k` ("" for none) on status pill `btn`.
+   * @param {HTMLElement} btn status pill
+   * @param {string} k doing, abandoned, rejected, approved, delivered or ""
+   * @returns {void}
+   */
+  const paintStatus = (btn, k) => {
+    btn.className = "st " + (k || "none");
+    btn.textContent = L.status[k] || L.status[""];
   };
   addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) $("menu").hidden = true; }, true);
   addEventListener("keydown", (e) => { if (e.key === "Escape") $("menu").hidden = true; });
@@ -371,7 +419,9 @@ body { padding-left: var(--rail, 0px); }
   }, { rootMargin: "200px" });
 
   /**
-   * Build the card of file `f`: a reduced live view of its first screen (loaded when the card comes near the view), its badges of
+   * Build the card of file `f`: a small picture of its first artboard, cached by the server under the artboard's revision (a
+   * reduced live view, loaded when the card comes near the view, when the cover has no revision or its picture fails), its
+   * situation pill (see `statusMenu`; shown on hover when none is set), its badges of
    * open comments and agent questions, its title (renamed in place), its folder (in the All files list), chat, canvas count and age, and buttons to download it as
    * .anyc, to rename it and to move it to the trash (it leaves the list at once, with Undo in the notice); clicking the card
    * opens its first canvas. A file in the trash (`deleted_at` set) gets a grey cover, the days left before it is deleted for
@@ -387,16 +437,26 @@ body { padding-left: var(--rail, 0px); }
     if (binned) a.addEventListener("click", (e) => e.preventDefault());
     a.dataset.id = f.id;
     const th = el("div", "thumb");
-    if (f.cover) {
+    const live = () => {
       const fr = document.createElement("iframe");
       fr.setAttribute("sandbox", "allow-scripts");
       fr.setAttribute("tabindex", "-1");
       fr.setAttribute("aria-hidden", "true");
       fr.dataset.src = f.cover.src;
       Object.assign(fr.style, { width: f.cover.width + "px", height: f.cover.height + "px" });
-      th.append(fr);
       requestAnimationFrame(() => { fr.style.transform = `scale(${th.clientWidth / f.cover.width})`; });
-    } else th.append(el("div", "none", L.noScreen));
+      return fr;
+    };
+    if (f.cover && f.cover.rev != null) {
+      const c = f.cover, img = el("img", "cover");
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.src = `/api/shot?src=${encodeURIComponent(c.src)}&r=${encodeURIComponent(c.rev)}&w=${c.width}&h=${c.height}&s=0.25`;
+      img.addEventListener("error", () => { const fr = live(); fr.src = fr.dataset.src; img.replaceWith(fr); }, { once: true });
+      th.append(img);
+    } else if (f.cover) th.append(live());
+    else th.append(el("div", "none", L.noScreen));
     const badges = el("div", "badges");
     if (f.open) { const b = el("span", "badge", String(f.open)); b.title = L.open(f.open); badges.append(b); }
     if (f.asking) { const b = el("span", "badge ask", "? " + f.asking); b.title = L.ask(f.asking); badges.append(b); }
@@ -429,7 +489,16 @@ body { padding-left: var(--rail, 0px); }
     const left = binned ? Math.max(1, Math.ceil(14 - (Date.now() / 1000 - f.deleted_at) / 86400)) : 0;
     const fo = !binned && view === "all" && f.folder_id ? (folders.find((x) => x.id === f.folder_id) || {}).name : "";
     const m = el("div", "m", [fo, f.kind === "canvas" ? f.file_title : f.chat_label, f.kind === "canvas" ? "" : L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
-    info.append(t, m);
+    if (binned) info.append(t, m);
+    else {
+      const st = el("button");
+      st.type = "button";
+      paintStatus(st, f.status || "");
+      st.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); statusMenu(f, st); });
+      const tr = el("div", "tr");
+      tr.append(t, st);
+      info.append(tr, m);
+    }
     rn.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
       t.contentEditable = "true";

@@ -134,6 +134,17 @@ def test_http_download_import_and_home(base):
     assert json.loads(urllib.request.urlopen(f"{base}/api/canvas/{c['id']}", timeout=10).read())["file_title"] == "Clientes CRM"
 
 
+def test_file_cover_carries_the_revision_of_its_artboard_and_the_list_follows_every_change(base):
+    c = api(base, "POST", "/api/canvas", {"title": "Cover", "chat_id": "chat-cv", "chat_label": "Cover"})
+    a = api(base, "POST", f"/api/canvas/{c['id']}/artboards", {"label": "List", "html": "<p>x</p>", "width": 800, "height": 500})["id"]
+    mine = lambda: next(f for f in api(base, "GET", "/api/files") if f["id"] == c["file_id"])
+    assert mine()["cover"] == {"src": f"/a/{a}", "width": 800, "height": 500, "rev": "1"}
+    api(base, "POST", f"/api/canvas/{c['id']}/artboards", {"label": "List", "html": "<p>y</p>", "artboard_id": a})
+    api(base, "POST", f"/api/files/{c['file_id']}/rename", {"title": "Cover 2"})
+    f = mine()
+    assert (f["cover"]["rev"], f["title"]) == ("2", "Cover 2")
+
+
 def test_trashed_file_leaves_the_list_comes_back_and_is_purged_after_14_days(store, clock):
     a = store.create_canvas("Customers", "chat-x", "crm")
     store.add_comment(a["id"], None, {"kind": "canvas"}, "hi", "Ana")
@@ -331,3 +342,55 @@ def test_a_new_file_goes_into_the_folder_the_agent_names_and_a_filed_one_stays(b
     again = api(base, "POST", "/api/canvas", {"title": "C", "chat_id": "chat-g", "chat_label": "g", "folder": "Client Y"})
     assert again["file_id"] == a["file_id"] and again["folder_id"] == other["id"]
     assert api(base, "POST", "/api/canvas", {"title": "D", "chat_id": "chat-i", "chat_label": "i"})["folder_id"] is None
+
+
+def test_briefs_chain_from_the_artboard_up_to_the_file_and_reach_the_inbox(store):
+    c = store.create_canvas("Customers", "chat-x", "crm")
+    a = store.publish(c["id"], "List", "<p>hi</p>")["id"]
+    assert store.briefs("artboard", a) == {"artboard": "", "page": "", "file": ""}
+    store.set_brief("file", c["file_id"], "CRM for a small sales team")
+    store.set_brief("page", c["id"], "customer list, dense")
+    assert store.set_brief("artboard", a, "the list on desktop") == {"artboard": "the list on desktop", "page": "customer list, dense", "file": "CRM for a small sales team"}
+    assert store.briefs("page", c["id"]) == {"page": "customer list, dense", "file": "CRM for a small sales team"}
+    store.add_comment(c["id"], a, {"kind": "canvas", "x": 0, "y": 0}, "bigger", "Ana")
+    store.add_comment(c["id"], None, {"kind": "canvas", "x": 0, "y": 0}, "whole page", "Ana")
+    got = [i["briefs"] for i in store.inbox("chat-x")]
+    assert got == [store.briefs("artboard", a), store.briefs("page", c["id"])]
+    with pytest.raises(ValueError):
+        store.set_brief("folder", c["file_id"], "x")
+    with pytest.raises(KeyError):
+        store.set_brief("artboard", "nope", "x")
+
+def test_developing_and_delivered_keep_the_approval_and_the_html_and_verifies_are_read_back(store):
+    c = store.create_canvas("t", "chat-d", "d")
+    a = store.publish(c["id"], "List", "<p>x</p>")["id"]
+    assert store.set_artboard_state(a, "developing")["approved"] is False
+    store.set_artboard_state(a, "approved")
+    assert store.set_artboard_state(a, "developing")["approved"] is True
+    d = store.set_artboard_state(a, "delivered")
+    assert (d["state"], d["approved"]) == ("delivered", True)
+    assert store.artboard_html(a) == "<p>x</p>" and store.approved(a)
+    assert store.set_artboard_state(a, "active")["approved"] is False
+    assert store.last_verify(a) is None
+    store.record_verify(a, {"delivered_artboard": "b", "diff": 0.5, "ok": False, "at": "t1"})
+    store.record_verify(a, {"delivered_artboard": "b", "diff": 0.0, "ok": True, "at": "t2"})
+    assert store.last_verify(a)["at"] == "t2"
+    assert "warning" in store.set_brief("artboard", a, "x" * 801)
+    assert "warning" not in store.set_brief("artboard", a, "short")
+    q = store.diverge(c["id"], a, "Header: the real logo is wider")
+    assert (q["state"], q["artboard_id"], q["meta"]["kind"], q["meta"]["via"], q["meta"]["options"]) == ("asking", a, "divergence", "agent", ["Accept", "Refuse"])
+    with pytest.raises(ValueError):
+        store.diverge(c["id"], a, "no reason")
+
+
+def test_a_closed_comment_reopens_into_the_inbox_with_the_agent_reason(store):
+    c = store.create_canvas("t", "chat-r", "r")
+    i = store.add_comment(c["id"], None, {}, "bigger", "p")["id"]
+    with pytest.raises(ValueError):
+        store.reopen_comment(i, "")
+    store.resolve(i)
+    assert store.reopen_comment(i, "not done yet")["state"] == "open"
+    assert [x["id"] for x in store.inbox("chat-r", 0)] == [i]
+    assert store.get_canvas(c["id"])["comments"][0]["replies"][0]["text"] == "not done yet"
+    store.fail(i, "x")
+    assert store.reopen_comment(i, "")["state"] == "open"

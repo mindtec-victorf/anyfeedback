@@ -512,6 +512,7 @@
     if (!on) { for (const v of paused) v.play(); paused.clear(); return; }
     for (const v of document.querySelectorAll("video, audio")) if (!v.paused) { v.pause(); paused.add(v); }
   };
+  let activeAt = 0;
   addEventListener("pointermove", () => { const t = Date.now(); if (t - activeAt > 1000) { activeAt = t; send("active"); } }, true);
 
   addEventListener("message", (e) => {
@@ -522,6 +523,8 @@
       picking = !!m.on;
       document.documentElement.classList.toggle("rf-pick", picking);
       if (!picking) { frame(hoverBox, null, true); drag.classList.remove("on"); down = null; }
+    } else if (m.type === "inner") {
+      inner = !!m.on;
     } else if (m.type === "text") {
       texting = !!m.on;
       document.documentElement.classList.toggle("rf-text", texting);
@@ -611,7 +614,30 @@
     if (e.code === "Space") send("key", { key: "space", on: false });
   }, true);
 
+  let inner = false;
+  addEventListener("pointerdown", () => { if (!inner) { inner = true; send("inner"); } }, true);
+  /**
+   * Return the element the page would scroll for a wheel move of (`dx`, `dy`) starting at `el`: the nearest ancestor with
+   * overflow auto or scroll, or the document, that still has room in that direction; null when none has.
+   * @param {Element} el element under the pointer
+   * @param {number} dx horizontal delta
+   * @param {number} dy vertical delta
+   * @returns {(Element|null)} the element that scrolls
+   */
+  const scrollerFor = (el, dx, dy) => {
+    const room = (n, free) => (Math.abs(dy) >= Math.abs(dx)
+      ? (free.y && (dy > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0))
+      : (free.x && (dx > 0 ? n.scrollLeft + n.clientWidth < n.scrollWidth - 1 : n.scrollLeft > 0)));
+    for (let n = el; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (room(n, { y: /auto|scroll/.test(cs.overflowY), x: /auto|scroll/.test(cs.overflowX) })) return n;
+    }
+    const d = document.scrollingElement;
+    return d && room(d, { y: true, x: true }) ? d : null;
+  };
+
   addEventListener("wheel", (e) => {
+    if (inner && !(e.ctrlKey || e.metaKey) && scrollerFor(e.target, e.deltaX, e.deltaY)) return;
     e.preventDefault();
     const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
     send("wheel", { dx: e.deltaX * k, dy: e.deltaY * k, zoom: e.ctrlKey || e.metaKey, x: e.clientX, y: e.clientY });

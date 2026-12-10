@@ -254,6 +254,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             try:
                 if p == "/":
                     return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
+                if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/verify", p):
+                    return self._json(200, {"approved": store.approved(m[1]), "latest": store.last_verify(m[1])})
+                if m := re.fullmatch(r"/api/(files|canvas|artboards)/([a-z0-9]+)/brief", p):
+                    return self._json(200, store.briefs({"files": "file", "canvas": "page", "artboards": "artboard"}[m[1]], m[2]))
                 if p == "/api/files":
                     return self._json(200, store.list_files(qs.get("q", [""])[0], qs.get("trash", [""])[0] == "1"))
                 if p == "/api/canvases/trash":
@@ -337,6 +341,11 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             p = urlparse(self.path).path
             try:
                 b = self._body(MAX_IMPORT if p == "/api/files/import" else MAX_BODY)
+                if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/verify", p):
+                    store.approved(m[1])
+                    return self._json(200, store.record_verify(m[1], b))
+                if m := re.fullmatch(r"/api/(files|canvas|artboards)/([a-z0-9]+)/brief", p):
+                    return self._json(200, store.set_brief({"files": "file", "canvas": "page", "artboards": "artboard"}[m[1]], m[2], str(b.get("brief") or "")))
                 if p == "/mcp":
                     import anyfeedback
                     reply = anyfeedback.mcp_answer(anyfeedback.parser()[1], b)
@@ -370,6 +379,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/rename", p):
                     return self._json(200, store.rename_file(m[1], str(b["title"])))
+                if m := re.fullmatch(r"/api/files/([a-z0-9]+)/status", p):
+                    return self._json(200, store.set_file_status(m[1], str(b.get("status") or "")))
                 if m := re.fullmatch(r"/api/files/([a-z0-9]+)/move", p):
                     return self._json(200, store.move_file(m[1], str(b.get("folder_id") or "")))
                 if p == "/api/folders":
@@ -416,6 +427,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.link(m[1], b["key"], [(x["artboard"], x["selector"]) for x in b["pairs"]])
                     hub.emit(m[1], "link")
                     return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/diverge", p):
+                    r = store.diverge(m[1], str(b["artboard_id"]), str(b["text"]))
+                    hub.emit(m[1], "comment")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/ask", p):
                     opts = b.get("options") if isinstance(b.get("options"), list) else []
                     sug = b.get("suggest")
@@ -450,6 +465,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, {"released": n})
                 if m := re.fullmatch(r"/api/comments/(\d+)/answer", p):
                     r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
+                    hub.emit(r["canvas_id"], "comment")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/comments/(\d+)/reopen", p):
+                    r = store.reopen_comment(int(m[1]), str(b.get("text") or ""))
                     hub.emit(r["canvas_id"], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/comments/(\d+)/(claim|reply|resolve|fail|delete)", p):

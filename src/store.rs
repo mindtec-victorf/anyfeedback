@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS comments (
   number INTEGER, anchor TEXT, text TEXT, author TEXT, files TEXT DEFAULT '[]',
   state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
 CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
+CREATE INDEX IF NOT EXISTS artboards_updated ON artboards(canvas_id, updated_at);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS blobs (sha TEXT PRIMARY KEY, mime TEXT, data BLOB);
@@ -44,6 +45,8 @@ fn ext_of(mime: &str) -> &'static str {
 pub struct Store {
     path: PathBuf,
     flows: Mutex<HashMap<String, Flow>>,
+    reader: Mutex<Option<Connection>>,
+    files: Mutex<Option<(i64, String, bool, Value)>>,
 }
 
 /// Return the current time in seconds since the epoch.
@@ -85,7 +88,7 @@ impl Store {
     /// columns of newer versions to an older database and group the canvases that have no file into one file per chat.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        let st = Store { path: path.to_path_buf(), flows: Mutex::new(HashMap::new()) };
+        let st = Store { path: path.to_path_buf(), flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None) };
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
         let cols = |t: &str| -> Result<Vec<String>> {
@@ -107,6 +110,10 @@ impl Store {
         if !cols("files")?.contains(&"deleted_at".into()) { db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL", [])?; }
         if !cols("files")?.contains(&"folder_id".into()) { db.execute("ALTER TABLE files ADD COLUMN folder_id TEXT", [])?; }
         if !cols("files")?.contains(&"archived_at".into()) { db.execute("ALTER TABLE files ADD COLUMN archived_at REAL", [])?; }
+        if !cols("files")?.contains(&"status".into()) { db.execute("ALTER TABLE files ADD COLUMN status TEXT DEFAULT ''", [])?; }
+        for t in ["files", "canvases", "artboards"] {
+            if !cols(t)?.contains(&"brief".into()) { db.execute(&format!("ALTER TABLE {t} ADD COLUMN brief TEXT DEFAULT ''"), [])?; }
+        }
         if !cols("canvases")?.contains(&"deleted_at".into()) {
             db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL", [])?;
             db.execute("ALTER TABLE canvases ADD COLUMN pos REAL", [])?;
@@ -122,6 +129,8 @@ impl Store {
             db.execute("INSERT INTO files (id, title, chat_id, created_at) VALUES (?,?,?,?)", params![fid, title, chat, at.unwrap_or_else(now)])?;
             db.execute("UPDATE canvases SET file_id=? WHERE file_id IS NULL AND chat_id IS ?", params![fid, chat])?;
         }
+        db.execute("CREATE INDEX IF NOT EXISTS canvases_file ON canvases(file_id)", [])?;
+        db.execute("CREATE INDEX IF NOT EXISTS artboards_cover ON artboards(canvas_id, pos, state, id, width, height, rev)", [])?;
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')", [])?;
         Ok(st)
     }
@@ -143,18 +152,21 @@ impl Store {
         Ok((n, id))
     }
 
+    /// Run `f` on the read connection the store keeps open for its queries, opening it on first use.
+    fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut g = self.reader.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() { *g = Some(self.db()?); }
+        f(g.as_ref().expect("opened above"))
+    }
+
     /// Return the single row selected by `sql` as an object; fail with `NotFound(key)` when there is none.
     fn one<P: Params>(&self, sql: &str, p: P, key: &str) -> Result<Map<String, Value>> {
-        let db = self.db()?;
-        db.query_row(sql, p, row_map).optional()?.ok_or_else(|| Error::NotFound(key.to_string()))
+        self.read(|db| db.prepare_cached(sql)?.query_row(p, row_map).optional()?.ok_or_else(|| Error::NotFound(key.to_string())))
     }
 
     /// Return every row selected by `sql` as objects.
     fn all<P: Params>(&self, sql: &str, p: P) -> Result<Rows> {
-        let db = self.db()?;
-        let mut q = db.prepare(sql)?;
-        let rows = q.query_map(p, row_map)?.collect::<rusqlite::Result<Rows>>()?;
-        Ok(rows)
+        self.read(|db| Ok(db.prepare_cached(sql)?.query_map(p, row_map)?.collect::<rusqlite::Result<Rows>>()?))
     }
 
     /// Set every top-level comment matching `where_` back to open with a fresh inbox sequence, so running watchers see it again,
@@ -591,14 +603,61 @@ impl Store {
         Ok(json!({"id": artboard_id}))
     }
 
-    /// Set the display state of artboard `artboard_id` and return it; fail with `Bad` for a state other than active, chosen,
-    /// archived, generating, approved or rejected, and `NotFound` for an unknown artboard.
+    /// Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and delivered
+    /// keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state drops
+    /// that kept approval. Fail with `Bad` for a state other than active, chosen, archived, generating, approved, rejected,
+    /// developing or delivered, and `NotFound` for an unknown artboard.
     pub fn set_artboard_state(&self, artboard_id: &str, state: &str) -> Result<Value> {
-        if !["active", "chosen", "archived", "generating", "approved", "rejected"].contains(&state) {
+        if !["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"].contains(&state) {
             return Err(Error::Bad(state.into()));
         }
+        let was = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
+        let key = format!("approved:{artboard_id}");
+        if !["developing", "delivered"].contains(&state) {
+            self.write("DELETE FROM meta WHERE k=?", params![key])?;
+        } else if was == "approved" || was == "chosen" {
+            self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, was])?;
+        }
         self.write("UPDATE artboards SET state=? WHERE id=?", params![state, artboard_id])?;
-        self.artboard(artboard_id)
+        let mut a = self.artboard(artboard_id)?;
+        a["approved"] = json!(self.approved(artboard_id)?);
+        Ok(a)
+    }
+
+    /// Return whether artboard `artboard_id` is approved: its state is approved or chosen, or it was when it went into
+    /// development (developing or delivered); fail with `NotFound` for an unknown artboard.
+    pub fn approved(&self, artboard_id: &str) -> Result<bool> {
+        let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
+        Ok(st == "approved" || st == "chosen" || !self.all("SELECT 1 FROM meta WHERE k=?", params![format!("approved:{artboard_id}")])?.is_empty())
+    }
+
+    /// Keep `result`, the outcome of a verify against the approved artboard `artboard_id` (delivered_artboard, diff, ok, at and
+    /// the rest), as its latest one, and return it.
+    pub fn record_verify(&self, artboard_id: &str, result: &Value) -> Result<Value> {
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("verify:{artboard_id}"), result.to_string()])?;
+        Ok(result.clone())
+    }
+
+    /// Return the latest verify kept for artboard `artboard_id` by `record_verify`, or null when there is none.
+    pub fn last_verify(&self, artboard_id: &str) -> Result<Value> {
+        let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("verify:{artboard_id}")])?;
+        Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
+    }
+
+    /// Delete artboard `artboard_id` for good with its comments and their replies, its shared-component links and the blobs
+    /// nothing else uses, and return {id, canvas_id}; fail with `NotFound` for an unknown artboard.
+    pub fn delete_artboard(&self, artboard_id: &str) -> Result<Value> {
+        let a = self.one("SELECT id, canvas_id FROM artboards WHERE id=?", params![artboard_id], artboard_id)?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mine = "SELECT id FROM comments WHERE artboard_id=?1 UNION SELECT id FROM comments WHERE parent_id IN (SELECT id FROM comments WHERE artboard_id=?1)";
+        tx.execute(&format!("DELETE FROM refs WHERE artboard_id=?1 OR artboard_id IN (SELECT 'c:'||id FROM ({mine}))"), params![artboard_id])?;
+        tx.execute(&format!("DELETE FROM comments WHERE id IN ({mine})"), params![artboard_id])?;
+        tx.execute("DELETE FROM links WHERE artboard_id=?1", params![artboard_id])?;
+        tx.execute("DELETE FROM artboards WHERE id=?1", params![artboard_id])?;
+        tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
+        tx.commit()?;
+        Ok(json!({"id": artboard_id, "canvas_id": a["canvas_id"]}))
     }
 
     /// Replace the shared-component link `key` (one uppercase letter) of canvas `canvas_id` with the (artboard_id, selector)
@@ -695,6 +754,22 @@ impl Store {
         self.comment(id)
     }
 
+    /// Post on artboard `artboard_id` of `canvas_id` the agent's question asking the person to accept or refuse an intended
+    /// difference between the delivered page and the approved artboard, `text` being "<item>: <reason>", and return it: an `ask`
+    /// on the artboard's body with the options Accept and Refuse and `meta.kind` "divergence". Fail with `Bad` when `text` has no
+    /// "item: reason" form and `NotFound` for an unknown canvas or artboard.
+    pub fn diverge(&self, canvas_id: &str, artboard_id: &str, text: &str) -> Result<Value> {
+        if !text.split_once(':').is_some_and(|(_, r)| !r.trim().is_empty()) {
+            return Err(Error::Bad("divergence text must read \"<item>: <reason>\"".into()));
+        }
+        let q = self.ask(canvas_id, text, Some(artboard_id), Some("body"), None, 0.5, None, None, &["Accept".into(), "Refuse".into()], None)?;
+        let id = q["id"].as_i64().unwrap_or(0);
+        let mut meta = q["meta"].clone();
+        meta["kind"] = json!("divergence");
+        self.write("UPDATE comments SET meta=? WHERE id=?", params![meta.to_string(), id])?;
+        self.comment(id)
+    }
+
     /// Return the comment `comment_id` with the chat_id of its canvas; fail with `NotFound` when missing.
     pub fn comment(&self, comment_id: i64) -> Result<Value> {
         let r = self.one("SELECT c.*, v.chat_id FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE c.id=?", params![comment_id], &comment_id.to_string())?;
@@ -702,7 +777,8 @@ impl Store {
     }
 
     /// Return the open top-level comments whose inbox sequence is above `since` from every canvas bound to `chat_id`, in sequence
-    /// order, each with its artboard label and its `thread`.
+    /// order, each with its artboard label, its `thread` and its `briefs` (see `briefs`: of its artboard, or of its page when it is
+    /// on no stored artboard).
     pub fn inbox(&self, chat_id: &str, since: i64) -> Result<Vec<Value>> {
         self.expire_claims()?;
         let rows = self.all("SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id \
@@ -711,6 +787,10 @@ impl Store {
         rows.into_iter().map(|r| {
             let mut it = self.comment_of(r);
             it["thread"] = self.thread(it["id"].as_i64().unwrap_or(0))?;
+            it["briefs"] = match self.briefs("artboard", it["artboard_id"].as_str().unwrap_or("")) {
+                Err(Error::NotFound(_)) => self.briefs("page", it["canvas_id"].as_str().unwrap_or(""))?,
+                r => r?,
+            };
             Ok(it)
         }).collect()
     }
@@ -822,6 +902,19 @@ impl Store {
         }
         let id = self.add_reply(&parent, text, "agent", &Value::Array(files.to_vec()).to_string())?;
         self.comment(id)
+    }
+
+    /// Send the resolved, answered or failed top-level comment `comment_id` back to open in its chat's inbox, after posting `text`
+    /// as an agent reply when it is not empty, and return it. Fail with `Bad` for a reply or a comment that is not closed and
+    /// `NotFound` for an unknown comment.
+    pub fn reopen_comment(&self, comment_id: i64, text: &str) -> Result<Value> {
+        let c = self.comment(comment_id)?;
+        if !c["parent_id"].is_null() || !["resolved", "answered", "failed"].contains(&c["state"].as_str().unwrap_or("")) {
+            return Err(Error::Bad(format!("comment {comment_id} is not a closed comment")));
+        }
+        if !text.is_empty() { self.reply(comment_id, text, &[])?; }
+        self.reopen("id=?", vec![Sql::Integer(comment_id)])?;
+        self.comment(comment_id)
     }
 
     /// Close comment `comment_id` and return it, in state "answered" when `answered` is true and "resolved" otherwise.
@@ -969,22 +1062,29 @@ impl Store {
         Ok(json!({"id": canvas_id, "chat_id": chat_id, "chat_label": chat_label}))
     }
 
-    /// Return {src, width, height} of the first screen of canvas `canvas_id` (the first of its flow folder, or its first published
-    /// artboard), or null when it has none that can be shown.
+    /// Return {src, width, height, rev} of the first artboard of canvas `canvas_id` (the first of its flow folder, or its first
+    /// published artboard), or null when it has none that can be shown; `rev` changes whenever that artboard does (its revision,
+    /// or the modification time of its flow file), so a picture of it can be cached under it.
     fn cover(&self, canvas_id: &str, flow_dir: Option<&str>) -> Result<Value> {
         if let Some(d) = flow_dir {
-            return Ok(match flow::load(Path::new(d)) {
-                Ok(f) => f.data["screens"].get(0).map(|s| json!({"src": format!("/f/{canvas_id}/{}", s["path"].as_str().unwrap_or("")),
-                                                                  "width": s["width"], "height": s["height"]})).unwrap_or(Value::Null),
-                Err(_) => Value::Null,
-            });
+            let data: Value = std::fs::read_to_string(Path::new(d).join("flow.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+            return Ok(data["screens"].get(0).and_then(|s| s["file"].as_str().map(|f| (s, f.replace('\\', "/"))))
+                .map(|(s, f)| {
+                    let f = f.trim_start_matches("./").to_string();
+                    let rev = std::fs::metadata(Path::new(d).join(&f)).and_then(|m| m.modified()).ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|t| t.as_millis().to_string()).unwrap_or_default();
+                    json!({"src": format!("/f/{canvas_id}/{f}"), "width": s.get("width").cloned().unwrap_or(json!(1440)),
+                           "height": s.get("height").cloned().unwrap_or(json!(900)), "rev": rev})
+                })
+                .unwrap_or(Value::Null));
         }
-        let rows = self.all("SELECT id, width, height FROM artboards WHERE canvas_id=? AND state!='generating' ORDER BY pos LIMIT 1", params![canvas_id])?;
-        Ok(rows.first().map(|r| json!({"src": format!("/a/{}", s(r, "id")), "width": r["width"], "height": r["height"]})).unwrap_or(Value::Null))
+        let rows = self.all("SELECT id, width, height, rev FROM artboards WHERE canvas_id=? AND state!='generating' ORDER BY pos LIMIT 1", params![canvas_id])?;
+        Ok(rows.first().map(|r| json!({"src": format!("/a/{}", s(r, "id")), "width": r["width"], "height": r["height"], "rev": r["rev"].to_string()})).unwrap_or(Value::Null))
     }
 
-    /// Return the files, most recently changed first, as {id, title, chat_id, folder_id, archived_at, chat_label, canvases,
-    /// first_canvas, open, asking, updated_at, cover}: `folder_id` is the folder holding the file (null for Drafts),
+    /// Return the files, most recently changed first, as {id, title, chat_id, folder_id, archived_at, status, chat_label, canvases,
+    /// first_canvas, open, asking, updated_at, cover}: `folder_id` is the folder holding the file (null for Drafts), `status` its
+    /// situation (see `set_file_status`, "" when none was set),
     /// `archived_at` the time the file was archived (null when it is not), `open` counts the comments waiting for the agent and `asking` the agent's questions waiting for a
     /// person, `updated_at` is the latest change to the file, its screens or its comments, and `cover` the first screen of its
     /// first canvas, or null. With `q`, only files whose title, a canvas title, a screen label or a comment text contains `q`
@@ -993,6 +1093,10 @@ impl Store {
     pub fn list_files(&self, q: &str, trash: bool) -> Result<Value> {
         self.expire_claims()?;
         self.purge_expired()?;
+        let version: i64 = self.read(|db| Ok(db.query_row("PRAGMA data_version", [], |r| r.get(0))?))?;
+        if let Some((v, cq, ct, list)) = &*self.files.lock().unwrap_or_else(|e| e.into_inner()) {
+            if *v == version && cq == q && *ct == trash { return Ok(list.clone()); }
+        }
         let cond = if trash { "f.deleted_at IS NOT NULL" } else { "f.deleted_at IS NULL" };
         let (search, args) = if q.trim().is_empty() {
             (String::new(), Vec::new())
@@ -1005,7 +1109,7 @@ impl Store {
         };
         let where_ = format!("WHERE {cond} {search}");
         let rows = self.all(&format!(
-            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, f.archived_at, \
+            "SELECT f.id, f.title, f.chat_id, f.folder_id, f.deleted_at, f.archived_at, COALESCE(f.status, '') status, \
              COALESCE((SELECT chat_label FROM canvases v WHERE v.file_id=f.id ORDER BY v.created_at DESC LIMIT 1), '') chat_label, \
              (SELECT COUNT(*) FROM canvases v WHERE v.file_id=f.id AND v.deleted_at IS NULL) canvases, \
              (SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.file_id=f.id AND c.parent_id IS NULL AND c.state='open') open, \
@@ -1026,7 +1130,9 @@ impl Store {
             r.insert("cover".into(), cover);
             out.push(Value::Object(r));
         }
-        Ok(Value::Array(out))
+        let out = Value::Array(out);
+        *self.files.lock().unwrap_or_else(|e| e.into_inner()) = Some((version, q.to_string(), trash, out.clone()));
+        Ok(out)
     }
 
     /// Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, host, pending, updated_at}:
@@ -1323,6 +1429,52 @@ impl Store {
         Ok(json!({"id": file_id, "folder_id": folder}))
     }
 
+    /// Return the briefs of the `kind` item `item_id` and of the items that hold it: {artboard, page, file} for an artboard,
+    /// {page, file} for a page (canvas), {file} for a file; a missing brief is "". Fails with `Bad` for another kind and
+    /// `NotFound` for an unknown item.
+    pub fn briefs(&self, kind: &str, item_id: &str) -> Result<Value> {
+        let sql = match kind {
+            "artboard" => "SELECT a.brief artboard, c.brief page, f.brief file FROM artboards a LEFT JOIN canvases c ON c.id=a.canvas_id \
+                           LEFT JOIN files f ON f.id=c.file_id WHERE a.id=?",
+            "page" => "SELECT c.brief page, f.brief file FROM canvases c LEFT JOIN files f ON f.id=c.file_id WHERE c.id=?",
+            "file" => "SELECT brief file FROM files WHERE id=?",
+            _ => return Err(Error::Bad("kind must be file, page or artboard".into())),
+        };
+        let r = self.one(sql, params![item_id], item_id)?;
+        Ok(Value::Object(r.into_iter().map(|(k, v)| (k, if v.is_null() { json!("") } else { v })).collect()))
+    }
+
+    /// Replace the brief of the `kind` item `item_id` (file, page or artboard) with `text`, the goal, the person's tastes and
+    /// what matters in about 800 characters or fewer, and return its briefs as `briefs` does, with `warning` when `text` is
+    /// longer than 800 characters (it is kept all the same). Fails with `Bad` for another kind
+    /// and `NotFound` for an unknown item.
+    pub fn set_brief(&self, kind: &str, item_id: &str, text: &str) -> Result<Value> {
+        let table = match kind {
+            "file" => "files",
+            "page" => "canvases",
+            "artboard" => "artboards",
+            _ => return Err(Error::Bad("kind must be file, page or artboard".into())),
+        };
+        if self.write(&format!("UPDATE {table} SET brief=? WHERE id=?"), params![text, item_id])?.0 != 1 {
+            return Err(Error::NotFound(item_id.into()));
+        }
+        let mut out = self.briefs(kind, item_id)?;
+        if text.chars().count() > 800 { out["warning"] = json!("brief is over 800 characters; keep it about 800"); }
+        Ok(out)
+    }
+
+    /// Set the situation of file `file_id` to `status`, one of doing, abandoned, rejected, approved and delivered, or "" to clear
+    /// it, and return {id, status}; fail with `Bad` for any other value and `NotFound` for an unknown file.
+    pub fn set_file_status(&self, file_id: &str, status: &str) -> Result<Value> {
+        if !["", "doing", "abandoned", "rejected", "approved", "delivered"].contains(&status) {
+            return Err(Error::Bad("status must be doing, abandoned, rejected, approved, delivered or empty".into()));
+        }
+        if self.write("UPDATE files SET status=? WHERE id=?", params![status, file_id])?.0 != 1 {
+            return Err(Error::NotFound(file_id.into()));
+        }
+        Ok(json!({"id": file_id, "status": status}))
+    }
+
     /// Set the title of file `file_id` to `title` (trimmed, at most 200 characters) and return {id, title}; fail with `Bad` for an
     /// empty title and `NotFound` for an unknown file.
     pub fn rename_file(&self, file_id: &str, title: &str) -> Result<Value> {
@@ -1570,6 +1722,27 @@ mod tests {
     }
 
     #[test]
+    fn deleting_an_artboard_takes_its_comments_replies_and_unused_blobs() {
+        use base64::Engine;
+        let dir = std::env::temp_dir().join(format!("anyfeedback-del-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let aid = st.publish(&cid, "one", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let keep = st.publish(&cid, "two", Some("<p>y</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let c = st.add_comment(&cid, Some(&aid), &json!({"selector": "p"}), "fix", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        let r = st.answer(c, "more", "Ana", false).unwrap()["id"].as_i64().unwrap();
+        let png = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b"only here"));
+        st.attach(r, &Store::images(&[json!(png)]).unwrap()).unwrap();
+        let sha = st.comment(r).unwrap()["images"][0]["sha"].as_str().unwrap().to_string();
+        assert_eq!(st.delete_artboard(&aid).unwrap()["canvas_id"], json!(cid));
+        let after = st.get_canvas(&cid).unwrap();
+        assert_eq!(after["artboards"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), vec![keep]);
+        assert!(after["comments"].as_array().unwrap().is_empty());
+        assert!(st.blob(&sha).is_err());
+        assert!(matches!(st.delete_artboard(&aid), Err(Error::NotFound(_))));
+    }
+
+    #[test]
     fn images_attach_to_comments_and_replies_and_go_with_them() {
         use base64::Engine;
         let dir = std::env::temp_dir().join(format!("anyfeedback-img-{}", rand::random::<u64>()));
@@ -1600,6 +1773,70 @@ mod tests {
         assert!(st.blob(got[0]["sha"].as_str().unwrap()).is_ok());
         st.delete(c2["id"].as_i64().unwrap()).unwrap();
         assert!(st.blob(got[0]["sha"].as_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn briefs_chain_from_the_artboard_up_to_the_file_and_reach_the_inbox() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-brief-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("Customers", "chat", "crm", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        let aid = st.publish(&cid, "List", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(st.briefs("artboard", &aid).unwrap(), json!({"artboard": "", "page": "", "file": ""}));
+        st.set_brief("file", &fid, "CRM").unwrap();
+        st.set_brief("page", &cid, "list").unwrap();
+        assert_eq!(st.set_brief("artboard", &aid, "desktop").unwrap(), json!({"artboard": "desktop", "page": "list", "file": "CRM"}));
+        assert_eq!(st.briefs("page", &cid).unwrap(), json!({"page": "list", "file": "CRM"}));
+        st.add_comment(&cid, Some(&aid), &json!({}), "bigger", "p", false, &json!({})).unwrap();
+        st.add_comment(&cid, None, &json!({}), "page", "p", false, &json!({})).unwrap();
+        let got: Vec<Value> = st.inbox("chat", 0).unwrap().into_iter().map(|i| i["briefs"].clone()).collect();
+        assert_eq!(got, vec![st.briefs("artboard", &aid).unwrap(), st.briefs("page", &cid).unwrap()]);
+        assert!(matches!(st.set_brief("folder", &fid, "x"), Err(Error::Bad(_))));
+        assert!(matches!(st.set_brief("artboard", "nope", "x"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn developing_and_delivered_keep_the_approval_and_the_html_and_verifies_are_read_back() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-dev-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let aid = st.publish(&cid, "List", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(st.set_artboard_state(&aid, "developing").unwrap()["approved"], json!(false));
+        st.set_artboard_state(&aid, "approved").unwrap();
+        assert_eq!(st.set_artboard_state(&aid, "developing").unwrap()["approved"], json!(true));
+        let d = st.set_artboard_state(&aid, "delivered").unwrap();
+        assert_eq!((d["state"].clone(), d["approved"].clone()), (json!("delivered"), json!(true)));
+        assert_eq!(st.artboard_html(&aid).unwrap().0, "<p>x</p>");
+        assert!(st.approved(&aid).unwrap());
+        assert_eq!(st.set_artboard_state(&aid, "active").unwrap()["approved"], json!(false));
+        assert_eq!(st.last_verify(&aid).unwrap(), Value::Null);
+        st.record_verify(&aid, &json!({"delivered_artboard": "b", "diff": 0.5, "ok": false, "at": "t1"})).unwrap();
+        st.record_verify(&aid, &json!({"delivered_artboard": "b", "diff": 0.0, "ok": true, "at": "t2"})).unwrap();
+        assert_eq!(st.last_verify(&aid).unwrap()["at"], json!("t2"));
+        assert!(st.set_brief("artboard", &aid, &"x".repeat(801)).unwrap()["warning"].is_string());
+        assert!(st.set_brief("artboard", &aid, "short").unwrap().get("warning").is_none());
+        let q = st.diverge(&cid, &aid, "Header: the real logo is wider").unwrap();
+        assert_eq!((q["state"].clone(), q["artboard_id"].clone(), q["meta"]["kind"].clone(), q["meta"]["via"].clone()), (json!("asking"), json!(aid), json!("divergence"), json!("agent")));
+        assert_eq!(q["meta"]["options"], json!(["Accept", "Refuse"]));
+        assert!(matches!(st.diverge(&cid, &aid, "no reason"), Err(Error::Bad(_))));
+    }
+
+    #[test]
+    fn a_closed_comment_reopens_into_the_inbox_with_the_agent_reason() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-reopen-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let id = st.add_comment(&cid, None, &json!({}), "bigger", "p", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        assert!(matches!(st.reopen_comment(id, ""), Err(Error::Bad(_))));
+        st.inbox("chat", 0).unwrap();
+        st.deliver(&[id]).unwrap();
+        st.resolve(id, false).unwrap();
+        let r = st.reopen_comment(id, "not done yet").unwrap();
+        assert_eq!(r["state"], json!("open"));
+        assert_eq!(st.inbox("chat", 0).unwrap().iter().map(|i| i["id"].clone()).collect::<Vec<_>>(), vec![json!(id)]);
+        assert_eq!(st.get_canvas(&cid).unwrap()["comments"][0]["replies"][0]["text"], json!("not done yet"));
+        st.fail(id, "x").unwrap();
+        assert_eq!(st.reopen_comment(id, "").unwrap()["state"], json!("open"));
     }
 
     #[test]

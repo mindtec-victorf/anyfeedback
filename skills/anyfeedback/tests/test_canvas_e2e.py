@@ -108,7 +108,7 @@ def test_twin_link(setup):
     expect(page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".rf-chip").first).to_be_visible(timeout=3000)
 
 
-def test_pin_follows_tall_page(browser, base):
+def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its_height(browser, base):
     tall = '<body style="margin:0"><div style="height:1800px">top</div><button data-testid="end">End</button></body>'
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-x", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": tall})["id"]
@@ -125,8 +125,9 @@ def test_pin_follows_tall_page(browser, base):
     expect(page.locator(".pin")).to_have_count(1, timeout=3000)
     time.sleep(1.5)
     frame_h = page.evaluate(f"document.querySelector('.ab[data-id=\\'{a}\\'] .frame').offsetHeight")
-    assert frame_h >= 1800
+    anchor = api(base, "GET", f"/api/canvas/{c}")["comments"][0]["anchor"]
     page.close()
+    assert frame_h < 1800 and anchor["tag"] == "button"
 
 
 def test_composer_keeps_text_on_error(setup):
@@ -409,6 +410,74 @@ def test_zoom_in_the_app_shows_the_captured_still_of_each_screen(browser, base):
     page.close()
 
 
+def test_wheel_scrolls_an_artboard_taller_inside_after_a_click_into_it_and_pans_again_after_a_click_out(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Tall", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    rows = "".join(f"<p style='height:100px;margin:0'>Row {i}</p>" for i in range(30))
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "T", "html": f"<body style='margin:0'>{rows}</body>", "width": 800, "height": 500})["id"]
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    inner = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    inner.locator("p").first.wait_for()
+    page.wait_for_function("[...document.querySelectorAll('.loader')].every((n) => n.classList.contains('gone') || n.hidden)", timeout=20000)
+    box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    assert 300 <= box["height"] <= 500
+    mid = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    scroll = lambda: inner.locator("body").evaluate("b => document.scrollingElement.scrollTop")
+    page.mouse.move(*mid)
+    page.mouse.wheel(0, -150)
+    page.wait_for_timeout(400)
+    panned = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    assert scroll() == 0 and panned["y"] > box["y"] + 100
+    page.mouse.click(mid[0], panned["y"] + 60)
+    page.mouse.wheel(0, 300)
+    page.wait_for_timeout(400)
+    still = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    assert scroll() > 0 and abs(still["y"] - panned["y"]) < 1
+    page.mouse.click(20, 860)
+    page.mouse.move(mid[0], panned["y"] + 60)
+    page.mouse.wheel(0, 150)
+    page.wait_for_timeout(400)
+    back = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    page.close()
+    assert back["y"] < panned["y"] - 100
+
+
+def test_compare_opens_from_the_agent_link_in_its_mode_and_from_the_artboard_menu(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Cmp", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    page_of = lambda color: f"<body style='margin:0;background:#fff'><div style='margin:40px;width:200px;height:120px;background:{color}'></div></body>"
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Before", "html": page_of("#1e7cf2"), "width": 400, "height": 300})["id"]
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "After", "html": page_of("#e02424"), "width": 400, "height": 300})["id"]
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    page.goto(f"{base}/c/{c}?compare={a},{b}&mode=diff", wait_until="domcontentloaded")
+    expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Difference")
+    expect(page.locator(".cmp[data-diff]")).to_have_count(1, timeout=30000)
+    assert 15 < float(page.locator(".cmp").get_attribute("data-diff")) < 30
+    page.locator(".cmp .tabs button", has_text="Parent and variants").click()
+    expect(page.locator(".cmp .fam .row figure")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(page.locator(".cmp")).to_have_count(0)
+    page.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
+    page.locator(".ctx button", has_text="Compare with").click()
+    fb = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
+    page.mouse.click(fb["x"] + fb["width"] / 2, fb["y"] + fb["height"] / 2)
+    expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Side by side")
+    expect(page.locator(".cmp .side figure")).to_have_count(2)
+    page.close()
+
+
+def test_size_chip_on_a_label_resizes_only_that_artboard_and_the_toolbar_resizes_all(setup):
+    page, base, c, a = setup
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A, "width": 1440})["id"]
+    fb = page.locator(f'.ab[data-id="{b}"] .frame')
+    fb.wait_for()
+    width = lambda i: page.locator(f'.ab[data-id="{i}"] .frame').evaluate("n => n.style.width")
+    page.locator(f'.ab[data-id="{a}"] .presets button[data-w="390"]').click()
+    expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_css("width", "390px")
+    assert width(b) == "1440px"
+    page.locator('[data-dev="768"]').click()
+    assert (width(a), width(b)) == ("768px", "768px")
+
+
 def test_zoom_in_a_browser_keeps_the_live_screens(setup):
     page, base, c, a = setup
     page.mouse.move(800, 450)
@@ -468,20 +537,6 @@ def test_comment_cursor_is_the_pin_everywhere(setup):
     assert stage_cursor.startswith("url(")
     inner = page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").evaluate("e => getComputedStyle(e).cursor")
     assert inner.startswith("url(")
-
-
-def test_device_preset_applies_to_every_artboard(setup):
-    page, base, c, a = setup
-    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": PAGE_A})["id"]
-    page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".filters").wait_for()
-    page.locator(f'.ab[data-id="{b}"] [data-w="390"]').click()
-    time.sleep(0.6)
-    widths = page.evaluate("[...document.querySelectorAll('.ab .frame iframe')].map(f => f.offsetWidth)")
-    assert widths == [390, 390]
-    page.locator(f'.ab[data-id="{a}"] [data-w="1920"]').click()
-    time.sleep(0.6)
-    widths = page.evaluate("[...document.querySelectorAll('.ab .frame iframe')].map(f => f.offsetWidth)")
-    assert widths == [1920, 1920]
 
 
 def test_shift_groups_targets_across_boards_into_one_comment(setup):
@@ -666,7 +721,7 @@ def test_comment_on_the_canvas_itself_reaches_the_agent(setup):
     expect(page.locator(".pin.canvas-pin")).to_have_count(1)
 
 
-def test_back_to_desktop_restores_the_height(browser, base):
+def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     tall = '<body style="margin:0"><p style="font:16px/24px sans-serif;margin:0">' + "word " * 900 + "</p></body>"
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-h", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": tall, "height": 700})["id"]
@@ -678,7 +733,7 @@ def test_back_to_desktop_restores_the_height(browser, base):
     h0 = h()
     page.locator('[data-dev="390"]').click()
     page.wait_for_timeout(800)
-    assert h() > h0 + 300
+    assert abs(h() - h0) < 4
     _type_width(page, a, "1100")
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
@@ -1013,7 +1068,7 @@ def test_arrange_can_be_undone_before_it_is_saved(setup):
     api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": a, "x": 900, "y": 700})
     page.wait_for_timeout(500)
     page.locator("#t-arrange").click()
-    expect(page.locator(".undo")).to_contain_text("Screens arranged")
+    expect(page.locator(".undo")).to_contain_text("Artboards arranged")
     page.keyboard.press("Control+KeyZ")
     expect(page.locator(".undo")).to_have_count(0)
     page.wait_for_timeout(5500)
@@ -1045,7 +1100,13 @@ def test_home_lists_files_searches_and_opens_a_canvas(setup):
     expect(cards.first.locator(".t")).to_have_text("shop")
     expect(cards.first.locator(".badge")).to_have_text("1")
     proto = page.locator(".card", has_text="proto")
-    page.wait_for_function("[...document.querySelectorAll('.thumb iframe')].some(f => f.src.includes('/a/'))")
+    cover = proto.locator(".thumb img.cover")
+    expect(cover).to_have_attribute("src", re.compile(r"/api/shot\?src=%2Fa%2F.*&r=1&.*&s=0\.25"))
+    page.wait_for_function("document.querySelector('.thumb img.cover').naturalWidth > 0", timeout=30000)
+    proto.locator(".st").click()
+    page.locator("#menu button", has_text="Approved").click()
+    expect(proto.locator(".st.approved")).to_have_text("Approved")
+    assert next(f for f in api(base, "GET", "/api/files") if f["title"] == "proto")["status"] == "approved"
     page.locator("#q").fill("coupon")
     expect(cards).to_have_count(1)
     expect(cards.first.locator(".t")).to_have_text("shop")
@@ -1508,6 +1569,27 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
     expect(page.locator(".bp-q.new")).to_have_count(0)
 
 
+def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "make it blue", "author": "V"})
+    expect(page.locator("#t-q b")).to_have_text("", timeout=5000)
+    assert page.locator("#bp").is_hidden()
+    page.locator("#t-q").click()
+    expect(page.locator('.bp-tabs button[data-tab="queue"].on')).to_be_visible(timeout=5000)
+    expect(page.locator(".bp-q.open")).to_contain_text("make it blue")
+    page.locator('.bp-tabs button[data-tab="chat"]').click()
+    box = page.locator('#bp textarea[data-id="chat"]')
+    box.fill("is the header final?")
+    box.press("Enter")
+    expect(page.locator(".bp-chat .msg.me")).to_contain_text("is the header final?")
+    sent = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "is the header final?")
+    assert sent["anchor"]["kind"] == "canvas" and sent["state"] == "open"
+    api(base, "POST", f"/api/comments/{sent['id']}/claim", {"chat_id": "chat-x"})
+    api(base, "POST", f"/api/comments/{sent['id']}/reply", {"text": "Not yet, v2 tomorrow", "files": []})
+    expect(page.locator(".bp-chat .msg.agent")).to_contain_text("Not yet, v2 tomorrow")
+    expect(page.locator('.bp-tabs button[data-tab="chat"].on')).to_be_visible()
+
+
 def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_thread_beside_it(setup):
     page, base, c, a = setup
     cid = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": "move it", "author": "V"})["id"]
@@ -1516,6 +1598,7 @@ def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_th
     api(base, "POST", f"/api/comments/{cid}/resolve", {"answered": True})
     for _ in range(8):
         page.keyboard.press("Control+Minus")
+    page.locator("#t-pins").click()
     page.wait_for_timeout(600)
     page.locator(".bp-q.new .bp-go").click()
     thread = page.locator(".thread")
@@ -1527,6 +1610,41 @@ def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_th
     assert abs(pb["x"] + pb["width"] / 2 - (sb["x"] + sb["width"] / 2)) < 40
     assert abs(pb["y"] + pb["height"] / 2 - (sb["y"] + sb["height"] / 2)) < 40
     assert abs(tb["x"] - (pb["x"] + pb["width"])) < 120 or abs(tb["x"] + tb["width"] - pb["x"]) < 120
+
+
+def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for_me(setup):
+    page, base, c, a = setup
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": t, "author": "V", "anchor": {"kind": "canvas", "x": -300 + 20 * i, "y": -200}})["id"]
+           for i, t in enumerate(("one", "two", "three"))]
+    api(base, "POST", f"/api/comments/{ids[1]}/claim", {"chat_id": "chat-x"})
+    api(base, "POST", f"/api/comments/{ids[1]}/reply", {"text": "Done", "files": []})
+    api(base, "POST", f"/api/comments/{ids[1]}/resolve", {"answered": True})
+    expect(page.locator(".canvas-pin")).to_have_count(3)
+    for _ in range(4):
+        page.keyboard.press("Control+Minus")
+    bubble = page.locator(".clusters button")
+    expect(bubble).to_have_count(1)
+    expect(bubble).to_have_text("3")
+    expect(bubble).to_have_class("wait")
+    expect(page.locator(".canvas-pin.clustered")).to_have_count(3)
+    bubble.click()
+    page.wait_for_timeout(700)
+    page.mouse.move(5, 5)
+    page.mouse.click(page.locator("#stage").bounding_box()["x"] + 5, 300)
+    page.keyboard.press("KeyN")
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(ids[1]))
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="deleting an artboard is in the Rust engine")
+def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_window(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "x", "author": "V"})
+    page.locator(f'.ab[data-id="{a}"] .vd .del').click()
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
+    expect(page.get_by_text("Artboard deleted")).to_be_visible()
+    page.wait_for_timeout(5800)
+    st = api(base, "GET", f"/api/canvas/{c}")
+    assert st["artboards"] == [] and st["comments"] == []
 
 
 def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
@@ -1553,6 +1671,7 @@ def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
     assert m["artboard_id"] == a
 
 
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
 def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_screens(setup):
     page, base, c, a = setup
     label = page.locator(f'.ab[data-id="{a}"] .ab-lab b')
@@ -1597,6 +1716,7 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     assert st["artboards"][0]["x"] > x0
 
 
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
 def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     page, base, c, a = setup
     fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()

@@ -4,7 +4,7 @@
 
 <h1 align="center">AnyFeedback</h1>
 
-<p align="center"><b>Comment on any screen like in Figma, and the AI agent that built it fixes it while you watch.</b></p>
+<p align="center"><b>Comment on any artboard like in Figma, and the AI agent that built it fixes it while you watch.</b></p>
 
 <p align="center">
   <a href="https://github.com/mindtec-victorf/anyfeedback/actions/workflows/ci.yml"><img src="https://github.com/mindtec-victorf/anyfeedback/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -21,21 +21,21 @@
   <img src="https://img.shields.io/badge/any_agent-JSON_CLI-555555" alt="Any agent">
 </p>
 
-![A person groups two places of a screen in one comment and sends it; the agent picks it up, the screen shows a scan while it works, then crossfades to the new version and the reply appears in the thread](docs/media/anyfeedback.gif)
+![A person groups two places of an artboard in one comment and sends it; the agent picks it up, the artboard shows a scan while it works, then crossfades to the new version and the reply appears in the thread](docs/media/anyfeedback.gif)
 
-Your agent publishes the screens it builds to a local canvas. You point at what is wrong and write
+Your agent publishes the artboards it builds to a local canvas. You point at what is wrong and write
 what you want. The comment lands in that agent's chat, the agent claims it, edits, republishes, and
-the screen updates in front of you with the reply in the thread. No screenshots pasted into the
+the artboard updates in front of you with the reply in the thread. No screenshots pasted into the
 chat, no "the second button from the left".
 
 - **Point, don't describe.** Click an element, drag an area, right-click for the exact layer, or
   hold Shift to put several places in one comment. The agent gets the selector, the text and the
-  screen, not a guess.
+  artboard, not a guess.
 - **Live, both ways.** You see when the agent receives, takes and finishes each comment: the pin
-  pulses, a scan runs over the screens being worked on, and the new version crossfades in.
+  pulses, a scan runs over the artboards being worked on, and the new version crossfades in.
 - **Versions side by side.** Variants sit next to each other on an infinite canvas, with shared
-  parts linked across them and desktop, tablet and phone presets for every screen at once.
-- **Real screens too.** `publish --url` freezes a page of a running app into one self-contained
+  parts linked across them and desktop, tablet and phone presets for every artboard at once.
+- **Real artboards too.** `publish --url` freezes a page of a running app into one self-contained
   file with [AnySnap](https://github.com/mindtec-victorf/anysnap), with personal data swapped for
   fakes of the same shape.
 - **Any agent.** A small CLI that answers in JSON. Claude Code gets a plugin with a skill and a
@@ -78,10 +78,10 @@ For `publish --url`, also install AnySnap:
 
 ## Use
 
-Ask the agent for a screen with comments, for example *"prototype the customers list and open it
+Ask the agent for an artboard with comments, for example *"prototype the customers list and open it
 in AnyFeedback"*. The agent:
 
-1. writes each screen as one self-contained HTML file, creates a canvas and publishes the screens;
+1. writes each artboard as one self-contained HTML file, creates a canvas and publishes the artboards;
 2. gives you the canvas link and watches its inbox (`watch`);
 3. for each comment, runs `start` (claims it and shows its live status), edits the files, and runs
    `finish` (republishes, replies on the pin, resolves).
@@ -95,7 +95,7 @@ You open the link and comment:
 | Comment on an area | drag a rectangle |
 | Pick the exact layer | right-click, then choose from the layer list |
 | Several places, one comment | hold **Shift** while clicking, release to write |
-| Comment on the canvas itself | click empty canvas ("where is the detail screen?") |
+| Comment on the canvas itself | click empty canvas ("where is the detail artboard?") |
 | Save for later | **Enter**, or **Esc** (keeps what you wrote as a draft on its pin) |
 | Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on macOS) |
 | Send the saved ones | right-click the canvas or an artboard |
@@ -103,7 +103,7 @@ You open the link and comment:
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
 | Close the open comment | **Esc**, or the × on the comment (comment mode stays on) |
 | Leave comment mode | **V**, or the arrow in the toolbar (right-click the button to change the key) |
-| Arrange every screen again | the grid button in the toolbar |
+| Arrange every artboard again | the grid button in the toolbar |
 
 The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
 between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
@@ -113,12 +113,12 @@ extension, for example), list its exact origins in `ANYFEEDBACK_ORIGINS`, separa
 `ANYFEEDBACK_ORIGINS=chrome-extension://<id>,moz-extension://<uuid>`. Anything listed can create canvases and comments.
 
 The home page of the server (`http://127.0.0.1:4780/`) lists the files: each chat keeps its canvases in one file, with a
-live preview, its open comments and the agent's questions, a search over files, screens and comments, and a button to
+live preview, its open comments and the agent's questions, a search over files, artboards and comments, and a button to
 download it as `.anyc`. Import a `.anyc` with the button or by dropping it on the page.
 
 A flow can also explain its back end: the **Back-end** switch shows requests, servers, queues, workers and databases
 as cards joined by numbered wires, with a step-by-step panel that walks through them. The agent posts its doubts on
-the canvas, on a screen, a node, a wire or the canvas as a whole, usually with options to answer in one click.
+the canvas, on an artboard, a node, a wire or the canvas as a whole, usually with options to answer in one click.
 
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
 When the session resumes, the SessionStart hook tells the chat its id and any comments still
@@ -127,8 +127,8 @@ pending, so nothing is lost across `/clear` or a restart.
 ## Flows
 
 The `flow` skill (formerly AnyFlow) keeps a user flow in the repo: `flows/<name>/flow.json`, one HTML file
-per screen and version, and arrows with their condition. The canvas reads the folder live, so people comment
-on screens and arrows while the agent edits the files. Ask for it in plain words ("map the import flow").
+per artboard and version, and arrows with their condition. The canvas reads the folder live, so people comment
+on artboards and arrows while the agent edits the files. Ask for it in plain words ("map the import flow").
 
 ## Works with other agents
 
@@ -162,7 +162,7 @@ Use the full path of the binary (`~/.anyfeedback/bin/anyfeedback`), or
 `python3 skills/anyfeedback/scripts/anyfeedback.py mcp` without it.
 
 AnyFeedback has no AI inside and no account. The agent you already use does the work, on your own AI plan;
-AnyFeedback only carries the screens and the comments between it and the people.
+AnyFeedback only carries the artboards and the comments between it and the people.
 
 Clients that connect by URL use the running server instead: `http://127.0.0.1:4780/mcp`
 (Streamable HTTP, JSON answers, local addresses only).
@@ -183,9 +183,9 @@ Requires Python 3.10 or newer, standard library only. Node.js and AnySnap are ne
 ## Learn more
 
 - [SKILL.md](skills/anyfeedback/SKILL.md): the full agent reference — every verb, the watcher
-  line, comment anchors, versions, real screens, rules.
+  line, comment anchors, versions, real artboards, rules.
 - `python3 skills/anyfeedback/scripts/anyfeedback.py agent-guide`: the short guide for any agent.
-- [skills/flow/SKILL.md](skills/flow/SKILL.md): flows of screens and arrows kept in Git.
+- [skills/flow/SKILL.md](skills/flow/SKILL.md): flows of artboards and arrows kept in Git.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to help.
 
 [PolyForm Shield 1.0.0](LICENSE): free to use and change, including at work; selling it or offering a competing product is not allowed.

@@ -107,3 +107,16 @@ def test_snapshot_into_a_flow_folder_shares_the_css(site, tmp_path):
     css = list((tmp_path / "shared").glob("*.css"))
     assert len(css) == 1
     assert f'href="../shared/{css[0].name}"' in (tmp_path / "screens" / "a.html").read_text(encoding="utf-8")
+
+
+def test_compare_counts_differing_pixels_and_draws_them_side_by_side(tmp_path):
+    import shot
+    a = bytes([255, 255, 255, 255]) * 4
+    b = bytes([255, 255, 255, 255]) * 3 + bytes([0, 0, 0, 255])
+    pa, pb = shot.png_write(2, 2, a), shot.png_write(2, 2, b)
+    assert shot.png_read(pa) == (2, 2, bytearray(a))
+    assert shot.compare(pa, pa, tmp_path / "same.png") == 0.0
+    assert shot.compare(pa, pb, tmp_path / "sbs.png") == 0.25
+    w, h, px = shot.png_read((tmp_path / "sbs.png").read_bytes())
+    assert (w, h) == (4, 2) and px[(1 * 4 + 3) * 4:(1 * 4 + 3) * 4 + 4] == bytearray([127, 0, 0, 255])
+    assert shot.compare(pa, shot.png_write(1, 2, bytes([255]) * 8), tmp_path / "x.png") == 0.5

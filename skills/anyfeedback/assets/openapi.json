@@ -3,7 +3,7 @@
  "info": {
   "title": "AnyFeedback local API",
   "version": "2.0.0",
-  "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (screen HTML)."
+  "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (artboard HTML)."
  },
  "servers": [
   {
@@ -241,6 +241,61 @@
         },
         "required": [
          "title"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/files/{id}/status": {
+   "post": {
+    "summary": "Set the situation shown on a file's card: doing, abandoned, rejected, approved or delivered; an empty status clears it.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {id, status}"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "enum": [
+           "",
+           "doing",
+           "abandoned",
+           "rejected",
+           "approved",
+           "delivered"
+          ]
+         }
+        },
+        "required": [
+         "status"
         ]
        }
       }
@@ -667,7 +722,7 @@
   },
   "/api/canvas/{id}/artboards": {
    "post": {
-    "summary": "Publish or republish a screen (HTML is frozen: assets inlined, scripts kept); returns warnings.",
+    "summary": "Publish or republish an artboard (HTML is frozen: assets inlined, scripts kept); returns warnings.",
     "tags": [
      "canvas"
     ],
@@ -921,7 +976,7 @@
   },
   "/api/artboards/{id}/state": {
    "post": {
-    "summary": "Set an artboard's state.",
+    "summary": "Set an artboard's state; returns it with `approved`. developing and delivered keep its HTML on show and keep an earlier approval.",
     "tags": [
      "canvas"
     ],
@@ -958,7 +1013,11 @@
           "enum": [
            "chosen",
            "archived",
-           "active"
+           "active",
+           "approved",
+           "rejected",
+           "developing",
+           "delivered"
           ]
          }
         },
@@ -969,6 +1028,32 @@
       }
      }
     }
+   }
+  },
+  "/api/artboards/{id}/delete": {
+   "post": {
+    "summary": "Delete an artboard with its comments, their replies and the images no other artboard uses; a flow's artboards are files and are deleted in the flow folder instead.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {id, canvas_id}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    }
   },
   "/api/canvas/{id}/links": {
@@ -2215,6 +2300,389 @@
       }
      }
     ]
+   }
+  },
+  "/api/files/{id}/brief": {
+   "get": {
+    "summary": "Return the brief of a file with the briefs that hold it, {file}.",
+    "tags": [
+     "files"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {file}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Replace the brief of a file: the goal, the person's tastes and what matters, in about 800 characters; returns {file}.",
+    "tags": [
+     "files"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "brief": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "brief"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result {file}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/brief": {
+   "get": {
+    "summary": "Return the brief of a page (canvas) with the briefs that hold it, {page, file}.",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {page, file}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Replace the brief of a page (canvas): the goal, the person's tastes and what matters, in about 800 characters; returns {page, file}.",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "brief": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "brief"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result {page, file}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/artboards/{id}/brief": {
+   "get": {
+    "summary": "Return the brief of an artboard with the briefs that hold it, {artboard, page, file}.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {artboard, page, file}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Replace the brief of an artboard: the goal, the person's tastes and what matters, in about 800 characters; returns {artboard, page, file}, with `warning` when the brief is over 800 characters (it is kept).",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "brief": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "brief"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result {artboard, page, file}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/artboards/{id}/verify": {
+   "get": {
+    "summary": "Return whether the artboard is approved (approved or chosen, or it was when it went into development) and the latest verify recorded against it, {approved, latest} (latest is null when none).",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {approved, latest: {delivered_artboard, diff, max_diff, ok, at, ...} | null}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Record a verify of the delivered page against this approved artboard as its latest; returns the record.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "delivered_artboard": {
+          "type": "string"
+         },
+         "diff": {
+          "type": "number"
+         },
+         "max_diff": {
+          "type": "number"
+         },
+         "ok": {
+          "type": "boolean"
+         },
+         "at": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "delivered_artboard",
+         "diff",
+         "ok",
+         "at"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the record"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/diverge": {
+   "post": {
+    "summary": "Ask the person to accept or refuse an intended difference between the delivered page and the approved artboard: an agent question pinned on the artboard with options Accept and Refuse and meta.kind \"divergence\". It never makes a delivery ok by itself.",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         },
+         "text": {
+          "type": "string",
+          "description": "\"<item>: <reason>\""
+         }
+        },
+        "required": [
+         "artboard_id",
+         "text"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the question (comment)"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/reopen": {
+   "post": {
+    "summary": "Send a resolved, answered or failed top-level comment back to open in its chat's inbox, posting `text` as an agent reply first when given.",
+    "tags": [
+     "agent"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the comment"
+     },
+     "400": {
+      "description": "not a closed top-level comment, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
    }
   }
  }
