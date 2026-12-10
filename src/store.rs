@@ -1194,12 +1194,14 @@ impl Store {
     }
 
     /// Return the file `file_id` as {id, title, chat_id, canvases}, each canvas outside the trash as {id, title, chat_label, flow,
-    /// open, asking} in the order of `ordered`; fail with `NotFound` for an unknown file.
+    /// open, working, asking} in the order of `ordered`: `open` counts the comments waiting for the agent, `working` those the
+    /// agent holds now and `asking` the questions waiting for the person; fail with `NotFound` for an unknown file.
     pub fn get_file(&self, file_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut f = self.one("SELECT id, title, chat_id FROM files WHERE id=?", params![file_id], file_id)?;
         let mut rows = self.all("SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, \
+                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='claimed') working, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking \
                              FROM canvases v WHERE v.file_id=? AND v.deleted_at IS NULL", params![file_id])?;
         let order = self.ordered(file_id)?;
@@ -1837,6 +1839,20 @@ mod tests {
         assert_eq!(st.get_canvas(&cid).unwrap()["comments"][0]["replies"][0]["text"], json!("not done yet"));
         st.fail(id, "x").unwrap();
         assert_eq!(st.reopen_comment(id, "").unwrap()["state"], json!("open"));
+    }
+
+    #[test]
+    fn each_page_of_a_file_says_what_the_agent_works_on_what_waits_for_it_and_what_waits_for_the_person() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-pages-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("Shell", "chat", "ds", "", false).unwrap();
+        let cid = c["id"].as_str().unwrap();
+        let first = st.add_comment(cid, None, &json!({"kind": "canvas"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.add_comment(cid, None, &json!({"kind": "canvas"}), "smaller", "Ana", false, &json!({})).unwrap();
+        st.claim(first, "chat").unwrap();
+        st.ask(cid, "Keep the serif?", None, None, None, 0.0, None, None, &[], None).unwrap();
+        let page = st.get_file(c["file_id"].as_str().unwrap()).unwrap()["canvases"][0].clone();
+        assert_eq!((page["working"].clone(), page["open"].clone(), page["asking"].clone()), (json!(1), json!(1), json!(1)));
     }
 
     #[test]

@@ -394,3 +394,13 @@ def test_a_closed_comment_reopens_into_the_inbox_with_the_agent_reason(store):
     assert store.get_canvas(c["id"])["comments"][0]["replies"][0]["text"] == "not done yet"
     store.fail(i, "x")
     assert store.reopen_comment(i, "")["state"] == "open"
+
+
+def test_each_page_of_a_file_says_what_the_agent_works_on_what_waits_for_it_and_what_waits_for_the_person(store):
+    a = store.create_canvas("Shell", "chat-x", "ds")["id"]
+    first = store.add_comment(a, None, {"kind": "canvas", "x": 0, "y": 0}, "bigger", "Ana")
+    store.add_comment(a, None, {"kind": "canvas", "x": 0, "y": 0}, "smaller", "Ana")
+    store.claim(first["id"], "chat-x")
+    store.ask(a, "Keep the serif?")
+    page = store.get_file(store.get_canvas(a)["file_id"])["canvases"][0]
+    assert (page["working"], page["open"], page["asking"]) == (1, 1, 1)

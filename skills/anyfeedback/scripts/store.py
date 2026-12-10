@@ -752,12 +752,14 @@ class Store:
 
     def get_file(self, file_id: str) -> dict:
         """Return the file `file_id` as {id, title, chat_id, canvases}, each canvas outside the trash as {id, title, chat_label, flow,
-        open, asking} in the order of `ordered`; raise KeyError for an unknown file."""
+        open, working, asking} in the order of `ordered`: `open` counts the comments waiting for the agent, `working` those the
+        agent holds now and `asking` the questions waiting for the person; raise KeyError for an unknown file."""
         self._expire_claims()
         f = dict(self._one("SELECT id, title, chat_id FROM files WHERE id=?", (file_id,)))
         rows = {r["id"]: r for r in self._all(
             "SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, "
             "(SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, "
+            "(SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='claimed') working, "
             "(SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking "
             "FROM canvases v WHERE v.file_id=? AND v.deleted_at IS NULL", (file_id,))}
         f["canvases"] = [dict(rows[i], flow=bool(rows[i]["flow"])) for i in self.ordered(file_id)]
