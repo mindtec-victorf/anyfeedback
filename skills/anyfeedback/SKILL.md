@@ -89,7 +89,7 @@ The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist 
 
 ## 3a. Artboards of a running system (staging, review)
 
-**Pick the cheapest path first.** Artboards that share a template and CSS (a design system, variants of one page) go in a flow folder (section 3c): the canvas reads the files live, so a change to the shared CSS reaches every artboard with no publish. After a change, republish only the artboards whose HTML changed. Freeze with `--url` only to show the state of a running app: each freeze opens a browser and takes seconds to minutes. To freeze several pages, run up to 4 `publish` commands at once, each its own process.
+**After a change, republish only the artboards it touched.** To freeze several pages, use one `publish-many` call: it freezes them in one browser, four at a time, and publishes each (`$RF publish-many --canvas <canvas> --pages pages.json`, where pages.json is a list of `{"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?}`; `artboard` republishes that one). It prints one result per page in order, with `error` on a page that failed, and exits 1 when any failed.
 
 To review artboards of an app that already runs (local, staging), freeze them instead of writing HTML by hand:
 

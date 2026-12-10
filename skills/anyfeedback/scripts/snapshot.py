@@ -1,4 +1,5 @@
 import json
+import tempfile
 import os
 import re
 import shlex
@@ -45,6 +46,26 @@ def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None
     if r.returncode != 0:
         raise SystemExit(f"anysnap failed ({r.returncode}): {report.get('message') or r.stderr.strip()[-400:]}")
     return report
+
+
+def batch(jobs: list[dict]) -> list[dict]:
+    """Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time,
+    and return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
+    failed; raise SystemExit with AnySnap's message when no browser starts or AnySnap cannot be found."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+        json.dump(jobs, f)
+    try:
+        for j in jobs:
+            Path(j["out"]).parent.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run([*command(), "--batch", f.name], capture_output=True, text=True, timeout=300 + 120 * len(jobs))
+    except FileNotFoundError:
+        raise SystemExit("publish-many needs AnySnap: npm i -g " + PINNED)
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+    reports = [json.loads(x) for x in r.stdout.splitlines() if x.strip().startswith("{")]
+    if len(reports) != len(jobs):
+        raise SystemExit(f"anysnap failed ({r.returncode}): {(reports[-1].get('message') if reports else '') or r.stderr.strip()[-400:]}")
+    return reports
 
 
 def warnings(html: str, url: str = "", height: int = 0, view_h: float | None = None) -> list[str]:

@@ -68,6 +68,8 @@ pub enum Verb {
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Option<String>,
     },
+    #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?}; prints one result per page in order and exits 1 when any page failed.")]
+    PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Render a page in a headless browser and freeze it into one self-contained HTML file.")]
     Snapshot {
         #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Option<String>,
@@ -87,7 +89,7 @@ pub enum Verb {
     Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
     #[command(about = "Open the canvas for a phone on the same Wi-Fi, as the phone button does: turn the local network access on when it is off (keeping the running key when it is on) and print {on, url, qr}, the link with its key and that link as a text QR code. --off turns the access off.")]
     Phone { #[arg(long, default_value = "")] canvas: String, #[arg(long)] off: bool },
-    #[command(about = "Mark a comment on its pin: doing while you work on it, delivered when done (--text is the proof, required) or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies.")]
+    #[command(about = "Mark a comment on its pin: doing while you work on it, delivered once a verify passed or a divergence was accepted or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies.")]
     State { #[arg(long)] comment: i64, #[arg(long, value_parser = ["doing", "delivered", "review"])] state: String, #[arg(long, default_value = "")] text: String },
     #[command(about = "Send a resolved or failed comment back to open in this chat's inbox, with --text as your reply saying why.")]
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
@@ -450,6 +452,56 @@ fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &
     report
 }
 
+/// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, and
+/// return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
+/// failed; exit with AnySnap's message when no browser starts or AnySnap cannot be found.
+fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
+    let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
+    std::fs::write(&spec, Value::Array(jobs.to_vec()).to_string()).unwrap_or_else(|e| die(e));
+    for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
+    let mut args = snap_command();
+    args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
+    let r = std::process::Command::new(&args[0]).args(&args[1..]).output();
+    let _ = std::fs::remove_file(&spec);
+    let r = r.unwrap_or_else(|_| die(format!("publish-many needs AnySnap: npm i -g {PINNED}")));
+    let reports: Vec<Value> = String::from_utf8_lossy(&r.stdout).lines().filter(|l| l.trim_start().starts_with('{')).filter_map(|l| serde_json::from_str(l).ok()).collect();
+    if reports.len() != jobs.len() {
+        let err = String::from_utf8_lossy(&r.stderr);
+        let tail: String = err.trim().chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
+        die(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), reports.last().and_then(|x| x["message"].as_str()).map(str::to_string).unwrap_or(tail)));
+    }
+    reports
+}
+
+/// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?}) in one browser after
+/// loading the saved session `state` and visiting each `before` URL, then publish each on `canvas`, republishing "artboard" when
+/// given; width defaults to 1100 and a new artboard's height to the viewport (900 px, 844 below 768 px wide). Return one result
+/// per page in order: the published artboard with its `label` and `warnings`, or {"label", "url", "error"} for a page that could
+/// not be frozen. Exit with a message when `pages` is not a list of objects with label and url.
+fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&str>) -> Value {
+    let list = pages.as_array().filter(|a| a.iter().all(|p| p["label"].is_string() && p["url"].is_string()))
+        .unwrap_or_else(|| die("--pages must be a JSON list of {label, url, ...}"));
+    let jobs: Vec<Value> = list.iter().map(|p| json!({"url": p["url"], "width": p["width"].as_i64().unwrap_or(1100), "maxAssetKb": 2048,
+        "out": home().join("snapshots").join(canvas).join(format!("{}.html", slug(p["label"].as_str().unwrap_or("")))).to_string_lossy(),
+        "wait": p["wait"], "click": if p["click"].is_array() { p["click"].clone() } else { json!([]) }, "before": before, "state": state})).collect();
+    let reports = snapshot_batch(&jobs);
+    Value::Array(list.iter().zip(jobs.iter()).zip(reports).map(|((p, job), rep)| {
+        if !rep["error"].is_null() {
+            return json!({"label": p["label"], "url": p["url"], "error": rep["message"].as_str().unwrap_or(rep["error"].as_str().unwrap_or("error"))});
+        }
+        let html = read(Path::new(rep["file"].as_str().unwrap_or("")));
+        let w = job["width"].as_i64().unwrap_or(1100);
+        let h = p["height"].as_i64().or(if p["artboard"].is_string() { None } else { Some(if w < 768 { 844 } else { 900 }) });
+        let mut r = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(json!({"label": p["label"], "html": html,
+            "artboard_id": p["artboard"], "width": w, "height": h, "base": p["url"]})), 60);
+        let mut warn: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
+        warn.extend(warnings(&html, p["url"].as_str().unwrap_or(""), rep["height"].as_i64().unwrap_or(0), r["view_h"].as_f64()).into_iter().map(Value::String));
+        r["warnings"] = json!(warn);
+        r["label"] = p["label"].clone();
+        r
+    }).collect())
+}
+
 /// Return a short file-safe name for `text`: runs of other characters become "-", lowercase, at most 80 characters, "tela" when
 /// nothing is left.
 fn slug(text: &str) -> String {
@@ -760,6 +812,12 @@ pub fn run(cli: Cli) {
             w.extend(warnings(html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), measured, r["view_h"].as_f64()).into_iter().map(Value::String));
             r["warnings"] = json!(w);
             r
+        }
+        Verb::PublishMany { canvas, pages, before, state } => {
+            let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
+            let out = publish_many(&canvas, &pages, &before, state.as_deref());
+            println!("{out}");
+            std::process::exit(if out.as_array().is_some_and(|a| a.iter().any(|x| x.get("error").is_some())) { 1 } else { 0 });
         }
         Verb::Move { canvas, artboard, x, y } => call("POST", &format!("/api/canvas/{canvas}/positions"), Some(json!({"artboard_id": artboard, "x": x, "y": y})), 15),
         Verb::Ask { canvas, text, artboard, selector, edge, t, node, wire, option, suggest } => call("POST", &format!("/api/canvas/{canvas}/ask"),

@@ -303,6 +303,8 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("export", help="save a file as .anyc"); s.add_argument("--file", required=True, help="file id"); s.add_argument("--out", required=True)
     s = sub.add_parser("import", help="load an .anyc file as a new file"); s.add_argument("--path", required=True); s.add_argument("--chat", default="")
     s.add_argument("--title", default="")
+    s = sub.add_parser("publish-many", help="freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?}; prints one result per page in order and exits 1 when any page failed")
+    s.add_argument("--canvas", required=True); s.add_argument("--pages", required=True); s.add_argument("--before", action="append", default=[]); s.add_argument("--state")
     s = sub.add_parser("publish", help="publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url); read the warnings"); s.add_argument("--canvas", required=True); s.add_argument("--label", required=True)
     g = s.add_mutually_exclusive_group(required=True); g.add_argument("--file"); g.add_argument("--url", help="snapshot this page (scripts run, then frozen) and publish it")
     g.add_argument("--generating", action="store_true")
@@ -334,7 +336,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the approved artboard"); s.add_argument("--url", required=True, help="the real page")
     s.add_argument("--out", help="folder for side-by-side.png and report.html (default: a temp folder)"); s.add_argument("--max-diff", type=float, default=0.02)
     s.add_argument("--width", type=int); s.add_argument("--height", type=int)
-    s = sub.add_parser("state", help="mark a comment on its pin: doing while you work on it, delivered when done (--text is the proof, required) or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies")
+    s = sub.add_parser("state", help="mark a comment on its pin: doing while you work on it, delivered once a verify passed or a divergence was accepted or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--state", required=True, choices=["doing", "delivered", "review"]); s.add_argument("--text", default="")
     s = sub.add_parser("reopen", help="send a resolved or failed comment back to open in this chat's inbox, with --text as your reply saying why")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", default="")
@@ -502,6 +504,10 @@ def main(argv: list[str] | None = None) -> None:
                     "viewport_height": 0.0 if a.keep_vh else a.viewport_height,
                     "base": a.url or (str(Path(a.file).resolve().parent) if a.file else "")})
         out["warnings"] = out.get("warnings", []) + snapshot.warnings(html or "", a.url or "", measured, out.get("view_h"))
+    elif a.verb == "publish-many":
+        out = publish_many(a.canvas, json.loads(Path(a.pages).read_text(encoding="utf-8")), a.before, a.state)
+        print(json.dumps(out, ensure_ascii=False))
+        sys.exit(1 if any("error" in x for x in out) else 0)
     elif a.verb == "move":
         out = call("POST", f"/api/canvas/{a.canvas}/positions", {"artboard_id": a.artboard, "x": a.x, "y": a.y})
     elif a.verb == "ask":
@@ -627,6 +633,31 @@ def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: 
     return {"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": ref["rev"], "delivered_artboard": did, "diff": diff,
             "max_diff": max_diff, "image": str((out / "side-by-side.png").resolve()), "report": str((out / "report.html").resolve()),
             "compare_url": f"{base}/c/{canvas}?compare={artboard},{did}&mode=diff", "brief": brief, "divergences": divergences, "at": at}
+
+
+def publish_many(canvas: str, pages: list[dict], before: list[str], state: str | None) -> list[dict]:
+    """Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?}) in one browser after
+    loading the saved session `state` and visiting each `before` URL, then publish each on `canvas`, republishing "artboard" when
+    given; width defaults to 1100 and a new artboard's height to the viewport (900 px, 844 below 768 px wide). Return one result
+    per page in order: the published artboard with its `label` and `warnings`, or {"label", "url", "error"} for a page that
+    could not be frozen. Raise SystemExit when `pages` is not a list of objects with label and url."""
+    if not isinstance(pages, list) or not all(isinstance(p, dict) and p.get("label") and p.get("url") for p in pages):
+        raise SystemExit("--pages must be a JSON list of {label, url, ...}")
+    jobs = [{"url": p["url"], "out": str(home() / "snapshots" / canvas / f"{snapshot.slug(p['label'])}.html"), "width": p.get("width") or 1100,
+             "maxAssetKb": 2048, "wait": p.get("wait"), "click": p.get("click") or [], "before": before, "state": state} for p in pages]
+    out = []
+    for p, job, rep in zip(pages, jobs, snapshot.batch(jobs)):
+        if rep.get("error"):
+            out.append({"label": p["label"], "url": p["url"], "error": rep.get("message") or rep["error"]})
+            continue
+        html = Path(rep["file"]).read_text(encoding="utf-8")
+        w = job["width"]
+        h = p.get("height") or (None if p.get("artboard") else 844 if w < 768 else 900)
+        r = call("POST", f"/api/canvas/{canvas}/artboards", {"label": p["label"], "html": html, "artboard_id": p.get("artboard"),
+                                                             "width": w, "height": h, "base": p["url"]}, timeout=60)
+        r["warnings"] = r.get("warnings", []) + snapshot.warnings(html, p["url"], rep.get("height", 0), r.get("view_h"))
+        out.append({**r, "label": p["label"]})
+    return out
 
 
 def mark(artboard: str, state: str) -> dict:

@@ -582,3 +582,25 @@ def test_the_watcher_line_asks_for_the_briefs_that_are_still_empty():
     assert " brief=missing:artboard,file :: bigger" in anyfeedback._line(item)
     item["briefs"] = {"page": "Login", "file": "Bank"}
     assert "brief=" not in anyfeedback._line(item)
+
+
+def test_publish_many_freezes_the_pages_in_one_browser_and_names_the_one_that_failed(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Many", "--chat", "chat-many")["id"]
+    pages = []
+    for name in ("Home", "List"):
+        f = tmp_path / f"{name}.html"
+        f.write_text(f"<body style='margin:0'><h1>{name} page</h1></body>", encoding="utf-8")
+        pages.append({"label": name, "url": f.as_uri(), "width": 400})
+    first = cli(env, "publish", "--canvas", c, "--label", "Old", "--file", str(tmp_path / "Home.html"), "--width", "400", "--height", "300")["id"]
+    pages[0]["artboard"] = first
+    pages.append({"label": "Gone", "url": (tmp_path / "missing.html").as_uri()})
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps(pages), encoding="utf-8")
+    r = subprocess.run([*CMD, "publish-many", "--canvas", c, "--pages", str(spec)], env=env, capture_output=True, text=True, timeout=300)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert r.returncode == 1 and [x["label"] for x in out] == ["Home", "List", "Gone"]
+    assert out[0]["id"] == first and out[1]["id"] != first and "error" not in out[0] and "error" not in out[1]
+    assert "missing.html" in out[2]["error"] and "id" not in out[2]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = {a["id"]: a for a in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]}
+    assert (arts[first]["label"], arts[out[1]["id"]]["label"], len(arts)) == ("Home", "List", 2)
