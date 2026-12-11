@@ -728,6 +728,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-send { display: flex; flex-direction: column; gap: 6px; border-radius: 8px; }
 .bp-send .att { padding: 0; }
 .bp-send .clip { align-self: flex-start; margin: 0; }
+.bp-send .err { color: var(--red); font-size: 12.5px; }
 .bp-body > textarea { border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; resize: vertical; background: var(--panel); color: var(--text); }
 .bp-q.new { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .bp-go { align-self: flex-start; border: 0; border-radius: 6px; background: var(--hover); color: var(--text); font: 600 11px var(--f); padding: 5px 9px; cursor: pointer; }
@@ -3117,7 +3118,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     refresh();
     return Boolean(res && res.ok);
   };
-  let panelForced = false, panelPicked = false;
+  let panelForced = false, panelPicked = false, chatFail = false;
 
   /**
    * Draw the right panel, with tabs: Chat (the canvas-wide conversation with the agent and a box to write to it, see `chatOf`),
@@ -3129,7 +3130,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * replies to show, and once showing it stays until the person closes it; until the person picks a tab it moves to the first that needs them (steps,
    * questions, updates, then queue) and otherwise stays where it is (chat when it opens with nothing waiting), and it keeps a
    * half-typed answer
-   * and its focus across redraws.
+   * and its focus across redraws. A chat message that fails to send keeps its text and images in the box, which shows
+   * `L.sendFail` under it until the person types again or a message goes through.
    * @returns {void}
    */
   const drawPanel = () => {
@@ -3186,18 +3188,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         body.append(it);
       });
     } else if (panelTab === "chat") {
-      const log = el("div", "bp-chat");
-      if (!chat.length) log.append(el("div", "bp-empty", L.noChat));
+      const list = el("div", "bp-chat");
+      if (!chat.length) list.append(el("div", "bp-empty", L.noChat));
       for (const c of chat) {
         const m = el("div", "msg me");
         m.append(el("span", "who", c.author || L.you), el("div", "tx", c.text));
         if (c.images && c.images.length) m.append(imageThumbs(c.images));
-        log.append(m);
+        list.append(m);
         for (const r of c.replies || []) {
           const a = el("div", "msg" + (r.author === "agent" ? " agent" : " me"));
           a.append(el("span", "who", r.author === "agent" ? L.agentName : r.author), el("div", "tx", r.text));
           if (r.images && r.images.length) a.append(imageThumbs(r.images));
-          log.append(a);
+          list.append(a);
         }
       }
       const ta = el("textarea"), box = el("div", "bp-send");
@@ -3205,7 +3207,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       ta.dataset.id = "chat";
       ta.placeholder = L.chatPlaceholder;
       ta.value = drafts.get("chat") || "";
-      ta.addEventListener("input", () => drafts.set("chat", ta.value));
+      ta.addEventListener("input", () => { drafts.set("chat", ta.value); chatFail = false; });
       if (!imgDrafts.has("chat")) imgDrafts.set("chat", []);
       const pics = imgDrafts.get("chat"), att = imageDraft(box, ta, pics);
       ta.addEventListener("keydown", async (e) => {
@@ -3216,14 +3218,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         const sent = pics.splice(0);
         drafts.delete("chat");
         ta.value = "";
-        if (await sendChat(t, sent)) return;
+        if (await sendChat(t, sent)) { chatFail = false; return; }
         drafts.set("chat", t);
         pics.push(...sent);
-        log(L.tabChat, L.sendFail);
+        chatFail = true;
+        drawPanel();
       });
       box.append(att.strip, ta, att.clip);
-      body.append(log, box);
-      requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+      if (chatFail) box.append(el("div", "err", L.sendFail));
+      body.append(list, box);
+      requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
     } else if (panelTab === "queue") {
       const kinds = [["agent", "", ["open", "claimed", "held"]], ["doing", "doing", ["doing"]], ["review", "rev", ["review"]], ["delivered", "ok", ["delivered", "resolved"]]];
       const bar = el("div", "bp-f");

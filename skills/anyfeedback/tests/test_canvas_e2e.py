@@ -1793,3 +1793,25 @@ def test_an_image_pasted_in_the_side_panel_chat_reaches_the_agent_and_shows_in_t
     expect(page.locator(".bp-send .att img")).to_have_count(0)
     m = next(x for x in _inbox(base) if x["text"] == "like this print")
     assert m["images"][0]["mime"] == "image/webp" and os.path.getsize(m["images"][0]["path"]) > 0
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
+def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_so(setup):
+    page, base, c, a = setup
+    page.route("**/comments", lambda route: route.abort() if route.request.method == "POST" else route.continue_())
+    page.locator("#t-q").click()
+    page.locator('.bp-tabs button[data-tab="chat"]').click()
+    box = page.locator('#bp textarea[data-id="chat"]')
+    box.wait_for()
+    page.evaluate(DROP_PNG, ".bp-send")
+    expect(page.locator(".bp-send .att img")).to_have_count(1)
+    box.fill("lost in the network")
+    box.press("Enter")
+    expect(page.locator(".bp-send .err")).to_be_visible(timeout=5000)
+    expect(box).to_have_value("lost in the network")
+    expect(page.locator(".bp-send .att img")).to_have_count(1)
+    page.unroute("**/comments")
+    box.press("Enter")
+    expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
+    expect(page.locator(".bp-send .err")).to_have_count(0)
+    expect(box).to_have_value("")
