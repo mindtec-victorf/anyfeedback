@@ -387,7 +387,7 @@ impl Store {
     /// and with `Bad` when the canvas or its file would pass a limit (see `check_publish`). Each base64 data: URI of at least
     /// [`blob::MIN_BLOB`] characters in `html` is stored once in `blobs` and replaced by its `/b/<sha>` address (see
     /// [`blob::extract`]); the artboard's `refs` become the stored blobs its HTML names, and blobs no artboard names are deleted.
-/// Given HTML, any saved freeze-source (see `set_source`) is cleared, since the page the artboard now shows did not come from it.
+    /// Given HTML, any saved freeze-source (see `set_source`) is cleared, since the page the artboard now shows did not come from it.
     #[allow(clippy::too_many_arguments)]
     pub fn publish(&self, canvas_id: &str, label: &str, html: Option<&str>, artboard_id: Option<&str>, width: Option<i64>, height: Option<i64>,
                    x: Option<f64>, y: Option<f64>, view_h: Option<f64>) -> Result<Value> {
@@ -904,24 +904,31 @@ impl Store {
         Ok(self.all("SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?1) OR id=?1", params![canvas_id])?.iter().map(|r| s(r, "id")).collect())
     }
 
-    /// Insert a reply under the top-level comment `parent` and return its id.
-    fn add_reply(&self, parent: &Value, text: &str, author: &str, files: &str) -> Result<i64> {
-        Ok(self.write("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, created_at) \
-                       VALUES (?,?,?,?,'{}',?,?,?,'reply',?)",
-                      params![parent["canvas_id"].as_str(), parent["artboard_id"].as_str(), parent["id"].as_i64(), parent["number"].as_i64(), text, author, files, now()])?.1)
+    /// Insert a reply under the top-level comment `parent`, attach `imgs` (see `images`) in the same transaction so the reply and
+    /// its images become visible together, and return its id.
+    fn add_reply(&self, parent: &Value, text: &str, author: &str, files: &str, imgs: &[blob::Blob]) -> Result<i64> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, created_at) \
+                    VALUES (?,?,?,?,'{}',?,?,?,'reply',?)",
+                   params![parent["canvas_id"].as_str(), parent["artboard_id"].as_str(), parent["id"].as_i64(), parent["number"].as_i64(), text, author, files, now()])?;
+        let id = tx.last_insert_rowid();
+        self.attach_rows(&tx, id, imgs)?;
+        tx.commit()?;
+        Ok(id)
     }
 
     /// Add a reply from a person to the top-level comment `comment_id` and return it. With `held` the comment waits with the
     /// held comments until they are released (see `release`); otherwise it goes back to the chat inbox with its whole thread,
-    /// unless it is held already. `imgs` (see `images`) are attached to the reply before the comment returns to the inbox, so its
-    /// thread never reaches the inbox showing the reply without them. Fails with `Bad` when `comment_id` is itself a reply.
+    /// unless it is held already. `imgs` (see `images`) are written in the same transaction as the reply and before the comment
+    /// returns to the inbox, so its thread never reaches the inbox showing the reply without them. Fails with `Bad` when
+    /// `comment_id` is itself a reply.
     pub fn answer_with(&self, comment_id: i64, text: &str, author: &str, held: bool, imgs: &[blob::Blob]) -> Result<Value> {
         let parent = self.comment(comment_id)?;
         if !parent["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; answer comment {}", parent["parent_id"])));
         }
-        let id = self.add_reply(&parent, text, author, "[]")?;
-        self.attach(id, imgs)?;
+        let id = self.add_reply(&parent, text, author, "[]", imgs)?;
         if held { self.write("UPDATE comments SET state='held' WHERE id=?", params![comment_id])?; }
         else if parent["state"] != "held" { self.reopen("id=?", vec![Sql::Integer(comment_id)])?; }
         self.comment(id)
@@ -985,7 +992,7 @@ impl Store {
         if !parent["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; reply to comment {}", parent["parent_id"])));
         }
-        let id = self.add_reply(&parent, text, "agent", &Value::Array(files.to_vec()).to_string())?;
+        let id = self.add_reply(&parent, text, "agent", &Value::Array(files.to_vec()).to_string(), &[])?;
         self.comment(id)
     }
 
