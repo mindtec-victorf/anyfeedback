@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const PINNED: &str = "github:mindtec-victorf/anysnap#v1.3.1";
+const PINNED: &str = "github:mindtec-victorf/anysnap#v1.3.2";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
 People comment on the artboards you publish in a local canvas. Each comment reaches you through this CLI:
