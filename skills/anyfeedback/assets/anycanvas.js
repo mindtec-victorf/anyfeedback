@@ -871,7 +871,8 @@
      * Turn a wheel or trackpad gesture into camera movement: zoom at the pointer when `zoom` is set, pan otherwise. A step
      * under 50 px comes from a touchpad, which the browser reports at every frame of the fingers, so the camera follows it
      * at once: a pinch step is 100 times the log of its scale. A larger step is a mouse wheel notch, which zooms by 0.25%
-     * per px or pans by its pixels, gliding there (see `glideStep`); notches that come before the glide ends add to it.
+     * per px or pans by its pixels, gliding there (see `glideStep`); notches that come before the glide ends add to it. Opening
+     * a glide marks the camera as moved by the person and drops a pending refit, so a layout change does not cancel the glide.
      * @param {number} dx deltaX in pixels
      * @param {number} dy deltaY in pixels
      * @param {boolean} zoom whether Ctrl or Cmd was held (trackpad pinch sets it too)
@@ -885,7 +886,7 @@
         else panBy(-dx, -dy);
         return;
       }
-      if (!glide) glide = { f: 1, dx: 0, dy: 0, t: performance.now(), raf: requestAnimationFrame(glideStep) };
+      if (!glide) { c.userCam = true; clearTimeout(fitTimer); glide = { f: 1, dx: 0, dy: 0, t: performance.now(), raf: requestAnimationFrame(glideStep) }; }
       Object.assign(glide, { cx, cy });
       if (zoom) glide.f *= Math.exp(-dy * 0.0025);
       else { glide.dx -= dx; glide.dy -= dy; }

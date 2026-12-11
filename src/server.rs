@@ -417,7 +417,7 @@ impl App {
             let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
             let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
             let mut r = match m[1] {
-                "answer" => st.answer(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)))?,
+                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs)?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
                 "step" => st.set_step(cid, &text(b, "text"))?,
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
@@ -427,7 +427,7 @@ impl App {
                 "state" => st.set_comment_state(cid, &text(b, "state"), &text(b, "text"))?,
                 _ => st.fail(cid, &text(b, "reason"))?,
             };
-            if !imgs.is_empty() && matches!(m[1], "answer" | "reply") {
+            if !imgs.is_empty() && m[1] == "reply" {
                 let rid = r["id"].as_i64().unwrap_or(0);
                 st.attach(rid, &imgs)?;
                 r = st.comment(rid)?;
@@ -478,10 +478,8 @@ impl App {
                 let anchor = b.get("anchor").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
                 let held = b.get("held").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0);
                 let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
-                let c = st.add_comment(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta)?;
-                let cid = c["id"].as_i64().unwrap_or(0);
-                st.attach(cid, &imgs)?;
-                (if imgs.is_empty() { c } else { st.comment(cid)? }, "comment")
+                let c = st.add_comment_with(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta, &imgs)?;
+                (c, "comment")
             }
             "presence" => {
                 let agent = cut(&need(b, "agent")?, 40);

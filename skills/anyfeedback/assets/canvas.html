@@ -1713,8 +1713,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN and it is among the LAZY_KEEP
    * artboards nearest the centre of the view whose box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side. Readable is
    * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen) and may
-   * reach twice as far, so pages do not load and unload while the camera zooms and moves; the choice is made once per camera
-   * position. An
+   * reach twice as far, so pages do not load and unload while the camera zooms and moves; the choice is cached per camera
+   * position and rebuilt whenever the layout changes (`render` clears the cache after `cv.set`), so an artboard laid out after
+   * the cache was first built is still picked up. An
    * artboard without a box, or one a comment on its still is being bound to (`forceLive`), counts as near.
    * @param {string} id artboard id
    * @returns {boolean} whether its page stays loaded
@@ -3388,6 +3389,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (mode === "backend") cv.set(backView());
     else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
       .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
+    keepCache = { key: "", ids: new Set() };
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
     drawShapes();
     drawSteps();

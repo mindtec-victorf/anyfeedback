@@ -100,6 +100,7 @@ pub enum Verb {
         #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
         #[arg(long, help = "folder for side-by-side.png and report.html (default: a temp folder)")] out: Option<PathBuf>,
         #[arg(long, default_value_t = 0.02)] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Option<String>, #[arg(long)] click: Vec<String>,
     },
     #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence).")]
     Mark { #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
@@ -278,6 +279,19 @@ pub fn call(method: &str, path: &str, body: Option<Value>, secs: u64) -> Value {
         Ok(r) => r.into_json().unwrap_or_else(|e| die(e)),
         Err(ureq::Error::Status(code, r)) => die(format!("{code} {}", r.into_string().unwrap_or_default())),
         Err(e) => die(e),
+    }
+}
+
+/// Send one JSON request to the server (starting it if needed) like `call`, but return the server's status and error as
+/// `Err(message)` instead of ending the process, so a caller can keep going after one request fails.
+pub fn try_call(method: &str, path: &str, body: Option<Value>, secs: u64) -> std::result::Result<Value, String> {
+    let url = ensure() + path;
+    let req = agent(secs).request(method, &url).set("Content-Type", "application/json");
+    let res = match body { Some(b) => req.send_string(&b.to_string()), None => req.call() };
+    match res {
+        Ok(r) => r.into_json().map_err(|e| e.to_string()),
+        Err(ureq::Error::Status(code, r)) => Err(format!("{code} {}", r.into_string().unwrap_or_default())),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -475,14 +489,16 @@ fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
 
 /// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?}) in one browser after
 /// loading the saved session `state` and visiting each `before` URL, then publish each on `canvas`, republishing "artboard" when
-/// given; width defaults to 1100 and a new artboard's height to the viewport (900 px, 844 below 768 px wide). Return one result
+/// given; width defaults to 1100 and a new artboard's height to the viewport (900 px, 844 below 768 px wide). Each page's snapshot
+/// is written to a file named by its index in `pages`, so pages sharing a label do not overwrite each other. Return one result
 /// per page in order: the published artboard with its `label` and `warnings`, or {"label", "url", "error"} for a page that could
-/// not be frozen. Exit with a message when `pages` is not a list of objects with label and url.
+/// not be frozen or whose publish failed, so one failure does not abort the batch. Exit with a message when `pages` is not a list
+/// of objects with label and url.
 fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&str>) -> Value {
     let list = pages.as_array().filter(|a| a.iter().all(|p| p["label"].is_string() && p["url"].is_string()))
         .unwrap_or_else(|| die("--pages must be a JSON list of {label, url, ...}"));
-    let jobs: Vec<Value> = list.iter().map(|p| json!({"url": p["url"], "width": p["width"].as_i64().unwrap_or(1100), "maxAssetKb": 2048,
-        "out": home().join("snapshots").join(canvas).join(format!("{}.html", slug(p["label"].as_str().unwrap_or("")))).to_string_lossy(),
+    let jobs: Vec<Value> = list.iter().enumerate().map(|(i, p)| json!({"url": p["url"], "width": p["width"].as_i64().unwrap_or(1100), "maxAssetKb": 2048,
+        "out": home().join("snapshots").join(canvas).join(format!("{i}.html")).to_string_lossy(),
         "wait": p["wait"], "click": if p["click"].is_array() { p["click"].clone() } else { json!([]) }, "before": before, "state": state})).collect();
     let reports = snapshot_batch(&jobs);
     Value::Array(list.iter().zip(jobs.iter()).zip(reports).map(|((p, job), rep)| {
@@ -492,13 +508,17 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
         let html = read(Path::new(rep["file"].as_str().unwrap_or("")));
         let w = job["width"].as_i64().unwrap_or(1100);
         let h = p["height"].as_i64().or(if p["artboard"].is_string() { None } else { Some(if w < 768 { 844 } else { 900 }) });
-        let mut r = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(json!({"label": p["label"], "html": html,
-            "artboard_id": p["artboard"], "width": w, "height": h, "base": p["url"]})), 60);
-        let mut warn: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
-        warn.extend(warnings(&html, p["url"].as_str().unwrap_or(""), rep["height"].as_i64().unwrap_or(0), r["view_h"].as_f64()).into_iter().map(Value::String));
-        r["warnings"] = json!(warn);
-        r["label"] = p["label"].clone();
-        r
+        match try_call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(json!({"label": p["label"], "html": html,
+            "artboard_id": p["artboard"], "width": w, "height": h, "base": p["url"]})), 60) {
+            Ok(mut r) => {
+                let mut warn: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
+                warn.extend(warnings(&html, p["url"].as_str().unwrap_or(""), rep["height"].as_i64().unwrap_or(0), r["view_h"].as_f64()).into_iter().map(Value::String));
+                r["warnings"] = json!(warn);
+                r["label"] = p["label"].clone();
+                r
+            }
+            Err(e) => json!({"label": p["label"], "url": p["url"], "error": e}),
+        }
     }).collect())
 }
 
@@ -602,8 +622,13 @@ fn esc(t: &str) -> String {
 /// right, differing pixels red) and `report.html` into `out_dir` (a new temp folder when None), record the result on the server,
 /// mark the delivered artboard delivered and return {ok, canvas, artboard, approved_version, delivered_artboard, diff, max_diff,
 /// image, report, compare_url, brief, divergences, at}; ok is true when the reference is approved and the share of differing
-/// pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on either artboard) never change ok.
-fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max_diff: f64, width: Option<i64>, height: Option<i64>) -> Value {
+/// pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on either artboard) never change ok. `before`
+/// (pages to open first), `state` (a saved session), `wait` and `click` reach the real page the way `snapshot` and `publish` use
+/// them, so a page behind a login can be verified. The approved artboard is shot before the delivered one is published, and a
+/// delivered artboard this run created is deleted when its own shot fails, so a broken shot pipeline leaves no orphan.
+#[allow(clippy::too_many_arguments)]
+fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max_diff: f64, width: Option<i64>, height: Option<i64>,
+          before: &[String], state: Option<&str>, wait: Option<&str>, click: &[String]) -> Value {
     let cv = call("GET", &format!("/api/canvas/{canvas}"), None, 15);
     let arts = cv["artboards"].as_array().cloned().unwrap_or_default();
     let r = arts.iter().find(|x| x["id"] == artboard).cloned().unwrap_or_else(|| die(format!("no artboard {artboard} on canvas {canvas}")));
@@ -611,19 +636,22 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     let (w, h) = (width.or(r["width"].as_i64()).unwrap_or(1100), height.or(r["height"].as_i64()).unwrap_or(900));
     let prev = info["latest"]["delivered_artboard"].clone();
     let did = if arts.iter().any(|x| x["id"] == prev) { prev } else { Value::Null };
-    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, None, &[], None, &[], &[], None, None);
+    let created = did.is_null();
+    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, wait, before, state, click, &[], None, None);
+    let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
+    std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
+    let base = ensure();
+    crate::shot::shot(&home(), &format!("{base}/a/{artboard}?r={}", r["rev"]), w as u32, h as u32, 1.0, &out.join("approved.png"), false).unwrap_or_else(|e| die(e));
     let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": read(Path::new(snap["file"].as_str().unwrap_or(""))),
                           "artboard_id": did, "width": w, "height": h, "base": url});
-    if did.is_null() {
+    if created {
         if let Some(x) = r["x"].as_f64() { body["x"] = json!(x + w as f64 + 80.0); body["y"] = json!(r["y"].as_f64().unwrap_or(0.0)); }
     }
     let publ = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(body), 60);
     let did = publ["id"].as_str().unwrap_or("").to_string();
-    let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
-    std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
-    let base = ensure();
-    for (id, rev, name) in [(artboard, &r["rev"], "approved.png"), (did.as_str(), &publ["rev"], "delivered.png")] {
-        crate::shot::shot(&home(), &format!("{base}/a/{id}?r={rev}"), w as u32, h as u32, 1.0, &out.join(name), false).unwrap_or_else(|e| die(e));
+    if let Err(e) = crate::shot::shot(&home(), &format!("{base}/a/{did}?r={}", publ["rev"]), w as u32, h as u32, 1.0, &out.join("delivered.png"), false) {
+        if created { let _ = try_call("POST", &format!("/api/artboards/{did}/delete"), None, 15); }
+        die(e);
     }
     let pic = |n: &str| std::fs::read(out.join(n)).unwrap_or_else(|e| die(e));
     let diff = (crate::shot::compare(&pic("approved.png"), &pic("delivered.png"), &out.join("side-by-side.png")).unwrap_or_else(|e| die(e)) * 1e6).round() / 1e6;
@@ -851,8 +879,8 @@ pub fn run(cli: Cli) {
         Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),
         Verb::Diverge { canvas, artboard, text } => call("POST", &format!("/api/canvas/{canvas}/diverge"), Some(json!({"artboard_id": artboard, "text": text})), 15),
-        Verb::Verify { canvas, artboard, url, out, max_diff, width, height } => {
-            let v = verify(&canvas, &artboard, &url, out, max_diff, width, height);
+        Verb::Verify { canvas, artboard, url, out, max_diff, width, height, before, state, wait, click } => {
+            let v = verify(&canvas, &artboard, &url, out, max_diff, width, height, &before, state.as_deref(), wait.as_deref(), &click);
             println!("{v}");
             std::process::exit(if v["ok"] == json!(true) { 0 } else { 1 });
         }
