@@ -340,7 +340,7 @@ def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, bas
     page.locator(".thread").wait_for()
     assert page.locator(".thread .m .who b").first.text_content() == "Agent"
     page.locator(".thread .answer textarea").fill("Yes, managers only")
-    page.locator(".thread .answer textarea").press("Enter")
+    page.locator(".thread .answer textarea").press("Control+Enter")
     page.wait_for_function("!document.querySelector('.pin.ask')", timeout=10000)
     after = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"])
     assert after["state"] == "open"
@@ -461,7 +461,7 @@ def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_th
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator('iframe[data-artboard="a"]').locator("a.go").wait_for()
+    page.frame_locator('iframe[data-artboard="b"]').locator("a.go").wait_for()
     steps = {i: page.locator(f'.ab[data-id="{i}"] .ab-lab .step').text_content() for i in ids}
     assert steps == {"a": "1", "b": "2", "c": "3", "d": "4", "x": "2a"}
     tops = page.evaluate("['a','b','c','d','x'].map(i => document.querySelector(`.ac-node[data-id=\"${i}\"]`).style.top)")

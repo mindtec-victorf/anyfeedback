@@ -333,6 +333,18 @@ def test_openapi_describes_the_routes_the_server_answers(base):
             assert one in doc["paths"], one
 
 
+def test_step_label_and_archive_routes(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-x", "chat_label": "l"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>x</p>"})["id"]
+    m = api(base, "POST", f"/api/canvas/{c}/comments", {"anchor": {"kind": "canvas"}, "text": "hi", "author": "V"})["id"]
+    assert api(base, "POST", f"/api/comments/{m}/step", {"text": "drawing"})["step"] == "drawing"
+    assert api(base, "POST", f"/api/canvas/{c}/label", {"artboard_id": a, "label": "  Login  "}) == {"id": a, "label": "Login"}
+    f = api(base, "GET", "/api/files")[0]["id"]
+    assert api(base, "POST", f"/api/files/{f}/archive", {})["archived_at"]
+    assert api(base, "POST", f"/api/files/{f}/unarchive", {})["archived_at"] is None
+
+
 def test_mcp_over_http_answers_on_the_local_address_only(base):
     op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 

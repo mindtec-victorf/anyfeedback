@@ -621,3 +621,68 @@ def test_an_artboard_frozen_from_a_url_is_frozen_again_by_its_id_alone(env, anyf
     other = cli(env, "publish", "--canvas", c, "--label", "Hand", "--file", str(page), "--width", "300", "--height", "200")
     r = subprocess.run([*CMD, "publish", "--canvas", c, "--artboard", other["id"]], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode != 0 and "--url" in r.stderr
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the freeze source is cleared by the Rust engine")
+def test_republishing_from_a_file_clears_the_saved_freeze_source(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Clear", "--chat", "chat-clear")["id"]
+    page = tmp_path / "live.html"
+    page.write_text("<body style='margin:0'><h1>from the page</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Home", "--url", page.as_uri(), "--width", "400")["id"]
+    hand = tmp_path / "hand.html"
+    hand.write_text("<body style='margin:0'><h1>handwritten</h1></body>", encoding="utf-8")
+    cli(env, "publish", "--canvas", c, "--artboard", a, "--label", "Home", "--file", str(hand))
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    assert "handwritten" in urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a}", timeout=10).read().decode()
+    r = subprocess.run([*CMD, "publish", "--canvas", c, "--artboard", a], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "not frozen from a page" in r.stderr
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine names each page's snapshot by its index")
+def test_publish_many_names_pages_by_index_so_repeated_labels_keep_their_own_content(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Dup", "--chat", "chat-dup")["id"]
+    pages = []
+    for i, word in enumerate(("widehome", "narrowhome")):
+        f = tmp_path / f"p{i}.html"
+        f.write_text(f"<body style='margin:0'><h1>{word}</h1></body>", encoding="utf-8")
+        pages.append({"label": "Home", "url": f.as_uri(), "width": 400 + i})
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps(pages), encoding="utf-8")
+    r = subprocess.run([*CMD, "publish-many", "--canvas", c, "--pages", str(spec)], env=env, capture_output=True, text=True, timeout=300)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert r.returncode == 0 and [x["label"] for x in out] == ["Home", "Home"] and out[0]["id"] != out[1]["id"]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    html = lambda i: urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{out[i]['id']}", timeout=10).read().decode()
+    assert "widehome" in html(0) and "narrowhome" in html(1)
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine reports a failed publish per page without aborting")
+def test_publish_many_reports_a_failed_publish_per_page_without_aborting(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Err", "--chat", "chat-err2")["id"]
+    ok = tmp_path / "ok.html"
+    ok.write_text("<body style='margin:0'><h1>ok</h1></body>", encoding="utf-8")
+    pages = [{"label": "Bad", "url": ok.as_uri(), "artboard": "nosuch", "width": 400},
+             {"label": "Good", "url": ok.as_uri(), "width": 400}]
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps(pages), encoding="utf-8")
+    r = subprocess.run([*CMD, "publish-many", "--canvas", c, "--pages", str(spec)], env=env, capture_output=True, text=True, timeout=300)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert r.returncode == 1 and "error" in out[0] and "id" not in out[0]
+    assert out[1]["label"] == "Good" and "error" not in out[1]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
+    assert [x["label"] for x in arts] == ["Good"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine freezes before publishing the delivered artboard")
+def test_verify_leaves_no_delivered_artboard_when_the_page_cannot_be_frozen(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "VErr", "--chat", "chat-verr")["id"]
+    page = tmp_path / "ref.html"
+    page.write_text("<body style='margin:0'><h1>ref</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Ref", "--file", str(page), "--width", "400", "--height", "300")["id"]
+    bad = (tmp_path / "missing.html").as_uri()
+    r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", bad, "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode != 0
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
+    assert [x["label"] for x in arts] == ["Ref"]
