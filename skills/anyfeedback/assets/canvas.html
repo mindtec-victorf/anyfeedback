@@ -3207,7 +3207,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       ta.dataset.id = "chat";
       ta.placeholder = L.chatPlaceholder;
       ta.value = drafts.get("chat") || "";
-      ta.addEventListener("input", () => { drafts.set("chat", ta.value); chatFail = false; });
+      ta.addEventListener("input", () => { drafts.set("chat", ta.value); chatFail = false; box.querySelector(".err")?.remove(); });
       if (!imgDrafts.has("chat")) imgDrafts.set("chat", []);
       const pics = imgDrafts.get("chat"), att = imageDraft(box, ta, pics);
       ta.addEventListener("keydown", async (e) => {
