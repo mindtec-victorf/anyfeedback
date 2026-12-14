@@ -477,29 +477,50 @@
   const held = new Set(), paused = new Set();
   let frozen = false, lastStep = 0;
 
+  let raf = 0;
+
   /**
    * Advance the page's animations and transitions at most ANIM_FPS times a second while the page is shown inside the canvas,
    * so the canvas redraws it no more often than that: every running animation is paused and its time moved forward here by
    * the time passed, at its playback rate, and finished once it passes its end. While `frozen` only animations that end move
-   * on; those that repeat forever stand still. An animation the page itself plays again is taken over again on the next step.
+   * on; those that repeat forever stand still. The loop runs while it has an animation to advance (a finite one, or any while
+   * not frozen) and the page is shown, and stops once only forever-repeating animations remain under `frozen`, none remain, or
+   * the page is hidden; a CSS animation or transition, a return to visible or an unfreeze restart it (see `kickAnimations`),
+   * while an animation driven only through the Web Animations API does not.
    * @param {number} t time of this frame in ms
    * @returns {void}
    */
   const stepAnimations = (t) => {
-    requestAnimationFrame(stepAnimations);
-    if (lastStep && t - lastStep < 1000 / ANIM_FPS - 2) return;
+    if (document.hidden) { raf = 0; return; }
+    if (lastStep && t - lastStep < 1000 / ANIM_FPS - 2) { raf = requestAnimationFrame(stepAnimations); return; }
     const dt = lastStep ? t - lastStep : 0;
     lastStep = t;
     for (const a of document.getAnimations()) if (a.playState === "running") { a.pause(); held.add(a); }
+    let live = false;
     for (const a of held) {
       if (a.playState !== "paused" || !a.effect) { held.delete(a); continue; }
       const end = a.effect.getComputedTiming().endTime;
       if (frozen && end === Infinity) continue;
       const next = (a.currentTime || 0) + dt * a.playbackRate;
-      if (next < 0 || next >= end) { held.delete(a); a.finish(); } else a.currentTime = next;
+      if (next < 0 || next >= end) { held.delete(a); a.finish(); } else { a.currentTime = next; live = true; }
     }
+    raf = live ? requestAnimationFrame(stepAnimations) : 0;
   };
-  if (window.parent !== window) requestAnimationFrame(stepAnimations);
+
+  /**
+   * Start the animation-pacing loop when it is idle and the page is shown inside the canvas, resetting its clock so the first
+   * step after a gap advances no animation; a no-op while it already runs. It starts even while `frozen`, so an animation that
+   * ends is still carried to its end and a forever-repeating one is caught and stood still.
+   * @returns {void}
+   */
+  const kickAnimations = () => {
+    if (!raf && !document.hidden && window.parent !== window) { lastStep = 0; raf = requestAnimationFrame(stepAnimations); }
+  };
+  if (window.parent !== window) {
+    raf = requestAnimationFrame(stepAnimations);
+    for (const ev of ["animationstart", "transitionstart"]) addEventListener(ev, kickAnimations, true);
+    addEventListener("visibilitychange", kickAnimations);
+  }
 
   /**
    * Stand still every animation that repeats forever (see `stepAnimations`) and pause every playing video or audio of the
@@ -509,7 +530,7 @@
    */
   const pauseAll = (on) => {
     frozen = on;
-    if (!on) { for (const v of paused) v.play(); paused.clear(); return; }
+    if (!on) { for (const v of paused) v.play(); paused.clear(); kickAnimations(); return; }
     for (const v of document.querySelectorAll("video, audio")) if (!v.paused) { v.pause(); paused.add(v); }
   };
   let activeAt = 0;
@@ -684,7 +705,7 @@
     const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
     send("wheel", { dx: e.deltaX * k, dy: e.deltaY * k, zoom: e.ctrlKey || e.metaKey, x: e.clientX, y: e.clientY });
   }, { passive: false, capture: true });
-  document.documentElement.style.overscrollBehavior = "none";
+  document.documentElement.style.setProperty("overscroll-behavior", "auto", "important");
 
   /**
    * Announce this artboard to the parent with its content height.

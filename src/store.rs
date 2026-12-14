@@ -379,14 +379,16 @@ impl Store {
         }))
     }
 
-    /// Create or republish an artboard of `canvas_id` and return it without its HTML: `html` None marks it as generating,
-    /// otherwise it becomes active and its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
+    /// Create or republish an artboard of `canvas_id` and return it without its HTML: `html` None marks it generating; HTML takes a
+    /// generating artboard to active and keeps any other state of a republished one (approved, chosen, rejected, developing, delivered
+    /// or archived), so a republish with HTML never drops a decision; its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
     /// is laid out by the canvas and a republished one keeps its place. `width`, `height` and `view_h` (the viewport height its
     /// `vh` lengths are shown with, 0 to keep them as they are) default to 1100, 700 and none for a new artboard, and a
     /// republished one keeps the values that are None. Fail with `NotFound` for an unknown canvas or an artboard of another canvas,
     /// and with `Bad` when the canvas or its file would pass a limit (see `check_publish`). Each base64 data: URI of at least
     /// [`blob::MIN_BLOB`] characters in `html` is stored once in `blobs` and replaced by its `/b/<sha>` address (see
     /// [`blob::extract`]); the artboard's `refs` become the stored blobs its HTML names, and blobs no artboard names are deleted.
+    /// Given HTML, any saved freeze-source (see `set_source`) is cleared, since the page the artboard now shows did not come from it.
     #[allow(clippy::too_many_arguments)]
     pub fn publish(&self, canvas_id: &str, label: &str, html: Option<&str>, artboard_id: Option<&str>, width: Option<i64>, height: Option<i64>,
                    x: Option<f64>, y: Option<f64>, view_h: Option<f64>) -> Result<Value> {
@@ -404,9 +406,9 @@ impl Store {
             tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
         }
         let aid = if let Some(aid) = artboard_id {
-            tx.execute("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
+            tx.execute("UPDATE artboards SET label=?, html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
-                       params![label, html, state, width, height, now(), x, y, view_h, aid])?;
+                       params![label, html, html.is_none(), width, height, now(), x, y, view_h, aid])?;
             aid.to_string()
         } else {
             let aid = new_id();
@@ -421,6 +423,7 @@ impl Store {
                 tx.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![aid, sha])?;
             }
             tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
+            tx.execute("DELETE FROM meta WHERE k=?", params![format!("source:{aid}")])?;
         }
         tx.commit()?;
         self.artboard(&aid)
@@ -449,17 +452,26 @@ impl Store {
     /// each to `attachments/<sha>.<ext>` beside the database, where the agent opens it.
     pub fn attach(&self, comment_id: i64, imgs: &[blob::Blob]) -> Result<()> {
         if imgs.is_empty() { return Ok(()); }
-        let dir = self.path.parent().map(|p| p.join("attachments")).unwrap_or_else(|| PathBuf::from("attachments"));
-        std::fs::create_dir_all(&dir)?;
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.attach_rows(&tx, comment_id, imgs)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Store `imgs` (see `images`) as the images of comment or reply `comment_id` through `conn`, each blob once, and write each to
+    /// `attachments/<sha>.<ext>` beside the database, where the agent opens it; run inside a caller's transaction so a comment and
+    /// its images become visible together.
+    fn attach_rows(&self, conn: &rusqlite::Connection, comment_id: i64, imgs: &[blob::Blob]) -> Result<()> {
+        if imgs.is_empty() { return Ok(()); }
+        let dir = self.path.parent().map(|p| p.join("attachments")).unwrap_or_else(|| PathBuf::from("attachments"));
+        std::fs::create_dir_all(&dir)?;
         for b in imgs {
-            tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
-            tx.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![format!("c:{comment_id}"), b.sha])?;
+            conn.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
+            conn.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![format!("c:{comment_id}"), b.sha])?;
             let f = dir.join(format!("{}.{}", b.sha, ext_of(&b.mime)));
             if !f.exists() { std::fs::write(&f, &b.data)?; }
         }
-        tx.commit()?;
         Ok(())
     }
 
@@ -736,11 +748,13 @@ impl Store {
     /// Add a top-level comment and return it: open (delivered to the chat inbox) or held (kept until release); `meta` records how
     /// it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas. A comment
     /// whose anchor has kind "verdict" is a person's decision on artboard `artboard_id`: it also sets that artboard's state to the
-    /// anchor's `verdict`, "approved", "rejected" or "active" (decision undone). Fail with `NotFound` for an unknown canvas and
-    /// `Bad` for a verdict without an artboard or with another value.
+    /// anchor's `verdict`, "approved", "rejected" or "active" (decision undone), and drops any approval kept from a development
+    /// round, so a "rejected" or "active" verdict no longer counts as approved. Fail with `NotFound` for an unknown canvas and
+    /// `Bad` for a verdict without an artboard or with another value. `imgs` (see `images`) are attached in the same transaction,
+    /// so the comment never reaches the chat inbox without them.
     #[allow(clippy::too_many_arguments)]
-    pub fn add_comment(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
-                       meta: &Value) -> Result<Value> {
+    pub fn add_comment_with(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
+                       meta: &Value, imgs: &[blob::Blob]) -> Result<Value> {
         let verdict = if anchor["kind"] == "verdict" {
             let v = anchor["verdict"].as_str().filter(|v| ["approved", "rejected", "active"].contains(v))
                 .ok_or_else(|| Error::Bad(format!("verdict must be approved, rejected or active: {}", anchor["verdict"])))?;
@@ -758,9 +772,18 @@ impl Store {
         let cid = tx.last_insert_rowid();
         if let Some((aid, v)) = verdict {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
+            tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{aid}")])?;
         }
+        self.attach_rows(&tx, cid, imgs)?;
         tx.commit()?;
         self.comment(cid)
+    }
+
+    /// Add a top-level comment with no images; see `add_comment_with`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_comment(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
+                       meta: &Value) -> Result<Value> {
+        self.add_comment_with(canvas_id, artboard_id, anchor, text, author, held, meta, &[])
     }
 
     /// Post a question from the agent and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox
@@ -882,25 +905,39 @@ impl Store {
         Ok(self.all("SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?1) OR id=?1", params![canvas_id])?.iter().map(|r| s(r, "id")).collect())
     }
 
-    /// Insert a reply under the top-level comment `parent` and return its id.
-    fn add_reply(&self, parent: &Value, text: &str, author: &str, files: &str) -> Result<i64> {
-        Ok(self.write("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, created_at) \
-                       VALUES (?,?,?,?,'{}',?,?,?,'reply',?)",
-                      params![parent["canvas_id"].as_str(), parent["artboard_id"].as_str(), parent["id"].as_i64(), parent["number"].as_i64(), text, author, files, now()])?.1)
+    /// Insert a reply under the top-level comment `parent`, attach `imgs` (see `images`) in the same transaction so the reply and
+    /// its images become visible together, and return its id.
+    fn add_reply(&self, parent: &Value, text: &str, author: &str, files: &str, imgs: &[blob::Blob]) -> Result<i64> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, created_at) \
+                    VALUES (?,?,?,?,'{}',?,?,?,'reply',?)",
+                   params![parent["canvas_id"].as_str(), parent["artboard_id"].as_str(), parent["id"].as_i64(), parent["number"].as_i64(), text, author, files, now()])?;
+        let id = tx.last_insert_rowid();
+        self.attach_rows(&tx, id, imgs)?;
+        tx.commit()?;
+        Ok(id)
     }
 
     /// Add a reply from a person to the top-level comment `comment_id` and return it. With `held` the comment waits with the
     /// held comments until they are released (see `release`); otherwise it goes back to the chat inbox with its whole thread,
-    /// unless it is held already. Fails with `Bad` when `comment_id` is itself a reply.
-    pub fn answer(&self, comment_id: i64, text: &str, author: &str, held: bool) -> Result<Value> {
+    /// unless it is held already. `imgs` (see `images`) are written in the same transaction as the reply and before the comment
+    /// returns to the inbox, so its thread never reaches the inbox showing the reply without them. Fails with `Bad` when
+    /// `comment_id` is itself a reply.
+    pub fn answer_with(&self, comment_id: i64, text: &str, author: &str, held: bool, imgs: &[blob::Blob]) -> Result<Value> {
         let parent = self.comment(comment_id)?;
         if !parent["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; answer comment {}", parent["parent_id"])));
         }
-        let id = self.add_reply(&parent, text, author, "[]")?;
+        let id = self.add_reply(&parent, text, author, "[]", imgs)?;
         if held { self.write("UPDATE comments SET state='held' WHERE id=?", params![comment_id])?; }
         else if parent["state"] != "held" { self.reopen("id=?", vec![Sql::Integer(comment_id)])?; }
         self.comment(id)
+    }
+
+    /// Add a reply from a person with no images; see `answer_with`.
+    pub fn answer(&self, comment_id: i64, text: &str, author: &str, held: bool) -> Result<Value> {
+        self.answer_with(comment_id, text, author, held, &[])
     }
 
     /// Record `text`, what the agent is doing on comment `comment_id` now (planning, editing a screen), making it the comment
@@ -956,7 +993,7 @@ impl Store {
         if !parent["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; reply to comment {}", parent["parent_id"])));
         }
-        let id = self.add_reply(&parent, text, "agent", &Value::Array(files.to_vec()).to_string())?;
+        let id = self.add_reply(&parent, text, "agent", &Value::Array(files.to_vec()).to_string(), &[])?;
         self.comment(id)
     }
 
@@ -1757,13 +1794,36 @@ mod tests {
         let verdict = |v: &str| st.add_comment(&cid, Some(&aid), &json!({"kind": "verdict", "verdict": v}), "why", "p", false, &json!({"via": "verdict"}));
         assert_eq!(verdict("approved").unwrap()["state"], json!("open"));
         assert_eq!(st.artboard(&aid).unwrap()["state"], json!("approved"));
+        st.set_artboard_state(&aid, "developing").unwrap();
+        assert!(st.approved(&aid).unwrap());
         verdict("rejected").unwrap();
         assert_eq!(st.artboard(&aid).unwrap()["state"], json!("rejected"));
+        assert!(!st.approved(&aid).unwrap());
         verdict("active").unwrap();
         assert_eq!(st.artboard(&aid).unwrap()["state"], json!("active"));
         assert!(verdict("chosen").is_err());
         assert!(st.add_comment(&cid, None, &json!({"kind": "verdict", "verdict": "approved"}), "x", "p", false, &json!({})).is_err());
         assert_eq!(st.set_artboard_state(&aid, "approved").unwrap()["state"], json!("approved"));
+    }
+
+    #[test]
+    fn republish_keeps_the_screen_state_and_only_fills_generating() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-republish-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let gen = st.publish(&cid, "g", None, None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(st.artboard(&gen).unwrap()["state"], json!("generating"));
+        let a = st.publish(&cid, "g", Some("<p>v1</p>"), Some(&gen), None, None, None, None, None).unwrap();
+        assert_eq!(a["state"], json!("active"));
+        assert_eq!(a["rev"], json!(2));
+        for state in ["approved", "chosen", "rejected", "archived"] {
+            let aid = st.publish(&cid, "s", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+            st.set_artboard_state(&aid, state).unwrap();
+            let rev0 = st.artboard(&aid).unwrap()["rev"].as_i64().unwrap();
+            let r = st.publish(&cid, "s", Some("<p>y</p>"), Some(&aid), None, None, None, None, None).unwrap();
+            assert_eq!(r["state"], json!(state));
+            assert_eq!(r["rev"].as_i64().unwrap(), rev0 + 1);
+        }
     }
 
     #[test]

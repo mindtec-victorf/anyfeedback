@@ -38,6 +38,22 @@ pub struct App {
     presence: Mutex<HashMap<String, HashMap<String, Value>>>,
     lan: Mutex<Option<Lan>>,
     heard: Mutex<HashMap<String, f64>>,
+    views: Mutex<HashMap<String, usize>>,
+}
+
+struct ViewGuard {
+    app: Arc<App>,
+    canvas: String,
+}
+
+impl Drop for ViewGuard {
+    fn drop(&mut self) {
+        let mut v = self.app.views.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = v.get_mut(&self.canvas) {
+            *n -= 1;
+            if *n == 0 { v.remove(&self.canvas); }
+        }
+    }
 }
 
 /// The local network access while it is on: the secret `key` of its links, the `port` it listens on at every address of the
@@ -417,7 +433,7 @@ impl App {
             let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
             let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
             let mut r = match m[1] {
-                "answer" => st.answer(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)))?,
+                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs)?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
                 "step" => st.set_step(cid, &text(b, "text"))?,
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
@@ -427,7 +443,7 @@ impl App {
                 "state" => st.set_comment_state(cid, &text(b, "state"), &text(b, "text"))?,
                 _ => st.fail(cid, &text(b, "reason"))?,
             };
-            if !imgs.is_empty() && matches!(m[1], "answer" | "reply") {
+            if !imgs.is_empty() && m[1] == "reply" {
                 let rid = r["id"].as_i64().unwrap_or(0);
                 st.attach(rid, &imgs)?;
                 r = st.comment(rid)?;
@@ -478,10 +494,8 @@ impl App {
                 let anchor = b.get("anchor").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
                 let held = b.get("held").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0);
                 let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
-                let c = st.add_comment(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta)?;
-                let cid = c["id"].as_i64().unwrap_or(0);
-                st.attach(cid, &imgs)?;
-                (if imgs.is_empty() { c } else { st.comment(cid)? }, "comment")
+                let c = st.add_comment_with(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta, &imgs)?;
+                (c, "comment")
             }
             "presence" => {
                 let agent = cut(&need(b, "agent")?, 40);
@@ -617,12 +631,16 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
 }
 
 /// Stream the live events of canvas `canvas_id` as Server-Sent Events ("event: <name>" with data {"canvas": id}), starting with
-/// an ": ok" comment and sending a ping comment every 15 s; 404 for an unknown canvas.
+/// an ": ok" comment and sending a ping comment every 15 s; 404 for an unknown canvas. While the stream is open the canvas counts
+/// as watched (see `background`), and the count drops when it ends.
 async fn events(app: Arc<App>, canvas_id: String) -> Resp {
     let (a, c) = (app.clone(), canvas_id.clone());
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.store.get_canvas(&c)).await { return fail(e); }
     let mut rx = app.events.subscribe();
+    *app.views.lock().unwrap_or_else(|e| e.into_inner()).entry(canvas_id.clone()).or_insert(0) += 1;
+    let guard = ViewGuard { app: app.clone(), canvas: canvas_id.clone() };
     let stream = async_stream::stream! {
+        let _guard = guard;
         yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b": ok\n\n"));
         loop {
             match tokio::time::timeout(Duration::from_secs(15), rx.recv()).await {
@@ -824,7 +842,8 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
 }
 
 /// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event, and every
-/// second each canvas whose flow folder changed (or is seen for the first time) gets a live artboard event.
+/// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
+/// first time while watched) gets a live artboard event; a canvas no page watches is not walked.
 fn background(app: Arc<App>) {
     let a = app.clone();
     tokio::spawn(async move {
@@ -840,9 +859,11 @@ fn background(app: Arc<App>) {
         let mut seen: HashMap<String, (u128, usize)> = HashMap::new();
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            let watched: std::collections::HashSet<String> = app.views.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+            if watched.is_empty() { continue; }
             let b = app.clone();
             let Ok(Ok(list)) = tokio::task::spawn_blocking(move || {
-                b.store.flow_canvases().map(|l| l.into_iter().map(|(c, f)| { let s = flow::signature(Path::new(&f)); (c, s) }).collect::<Vec<_>>())
+                b.store.flow_canvases().map(|l| l.into_iter().filter(|(c, _)| watched.contains(c)).map(|(c, f)| { let s = flow::signature(Path::new(&f)); (c, s) }).collect::<Vec<_>>())
             }).await else { continue };
             for (cid, sig) in list {
                 if seen.get(&cid) != Some(&sig) { app.emit(&cid, "artboard"); }
@@ -873,7 +894,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()), views: Mutex::new(HashMap::new()) });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

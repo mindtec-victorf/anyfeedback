@@ -31,13 +31,14 @@ const mountRail = () => {
 .af-rail .af-dot:hover { transform: scale(1.08); }
 .af-rail .af-dot.idle { background: #9ca3af; opacity: .45; }
 .af-rail .af-dot.idle:hover { opacity: .8; }
-.af-rail .af-dot.asking { box-shadow: 0 0 0 2px var(--panel, #fff), 0 0 0 4px var(--c); animation: af-ring 1.6s ease-in-out infinite; }
+.af-rail .af-dot.asking { box-shadow: 0 0 0 2px var(--panel, #fff), 0 0 0 4px var(--c); }
+.af-rail .af-dot.asking::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 35%, transparent); pointer-events: none; animation: af-ring 1.6s ease-in-out infinite; }
 .af-rail .af-dot.pic { background: #fff; box-shadow: inset 0 0 0 1.5px var(--c); }
 .af-rail .af-dot img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 .af-rail .af-dot b { position: absolute; right: -4px; top: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: #e5484d; color: #fff; font: 700 9px/11px system-ui, sans-serif; border: 1.5px solid var(--panel, #fff); }
 .af-rail .af-dot b.af-n { background: #0d99ff; }
 .af-rail .af-dot i { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; background: #0bb37a; border: 1.5px solid var(--panel, #fff); }
-@keyframes af-ring { 50% { box-shadow: 0 0 0 2px var(--panel, #fff), 0 0 0 6px color-mix(in srgb, var(--c) 35%, transparent); } }
+@keyframes af-ring { 0%, 100% { transform: scale(1); opacity: 0; } 50% { transform: scale(1.11); opacity: 1; } }
 .af-card, .af-menu { position: fixed; z-index: 120; background: var(--panel, #fff); color: var(--text, #1e1e1e); border: 1px solid var(--line, #e6e6e6); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.22); font: 12px system-ui, sans-serif; }
 .af-card { width: 280px; padding: 12px 14px; box-sizing: border-box; }
 .af-card h4 { margin: 0 0 6px; font: 600 13px system-ui, sans-serif; }
