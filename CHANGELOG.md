@@ -1,7 +1,20 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
+- **Pins keep a state:** a pin is doing, delivered with proof, or waiting for your review, and its ring says which — a blue
+  ring while the agent works, solid blue when it is ready for review, amber when the agent is asking you something; the
+  centre stays white in dark mode too.
+- **Publish many at once:** `publish-many` freezes several pages in one browser and publishes each.
+- **Freeze an artboard again:** `publish --artboard` freezes one artboard from the page it came from.
+- **The phone's tools bar:** on a phone the tools bar is the only menu and pulls up into the pages and comments panels.
+- **Pins follow the scroll:** a pin follows the scroll inside an artboard, and going to a pin scrolls it back into view.
+- **Delivered needs proof:** an artboard marked delivered needs a passing verify or an accepted divergence; an empty brief
+  is asked for before work starts.
+
+## 2.0.0
+
+- **License:** changed from PolyForm Shield 1.0.0 to AGPL-3.0, with a commercial license available.
 - **Folders on the home page:** a side list with All files, Drafts and your folders. Create, rename and delete folders
   (deleting one sends its files back to Drafts); move a file with Move to… or by dragging its card onto a folder. New
   files start in Drafts, or in the folder an agent names with `--folder` on `create-canvas` or `open`; `folders` and `move-file` (CLI and
