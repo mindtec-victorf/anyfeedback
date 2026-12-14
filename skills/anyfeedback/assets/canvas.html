@@ -13,7 +13,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--canvas); font-family: var(--f); color: var(--ink); -webkit-font-smoothing: antialiased; }
-body.af-away *, body.af-away *::before, body.af-away *::after { animation-play-state: paused !important; }
+body.af-away .af-dot.asking::after, body.af-away .busy-logo .logo .mark, body.af-away #title.thinking, body.af-away .busy-on .status svg, body.af-away .chip .d, body.af-away .release.busy::before, body.af-away .ab.dev .frame::before, body.af-away .ab.working .frame::after, body.af-away .pin.busy::after, body.af-away .sk div, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
 button { font: inherit; }
 [hidden] { display: none !important; }
 .top { position: fixed; inset: 0 0 auto; height: 60px; background: rgba(255,255,255,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 22px; z-index: 50; }
@@ -1689,9 +1689,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let away = false, idleTimer = 0;
 
   /**
-   * Mark the person away (`on` true) or back. Pauses or resumes this page's own CSS animations through the `af-away` body
-   * class, and tells every loaded page to pause or resume its animations and media; a page that gets ready while the person
-   * is away is paused too (see the "ready" message). Does nothing when nothing changes.
+   * Mark the person away (`on` true) or back. Pauses or resumes this page's own looping CSS animations through the
+   * `af-away` body class, leaving finite ones to finish, and tells every loaded page to pause or resume its animations and
+   * media; a page that gets ready while the person is away is paused too (see the "ready" message). Does nothing when
+   * nothing changes.
    * @param {boolean} on whether the person is away
    * @returns {void}
    */
