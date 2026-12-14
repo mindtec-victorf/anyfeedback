@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.1
+
+- **Republishing keeps a screen's decided state:** republishing a screen with new HTML no longer drops its approved,
+  chosen or delivered state.
+- **The server rests when no page is watching:** it scans a flow folder only while a page watches that canvas, instead
+  of walking every folder every second.
+- **The canvas bridge sleeps when nothing animates:** the animation-pacing loop stops waking the renderer while no
+  artboard is animating.
+- **An open canvas stops burning CPU in the background:** the canvas pauses its looping animations when the window loses
+  focus and resumes them on return.
+- **Idle pause leaves finite animations to finish:** only the looping animations pause, so entrance and feedback
+  animations still play out.
+- **Resolve a comment without deleting it:** a ✓ Resolved button closes a comment — it leaves the pending list, stays
+  kept and can be reopened; on the canvas pin and the side-panel card.
+- **Answered comments count in the amber badge.**
+
 ## 2.1.0
 
 - **Pins keep a state:** a pin is doing, delivered with proof, or waiting for your review, and its ring says which — a blue
