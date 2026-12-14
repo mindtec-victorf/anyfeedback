@@ -1303,9 +1303,10 @@ impl Store {
     }
 
     /// Return the file `file_id` as {id, title, chat_id, canvases}, each canvas outside the trash as {id, title, chat_label, flow,
-    /// open, working, review, asking} in the order of `ordered`: `open` counts the comments waiting for the agent, `working`
-    /// those the agent holds now or marked doing, `review` those ready for the person to review and `asking` the agent's
-    /// questions waiting for the person; fail with `NotFound` for an unknown file.
+    /// open, working, review, asking, answered} in the order of `ordered`: `open` counts the comments waiting for the agent, `working`
+    /// those the agent holds now or marked doing, `review` those ready for the person to review, `asking` the agent's
+    /// questions waiting for the person and `answered` the comments closed as answered the person has not reopened; fail with
+    /// `NotFound` for an unknown file.
     pub fn get_file(&self, file_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut f = self.one("SELECT id, title, chat_id FROM files WHERE id=?", params![file_id], file_id)?;
@@ -1313,7 +1314,8 @@ impl Store {
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing')) working, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='review') review, \
-                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking \
+                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking, \
+                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='answered') answered \
                              FROM canvases v WHERE v.file_id=? AND v.deleted_at IS NULL", params![file_id])?;
         let order = self.ordered(file_id)?;
         rows.sort_by_key(|r| order.iter().position(|id| *id == s(r, "id")).unwrap_or(usize::MAX));
@@ -1989,6 +1991,22 @@ mod tests {
         st.ask(cid, "Keep the serif?", None, None, None, 0.0, None, None, &[], None).unwrap();
         let page = st.get_file(c["file_id"].as_str().unwrap()).unwrap()["canvases"][0].clone();
         assert_eq!((page["working"].clone(), page["open"].clone(), page["asking"].clone()), (json!(1), json!(1), json!(1)));
+    }
+
+    #[test]
+    fn each_page_counts_answered_comments_without_touching_asking() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-answered-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let v = st.create_canvas("Shell", "chat", "ds", "", false).unwrap();
+        let (cid, fid) = (v["id"].as_str().unwrap(), v["file_id"].as_str().unwrap());
+        let c = st.add_comment(cid, None, &json!({"kind": "canvas"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.ask(cid, "Keep the serif?", None, None, None, 0.0, None, None, &[], None).unwrap();
+        let page = || st.get_file(fid).unwrap()["canvases"][0].clone();
+        assert_eq!((page()["answered"].clone(), page()["asking"].clone()), (json!(0), json!(1)));
+        assert_eq!(st.resolve(c, true).unwrap()["state"], json!("answered"));
+        assert_eq!((page()["answered"].clone(), page()["asking"].clone()), (json!(1), json!(1)));
+        assert_eq!(st.resolve(c, false).unwrap()["state"], json!("resolved"));
+        assert_eq!((page()["answered"].clone(), page()["asking"].clone()), (json!(0), json!(1)));
     }
 
     #[test]
