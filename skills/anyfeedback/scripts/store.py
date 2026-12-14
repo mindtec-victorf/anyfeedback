@@ -296,17 +296,18 @@ class Store:
 
     def publish(self, canvas_id: str, label: str, html: str | None, artboard_id: str | None = None, width: int | None = None,
                 height: int | None = None, x: float | None = None, y: float | None = None, view_h: float | None = None) -> dict:
-        """Create or republish an artboard and return it without its HTML; html=None marks it as generating, otherwise it becomes active
-        and rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard is laid out by the canvas and a
+        """Create or republish an artboard and return it without its HTML; html=None marks it generating, HTML takes a generating
+        artboard to active and keeps any other state of a republished one (approved, chosen, rejected, developing, delivered or
+        archived) so a republish with HTML never drops a decision, and rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard is laid out by the canvas and a
         republished one keeps its place. `width`, `height` and `view_h` (the viewport height its `vh` lengths are shown with, 0 to keep
         them as they are) default to 1100, 700 and None for a new artboard, and a republished one keeps the values that are None."""
         self._one("SELECT id FROM canvases WHERE id=?", (canvas_id,))
         state = "generating" if html is None else "active"
         if artboard_id:
             self._one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", (artboard_id, canvas_id))
-            self._write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=COALESCE(?, width), "
+            self._write("UPDATE artboards SET label=?, html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), "
                         "height=COALESCE(?, height), updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
-                        (label, html, state, width, height, self.now(), x, y, view_h, artboard_id))
+                        (label, html, html is None, width, height, self.now(), x, y, view_h, artboard_id))
             return self._artboard(artboard_id)
         aid = _id()
         pos = self._one("SELECT COUNT(*) n FROM artboards WHERE canvas_id=?", (canvas_id,))["n"]

@@ -379,8 +379,9 @@ impl Store {
         }))
     }
 
-    /// Create or republish an artboard of `canvas_id` and return it without its HTML: `html` None marks it as generating,
-    /// otherwise it becomes active and its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
+    /// Create or republish an artboard of `canvas_id` and return it without its HTML: `html` None marks it generating; HTML takes a
+    /// generating artboard to active and keeps any other state of a republished one (approved, chosen, rejected, developing, delivered
+    /// or archived), so a republish with HTML never drops a decision; its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
     /// is laid out by the canvas and a republished one keeps its place. `width`, `height` and `view_h` (the viewport height its
     /// `vh` lengths are shown with, 0 to keep them as they are) default to 1100, 700 and none for a new artboard, and a
     /// republished one keeps the values that are None. Fail with `NotFound` for an unknown canvas or an artboard of another canvas,
@@ -405,9 +406,9 @@ impl Store {
             tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
         }
         let aid = if let Some(aid) = artboard_id {
-            tx.execute("UPDATE artboards SET label=?, html=COALESCE(?, html), state=?, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
+            tx.execute("UPDATE artboards SET label=?, html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
-                       params![label, html, state, width, height, now(), x, y, view_h, aid])?;
+                       params![label, html, html.is_none(), width, height, now(), x, y, view_h, aid])?;
             aid.to_string()
         } else {
             let aid = new_id();
@@ -1803,6 +1804,26 @@ mod tests {
         assert!(verdict("chosen").is_err());
         assert!(st.add_comment(&cid, None, &json!({"kind": "verdict", "verdict": "approved"}), "x", "p", false, &json!({})).is_err());
         assert_eq!(st.set_artboard_state(&aid, "approved").unwrap()["state"], json!("approved"));
+    }
+
+    #[test]
+    fn republish_keeps_the_screen_state_and_only_fills_generating() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-republish-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let gen = st.publish(&cid, "g", None, None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(st.artboard(&gen).unwrap()["state"], json!("generating"));
+        let a = st.publish(&cid, "g", Some("<p>v1</p>"), Some(&gen), None, None, None, None, None).unwrap();
+        assert_eq!(a["state"], json!("active"));
+        assert_eq!(a["rev"], json!(2));
+        for state in ["approved", "chosen", "rejected", "archived"] {
+            let aid = st.publish(&cid, "s", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+            st.set_artboard_state(&aid, state).unwrap();
+            let rev0 = st.artboard(&aid).unwrap()["rev"].as_i64().unwrap();
+            let r = st.publish(&cid, "s", Some("<p>y</p>"), Some(&aid), None, None, None, None, None).unwrap();
+            assert_eq!(r["state"], json!(state));
+            assert_eq!(r["rev"].as_i64().unwrap(), rev0 + 1);
+        }
     }
 
     #[test]
