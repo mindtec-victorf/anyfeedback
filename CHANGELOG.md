@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.3
+
+- **One server and one database under WSL:** inside WSL, when the AnyFeedback desktop app is installed on Windows, the
+  CLI starts that app (hidden in the tray) instead of a server of its own, so WSL and Windows always share the app's
+  database. `open-canvas` run in WSL opens the canvas in the Windows app.
+
 ## 2.1.2
 
 - **The agent answers right away and delegates:** the skill has the agent reply on the pin and in the chat before it
