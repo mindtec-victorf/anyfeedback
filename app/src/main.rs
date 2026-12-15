@@ -14,9 +14,10 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
-/// started with `--hidden`, as the system does at login; Ctrl+wheel, touchpad pinch and Ctrl+plus, minus or zero never zoom
-/// the page itself, on any page or frame: the webview delivers a touchpad pinch to the page as cancelable Ctrl+wheel events,
-/// which every frame cancels and only the canvas turns into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
+/// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's own zoom is off, so
+/// Ctrl+wheel, touchpad or touch pinch and Ctrl+plus, minus or zero never scale the interface, on any page or frame, and any
+/// zoom change is set back to 100% (see `keep_scale`); the webview delivers a touchpad pinch to the page as cancelable
+/// Ctrl+wheel events, which every frame cancels and only the canvas turns into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
@@ -50,7 +51,7 @@ fn main() {
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
-                .zoom_hotkeys_enabled(true)
+                .zoom_hotkeys_enabled(false)
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,TouchpadAsyncPinchEvents")
                 .initialization_script_for_all_frames(
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
@@ -68,6 +69,7 @@ fn main() {
             {
                 capture(&win);
                 recover(&win);
+                keep_scale(&win);
                 reconnect(&win);
             }
             tray(app.handle())?;
@@ -187,6 +189,29 @@ fn recover(win: &tauri::WebviewWindow) {
                 args.ProcessFailedKind(&mut kind)?;
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
                     let _ = me.Reload();
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+    });
+}
+
+/// Keeps the page of the window `win` at 100%: sets its zoom factor to 1 now and again whenever anything changes it.
+#[cfg(windows)]
+fn keep_scale(win: &tauri::WebviewWindow) {
+    use webview2_com::ZoomFactorChangedEventHandler;
+    let _ = win.with_webview(|wv| unsafe {
+        let ctl = wv.controller();
+        let _ = ctl.SetZoomFactor(1.0);
+        let me = ctl.clone();
+        let mut token = 0;
+        let _ = ctl.add_ZoomFactorChanged(
+            &ZoomFactorChangedEventHandler::create(Box::new(move |_, _| {
+                let mut z = 1.0;
+                me.ZoomFactor(&mut z)?;
+                if z != 1.0 {
+                    me.SetZoomFactor(1.0)?;
                 }
                 Ok(())
             })),

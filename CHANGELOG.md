@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.5
+
+- **Only the canvas zooms:** in the desktop app, touchpad pinch, Ctrl+wheel and Ctrl+plus or minus never scale the
+  interface; the page stays at 100% and only the canvas zooms.
+
 ## 2.1.4
 
 - **WSL finds the Windows app on any port:** the CLI in WSL reads the port from the server.json the Windows app writes,
