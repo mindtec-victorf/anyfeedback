@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.2
+
+- **The agent answers right away and delegates:** the skill has the agent reply on the pin and in the chat before it
+  reads any file, give the edits to subagents (a cheaper model for small changes) and, after a release, record what was
+  approved and suggest a plan by a strong model already split among subagents.
+- **The status tag fits the pin header:** the blue status tag is at most 160 px wide, with an ellipsis and the full text
+  on hover, so the header buttons stay inside the thread.
+
 ## 2.1.1
 
 - **Republishing keeps a screen's decided state:** republishing a screen with new HTML no longer drops its approved,
