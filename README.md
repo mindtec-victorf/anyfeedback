@@ -73,6 +73,9 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 sh install.sh
 ```
 
+With Claude Code in WSL, run only `install.ps1` on Windows: the hook and the skill in WSL use the binary installed
+there, so WSL and the desktop app share one server and one database. `install.sh` in WSL is not needed.
+
 For `publish --url`, also install AnySnap:
 `npm i -g playwright && npx playwright install chromium && npm i -g github:mindtec-victorf/anysnap`.
 

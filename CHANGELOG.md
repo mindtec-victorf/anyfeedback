@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.3
+
+- **One server and one database under WSL:** inside WSL, when the AnyFeedback desktop app is installed on Windows, the
+  CLI starts that app (hidden in the tray) instead of a server of its own, so WSL and Windows always share the app's
+  database. `open-canvas` run in WSL opens the canvas in the Windows app.
+- **WSL uses the Windows install:** the hook and the skill run the native binary that is installed, the one of this system
+  or, inside WSL, the Windows one, so a WSL agent needs only `install.ps1` on Windows.
+
+## 2.1.2
+
+- **The agent answers right away and delegates:** the skill has the agent reply on the pin and in the chat before it
+  reads any file, give the edits to subagents (a cheaper model for small changes) and, after a release, record what was
+  approved and suggest a plan by a strong model already split among subagents.
+- **The status tag fits the pin header:** the blue status tag is at most 160 px wide, with an ellipsis and the full text
+  on hover, so the header buttons stay inside the thread.
+
 ## 2.1.1
 
 - **Republishing keeps a screen's decided state:** republishing a screen with new HTML no longer drops its approved,

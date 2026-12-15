@@ -8,11 +8,11 @@ description: Use when the user wants people to comment directly on artboards and
 Everything goes through one CLI. Set it once per session:
 
 ```bash
-RF="$HOME/.anyfeedback/bin/anyfeedback"
-[ -x "$RF" ] || [ -x "$RF.exe" ] || RF="python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py"
+RF="sh ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.sh"
+$RF --version >/dev/null 2>&1 || RF="python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py"
 ```
 
-`RF` is the native `anyfeedback` binary when it is installed (`install.ps1` on Windows, `install.sh` on macOS and Linux, from the plugin folder), and the Python CLI otherwise; both take the same verbs and share the same state.
+`RF` runs the native `anyfeedback` binary that is installed (`install.ps1` on Windows, `install.sh` on macOS and Linux, from the plugin folder): the one of this system or, inside WSL, the Windows one, so a WSL agent needs only `install.ps1` on Windows. Without a binary it is the Python CLI; both take the same verbs and share the same state.
 
 Every verb prints one JSON line. The local server starts by itself on first use and keeps its state in `~/.anyfeedback/` (`ANYFEEDBACK_HOME` overrides). Set `ANYFEEDBACK_LANG=pt-BR` for the canvas text in Portuguese.
 

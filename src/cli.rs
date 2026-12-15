@@ -230,6 +230,12 @@ fn show(url: &str) -> &'static str {
             return "app";
         }
     }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(exe) = windows_app() {
+        if start_windows(&exe, &[url]) {
+            return "app";
+        }
+    }
     #[cfg(windows)]
     let _ = std::process::Command::new("explorer").arg(url).spawn();
     #[cfg(target_os = "macos")]
@@ -239,6 +245,60 @@ fn show(url: &str) -> &'static str {
     "browser"
 }
 
+/// Return the Windows path of the AnyFeedback desktop app recorded in app.json of the Windows user's state directory when
+/// this program runs inside WSL and that app file exists; `None` outside WSL or without the app. Inside WSL the Windows app
+/// owns the one AnyFeedback server and database, and the commands run here go through it.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn windows_app() -> Option<String> {
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().to_lowercase();
+    if std::env::var_os("WSL_DISTRO_NAME").is_none() && !release.contains("microsoft") {
+        return None;
+    }
+    let out = std::process::Command::new("cmd.exe").args(["/c", "echo %USERPROFILE%"]).current_dir("/mnt/c")
+        .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    let profile = wsl_path(String::from_utf8_lossy(&out.stdout).trim())?;
+    let text = std::fs::read_to_string(profile.join(".anyfeedback").join("app.json")).ok()?;
+    let exe = serde_json::from_str::<Value>(&text).ok()?["exe"].as_str()?.to_string();
+    wsl_path(&exe)?.is_file().then_some(exe)
+}
+
+/// Return the WSL path (`/mnt/<drive>/...`) of the Windows path `win` (`C:\Users\x`), or `None` when `win` does not start
+/// with a drive letter and a colon.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn wsl_path(win: &str) -> Option<PathBuf> {
+    let drive = win.chars().next().filter(|c| c.is_ascii_alphabetic())?;
+    let rest = win.strip_prefix(drive)?.strip_prefix(':')?;
+    Some(PathBuf::from(format!("/mnt/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/"))))
+}
+
+/// Start the Windows program `exe` with `args` through `cmd.exe /c start`, without waiting for it to end; `true` when
+/// cmd.exe ran and succeeded.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn start_windows(exe: &str, args: &[&str]) -> bool {
+    std::process::Command::new("cmd.exe").args(["/c", "start", "", exe]).args(args).current_dir("/mnt/c")
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+        .status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Start the Windows desktop app `exe` hidden in the tray and wait up to 15 s for its server on the default port; record it in
+/// server.json and return its base URL, or `None` when it does not answer in time.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn through_windows_app(exe: &str) -> Option<String> {
+    let port = std::env::var("ANYFEEDBACK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(server::DEFAULT_PORT);
+    if server::health(port).is_none() && !start_windows(exe, &["--hidden"]) {
+        return None;
+    }
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(15) {
+        if let Some(pid) = server::health(port) {
+            let _ = std::fs::write(home().join("server.json"), json!({"port": port, "pid": pid}).to_string());
+            return Some(format!("http://127.0.0.1:{port}"));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    None
+}
+
 pub fn ensure() -> String {
     if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
     let dir = home();
@@ -246,6 +306,8 @@ pub fn ensure() -> String {
     let lock = std::fs::File::create(dir.join("server.lock")).unwrap_or_else(|e| die(e));
     lock.lock().unwrap_or_else(|e| die(e));
     if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(url) = windows_app().and_then(|exe| through_windows_app(&exe)) { return url; }
     let old = recorded()["pid"].as_u64();
     let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("server.log")).unwrap_or_else(|e| die(e));
     let exe = std::env::current_exe().unwrap_or_else(|e| die(e));
@@ -956,4 +1018,19 @@ pub fn run(cli: Cli) {
         }
     };
     println!("{out}");
+}
+
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod tests {
+    use super::wsl_path;
+    use std::path::PathBuf;
+
+    /// A Windows path maps to its /mnt/<drive> path, and a path without a drive letter maps to nothing.
+    #[test]
+    fn wsl_path_maps_windows_paths() {
+        assert_eq!(wsl_path(r"C:\Users\Victor"), Some(PathBuf::from("/mnt/c/Users/Victor")));
+        assert_eq!(wsl_path(r"D:\a b\app.exe"), Some(PathBuf::from("/mnt/d/a b/app.exe")));
+        assert_eq!(wsl_path("/home/x"), None);
+        assert_eq!(wsl_path(""), None);
+    }
 }
