@@ -5,6 +5,8 @@
 - **One server and one database under WSL:** inside WSL, when the AnyFeedback desktop app is installed on Windows, the
   CLI starts that app (hidden in the tray) instead of a server of its own, so WSL and Windows always share the app's
   database. `open-canvas` run in WSL opens the canvas in the Windows app.
+- **WSL uses the Windows install:** the hook and the skill run the native binary that is installed, the one of this system
+  or, inside WSL, the Windows one, so a WSL agent needs only `install.ps1` on Windows.
 
 ## 2.1.2
 
