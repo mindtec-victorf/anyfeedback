@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 static WARM: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
+static LIVE: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
+static LIVE_GPU: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
 static CLOSER: std::sync::Once = std::sync::Once::new();
 const IDLE: Duration = Duration::from_secs(120);
 
@@ -92,8 +94,15 @@ impl Ws {
 /// its profile in `home/chrome-warm` when none answers (a browser left from an earlier run is used again). The browser closes
 /// itself after two idle minutes. Fails with Internal when it does not start within 10 s.
 fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
-    let mut g = WARM.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = home.join("chrome-warm");
+    kept(&WARM, exe, &home.join("chrome-warm"), &["--disable-gpu"])
+}
+
+/// Return the DevTools port and browser WebSocket path of the browser kept in `slot`, starting `exe` headless with the
+/// extra arguments `extra` and its profile in `dir` when none answers (a browser left from an earlier run is used again).
+/// The browser closes itself after two idle minutes. Fails with Internal when it does not start within 10 s.
+fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str]) -> Result<(u16, String)> {
+    let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = dir.to_path_buf();
     let file = dir.join("DevToolsActivePort");
     let read = || -> Option<(u16, String)> {
         let t = std::fs::read_to_string(&file).ok()?;
@@ -109,7 +118,8 @@ fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
             std::fs::create_dir_all(&dir)?;
             let _ = std::fs::remove_file(&file);
             let child = Command::new(exe)
-                .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
+                .args(["--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
+                .args(extra)
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg("about:blank")
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
@@ -149,21 +159,38 @@ fn tie(child: &std::process::Child) {
 #[cfg(not(windows))]
 fn tie(_child: &std::process::Child) {}
 
-/// Every 15 s, close the browser kept for pictures once it has been idle for two minutes.
+/// Every 15 s, close each kept browser (for pictures and for `render`) once it has been idle for two minutes.
 fn close_when_idle() {
     loop {
         std::thread::sleep(Duration::from_secs(15));
-        let mut g = WARM.lock().unwrap_or_else(|e| e.into_inner());
-        let Some((port, path, used)) = g.clone() else { continue };
-        if used.elapsed() < IDLE { continue; }
-        *g = None;
-        if let Ok(mut ws) = Ws::connect(&format!("ws://127.0.0.1:{port}{path}")) { let _ = ws.send(&json!({"id": 1, "method": "Browser.close"})); }
+        for slot in [&WARM, &LIVE, &LIVE_GPU] {
+            let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+            let Some((port, path, used)) = g.clone() else { continue };
+            if used.elapsed() < IDLE { continue; }
+            *g = None;
+            if let Ok(mut ws) = Ws::connect(&format!("ws://127.0.0.1:{port}{path}")) { let _ = ws.send(&json!({"id": 1, "method": "Browser.close"})); }
+        }
     }
 }
 
-/// Take a PNG of `url` at `w`×`h` px in a new tab of the browser kept running for pictures, waiting for the page to load
-/// (30 s at most), and close the tab; fails with Internal on any DevTools error.
-fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32) -> Result<Vec<u8>> {
+/// Return the DevTools port and browser WebSocket path of the browser kept for `render` and `cast`, started as [`kept`]
+/// starts it: with `gpu`, one drawing on the GPU with its profile in `home/chrome-live-gpu`; otherwise one drawing on the
+/// CPU only with its profile in `home/chrome-live`.
+fn live_browser(exe: &Path, home: &Path, gpu: bool) -> Result<(u16, String)> {
+    if gpu { kept(&LIVE_GPU, exe, &home.join("chrome-live-gpu"), &[]) } else { kept(&LIVE, exe, &home.join("chrome-live"), &["--disable-gpu"]) }
+}
+
+/// Return the script run in a page before its picture: after 300 ms it takes every running animation and transition that ends to its end
+/// state, so entrance effects show finished, waits two frames, and repeats while that started new ones (an effect that begins
+/// when another ends), ten rounds at most; then waits two frames for the result to be drawn.
+pub fn settle() -> &'static str {
+    "new Promise((ok) => { let n = 0; const two = (f) => requestAnimationFrame(() => requestAnimationFrame(f)); const round = () => { let left = 0; for (const a of document.getAnimations()) { if (a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations !== Infinity) { left++; try { a.finish(); } catch (e) {} } } if (left && ++n < 10) two(round); else two(ok); }; setTimeout(round, 300); })"
+}
+
+/// Take a picture of `url` at `w`×`h` px in a new tab of the browser kept running for pictures, waiting for the page to load
+/// (30 s at most) and its entrance effects to end (see `settle`), and close the tab: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`. Fails with
+/// Internal on any DevTools error.
+fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64) -> Result<Vec<u8>> {
     let (port, _) = warm(exe, home)?;
     let base = format!("http://127.0.0.1:{port}");
     let tab: Value = ureq::put(&format!("{base}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
@@ -180,7 +207,9 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32) -> Result<Vec<u
             if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal("the page did not load".into())); }
             if ws.recv()?["method"] == "Page.loadEventFired" { loaded = true; }
         }
-        let r = ws.call(4, "Page.captureScreenshot", json!({"format": "png"}), "", &mut loaded)?;
+        ws.call(5, "Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}), "", &mut loaded)?;
+        let how = if scale < 1.0 { json!({"format": "webp", "quality": 85, "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": scale}}) } else { json!({"format": "png"}) };
+        let r = ws.call(4, "Page.captureScreenshot", how, "", &mut loaded)?;
         base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))
     };
     let out = run();
@@ -212,18 +241,19 @@ pub fn browser() -> Option<PathBuf> {
     list.into_iter().find(|p| p.is_file())
 }
 
-/// Take a PNG picture of `url` in a `w`×`h` px window (each clamped to 100–4000) and write it to `out`, waiting for the page to
+/// Take a picture of `url` in a `w`×`h` px window (each clamped to 100–4000) and write it to `out`, waiting for the page to
 /// load; one picture at a time, each giving up after 30 s. When `keep` is true the picture comes from a tab of the browser
-/// kept running for pictures (see `warm`); otherwise, or when that fails, it comes from a browser started for it alone with its profile in `home/chrome`; both
-/// profiles stay apart from the person's own. Fails with NotFound when no browser is installed and with Internal when the browser makes no picture.
-pub fn shot(home: &Path, url: &str, w: u32, h: u32, out: &Path, keep: bool) -> Result<()> {
+/// kept running for pictures (see `warm`), as a PNG at `scale` 1 and a WebP scaled by `scale` below 1; otherwise, or when that
+/// fails, it is a PNG at full size from a browser started for it alone with its profile in `home/chrome`; both profiles stay
+/// apart from the person's own. Fails with NotFound when no browser is installed and with Internal when the browser makes no picture.
+pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep: bool) -> Result<()> {
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let (w, h) = (w.clamp(100, 4000), h.clamp(100, 4000));
     if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
     let part = out.with_extension("part.png");
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let _ = std::fs::remove_file(&part);
-    if let Some(Ok(png)) = keep.then(|| warm_shot(&exe, home, url, w, h)) {
+    if let Some(Ok(png)) = keep.then(|| warm_shot(&exe, home, url, w, h, scale)) {
         std::fs::write(&part, png)?;
         std::fs::rename(&part, out)?;
         return Ok(());
@@ -246,14 +276,538 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, out: &Path, keep: bool) -> R
     Ok(())
 }
 
-/// Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`×`h` window,
-/// taking it from the server at `port` when it is not in `home/shots` yet. Fails with Bad for any other `src`.
-pub fn cached(home: &Path, port: u16, src: &str, rev: &str, w: u32, h: u32) -> Result<PathBuf> {
+/// Return the file in `home/shots` that holds the picture of the local page `src` (a path starting with /a/ or /f/) at revision
+/// `rev` in a `w`×`h` window at `scale` (clamped to 0.05–1), whether or not it exists yet;
+/// the name starts from version 2 of how pictures settle (see `settle`), so each version keeps its own pictures.
+/// Fails with Bad for any other `src`.
+fn shot_file(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
     if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
         return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
     }
-    let key = format!("{:x}", Sha256::digest(format!("{src}\n{rev}\n{w}\n{h}")));
-    let out = home.join("shots").join(format!("{}.png", &key[..24]));
-    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, &out, true)?; }
+    let scale = if scale.is_finite() { scale.clamp(0.05, 1.0) } else { 1.0 };
+    let key = format!("{:x}", Sha256::digest(if scale < 1.0 { format!("2\n{src}\n{rev}\n{w}\n{h}\n{scale}") } else { format!("2\n{src}\n{rev}\n{w}\n{h}") }));
+    Ok(home.join("shots").join(format!("{}.{}", &key[..24], if scale < 1.0 { "webp" } else { "png" })))
+}
+
+/// Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`×`h` window
+/// at `scale` (clamped to 0.05–1, see `shot` for the format), taking it from the server at `port` when it is not in
+/// `home/shots` yet. Fails with Bad for any other `src`.
+pub fn cached(home: &Path, port: u16, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
+    let out = shot_file(home, src, rev, w, h, scale)?;
+    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true)?; }
     Ok(out)
+}
+
+/// Return the cached picture of the local page `src` at revision `rev` in a `w`×`h` window at `scale` (see `cached`), or None
+/// when none is cached. Fails with Bad for a `src` that is not a page of this server.
+pub fn stored(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<Option<PathBuf>> {
+    let out = shot_file(home, src, rev, w, h, scale)?;
+    Ok(out.is_file().then_some(out))
+}
+
+/// Cache `img`, a JPEG, WebP or PNG picture taken elsewhere (by the desktop app), as the picture of the local page `src` at
+/// revision `rev` in a `w`×`h` window at `scale` (see `cached`), replacing the one cached before. Fails with Bad when `src` is
+/// not a page of this server or `img` is none of those formats, and with TooLarge above 8 MB.
+pub fn keep(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64, img: &[u8]) -> Result<()> {
+    let out = shot_file(home, src, rev, w, h, scale)?;
+    let known = img.starts_with(b"\xFF\xD8\xFF") || img.starts_with(b"\x89PNG") || (img.len() > 12 && &img[..4] == b"RIFF" && &img[8..12] == b"WEBP");
+    if !known { return Err(Error::Bad("the picture must be a JPEG, WebP or PNG".into())); }
+    if img.len() > 8 << 20 { return Err(Error::TooLarge); }
+    std::fs::create_dir_all(home.join("shots"))?;
+    let part = out.with_extension("part");
+    std::fs::write(&part, img)?;
+    std::fs::rename(&part, &out)?;
+    Ok(())
+}
+
+struct Tab {
+    ws: Ws,
+    id: String,
+    next: u64,
+    used: Instant,
+}
+
+static TABS: Mutex<Vec<((String, u32, u32), std::sync::Arc<Mutex<Tab>>)>> = Mutex::new(Vec::new());
+static TAB_CLOSER: std::sync::Once = std::sync::Once::new();
+const TAB_IDLE: Duration = Duration::from_secs(60);
+
+impl Tab {
+    /// Send command `method` with `params` and return its result, skipping the events that arrive before it; fails with
+    /// Internal when DevTools answers with an error or the connection breaks.
+    fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.next += 1;
+        let mut seen = false;
+        self.ws.call(self.next, method, params, "", &mut seen)
+    }
+}
+
+/// Open `url` in a new tab of the browser kept for `render` and `cast` (see `live_browser`, which `gpu` is passed to) with a `w`×`h` px viewport, focus and
+/// running animations as a visible tab has, wait for its load event and its fonts (30 s at most) and return the tab;
+/// fails with Internal on any DevTools error.
+fn open_tab(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> Result<Tab> {
+    let (port, _) = live_browser(exe, home, gpu)?;
+    let tab: Value = ureq::put(&format!("http://127.0.0.1:{port}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
+        .map_err(|e| Error::Internal(e.to_string()))?.into_json()?;
+    let mut t = Tab { ws: Ws::connect(tab["webSocketDebuggerUrl"].as_str().unwrap_or(""))?, id: tab["id"].as_str().unwrap_or("").to_string(), next: 0, used: Instant::now() };
+    t.call("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}))?;
+    t.call("Emulation.setFocusEmulationEnabled", json!({"enabled": true}))?;
+    t.call("Page.enable", json!({}))?;
+    t.call("Page.setWebLifecycleState", json!({"state": "active"}))?;
+    t.next += 1;
+    let mut loaded = false;
+    t.ws.call(t.next, "Page.navigate", json!({"url": url}), "Page.loadEventFired", &mut loaded)?;
+    let start = Instant::now();
+    while !loaded {
+        if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal("the page did not load".into())); }
+        if t.ws.recv()?["method"] == "Page.loadEventFired" { loaded = true; }
+    }
+    t.call("Runtime.evaluate", json!({"expression": "document.fonts.ready.then(() => 1)", "awaitPromise": true}))?;
+    Ok(t)
+}
+
+/// Every 15 s, close the tabs kept by `render` and by `cast` that went unused for a minute.
+fn close_idle_tabs() {
+    loop {
+        std::thread::sleep(Duration::from_secs(15));
+        let mut gone = Vec::new();
+        CASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, c)| {
+            if c.used.lock().unwrap_or_else(|e| e.into_inner()).elapsed() < TAB_IDLE { return true; }
+            gone.push(c.id.clone());
+            false
+        });
+        TABS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, t)| {
+            let Ok(t) = t.try_lock() else { return true };
+            if t.used.elapsed() < TAB_IDLE { return true; }
+            gone.push(t.id.clone());
+            false
+        });
+        for slot in [&LIVE, &LIVE_GPU] {
+            let Some(port) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.0) else { continue };
+            for id in &gone { let _ = ureq::get(&format!("http://127.0.0.1:{port}/json/close/{id}")).timeout(Duration::from_secs(5)).call(); }
+        }
+    }
+}
+
+/// Picture of the local page `src` (a path starting with /a/ or /f/) as Chrome draws it now, from a tab of the browser
+/// kept for it (see `live_browser`) that stays open, with its animations running, while asked for at least once a minute (one
+/// tab per `src`, `w` and `h`). The tab's viewport is `w`×`h` px (each clamped to 100–20000) and the picture covers the
+/// rectangle `clip` (x, y, width, height in CSS px of the page, the whole viewport when none) at `scale` device pixels
+/// per CSS px (clamped to 0.05–4), as JPEG at quality 90 when `jpeg` is true and PNG otherwise. Returns the picture and
+/// whether the page runs animations right now. A tab whose browser went away is opened again once. Fails with Bad for
+/// any other `src`, NotFound when no browser is installed and Internal on any DevTools error.
+pub fn render(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: Option<(f64, f64, f64, f64)>, scale: f64, jpeg: bool) -> Result<(Vec<u8>, bool)> {
+    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
+        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
+    }
+    let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
+    let (w, h, scale) = (w.clamp(100, 20000), h.clamp(100, 20000), scale.clamp(0.05, 4.0));
+    let key = (src.to_string(), w, h);
+    TAB_CLOSER.call_once(|| { std::thread::spawn(close_idle_tabs); });
+    if let Some(g) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { g.2 = Instant::now(); }
+    let (x, y, cw, ch) = clip.unwrap_or((0.0, 0.0, w as f64, h as f64));
+    let mut params = json!({"format": if jpeg { "jpeg" } else { "png" }, "optimizeForSpeed": true, "clip": {"x": x, "y": y, "width": cw, "height": ch, "scale": scale}});
+    if jpeg { params["quality"] = json!(90); }
+    for attempt in 0..2 {
+        let found = TABS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, t)| t.clone());
+        let tab = match found {
+            Some(t) => t,
+            None => {
+                let t = std::sync::Arc::new(Mutex::new(open_tab(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, false)?));
+                TABS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), t.clone()));
+                t
+            }
+        };
+        let mut t = tab.lock().unwrap_or_else(|e| e.into_inner());
+        t.used = Instant::now();
+        let shot = t.call("Page.captureScreenshot", params.clone()).and_then(|r| {
+            let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))?;
+            let busy = t.call("Runtime.evaluate", json!({"expression": "document.getAnimations().some(a => a.playState === 'running')", "returnByValue": true}))?;
+            Ok((png, busy["result"]["value"].as_bool().unwrap_or(false)))
+        });
+        match shot {
+            Ok(v) => return Ok(v),
+            Err(e) if attempt == 1 => return Err(e),
+            Err(_) => { drop(t); TABS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| *k != key); }
+        }
+    }
+    unreachable!()
+}
+
+struct Cast {
+    out: Mutex<Ws>,
+    latest: Mutex<(u64, Vec<u8>)>,
+    fresh: std::sync::Condvar,
+    view: Mutex<Option<(f64, f64, f64, f64, f64)>>,
+    valid_from: std::sync::atomic::AtomicU64,
+    next: std::sync::atomic::AtomicU64,
+    id: String,
+    used: Mutex<Instant>,
+}
+
+static CASTS: Mutex<Vec<((String, u32, u32, bool), std::sync::Arc<Cast>)>> = Mutex::new(Vec::new());
+const CAST_WAIT: Duration = Duration::from_millis(250);
+
+impl Cast {
+    /// Send command `method` with `params` without waiting for its answer, which the reading thread drops.
+    fn send(&self, method: &str, params: Value) -> Result<()> {
+        let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.out.lock().unwrap_or_else(|e| e.into_inner()).send(&json!({"id": id, "method": method, "params": params}))
+    }
+}
+
+/// Open `url` as [`open_tab`] does and start the thread that reads the tab's screencast frames: each frame is
+/// acknowledged and kept, decoded, as the latest with the next sequence number, waking those waiting in [`cast`]; the
+/// thread ends when the tab's connection breaks.
+fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> Result<std::sync::Arc<Cast>> {
+    let t = open_tab(exe, home, url, w, h, gpu)?;
+    let mut reader = Ws(t.ws.0.try_clone()?);
+    reader.0.set_read_timeout(None)?;
+    let c = std::sync::Arc::new(Cast {
+        out: Mutex::new(t.ws),
+        latest: Mutex::new((0, Vec::new())),
+        fresh: std::sync::Condvar::new(),
+        view: Mutex::new(None),
+        valid_from: std::sync::atomic::AtomicU64::new(u64::MAX),
+        next: std::sync::atomic::AtomicU64::new(t.next + 1),
+        id: t.id,
+        used: Mutex::new(Instant::now()),
+    });
+    let me = std::sync::Arc::downgrade(&c);
+    std::thread::spawn(move || {
+        while let Ok(v) = reader.recv() {
+            if v["method"] != "Page.screencastFrame" { continue; }
+            let Some(c) = me.upgrade() else { return };
+            let _ = c.send("Page.screencastFrameAck", json!({"sessionId": v["params"]["sessionId"]}));
+            let Ok(img) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, v["params"]["data"].as_str().unwrap_or("")) else { continue };
+            let mut l = c.latest.lock().unwrap_or_else(|e| e.into_inner());
+            *l = (l.0 + 1, img);
+            c.fresh.notify_all();
+        }
+    });
+    Ok(c)
+}
+
+/// The latest frame Chrome streams of the local page `src` (a path starting with /a/ or /f/), laid out in a `w`×`h` px
+/// viewport (each clamped to 100–20000), showing the rectangle `clip` (x, y, width, height in CSS px of the page) at
+/// `scale` device pixels per CSS px (clamped to 0.05–4), as JPEG. One tab per `src`, `w` and `h` stays open and streams
+/// while asked for at least once a minute; a new `clip` or `scale` moves its visible area, and frames from before the
+/// move are not given. Waits up to `CAST_WAIT` for a frame newer than `since` and returns it with its sequence number,
+/// or none when the page did not change in that time. With `gpu` the tab draws on the GPU, otherwise on the CPU only. A tab whose browser went away is opened again once. Fails with
+/// Bad for any other `src`, NotFound when no browser is installed and Internal on any DevTools error.
+pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, f64, f64), scale: f64, since: u64, gpu: bool) -> Result<Option<(Vec<u8>, u64)>> {
+    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
+        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
+    }
+    let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
+    let (w, h, scale) = (w.clamp(100, 20000), h.clamp(100, 20000), scale.clamp(0.05, 4.0));
+    let key = (src.to_string(), w, h, gpu);
+    TAB_CLOSER.call_once(|| { std::thread::spawn(close_idle_tabs); });
+    if let Some(g) = if gpu { &LIVE_GPU } else { &LIVE }.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { g.2 = Instant::now(); }
+    for attempt in 0..2 {
+        let found = CASTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone());
+        let c = match found {
+            Some(c) => c,
+            None => {
+                let c = open_cast(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, gpu)?;
+                CASTS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), c.clone()));
+                c
+            }
+        };
+        *c.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        let want = (clip.0, clip.1, clip.2, clip.3, scale);
+        let moved = {
+            let mut v = c.view.lock().unwrap_or_else(|e| e.into_inner());
+            let moved = *v != Some(want);
+            *v = Some(want);
+            moved
+        };
+        let sent = if moved {
+            c.valid_from.store(c.latest.lock().unwrap_or_else(|e| e.into_inner()).0 + 1, std::sync::atomic::Ordering::Relaxed);
+            let (cw, ch) = ((clip.2 * scale).ceil().max(1.0), (clip.3 * scale).ceil().max(1.0));
+            c.send("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false, "viewport": {"x": clip.0, "y": clip.1, "width": clip.2, "height": clip.3, "scale": scale}}))
+                .and_then(|_| c.send("Page.stopScreencast", json!({})))
+                .and_then(|_| c.send("Page.startScreencast", json!({"format": "jpeg", "quality": 85, "maxWidth": cw, "maxHeight": ch, "everyNthFrame": 2})))
+        } else { Ok(()) };
+        if let Err(e) = sent {
+            CASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| *k != key);
+            if attempt == 1 { return Err(e); }
+            continue;
+        }
+        let floor = since.max(c.valid_from.load(std::sync::atomic::Ordering::Relaxed).saturating_sub(1));
+        let l = c.latest.lock().unwrap_or_else(|e| e.into_inner());
+        let (l, _) = c.fresh.wait_timeout_while(l, CAST_WAIT, |l| l.0 <= floor).unwrap_or_else(|e| e.into_inner());
+        return Ok((l.0 > floor).then(|| (l.1.clone(), l.0)));
+    }
+    unreachable!()
+}
+
+struct Bits<'a> { d: &'a [u8], pos: usize }
+
+impl Bits<'_> {
+    /// Read `n` bits, least significant first, as DEFLATE packs them; fails with `Bad` past the end of the data.
+    fn get(&mut self, n: u32) -> Result<u32> {
+        let mut v = 0;
+        for i in 0..n {
+            let byte = *self.d.get(self.pos / 8).ok_or_else(|| Error::Bad("truncated picture data".into()))?;
+            v |= (((byte >> (self.pos % 8)) & 1) as u32) << i;
+            self.pos += 1;
+        }
+        Ok(v)
+    }
+
+    /// Decode one symbol of the canonical Huffman code given by `counts` (codes per length) and `symbols` (in code order).
+    fn sym(&mut self, counts: &[i32; 16], symbols: &[u16]) -> Result<u16> {
+        let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
+        for count in counts.iter().skip(1) {
+            code |= self.get(1)? as i32;
+            if code - count < first { return Ok(symbols[(index + code - first) as usize]); }
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        Err(Error::Bad("bad picture data".into()))
+    }
+}
+
+/// Build the canonical Huffman code (codes per length, symbols in code order) of the code `lengths`.
+fn huff(lengths: &[u8]) -> ([i32; 16], Vec<u16>) {
+    let mut counts = [0i32; 16];
+    for &l in lengths { counts[l as usize] += 1; }
+    counts[0] = 0;
+    let mut symbols = Vec::new();
+    for len in 1..16u8 { for (s, &l) in lengths.iter().enumerate() { if l == len { symbols.push(s as u16); } } }
+    (counts, symbols)
+}
+
+/// Inflate the zlib stream `data` (RFC 1950 around RFC 1951 DEFLATE) and return its bytes; fails with `Bad` on broken data.
+fn inflate(data: &[u8]) -> Result<Vec<u8>> {
+    const LBASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    const LEXT: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    const DBASE: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+    const DEXT: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    let bad = || Error::Bad("bad picture data".into());
+    let mut b = Bits { d: data, pos: 16 };
+    let mut out: Vec<u8> = Vec::new();
+    loop {
+        let last = b.get(1)?;
+        match b.get(2)? {
+            0 => {
+                b.pos = b.pos.div_ceil(8) * 8;
+                let n = b.get(16)? as usize;
+                b.get(16)?;
+                let at = b.pos / 8;
+                out.extend_from_slice(data.get(at..at + n).ok_or_else(bad)?);
+                b.pos += n * 8;
+            }
+            kind @ (1 | 2) => {
+                let (lit, dist) = if kind == 1 {
+                    let mut l = [8u8; 288];
+                    l[144..256].fill(9);
+                    l[256..280].fill(7);
+                    (huff(&l), huff(&[5u8; 30]))
+                } else {
+                    let (nlen, ndist, ncode) = (b.get(5)? as usize + 257, b.get(5)? as usize + 1, b.get(4)? as usize + 4);
+                    let mut cl = [0u8; 19];
+                    for &i in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15].iter().take(ncode) { cl[i] = b.get(3)? as u8; }
+                    let (cc, cs) = huff(&cl);
+                    let mut lens = Vec::with_capacity(nlen + ndist);
+                    while lens.len() < nlen + ndist {
+                        let (v, n) = match b.sym(&cc, &cs)? {
+                            s @ 0..=15 => (s as u8, 1),
+                            16 => (*lens.last().ok_or_else(bad)?, 3 + b.get(2)? as usize),
+                            17 => (0, 3 + b.get(3)? as usize),
+                            _ => (0, 11 + b.get(7)? as usize),
+                        };
+                        lens.extend(std::iter::repeat_n(v, n));
+                    }
+                    (huff(&lens[..nlen]), huff(&lens[nlen..nlen + ndist]))
+                };
+                loop {
+                    let s = b.sym(&lit.0, &lit.1)? as usize;
+                    if s < 256 { out.push(s as u8); continue; }
+                    if s == 256 { break; }
+                    let i = s - 257;
+                    let len = *LBASE.get(i).ok_or_else(bad)? as usize + b.get(LEXT[i] as u32)? as usize;
+                    let d = b.sym(&dist.0, &dist.1)? as usize;
+                    let back = *DBASE.get(d).ok_or_else(bad)? as usize + b.get(DEXT[d] as u32)? as usize;
+                    if back > out.len() { return Err(bad()); }
+                    let from = out.len() - back;
+                    for k in 0..len { out.push(out[from + k]); }
+                }
+            }
+            _ => return Err(bad()),
+        }
+        if last == 1 { return Ok(out); }
+    }
+}
+
+/// Return the CRC-32 (IEEE) of `data`, as PNG chunks carry it.
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = 0xFFFF_FFFFu32;
+    for &x in data {
+        c ^= x as u32;
+        for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 }; }
+    }
+    !c
+}
+
+/// Decode the 8-bit, non-interlaced PNG `data` (gray, gray with alpha, RGB, RGBA or palette) and return its width, height and
+/// pixels as RGBA bytes, row by row; fails with `Bad` for anything else.
+pub fn png_read(data: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") { return Err(Error::Bad("not a PNG".into())); }
+    let (mut pos, mut idat, mut pal, mut head) = (8, Vec::new(), Vec::new(), [0u8; 13]);
+    while pos + 8 <= data.len() {
+        let n = u32::from_be_bytes(data[pos..pos + 4].try_into().unwrap()) as usize;
+        let body = data.get(pos + 8..pos + 8 + n).ok_or_else(|| Error::Bad("truncated PNG".into()))?;
+        match &data[pos + 4..pos + 8] {
+            b"IHDR" => head.copy_from_slice(&body[..13]),
+            b"PLTE" => pal = body.to_vec(),
+            b"IDAT" => idat.extend_from_slice(body),
+            _ => {}
+        }
+        pos += n + 12;
+    }
+    let (w, h) = (u32::from_be_bytes(head[0..4].try_into().unwrap()) as usize, u32::from_be_bytes(head[4..8].try_into().unwrap()) as usize);
+    let (depth, kind, lace) = (head[8], head[9], head[12]);
+    let chans = match kind { 0 | 3 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 0 };
+    if depth != 8 || lace != 0 || chans == 0 { return Err(Error::Bad("only 8-bit non-interlaced PNG pictures are read".into())); }
+    let raw = inflate(&idat)?;
+    let stride = w * chans;
+    if raw.len() < h * (stride + 1) { return Err(Error::Bad("truncated PNG".into())); }
+    let (mut out, mut prev) = (Vec::with_capacity(w * h * 4), vec![0u8; stride]);
+    for y in 0..h {
+        let f = raw[y * (stride + 1)];
+        let mut row = raw[y * (stride + 1) + 1..(y + 1) * (stride + 1)].to_vec();
+        for i in 0..stride {
+            let a = if i >= chans { row[i - chans] as i32 } else { 0 };
+            let (b, c) = (prev[i] as i32, if i >= chans { prev[i - chans] as i32 } else { 0 });
+            let add = match f {
+                1 => a, 2 => b, 3 => (a + b) / 2,
+                4 => { let (pa, pb, pc) = ((b - c).abs(), (a - c).abs(), (a + b - 2 * c).abs()); if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c } }
+                _ => 0,
+            };
+            row[i] = (row[i] as i32 + add) as u8;
+        }
+        for x in 0..w {
+            let p = &row[x * chans..(x + 1) * chans];
+            match kind {
+                3 => { let i = p[0] as usize * 3; out.extend_from_slice(pal.get(i..i + 3).unwrap_or(&[0, 0, 0])); out.push(255); }
+                6 => out.extend_from_slice(p),
+                2 => { out.extend_from_slice(p); out.push(255); }
+                4 => out.extend_from_slice(&[p[0], p[0], p[0], p[1]]),
+                _ => out.extend_from_slice(&[p[0], p[0], p[0], 255]),
+            }
+        }
+        prev = row;
+    }
+    Ok((w, h, out))
+}
+
+/// Encode `rgba`, `w`×`h` pixels as RGBA bytes row by row, as a PNG (stored, uncompressed DEFLATE blocks) and return it.
+pub fn png_write(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(h * (w * 4 + 1));
+    for y in 0..h { raw.push(0); raw.extend_from_slice(&rgba[y * w * 4..(y + 1) * w * 4]); }
+    let mut z = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = if raw.is_empty() { vec![&[][..]] } else { raw.chunks(65535).collect() };
+    for (i, part) in blocks.iter().enumerate() {
+        z.push((i + 1 == blocks.len()) as u8);
+        z.extend_from_slice(&(part.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(!(part.len() as u16)).to_le_bytes());
+        z.extend_from_slice(part);
+    }
+    let (mut s1, mut s2) = (1u32, 0u32);
+    for &x in &raw { s1 = (s1 + x as u32) % 65521; s2 = (s2 + s1) % 65521; }
+    z.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut head = Vec::new();
+    head.extend_from_slice(&(w as u32).to_be_bytes());
+    head.extend_from_slice(&(h as u32).to_be_bytes());
+    head.extend_from_slice(&[8, 6, 0, 0, 0]);
+    for (tag, body) in [(&b"IHDR"[..], &head[..]), (b"IDAT", &z[..]), (b"IEND", &[][..])] {
+        png.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        let mut c = tag.to_vec();
+        c.extend_from_slice(body);
+        png.extend_from_slice(&c);
+        png.extend_from_slice(&crc32(&c).to_be_bytes());
+    }
+    png
+}
+
+/// Compare the PNG pictures `approved` and `delivered` pixel by pixel and return the fraction of pixels that differ (a channel
+/// apart by more than 16, or a pixel only one picture has when their sizes differ), writing to `out` a PNG with the approved
+/// picture on the left and the delivered one on the right, its differing pixels tinted red.
+pub fn compare(approved: &[u8], delivered: &[u8], out: &Path) -> Result<f64> {
+    let ((aw, ah, a), (bw, bh, b)) = (png_read(approved)?, png_read(delivered)?);
+    let (w, h) = (aw.max(bw), ah.max(bh));
+    let (mut pic, mut bad) = (vec![0u8; w * 2 * h * 4], 0usize);
+    const WHITE: [u8; 4] = [255; 4];
+    for y in 0..h {
+        for x in 0..w {
+            let pa = (x < aw && y < ah).then(|| &a[(y * aw + x) * 4..(y * aw + x) * 4 + 4]);
+            let pb = (x < bw && y < bh).then(|| &b[(y * bw + x) * 4..(y * bw + x) * 4 + 4]);
+            let differs = match (pa, pb) { (Some(p), Some(q)) => (0..3).any(|i| p[i].abs_diff(q[i]) > 16), _ => true };
+            bad += differs as usize;
+            let o = (y * w * 2 + x) * 4;
+            pic[o..o + 4].copy_from_slice(pa.unwrap_or(&WHITE));
+            let q = pb.unwrap_or(&WHITE);
+            let r = if differs { [((q[0] as u16 + 255) / 2) as u8, q[1] / 2, q[2] / 2, 255] } else { [q[0], q[1], q[2], q[3]] };
+            pic[o + w * 4..o + w * 4 + 4].copy_from_slice(&r);
+        }
+    }
+    if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
+    std::fs::write(out, png_write(w * 2, h, &pic))?;
+    Ok(if w * h == 0 { 0.0 } else { bad as f64 / (w * h) as f64 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compare_counts_differing_pixels_and_draws_them_side_by_side() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-cmp-{}", rand::random::<u64>()));
+        let a = [255u8; 16];
+        let mut b = [255u8; 16];
+        b[12..15].fill(0);
+        let (pa, pb) = (png_write(2, 2, &a), png_write(2, 2, &b));
+        assert_eq!(png_read(&pa).unwrap(), (2, 2, a.to_vec()));
+        assert_eq!(compare(&pa, &pa, &dir.join("same.png")).unwrap(), 0.0);
+        assert_eq!(compare(&pa, &pb, &dir.join("sbs.png")).unwrap(), 0.25);
+        let (w, h, px) = png_read(&std::fs::read(dir.join("sbs.png")).unwrap()).unwrap();
+        assert_eq!((w, h, &px[(4 + 3) * 4..(4 + 3) * 4 + 4]), (4, 2, &[127u8, 0, 0, 255][..]));
+        assert_eq!(compare(&pa, &png_write(1, 2, &[255u8; 8]), &dir.join("x.png")).unwrap(), 0.5);
+        let fixed = [120u8, 218, 99, 96, 96, 0, 0, 0, 3, 0, 1];
+        assert_eq!(inflate(&fixed).unwrap(), vec![0, 0, 0]);
+    }
+
+    #[test]
+    fn a_kept_picture_is_found_again_and_other_data_is_refused() {
+        let home = std::env::temp_dir().join(format!("anyfeedback-keep-{}", rand::random::<u64>()));
+        assert!(stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().is_none());
+        keep(&home, "/a/x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFFjpeg").unwrap();
+        let p = stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap();
+        assert_eq!(std::fs::read(p).unwrap(), b"\xFF\xD8\xFFjpeg");
+        assert!(stored(&home, "/a/x", "2", 1100, 900, 0.5).unwrap().is_none());
+        assert!(keep(&home, "/a/x", "1", 1100, 900, 0.5, b"<html>").is_err());
+        assert!(keep(&home, "https://x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFF").is_err());
+    }
+
+    #[test]
+    fn settling_finishes_an_entrance_effect_that_the_end_of_another_starts() {
+        let Some(exe) = browser() else { return };
+        let home = std::env::temp_dir().join(format!("anyfeedback-settle-{}", rand::random::<u64>()));
+        let (port, _) = warm(&exe, &home).unwrap();
+        let base = format!("http://127.0.0.1:{port}");
+        let tab: Value = ureq::put(&format!("{base}/json/new?about:blank")).call().unwrap().into_json().unwrap();
+        let mut ws = Ws::connect(tab["webSocketDebuggerUrl"].as_str().unwrap()).unwrap();
+        let mut seen = false;
+        let page = "data:text/html,<div id=m style='width:50px;height:50px;background:red'></div><script>m.animate([{transform: 'scale(.9)'}, {transform: 'none'}], 2000).onfinish = () => m.animate([{opacity: 0}, {opacity: 1}], 5000)</script>";
+        ws.call(1, "Page.enable", json!({}), "", &mut seen).unwrap();
+        ws.call(2, "Page.navigate", json!({"url": page}), "Page.loadEventFired", &mut seen).unwrap();
+        while !seen { if ws.recv().unwrap()["method"] == "Page.loadEventFired" { seen = true; } }
+        ws.call(3, "Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}), "", &mut seen).unwrap();
+        let r = ws.call(4, "Runtime.evaluate", json!({"returnByValue": true, "expression": "getComputedStyle(m).opacity"}), "", &mut seen).unwrap();
+        let _ = ureq::get(&format!("{base}/json/close/{}", tab["id"].as_str().unwrap())).call();
+        assert_eq!(r["result"]["value"], "1");
+    }
 }

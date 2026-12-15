@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 use tauri::image::Image;
@@ -10,12 +10,13 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 static WAITING: AtomicUsize = AtomicUsize::new(0);
+static PORT: AtomicU16 = AtomicU16::new(0);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
 /// started with `--hidden`, as the system does at login; Ctrl+wheel, touchpad pinch and Ctrl+plus, minus or zero never zoom
-/// the page itself, on any page or frame: the webview delivers a touchpad pinch to the page as cancelable Ctrl+wheel events and
-/// only the canvas turns them into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
+/// the page itself, on any page or frame: the webview delivers a touchpad pinch to the page as cancelable Ctrl+wheel events,
+/// which every frame cancels and only the canvas turns into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
@@ -23,18 +24,18 @@ static WAITING: AtomicUsize = AtomicUsize::new(0);
 /// window goes there and comes forward. On start the app records where it is installed in `app.json` of the state directory
 /// (`{"exe": <path of this executable>}`), so the CLI can open canvases in it.
 fn main() {
-    let port = match serve() {
-        Ok(p) => p,
+    match serve() {
+        Ok(p) => PORT.store(p, Ordering::Relaxed),
         Err(e) => {
             eprintln!("anyfeedback: the server did not start: {e}");
             std::process::exit(1);
         }
-    };
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
             show(app);
             if let (Some(p), Some(w)) = (target(&args), app.get_webview_window("main")) {
-                if let Ok(u) = format!("http://127.0.0.1:{port}{p}").parse() {
+                if let Ok(u) = format!("http://127.0.0.1:{}{p}", PORT.load(Ordering::Relaxed)).parse() {
                     let _ = w.navigate(u);
                 }
             }
@@ -43,7 +44,7 @@ fn main() {
         .setup(move |app| {
             record();
             let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
-            let url = format!("http://127.0.0.1:{port}{path}").parse()?;
+            let url = format!("http://127.0.0.1:{}{path}", PORT.load(Ordering::Relaxed)).parse()?;
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("AnyFeedback")
                 .inner_size(1440.0, 900.0)
@@ -56,7 +57,7 @@ fn main() {
                      addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);",
                 )
                 .on_navigation(move |u| {
-                    let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(port);
+                    let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
                     if !local {
                         open_browser(u.as_str());
                     }
@@ -64,7 +65,11 @@ fn main() {
                 })
                 .build()?;
             #[cfg(windows)]
-            capture(&win);
+            {
+                capture(&win);
+                recover(&win);
+                reconnect(&win);
+            }
             tray(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
@@ -82,7 +87,8 @@ fn main() {
 
 /// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
 /// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
-/// fails), taken through the DevTools protocol of the webview without a debugging port. Other web messages are left to Tauri.
+/// fails), taken through the DevTools protocol of the webview without a debugging port. Other web
+/// messages are left to Tauri.
 #[cfg(windows)]
 fn capture(win: &tauri::WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
@@ -114,6 +120,75 @@ fn capture(win: &tauri::WebviewWindow) {
                         Ok(())
                     })),
                 )
+            })),
+            &mut token,
+        );
+    });
+}
+
+/// Brings the window `win` back to the AnyFeedback server when a page of it fails to load (the server stopped, or moved to
+/// another port): finds the running server again, or starts one (see `serve`), records its port as the one the window may
+/// browse, and opens the same path and query there.
+#[cfg(windows)]
+fn reconnect(win: &tauri::WebviewWindow) {
+    use webview2_com::NavigationCompletedEventHandler;
+    use windows::core::PWSTR;
+    let me = win.clone();
+    let _ = win.with_webview(move |wv| unsafe {
+        let Ok(core) = wv.controller().CoreWebView2() else { return };
+        let src = core.clone();
+        let mut token = 0;
+        let _ = core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut ok = windows::core::BOOL(1);
+                args.IsSuccess(&mut ok)?;
+                if ok.as_bool() {
+                    return Ok(());
+                }
+                let mut raw = PWSTR::null();
+                src.Source(&mut raw)?;
+                let path = webview2_com::take_pwstr(raw).parse::<tauri::Url>().map(|u| format!("{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default())).unwrap_or_else(|_| "/".into());
+                let win = me.clone();
+                std::thread::spawn(move || {
+                    let Ok(p) = serve() else { return };
+                    if p == PORT.swap(p, Ordering::Relaxed) {
+                        return;
+                    }
+                    if let Ok(u) = format!("http://127.0.0.1:{p}{path}").parse() {
+                        let _ = win.navigate(u);
+                    }
+                });
+                Ok(())
+            })),
+            &mut token,
+        );
+    });
+}
+
+/// Reloads the page of the window `win` when its page process exits or stops answering, so a crashed or hung page comes back
+/// by itself instead of staying blank.
+#[cfg(windows)]
+fn recover(win: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+    };
+    use webview2_com::ProcessFailedEventHandler;
+    let _ = win.with_webview(|wv| unsafe {
+        let ctl = wv.controller();
+        let Ok(core) = ctl.CoreWebView2() else { return };
+       
+        let me = core.clone();
+        let mut token = 0;
+        let _ = core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut kind)?;
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
+                    let _ = me.Reload();
+                }
+                Ok(())
             })),
             &mut token,
         );

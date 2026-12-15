@@ -38,6 +38,22 @@ pub struct App {
     presence: Mutex<HashMap<String, HashMap<String, Value>>>,
     lan: Mutex<Option<Lan>>,
     heard: Mutex<HashMap<String, f64>>,
+    views: Mutex<HashMap<String, usize>>,
+}
+
+struct ViewGuard {
+    app: Arc<App>,
+    canvas: String,
+}
+
+impl Drop for ViewGuard {
+    fn drop(&mut self) {
+        let mut v = self.app.views.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = v.get_mut(&self.canvas) {
+            *n -= 1;
+            if *n == 0 { v.remove(&self.canvas); }
+        }
+    }
 }
 
 /// The local network access while it is on: the secret `key` of its links, the `port` it listens on at every address of the
@@ -196,13 +212,19 @@ fn param(q: &str, key: &str) -> String {
 
 static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
-     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"),
+     ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge|archive|unarchive)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"), ("fstatus", r"^/api/files/([a-z0-9]+)/status$"),
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
-     ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/state$"), ("comment", r"^/api/comments/(\d+)$"),
-     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete)$")]
+     ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
+     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"),
+     ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
+
+/// Return the brief kind (file, page or artboard) that the collection `segment` of a brief route (files, canvas or artboards) names.
+fn brief_kind(segment: &str) -> &'static str {
+    match segment { "files" => "file", "canvas" => "page", _ => "artboard" }
+}
 
 /// Match `path` against the route named `name` and return its captured groups.
 fn route<'a>(name: &str, path: &'a str) -> Option<Vec<&'a str>> {
@@ -240,13 +262,22 @@ impl App {
     }
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
-    /// files, the canvas page, the bridge, canvas and agent rail scripts, artboard HTML, files of a flow folder (screens get the bridge),
-    /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config and `/api/shot` (a PNG of a page of this server taken with the installed Chrome or Edge, see `crate::shot::cached`).
+    /// files, the canvas page, the bridge, canvas and agent rail scripts, the script of this machine (`/local.js`, the file
+    /// `local.js` of the state directory, empty when there is none, which the home and canvas pages run last), artboard HTML, files of a flow folder (screens get the bridge),
+    /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config, `/api/shot` (a picture of a page of this server taken with the installed Chrome or Edge, scaled by `s` when given, PNG, WebP or JPEG as its content type says, see `crate::shot::cached`; with `only=1` only a picture already cached, 404 when none is) and
+    /// `/api/render` (the page `src` as Chrome draws it now in a `w`×`h` viewport, the part `x`, `y`, `cw`, `ch` at `scale` when
+    /// given, JPEG for `fmt=jpeg` and PNG otherwise, with the header `x-animated` set to 1 while it runs animations, see
+    /// `crate::shot::render`) and `/api/cast` (the latest JPEG frame Chrome streams of the part `x`, `y`, `cw`, `ch` at `scale` of
+    /// the page `src` in a `w`×`h` viewport, newer than the sequence number `since`, with that number in `x-seq`, or 204 when
+    /// none came; with `gpu=1` Chrome draws it on the GPU, see `crate::shot::cast`).
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
+        if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.briefs(brief_kind(m[0]), m[1])?)); }
+        if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
+        if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
         if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
@@ -272,6 +303,7 @@ impl App {
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if path == "/rail.js" { return Ok(asset("rail.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
         if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
         if let Some(m) = route("art", path) {
             let (html, view_h) = self.store.artboard_html(m[0])?;
@@ -314,8 +346,35 @@ impl App {
         }
         if path == "/api/shot" {
             let size = |k: &str, d: u32| param(q, k).parse().unwrap_or(d);
-            let p = crate::shot::cached(&crate::home(), self.port, &param(q, "src"), &param(q, "r"), size("w", 1280), size("h", 800))?;
-            return Ok(reusable(std::fs::read(p)?, "image/png", None));
+            let (src, rev, w, h, scale) = (param(q, "src"), param(q, "r"), size("w", 1280), size("h", 800), param(q, "s").parse().unwrap_or(1.0));
+            let p = if param(q, "only") == "1" {
+                crate::shot::stored(&crate::home(), &src, &rev, w, h, scale)?.ok_or_else(|| Error::NotFound("no picture cached".into()))?
+            } else { crate::shot::cached(&crate::home(), self.port, &src, &rev, w, h, scale)? };
+            let img = std::fs::read(p)?;
+            let kind = if img.starts_with(b"\x89PNG") { "image/png" } else if img.starts_with(b"\xFF\xD8") { "image/jpeg" } else { "image/webp" };
+            return Ok(reusable(img, kind, None));
+        }
+        if path == "/api/render" {
+            let num = |k: &str| param(q, k).parse::<f64>().ok();
+            let clip = match (num("x"), num("y"), num("cw"), num("ch")) { (Some(x), Some(y), Some(cw), Some(ch)) => Some((x, y, cw, ch)), _ => None };
+            let jpeg = param(q, "fmt") == "jpeg";
+            let (img, busy) = crate::shot::render(&crate::home(), self.port, &param(q, "src"), num("w").unwrap_or(1280.0) as u32, num("h").unwrap_or(800.0) as u32, clip, num("scale").unwrap_or(1.0), jpeg)?;
+            let mut r = send(200, img, if jpeg { "image/jpeg" } else { "image/png" }, None);
+            r.headers_mut().insert("x-animated", HeaderValue::from_static(if busy { "1" } else { "0" }));
+            return Ok(r);
+        }
+        if path == "/api/cast" {
+            let num = |k: &str| param(q, k).parse::<f64>().unwrap_or(0.0);
+            let clip = (num("x"), num("y"), num("cw").max(1.0), num("ch").max(1.0));
+            let since = param(q, "since").parse().unwrap_or(0);
+            return Ok(match crate::shot::cast(&crate::home(), self.port, &param(q, "src"), num("w") as u32, num("h") as u32, clip, num("scale"), since, param(q, "gpu") == "1")? {
+                Some((img, seq)) => {
+                    let mut r = send(200, img, "image/jpeg", None);
+                    r.headers_mut().insert("x-seq", HeaderValue::from_str(&seq.to_string()).unwrap());
+                    r
+                }
+                None => send(204, Vec::new(), "image/jpeg", None),
+            });
         }
         if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id()}))); }
         if path == "/api/config" {
@@ -326,13 +385,24 @@ impl App {
     }
 
     /// Answer a POST that changes state at `path` with the JSON body `b`, emitting the matching live event after each write.
+    /// `/api/shot` caches `data`, a base64 picture of the page `src` taken by the desktop app, under the same `r`, `w`, `h` and
+    /// `s` a GET of `/api/shot` asks with (see `crate::shot::keep`), and answers {"ok": true}.
     fn post(&self, path: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
+        if let Some(m) = route("brief", path) { return st.set_brief(brief_kind(m[0]), m[1], &text(b, "brief")); }
+        if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
+        if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
+        if path == "/api/shot" {
+            let img = base64::engine::general_purpose::STANDARD.decode(need(b, "data")?.as_bytes()).map_err(|e| Error::Bad(format!("data is not base64: {e}")))?;
+            let n = |k: &str, d: f64| b.get(k).and_then(Value::as_f64).unwrap_or(d);
+            crate::shot::keep(&crate::home(), &need(b, "src")?, &text(b, "r"), n("w", 1280.0) as u32, n("h", 800.0) as u32, n("s", 1.0), &img)?;
+            return Ok(json!({"ok": true}));
+        }
         if path == "/api/canvas" || path == "/api/flows" {
             let mut r = if path == "/api/canvas" {
-                st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"))?
+                st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             } else {
-                st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"))?
+                st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             };
             r["folder_id"] = st.file_to_folder(r["file_id"].as_str().unwrap_or(""), &text(b, "folder"))?;
             return Ok(r);
@@ -345,28 +415,39 @@ impl App {
         if path == "/api/agents/avatar" { return st.set_avatar(&need(b, "chat_id")?, &text(b, "avatar")); }
         if let Some(m) = route("rename", path) { return st.rename_file(m[0], &need(b, "title")?); }
         if let Some(m) = route("fmove", path) { return st.move_file(m[0], &text(b, "folder_id")); }
+        if let Some(m) = route("fstatus", path) { return st.set_file_status(m[0], &text(b, "status")); }
         if path == "/api/folders" { return st.create_folder(&text(b, "name")); }
         if let Some(m) = route("folder", path) {
             return if m[1] == "rename" { st.rename_folder(m[0], &text(b, "name")) } else { st.delete_folder(m[0]) };
         }
         if let Some(m) = route("fbin", path) {
-            return match m[1] { "trash" => st.trash_file(m[0]), "restore" => st.restore_file(m[0]), _ => st.purge_file(m[0]) };
+            return match m[1] { "trash" => st.trash_file(m[0]), "restore" => st.restore_file(m[0]), "archive" => st.archive_file(m[0], true),
+                "unarchive" => st.archive_file(m[0], false), _ => st.purge_file(m[0]) };
         }
         if let Some(m) = route("abstate", path) {
-            let r = st.set_artboard_state(m[0], &need(b, "state")?)?;
+            let r = if m[1] == "delete" { st.delete_artboard(m[0])? } else { st.set_artboard_state(m[0], &need(b, "state")?)? };
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
             return Ok(r);
         }
         if let Some(m) = route("cverb", path) {
             let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
-            let r = match m[1] {
-                "answer" => st.answer(cid, &need(b, "text")?, &cut(&text(b, "author"), 80))?,
+            let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
+            let mut r = match m[1] {
+                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs)?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
+                "step" => st.set_step(cid, &text(b, "text"))?,
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
                 "resolve" => st.resolve(cid, b.get("answered").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0))?,
                 "delete" => st.delete(cid)?,
+                "reopen" => st.reopen_comment(cid, &text(b, "text"))?,
+                "state" => st.set_comment_state(cid, &text(b, "state"), &text(b, "text"))?,
                 _ => st.fail(cid, &text(b, "reason"))?,
             };
+            if !imgs.is_empty() && m[1] == "reply" {
+                let rid = r["id"].as_i64().unwrap_or(0);
+                st.attach(rid, &imgs)?;
+                r = st.comment(rid)?;
+            }
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "comment");
             return Ok(r);
         }
@@ -394,11 +475,14 @@ impl App {
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
             "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
+            "label" => (st.relabel(id, &need(b, "artboard_id")?, &need(b, "label")?)?, "artboard"),
+            "shapes" => (json!({"shapes": st.shape(id, b.get("shape").unwrap_or(&Value::Null), b.get("drop").and_then(Value::as_str))?}), "artboard"),
             "links" => {
                 let pairs: Vec<(String, String)> = b.get("pairs").and_then(Value::as_array).ok_or_else(|| Error::Bad("missing pairs".into()))?
                     .iter().map(|x| (text(x, "artboard"), text(x, "selector"))).collect();
                 (st.link(id, &need(b, "key")?, &pairs)?, "link")
             }
+            "diverge" => (st.diverge(id, &need(b, "artboard_id")?, &need(b, "text")?)?, "comment"),
             "ask" => {
                 let opts: Vec<String> = b.get("options").and_then(Value::as_array).map(|l| l.iter().map(|o| o.as_str().map(str::to_string).unwrap_or_else(|| o.to_string())).collect()).unwrap_or_default();
                 let suggest = match b.get("suggest") { None | Some(Value::Null) => None, Some(v) => Some(v.as_i64().ok_or_else(|| Error::Bad(format!("suggest must be an integer: {v}")))?) };
@@ -409,7 +493,9 @@ impl App {
                 let meta = b.get("meta").filter(|m| m.is_object()).cloned().unwrap_or_else(|| json!({}));
                 let anchor = b.get("anchor").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
                 let held = b.get("held").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0);
-                (st.add_comment(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta)?, "comment")
+                let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
+                let c = st.add_comment_with(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta, &imgs)?;
+                (c, "comment")
             }
             "presence" => {
                 let agent = cut(&need(b, "agent")?, 40);
@@ -545,12 +631,16 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
 }
 
 /// Stream the live events of canvas `canvas_id` as Server-Sent Events ("event: <name>" with data {"canvas": id}), starting with
-/// an ": ok" comment and sending a ping comment every 15 s; 404 for an unknown canvas.
+/// an ": ok" comment and sending a ping comment every 15 s; 404 for an unknown canvas. While the stream is open the canvas counts
+/// as watched (see `background`), and the count drops when it ends.
 async fn events(app: Arc<App>, canvas_id: String) -> Resp {
     let (a, c) = (app.clone(), canvas_id.clone());
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.store.get_canvas(&c)).await { return fail(e); }
     let mut rx = app.events.subscribe();
+    *app.views.lock().unwrap_or_else(|e| e.into_inner()).entry(canvas_id.clone()).or_insert(0) += 1;
+    let guard = ViewGuard { app: app.clone(), canvas: canvas_id.clone() };
     let stream = async_stream::stream! {
+        let _guard = guard;
         yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b": ok\n\n"));
         loop {
             match tokio::time::timeout(Duration::from_secs(15), rx.recv()).await {
@@ -752,7 +842,8 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
 }
 
 /// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event, and every
-/// second each canvas whose flow folder changed (or is seen for the first time) gets a live artboard event.
+/// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
+/// first time while watched) gets a live artboard event; a canvas no page watches is not walked.
 fn background(app: Arc<App>) {
     let a = app.clone();
     tokio::spawn(async move {
@@ -768,9 +859,11 @@ fn background(app: Arc<App>) {
         let mut seen: HashMap<String, (u128, usize)> = HashMap::new();
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            let watched: std::collections::HashSet<String> = app.views.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+            if watched.is_empty() { continue; }
             let b = app.clone();
             let Ok(Ok(list)) = tokio::task::spawn_blocking(move || {
-                b.store.flow_canvases().map(|l| l.into_iter().map(|(c, f)| { let s = flow::signature(Path::new(&f)); (c, s) }).collect::<Vec<_>>())
+                b.store.flow_canvases().map(|l| l.into_iter().filter(|(c, _)| watched.contains(c)).map(|(c, f)| { let s = flow::signature(Path::new(&f)); (c, s) }).collect::<Vec<_>>())
             }).await else { continue };
             for (cid, sig) in list {
                 if seen.get(&cid) != Some(&sig) { app.emit(&cid, "artboard"); }
@@ -801,7 +894,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()), views: Mutex::new(HashMap::new()) });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

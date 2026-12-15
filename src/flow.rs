@@ -224,7 +224,7 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 
 /// Read and validate `folder`/flow.json (version 1) and return the flow: `data` holds {title, screens, decisions, edges, backend} and
 /// `files` maps every screen and variant id to its resolved HTML path. `screens` lists every screen followed by its variants as
-/// {id, label, path, width, height, x, y, group, state, rev}: `path` is the file's path inside the folder with / separators; `x`
+/// {id, label, note, path, width, height, x, y, group, state, rev}: `note` is the caption flow.json gives it (up to 200 characters; a variant without one takes its screen's); `path` is the file's path inside the folder with / separators; `x`
 /// and `y` the position set in flow.json, or null to let the canvas lay it out; a variant has `group` set to its screen id and
 /// takes the screen's size unless it sets its own; in a screen with variants the version named by `chosen` (the screen itself
 /// when absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the newest
@@ -265,7 +265,8 @@ pub fn load(folder: &Path) -> Result<Flow> {
             let rel = f.strip_prefix(&root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
             let state = if variants.is_empty() { "active" } else if vid == chosen { "chosen" } else { "archived" };
             let rev = (mtime_ns(&f).max(assets) / 1_000_000) as u64;
-            screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "path": rel, "width": size(v.get("width"), width)?,
+            let note = text(v.get("note").or_else(|| if group.is_null() { None } else { s.get("note") }), 200);
+            screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "note": note, "path": rel, "width": size(v.get("width"), width)?,
                                 "height": size(v.get("height"), height)?, "x": coord(v.get("x"))?, "y": coord(v.get("y"))?, "group": group,
                                 "state": state, "rev": rev}));
             files.insert(vid, f);
@@ -398,6 +399,17 @@ pub fn resize(folder: &Path, version_id: &str, width: i64) -> Result<()> {
         let (si, vi) = find(data, version_id)?;
         let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
         v["width"] = json!(width);
+        Ok(())
+    })
+}
+
+/// Set the `label` of the screen or variant `version_id` in `folder`/flow.json to `label`, keeping every other field, with the
+/// atomic write of `edit`; fail with `NotFound` when flow.json has no such version and `Bad` when it cannot be read as JSON.
+pub fn relabel(folder: &Path, version_id: &str, label: &str) -> Result<()> {
+    edit(folder, |data| {
+        let (si, vi) = find(data, version_id)?;
+        let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
+        v["label"] = json!(label);
         Ok(())
     })
 }

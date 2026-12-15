@@ -328,9 +328,21 @@ def test_openapi_describes_the_routes_the_server_answers(base):
     src = (Path(__file__).resolve().parents[1] / "scripts" / "server.py").read_text(encoding="utf-8")
     for raw in re.findall(r'"(/api/[^"]+)"', src):
         route = re.sub(r"\(?\[a-z0-9\]\+\)?|\(?\\d\+\)?", "{id}", raw)
-        head, _, alts = route.partition("/(")
-        for one in [head + "/" + v for v in alts.rstrip(")").split("|")] if alts else [route]:
+        m = re.search(r"\(([a-z|]+)\)", route)
+        for one in [route[:m.start()] + v + route[m.end():] for v in m[1].split("|")] if m else [route]:
             assert one in doc["paths"], one
+
+
+def test_step_label_and_archive_routes(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-x", "chat_label": "l"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>x</p>"})["id"]
+    m = api(base, "POST", f"/api/canvas/{c}/comments", {"anchor": {"kind": "canvas"}, "text": "hi", "author": "V"})["id"]
+    assert api(base, "POST", f"/api/comments/{m}/step", {"text": "drawing"})["step"] == "drawing"
+    assert api(base, "POST", f"/api/canvas/{c}/label", {"artboard_id": a, "label": "  Login  "}) == {"id": a, "label": "Login"}
+    f = api(base, "GET", "/api/files")[0]["id"]
+    assert api(base, "POST", f"/api/files/{f}/archive", {})["archived_at"]
+    assert api(base, "POST", f"/api/files/{f}/unarchive", {})["archived_at"] is None
 
 
 def test_mcp_over_http_answers_on_the_local_address_only(base):

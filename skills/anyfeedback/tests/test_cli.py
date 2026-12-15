@@ -41,6 +41,13 @@ def cli(env, *args):
     return json.loads(r.stdout)
 
 
+def _api(home, method, path, body):
+    port = json.loads((home / "server.json").read_text())["port"]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), method=method,
+                                 headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"})
+    return json.loads(urllib.request.urlopen(req, timeout=10).read())
+
+
 def _post_comment(env, home, canvas, text="hi"):
     port = json.loads((home / "server.json").read_text())["port"]
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/canvas/{canvas}/comments",
@@ -288,9 +295,9 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
                                  data=json.dumps({"text": "yes, managers only", "author": "Ana"}).encode(), headers={"Content-Type": "application/json"})
     urllib.request.urlopen(req, timeout=10).read()
     items = cli(env, "inbox", "--chat", "chat-q")
-    assert [i["id"] for i in items] == [q["id"]] and items[0]["thread"][-1] == {"author": "Ana", "text": "yes, managers only", "files": []}
+    assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"author": "Ana", "text": "yes, managers only", "files": [], "images": []}
     import anyfeedback
-    assert "via=agent answer=yes :: yes, managers only" in anyfeedback._line(items[0])
+    assert "via=agent answer=yes brief=missing:page,file :: yes, managers only" in anyfeedback._line(items[0])
     r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0
 
@@ -313,7 +320,7 @@ def test_files_export_and_import(env, anyfeedback_home, tmp_path):
     cli(env, "publish", "--canvas", c["id"], "--label", "List", "--file", str(page))
     other = cli(env, "create-canvas", "--title", "Ideas", "--chat", "chat-f", "--file", "Explorations")
     assert other["file_id"] != c["file_id"]
-    assert [f["title"] for f in cli(env, "files", "--q", "custom")] == ["crm"]
+    assert [f["title"] for f in cli(env, "files", "--q", "custom")] == ["Customers"]
     out = tmp_path / "crm.anyc"
     saved = cli(env, "export", "--file", c["file_id"], "--out", str(out))
     assert saved["bytes"] == out.stat().st_size > 0
@@ -339,6 +346,25 @@ def test_open_canvas_hands_the_address_to_the_recorded_app(env, anyfeedback_home
     while not seen.exists() and time.time() - t0 < 5:
         time.sleep(0.1)
     assert seen.read_text().strip() == out["url"]
+
+
+def test_file_status_is_set_by_the_agent_and_listed_with_the_file(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "St", "--chat", "chat-st")
+    assert cli(env, "file-status", "--canvas", c["id"], "--status", "approved") == {"id": c["file_id"], "status": "approved"}
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    files = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/files", timeout=10).read())
+    assert next(f for f in files if f["id"] == c["file_id"])["status"] == "approved"
+    r = subprocess.run([*CMD, "file-status", "--canvas", c["id"], "--status", "shipped"], env=env, capture_output=True, text=True)
+    assert r.returncode != 0
+
+
+def test_publish_url_keeps_a_viewport_tall_artboard_however_long_the_page(env, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Long", "--chat", "chat-v")["id"]
+    page = tmp_path / "long.html"
+    page.write_text("<body style='margin:0'>" + "<p style='height:100px;margin:0'>r</p>" * 40 + "</body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Long", "--url", page.as_uri(), "--width", "1200")
+    b = cli(env, "publish", "--canvas", c, "--label", "Long", "--url", page.as_uri(), "--width", "390", "--height", "700")
+    assert (a["width"], a["height"], b["height"]) == (1200, 900, 700)
 
 
 def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(env, anyfeedback_home, tmp_path):
@@ -426,3 +452,237 @@ def test_snapshot_warns_about_resources_left_on_the_network(env: dict, tmp_path:
     out = cli(env, "snapshot", "--url", page.as_uri(), "--out", str(tmp_path / "o.html"))
     net = [w for w in out["warnings"] if "from the network" in w]
     assert net == ["3 resource(s) still load from the network (http://127.0.0.1:9/a.css): the screen shows without them when that server is off; freeze again with it reachable"]
+
+
+def test_each_new_canvas_opens_a_file_of_its_own_unless_file_is_given(env, anyfeedback_home):
+    a = cli(env, "create-canvas", "--title", "Login", "--chat", "chat-n", "--label", "l")
+    b = cli(env, "create-canvas", "--title", "Billing", "--chat", "chat-n", "--label", "l")
+    page = cli(env, "create-canvas", "--title", "Billing · errors", "--chat", "chat-n", "--file", b["file_id"])
+    assert a["file_id"] != b["file_id"] and page["file_id"] == b["file_id"]
+    assert sorted(f["title"] for f in cli(env, "files") if f["id"] in (a["file_id"], b["file_id"])) == ["Billing", "Login"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
+def test_reply_attaches_images_the_inbox_lists_as_files(env, anyfeedback_home, tmp_path):
+    import base64
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-i", "--label", "l")["id"]
+    m = _post_comment(env, anyfeedback_home, c, "logo?")
+    png = tmp_path / "logo.png"
+    png.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="))
+    r = cli(env, "reply", "--comment", str(m["id"]), "--text", "this one", "--image", str(png))
+    assert r["images"][0]["mime"] == "image/png"
+    assert open(r["images"][0]["path"], "rb").read() == png.read_bytes()
+
+
+def test_brief_is_set_and_read_for_the_file_the_page_and_an_artboard(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Br", "--chat", "chat-br")
+    page = tmp_path / "s.html"; page.write_text("<p>x</p>")
+    a = cli(env, "publish", "--canvas", c["id"], "--label", "S", "--file", str(page))["id"]
+    assert cli(env, "brief", "--canvas", c["id"], "--whole-file", "--text", "CRM") == {"file": "CRM"}
+    assert cli(env, "brief", "--canvas", c["id"], "--text", "list") == {"page": "list", "file": "CRM"}
+    cli(env, "brief", "--canvas", c["id"], "--artboard", a, "--text", "desktop")
+    assert cli(env, "brief", "--canvas", c["id"], "--artboard", a) == {"artboard": "desktop", "page": "list", "file": "CRM"}
+
+def test_reopen_sends_a_resolved_comment_back_to_the_inbox(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "R", "--chat", "chat-ro")["id"]
+    i = _post_comment(env, anyfeedback_home, c)["id"]
+    cli(env, "resolve", "--comment", str(i))
+    assert cli(env, "inbox", "--chat", "chat-ro") == []
+    assert cli(env, "reopen", "--comment", str(i), "--text", "the header is still small")["state"] == "open"
+    items = cli(env, "inbox", "--chat", "chat-ro")
+    assert [x["id"] for x in items] == [i] and items[0]["thread"][-1]["text"] == "the header is still small"
+
+
+def test_mark_developing_hands_the_work_over_and_delivered_waits_for_a_passing_verify(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Dev", "--chat", "chat-dev")["id"]
+    f = tmp_path / "s.html"
+    f.write_text("<p>s</p>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "List", "--file", str(f))["id"]
+    o = cli(env, "publish", "--canvas", c, "--label", "Other", "--file", str(f))["id"]
+    cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "desktop")
+    cli(env, "mark", "--artboard", a, "--state", "chosen")
+    d = cli(env, "mark", "--artboard", a, "--state", "developing")
+    assert d["state"] == "developing" and d["approved"] is True and "html" not in d
+    assert d["briefs"] == {"artboard": "desktop", "page": "", "file": ""} and d["html_url"].endswith(f"/a/{a}")
+    assert urllib.request.urlopen(d["html_url"], timeout=10).read().decode().count("<p>s</p>") == 1
+    refused = subprocess.run([*CMD, "mark", "--artboard", a, "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
+    assert refused.returncode != 0 and f"verify --canvas {c} --artboard {a} --url " in refused.stderr
+    refused = subprocess.run([*CMD, "mark", "--artboard", o, "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
+    assert refused.returncode != 0 and "--artboard <approved artboard>" in refused.stderr
+    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": o, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t"})
+    v = cli(env, "mark", "--artboard", a, "--state", "delivered")
+    assert v["state"] == "delivered" and v["briefs"]["artboard"] == "desktop"
+    assert "warning" in cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "x" * 801)
+
+
+def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_difference(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Ver", "--chat", "chat-ver")["id"]
+    page = tmp_path / "home.html"
+    page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#1a5fff'>Hi</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Home", "--file", str(page), "--width", "400", "--height", "300")["id"]
+    cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "blue header")
+
+    def verify(*extra):
+        r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", page.as_uri(), *extra], env=env, capture_output=True, text=True, timeout=180)
+        return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
+
+    code, v = verify("--out", str(tmp_path / "out0"))
+    assert code == 1 and v["ok"] is False
+    cli(env, "mark", "--artboard", a, "--state", "chosen")
+    code, v = verify("--out", str(tmp_path / "out1"))
+    assert code == 0 and v["ok"] is True and v["diff"] <= v["max_diff"] == 0.02, v
+    assert v["artboard"] == a and v["brief"] == {"artboard": "blue header", "page": "", "file": ""} and v["divergences"] == []
+    assert Path(v["image"]).is_file() and "blue header" in Path(v["report"]).read_text(encoding="utf-8")
+    assert v["compare_url"].endswith(f"/c/{c}?compare={a},{v['delivered_artboard']}&mode=diff")
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = {x["id"]: x for x in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]}
+    assert (arts[v["delivered_artboard"]]["label"], arts[v["delivered_artboard"]]["state"]) == ("Home · Delivered", "delivered")
+    page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#e11'>Hi</h1></body>", encoding="utf-8")
+    code, w = verify()
+    assert code == 1 and w["ok"] is False and w["diff"] > 0.5 and w["delivered_artboard"] == v["delivered_artboard"]
+    d = cli(env, "diverge", "--canvas", c, "--artboard", a, "--text", "Header: red is the new brand color")
+    assert d["meta"]["kind"] == "divergence" and d["state"] == "asking"
+    code, x = verify()
+    assert code == 1 and x["divergences"] == [{"id": d["id"], "text": "Header: red is the new brand color", "state": "open"}]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/comments/{d['id']}/answer", data=json.dumps({"text": "Accept", "author": "Victor"}).encode(),
+                                 headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"}, method="POST")
+    urllib.request.urlopen(req, timeout=10)
+    assert verify()[1]["divergences"][0]["state"] == "accepted"
+    last = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/artboards/{a}/verify", timeout=10).read())
+    assert last["approved"] is True and last["latest"]["ok"] is False and last["latest"]["delivered_artboard"] == w["delivered_artboard"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the local network access is served by the Rust engine")
+def test_phone_turns_the_network_on_once_and_gives_the_canvas_link_with_a_text_qr(env):
+    first = cli(env, "phone", "--canvas", "abc")
+    assert first["on"] and "/c/abc?k=" in first["url"] and any(c in first["qr"] for c in "█▀▄")
+    again = cli(env, "phone", "--canvas", "abc")
+    assert again["url"] == first["url"]
+    cli(env, "phone", "--off")
+
+
+def test_a_pin_is_answered_marked_doing_then_started_and_left_for_review(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    page = tmp_path / "a.html"
+    page.write_text("<p>v1</p>")
+    a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
+    m = _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "p"}, "text": "change", "author": "V"})["id"]
+    assert cli(env, "state", "--comment", str(m), "--state", "doing", "--text", "I will change it")["state"] == "doing"
+    assert cli(env, "start", "--comment", str(m), "--chat", "chat-x", "--text", "Changing")["comment"]["state"] == "claimed"
+    out = cli(env, "finish", "--comment", str(m), "--text", "Changed", "--publish", f"{a}={page}", "--review")
+    assert out["comment"]["state"] == "review"
+    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": a, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t"})
+    assert cli(env, "state", "--comment", str(m), "--state", "delivered", "--text", "verify ok")["state"] == "delivered"
+
+
+def test_the_watcher_line_asks_for_the_briefs_that_are_still_empty():
+    import anyfeedback
+    item = {"id": 3, "canvas_id": "c1", "number": 1, "text": "bigger", "thread": [], "meta": {}, "anchor": {},
+            "briefs": {"artboard": "", "page": "Login for the bank", "file": ""}}
+    assert " brief=missing:artboard,file :: bigger" in anyfeedback._line(item)
+    item["briefs"] = {"page": "Login", "file": "Bank"}
+    assert "brief=" not in anyfeedback._line(item)
+
+
+def test_publish_many_freezes_the_pages_in_one_browser_and_names_the_one_that_failed(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Many", "--chat", "chat-many")["id"]
+    pages = []
+    for name in ("Home", "List"):
+        f = tmp_path / f"{name}.html"
+        f.write_text(f"<body style='margin:0'><h1>{name} page</h1></body>", encoding="utf-8")
+        pages.append({"label": name, "url": f.as_uri(), "width": 400})
+    first = cli(env, "publish", "--canvas", c, "--label", "Old", "--file", str(tmp_path / "Home.html"), "--width", "400", "--height", "300")["id"]
+    pages[0]["artboard"] = first
+    pages.append({"label": "Gone", "url": (tmp_path / "missing.html").as_uri()})
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps(pages), encoding="utf-8")
+    r = subprocess.run([*CMD, "publish-many", "--canvas", c, "--pages", str(spec)], env=env, capture_output=True, text=True, timeout=300)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert r.returncode == 1 and [x["label"] for x in out] == ["Home", "List", "Gone"]
+    assert out[0]["id"] == first and out[1]["id"] != first and "error" not in out[0] and "error" not in out[1]
+    assert "missing.html" in out[2]["error"] and "id" not in out[2]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = {a["id"]: a for a in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]}
+    assert (arts[first]["label"], arts[out[1]["id"]]["label"], len(arts)) == ("Home", "List", 2)
+
+
+def test_an_artboard_frozen_from_a_url_is_frozen_again_by_its_id_alone(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Again", "--chat", "chat-again")["id"]
+    page = tmp_path / "home.html"
+    page.write_text("<body style='margin:0'><h1>First</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Home", "--url", page.as_uri(), "--width", "500")
+    page.write_text("<body style='margin:0'><h1>Second</h1></body>", encoding="utf-8")
+    b = cli(env, "publish", "--canvas", c, "--artboard", a["id"])
+    assert (b["id"], b["rev"]) == (a["id"], a["rev"] + 1)
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    art = next(x for x in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"] if x["id"] == a["id"])
+    assert (art["label"], art["width"]) == ("Home", 500)
+    assert "Second" in urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+    other = cli(env, "publish", "--canvas", c, "--label", "Hand", "--file", str(page), "--width", "300", "--height", "200")
+    r = subprocess.run([*CMD, "publish", "--canvas", c, "--artboard", other["id"]], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "--url" in r.stderr
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the freeze source is cleared by the Rust engine")
+def test_republishing_from_a_file_clears_the_saved_freeze_source(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Clear", "--chat", "chat-clear")["id"]
+    page = tmp_path / "live.html"
+    page.write_text("<body style='margin:0'><h1>from the page</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Home", "--url", page.as_uri(), "--width", "400")["id"]
+    hand = tmp_path / "hand.html"
+    hand.write_text("<body style='margin:0'><h1>handwritten</h1></body>", encoding="utf-8")
+    cli(env, "publish", "--canvas", c, "--artboard", a, "--label", "Home", "--file", str(hand))
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    assert "handwritten" in urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a}", timeout=10).read().decode()
+    r = subprocess.run([*CMD, "publish", "--canvas", c, "--artboard", a], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "not frozen from a page" in r.stderr
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine names each page's snapshot by its index")
+def test_publish_many_names_pages_by_index_so_repeated_labels_keep_their_own_content(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Dup", "--chat", "chat-dup")["id"]
+    pages = []
+    for i, word in enumerate(("widehome", "narrowhome")):
+        f = tmp_path / f"p{i}.html"
+        f.write_text(f"<body style='margin:0'><h1>{word}</h1></body>", encoding="utf-8")
+        pages.append({"label": "Home", "url": f.as_uri(), "width": 400 + i})
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps(pages), encoding="utf-8")
+    r = subprocess.run([*CMD, "publish-many", "--canvas", c, "--pages", str(spec)], env=env, capture_output=True, text=True, timeout=300)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert r.returncode == 0 and [x["label"] for x in out] == ["Home", "Home"] and out[0]["id"] != out[1]["id"]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    html = lambda i: urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{out[i]['id']}", timeout=10).read().decode()
+    assert "widehome" in html(0) and "narrowhome" in html(1)
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine reports a failed publish per page without aborting")
+def test_publish_many_reports_a_failed_publish_per_page_without_aborting(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Err", "--chat", "chat-err2")["id"]
+    ok = tmp_path / "ok.html"
+    ok.write_text("<body style='margin:0'><h1>ok</h1></body>", encoding="utf-8")
+    pages = [{"label": "Bad", "url": ok.as_uri(), "artboard": "nosuch", "width": 400},
+             {"label": "Good", "url": ok.as_uri(), "width": 400}]
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps(pages), encoding="utf-8")
+    r = subprocess.run([*CMD, "publish-many", "--canvas", c, "--pages", str(spec)], env=env, capture_output=True, text=True, timeout=300)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert r.returncode == 1 and "error" in out[0] and "id" not in out[0]
+    assert out[1]["label"] == "Good" and "error" not in out[1]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
+    assert [x["label"] for x in arts] == ["Good"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine freezes before publishing the delivered artboard")
+def test_verify_leaves_no_delivered_artboard_when_the_page_cannot_be_frozen(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "VErr", "--chat", "chat-verr")["id"]
+    page = tmp_path / "ref.html"
+    page.write_text("<body style='margin:0'><h1>ref</h1></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "Ref", "--file", str(page), "--width", "400", "--height", "300")["id"]
+    bad = (tmp_path / "missing.html").as_uri()
+    r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", bad, "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode != 0
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
+    assert [x["label"] for x in arts] == ["Ref"]

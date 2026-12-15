@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.1.1
+
+- **Republishing keeps a screen's decided state:** republishing a screen with new HTML no longer drops its approved,
+  chosen or delivered state.
+- **The server rests when no page is watching:** it scans a flow folder only while a page watches that canvas, instead
+  of walking every folder every second.
+- **The canvas bridge sleeps when nothing animates:** the animation-pacing loop stops waking the renderer while no
+  artboard is animating.
+- **An open canvas stops burning CPU in the background:** the canvas pauses its looping animations when the window loses
+  focus and resumes them on return.
+- **Idle pause leaves finite animations to finish:** only the looping animations pause, so entrance and feedback
+  animations still play out.
+- **Resolve a comment without deleting it:** a ✓ Resolved button closes a comment — it leaves the pending list, stays
+  kept and can be reopened; on the canvas pin and the side-panel card.
+- **Answered comments count in the amber badge.**
+
+## 2.1.0
+
+- **Pins keep a state:** a pin is doing, delivered with proof, or waiting for your review, and its ring says which — a blue
+  ring while the agent works, solid blue when it is ready for review, amber when the agent is asking you something; the
+  centre stays white in dark mode too.
+- **Publish many at once:** `publish-many` freezes several pages in one browser and publishes each.
+- **Freeze an artboard again:** `publish --artboard` freezes one artboard from the page it came from.
+- **The phone's tools bar:** on a phone the tools bar is the only menu and pulls up into the pages and comments panels.
+- **Pins follow the scroll:** a pin follows the scroll inside an artboard, and going to a pin scrolls it back into view.
+- **Delivered needs proof:** an artboard marked delivered needs a passing verify or an accepted divergence; an empty brief
+  is asked for before work starts.
+
 ## 2.0.0
 
 - **License:** changed from PolyForm Shield 1.0.0 to AGPL-3.0, with a commercial license available.

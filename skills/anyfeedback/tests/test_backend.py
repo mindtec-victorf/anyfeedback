@@ -147,7 +147,7 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     page.locator('#t-mode button[data-m="backend"]').click()
     page.locator(".canvas-pin.ask").wait_for()
     assert page.locator("#t-q b").text_content() == "1"
-    page.locator(".bp-tabs button", has_text="Agent's questions").click()
+    page.locator('.bp-tabs button[data-tab="q"]').click()
     assert page.locator(".bp-q .opts button.sug").text_content().startswith("SQLite")
     page.locator(".canvas-pin.ask").click(force=True)
     page.locator(".thread .opts button", has_text="Postgres").click()
