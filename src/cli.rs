@@ -231,7 +231,7 @@ fn show(url: &str) -> &'static str {
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
-    if let Some(exe) = windows_app() {
+    if let Some((exe, _)) = windows_app() {
         if start_windows(&exe, &[url]) {
             return "app";
         }
@@ -245,21 +245,22 @@ fn show(url: &str) -> &'static str {
     "browser"
 }
 
-/// Return the Windows path of the AnyFeedback desktop app recorded in app.json of the Windows user's state directory when
-/// this program runs inside WSL and that app file exists; `None` outside WSL or without the app. Inside WSL the Windows app
-/// owns the one AnyFeedback server and database, and the commands run here go through it.
+/// Return the Windows path of the AnyFeedback desktop app recorded in app.json of the Windows user's state directory, with
+/// that state directory as a WSL path, when this program runs inside WSL and that app file exists; `None` outside WSL or
+/// without the app. Inside WSL the Windows app owns the one AnyFeedback server and database, and the commands run here go
+/// through it.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn windows_app() -> Option<String> {
+fn windows_app() -> Option<(String, PathBuf)> {
     let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().to_lowercase();
     if std::env::var_os("WSL_DISTRO_NAME").is_none() && !release.contains("microsoft") {
         return None;
     }
     let out = std::process::Command::new("cmd.exe").args(["/c", "echo %USERPROFILE%"]).current_dir("/mnt/c")
         .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
-    let profile = wsl_path(String::from_utf8_lossy(&out.stdout).trim())?;
-    let text = std::fs::read_to_string(profile.join(".anyfeedback").join("app.json")).ok()?;
+    let state = wsl_path(String::from_utf8_lossy(&out.stdout).trim())?.join(".anyfeedback");
+    let text = std::fs::read_to_string(state.join("app.json")).ok()?;
     let exe = serde_json::from_str::<Value>(&text).ok()?["exe"].as_str()?.to_string();
-    wsl_path(&exe)?.is_file().then_some(exe)
+    wsl_path(&exe)?.is_file().then_some((exe, state))
 }
 
 /// Return the WSL path (`/mnt/<drive>/...`) of the Windows path `win` (`C:\Users\x`), or `None` when `win` does not start
@@ -280,17 +281,28 @@ fn start_windows(exe: &str, args: &[&str]) -> bool {
         .status().map(|s| s.success()).unwrap_or(false)
 }
 
-/// Start the Windows desktop app `exe` hidden in the tray and wait up to 15 s for its server on the default port; record it in
-/// server.json and return its base URL, or `None` when it does not answer in time.
+/// Return the port of the server recorded in server.json of the state directory `state` when it answers with the recorded
+/// pid, or `None`.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn through_windows_app(exe: &str) -> Option<String> {
-    let port = std::env::var("ANYFEEDBACK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(server::DEFAULT_PORT);
-    if server::health(port).is_none() && !start_windows(exe, &["--hidden"]) {
+fn recorded_server(state: &Path) -> Option<u16> {
+    let r: Value = serde_json::from_str(&std::fs::read_to_string(state.join("server.json")).ok()?).ok()?;
+    let port = r["port"].as_u64()? as u16;
+    (server::health(port).is_some() && server::health(port) == r["pid"].as_u64()).then_some(port)
+}
+
+/// Return the base URL of the server of the Windows desktop app `exe` whose state directory is `state`, starting the app
+/// hidden in the tray when its server does not answer and waiting up to 15 s for it; the port is the one the app records in
+/// its server.json, so it holds whichever port the app took. Record that server in server.json of this program's state
+/// directory. `None` when the app cannot be started or its server does not answer in time.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn through_windows_app(exe: &str, state: &Path) -> Option<String> {
+    if recorded_server(state).is_none() && !start_windows(exe, &["--hidden"]) {
         return None;
     }
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(15) {
-        if let Some(pid) = server::health(port) {
+        if let Some(port) = recorded_server(state) {
+            let pid = server::health(port)?;
             let _ = std::fs::write(home().join("server.json"), json!({"port": port, "pid": pid}).to_string());
             return Some(format!("http://127.0.0.1:{port}"));
         }
@@ -307,7 +319,7 @@ pub fn ensure() -> String {
     lock.lock().unwrap_or_else(|e| die(e));
     if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
     #[cfg(all(unix, not(target_os = "macos")))]
-    if let Some(url) = windows_app().and_then(|exe| through_windows_app(&exe)) { return url; }
+    if let Some(url) = windows_app().and_then(|(exe, state)| through_windows_app(&exe, &state)) { return url; }
     let old = recorded()["pid"].as_u64();
     let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("server.log")).unwrap_or_else(|e| die(e));
     let exe = std::env::current_exe().unwrap_or_else(|e| die(e));

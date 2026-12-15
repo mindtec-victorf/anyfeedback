@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.4
+
+- **WSL finds the Windows app on any port:** the CLI in WSL reads the port from the server.json the Windows app writes,
+  so it reaches the app when the app took another port than 4780 (WSL in mirrored networking mode shares the ports
+  with Windows).
+
 ## 2.1.3
 
 - **One server and one database under WSL:** inside WSL, when the AnyFeedback desktop app is installed on Windows, the
