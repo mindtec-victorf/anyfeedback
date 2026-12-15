@@ -169,7 +169,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .th-hd { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #eef0f2; font-size: 13px; color: var(--muted); }
 .th-hd b { color: var(--ink); flex: none; font-family: var(--mono); }
 .th-hd .tg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.st { flex: none; white-space: nowrap; margin-left: auto; font: 700 11px var(--mono); border-radius: 99px; padding: 3px 9px; background: #eef0f2; color: #4a5a60; letter-spacing: .02em; }
+.st { flex: 0 1 auto; min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; font: 700 11px var(--mono); border-radius: 99px; padding: 3px 9px; background: #eef0f2; color: #4a5a60; letter-spacing: .02em; }
 .st.claimed { background: var(--rf-soft); color: var(--rf); }
 .st.resolved { background: #e6f6ea; color: var(--ok); }
 .st.failed { background: #fbe9e6; color: var(--red); }
@@ -2421,7 +2421,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       later(L.removed.replace("{n}", c.number), (d) => { d.comments = d.comments.filter((x) => x.id !== c.id); },
         () => fetch(`/api/comments/${c.id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
     });
-    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), el("span", "st " + stateOf(c).cls, stateOf(c).label), resolveButton(c), del, x);
+    hd.append(el("b", "", "#" + c.number), el("span", "tg", where), Object.assign(el("span", "st " + stateOf(c).cls, stateOf(c).label), { title: stateOf(c).label }), resolveButton(c), del, x);
     const meta = el("div", "meta-line");
     const a = c.anchor || {};
     meta.append(el("span", "", a.kind === "area" ? `${L.area} · ${(a.base || {}).tag || ""}` : a.kind === "verdict" ? L[a.verdict] || "" : (a.tag || "")));
