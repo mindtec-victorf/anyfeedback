@@ -941,6 +941,27 @@ def test_pages_far_from_the_view_or_too_small_unload_and_come_back(browser, base
     page.close()
 
 
+def test_a_re_render_neither_unloads_nor_reloads_an_artboard_page(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Six", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    arts = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{i}", "html": f"<p>page {i}</p>"})["id"] for i in range(6)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("iframe[data-artboard]")).to_have_count(3, timeout=8000)
+    _settle(page)
+    page.evaluate("""() => { window.__n = 0; const has = (n) => n.tagName === 'IFRAME' || (n.querySelector && n.querySelector('iframe'));
+        new MutationObserver((ms) => { for (const m of ms) for (const n of [...m.addedNodes, ...m.removedNodes]) if (has(n)) __n++; })
+            .observe(document.getElementById('world'), { childList: true, subtree: true }); }""")
+    for i in range(8):
+        api(base, "POST", f"/api/canvas/{c}/status", {"text": f"step {i}", "artboards": [arts[i % 6]]})
+        page.wait_for_timeout(200)
+    for i in range(3):
+        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": f"c{i}", "author": "V", "anchor": {"kind": "canvas", "x": 50 * i, "y": -80}})
+        page.wait_for_timeout(200)
+    page.wait_for_timeout(1200)
+    assert page.evaluate("__n") == 0
+    page.close()
+
+
 def test_an_answered_question_gets_its_own_pin(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "why is this blue?")
