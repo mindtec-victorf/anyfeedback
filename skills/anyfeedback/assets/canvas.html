@@ -831,7 +831,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <script>
 (() => {
   const STR = {
-    en: { opening: "Opening the canvas", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
+    en: { opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "· chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards and resolved comments", showArch: "Show archived artboards and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
@@ -848,7 +848,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
           relNotice: "Released for development", relText: "Released for development: {list}",
           approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Hide", unarchive: "Show", cmpTitle: "Compare", cmpClose: "Close", cmpWith: "Compare with…", cmpPick: "Click the artboard to compare with (Shift-click to add more)", cmp_side: "Side by side", cmp_curtain: "Curtain", cmp_blink: "Overlay", cmp_diff: "Difference", cmp_family: "Parent and variants", cmpCurtain: "Curtain position", cmpOpacity: "Opacity of the second", cmpBlink: "Blink", cmpWorking: "Comparing pixels…", cmpDiff: "{p}% of the pixels differ", cmpFail: "Could not take the pictures", delArt: "Delete", delNotice: "Artboard deleted", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Artboard approved", rejected: "Artboard rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Artboard hidden", unarchNotice: "Artboard back on the canvas" },
-    "pt-BR": { opening: "Abrindo o canvas", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
+    "pt-BR": { opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "· chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas e comentários resolvidos", showArch: "Mostrar pranchetas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
@@ -1549,7 +1549,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   const STILL_SCALE = 0.5, LIVE_ZOOM = 0.5, LOADS = 4;
-  let stillRunning = 0, loading = 0;
+  let stillRunning = 0, loading = 0, missing = false;
   const STILL_JOBS = 3;
 
   /**
@@ -3674,7 +3674,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const mine = ++asked;
       try {
         const r = await fetch(`/api/canvas/${ID}`);
-        if (!r.ok) return;
+        if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
         const data = await r.json();
         if (mine < applied) return;
         applied = mine;
@@ -5578,12 +5578,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Show the loading screen until every screen in the view has its page or a still, or for 15 s at most, with how many of them
-   * are ready, then fade it out.
+   * are ready, then fade it out. When the server does not know the canvas, the screen stays and says so, with a link to the
+   * home page.
    * @returns {void}
    */
   const openLoader = () => {
     const t0 = performance.now(), box = $("loader");
     const tick = setInterval(() => {
+      if (missing && L) {
+        clearInterval(tick);
+        $("ld-title").textContent = L.missing;
+        $("ld-bar").parentElement.hidden = true;
+        const home = document.createElement("a");
+        home.href = "/";
+        home.textContent = L.missingHome;
+        home.style.color = "#0d99ff";
+        $("ld-txt").replaceChildren(home);
+        return;
+      }
       if (!S || !L) return;
       const { x, y, s } = cv.cam, W = STAGE.w, H = STAGE.h;
       let need = 0, done = 0;

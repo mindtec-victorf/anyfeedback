@@ -1,6 +1,6 @@
 [package]
 name = "anyfeedback"
-version = "2.1.7"
+version = "2.1.8"
 edition = "2021"
 rust-version = "1.89"
 description = "Figma-style comments on any screen, delivered to the agent chat that built it"

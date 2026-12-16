@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.8
+
+- **WSL uses only the Windows app's database:** with the Windows app installed, the CLI in WSL always goes through the
+  app's server, waits up to 60 s for it to start and never starts a server of its own, so canvases no longer split
+  between two databases.
+- **An unknown canvas says so:** opening a canvas the server does not know shows "Canvas not found" with a link to the
+  home page, instead of loading forever.
+
 ## 2.1.7
 
 - **WSL no longer hangs starting the Windows app:** the CLI starts the app without waiting for cmd.exe, which from WSL

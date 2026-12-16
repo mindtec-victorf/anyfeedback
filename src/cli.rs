@@ -215,8 +215,6 @@ pub(crate) fn keep_std_handles() {
     }
 }
 
-/// Return the base URL of a running AnyFeedback server, starting this program's own server in the background (logging to
-/// server.log) and waiting up to 15 s when none answers; end the process when it does not start.
 /// Opens `url` for the person and returns where: `"app"` when the AnyFeedback desktop app recorded in `app.json` of the
 /// state directory exists and starts (a running app goes to that address and comes forward), else `"browser"` after asking
 /// the default browser of the system to open it.
@@ -291,19 +289,19 @@ fn recorded_server(state: &Path) -> Option<u16> {
 }
 
 /// Return the base URL of the server of the Windows desktop app `exe` whose state directory is `state`, starting the app
-/// hidden in the tray when its server does not answer and waiting up to 15 s for it; the port is the one the app records in
+/// hidden in the tray when its server does not answer and waiting up to 60 s for it; the port is the one the app records in
 /// its server.json, so it holds whichever port the app took. Record that server in server.json of this program's state
-/// directory. `None` when the app cannot be started or its server does not answer in time.
+/// directory, marked with `"app": true`. `None` when the app cannot be started or its server does not answer in time.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn through_windows_app(exe: &str, state: &Path) -> Option<String> {
     if recorded_server(state).is_none() && !start_windows(exe, &["--hidden"]) {
         return None;
     }
     let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(15) {
+    while t0.elapsed() < Duration::from_secs(60) {
         if let Some(port) = recorded_server(state) {
             let pid = server::health(port)?;
-            let _ = std::fs::write(home().join("server.json"), json!({"port": port, "pid": pid}).to_string());
+            let _ = std::fs::write(home().join("server.json"), json!({"port": port, "pid": pid, "app": true}).to_string());
             return Some(format!("http://127.0.0.1:{port}"));
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -311,15 +309,28 @@ fn through_windows_app(exe: &str, state: &Path) -> Option<String> {
     None
 }
 
+/// Return the base URL of the running AnyFeedback server. Inside WSL with the Windows desktop app installed and no
+/// ANYFEEDBACK_HOME set, that is always the app's server (see `through_windows_app`), so every command uses the one Windows
+/// database: a server of this program recorded in server.json is ignored, and the process ends with a message when the app
+/// does not answer within 60 s. Otherwise it is the server recorded in server.json when it answers, else this program's own
+/// server started in the background (logging to server.log), waiting up to 15 s for it; the process ends when it does not start.
 pub fn ensure() -> String {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if std::env::var_os("ANYFEEDBACK_HOME").filter(|v| !v.is_empty()).is_none() {
+        if recorded()["app"] == json!(true) {
+            if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
+        }
+        if let Some((exe, state)) = windows_app() {
+            return through_windows_app(&exe, &state)
+                .unwrap_or_else(|| die("the AnyFeedback app of Windows did not answer within 60 s; open it from the Start menu and run the command again"));
+        }
+    }
     if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
     let dir = home();
     let _ = std::fs::create_dir_all(&dir);
     let lock = std::fs::File::create(dir.join("server.lock")).unwrap_or_else(|e| die(e));
     lock.lock().unwrap_or_else(|e| die(e));
     if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    if let Some(url) = windows_app().and_then(|(exe, state)| through_windows_app(&exe, &state)) { return url; }
     let old = recorded()["pid"].as_u64();
     let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("server.log")).unwrap_or_else(|e| die(e));
     let exe = std::env::current_exe().unwrap_or_else(|e| die(e));
