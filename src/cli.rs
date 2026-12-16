@@ -273,12 +273,12 @@ fn wsl_path(win: &str) -> Option<PathBuf> {
 }
 
 /// Start the Windows program `exe` with `args` through `cmd.exe /c start`, without waiting for it to end; `true` when
-/// cmd.exe ran and succeeded.
+/// cmd.exe could be launched. cmd.exe is never waited for: called from WSL it can stay open for as long as the program runs.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn start_windows(exe: &str, args: &[&str]) -> bool {
     std::process::Command::new("cmd.exe").args(["/c", "start", "", exe]).args(args).current_dir("/mnt/c")
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .status().map(|s| s.success()).unwrap_or(false)
+        .spawn().is_ok()
 }
 
 /// Return the port of the server recorded in server.json of the state directory `state` when it answers with the recorded

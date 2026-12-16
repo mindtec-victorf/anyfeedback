@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.7
+
+- **WSL no longer hangs starting the Windows app:** the CLI starts the app without waiting for cmd.exe, which from WSL
+  stays open while the app runs, and then waits for the app's server.
+
 ## 2.1.6
 
 - **Pinch over a loading artboard no longer scales the app:** every artboard cancels Ctrl+wheel from its first line,
