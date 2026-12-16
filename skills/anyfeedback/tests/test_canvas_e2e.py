@@ -1683,6 +1683,27 @@ def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for
     expect(page.locator(".thread")).to_have_attribute("data-id", str(ids[1]))
 
 
+def test_a_comment_on_an_artboard_not_loaded_yet_still_has_a_pin_and_opens_from_the_panel(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Six", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    arts = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{i}", "html": f'<p data-testid="t">page {i}</p>'})["id"] for i in range(6)]
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="t"]'}, "text": f"note {i}", "author": "V"})["id"] for i, a in enumerate(arts)]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": arts[5], "anchor": {"kind": "verdict", "verdict": "approved"}, "text": "ok", "author": "V"})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("iframe[data-artboard]")).to_have_count(3, timeout=8000)
+    expect(page.locator(".pin:not(.canvas-pin)")).to_have_count(6)
+    expect(page.locator(".pin.approx")).to_have_count(3)
+    expect(page.locator(f'.ab[data-id="{arts[5]}"] .pin')).to_have_count(1)
+    page.locator("#t-q").click()
+    page.locator('.bp-tabs button[data-tab="queue"]').click()
+    page.locator(".bp-q", has_text="note 5").locator(".bp-go").click()
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(ids[5]), timeout=6000)
+    expect(page.locator(f'.pin[data-id="{ids[5]}"]')).not_to_have_class(re.compile("approx"))
+    box = page.locator(f'.pin[data-id="{ids[5]}"]').bounding_box()
+    assert abs(box["x"] + box["width"] / 2 - 800) < 220
+    page.close()
+
+
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="deleting an artboard is in the Rust engine")
 def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_window(setup):
     page, base, c, a = setup
