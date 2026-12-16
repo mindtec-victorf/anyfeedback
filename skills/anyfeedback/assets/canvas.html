@@ -3654,13 +3654,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   /**
    * Open the comment named by `?comment=<id>` in the page address: pan the camera, at its current zoom, so the comment's
-   * screen is centered in the stage, and open its conversation. Does nothing without the parameter or for an unknown comment.
+   * screen is centered in the stage, and open its conversation. Without `comment`, `?artboard=<id>` frames that artboard
+   * with the same fit as `goTo`. Does nothing without either parameter or for an unknown comment or artboard.
    * @returns {void}
    */
   const openFromLink = () => {
-    const id = Number(new URLSearchParams(location.search).get("comment"));
+    const q = new URLSearchParams(location.search), id = Number(q.get("comment"));
     const c = id ? S.comments.find((x) => x.id === id) : null;
-    if (!c) return;
+    if (!c) {
+      const ab = id ? null : cv.box(q.get("artboard"));
+      if (!ab) return;
+      const sr = stage.getBoundingClientRect(), z = Math.min(1, Math.max(LIVE_MIN, Math.min((sr.width * 0.85) / ab.w, (sr.height * 0.85) / ab.h)));
+      cv.look({ x: sr.width / 2 - (ab.x + ab.w / 2) * z, y: sr.height / 2 - (ab.y + Math.min(ab.h, sr.height / z) / 2) * z, s: z });
+      lazyCheck();
+      return;
+    }
     const b = c.artboard_id ? cv.box(c.artboard_id) : null, sr = stage.getBoundingClientRect(), s = cv.cam.s;
     if (b) cv.look({ x: sr.width / 2 - (b.x + b.w / 2) * s, y: sr.height / 2 - (b.y + b.h / 2) * s, s });
     openId = c.id;
