@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.9
+
+- **Touchpad pinch zooms only the canvas in the desktop app:** the app keeps the webview's own zoom control on, as the
+  browser does, so the pinch reaches the canvas as Ctrl+wheel the page cancels; with that control off, the webview took
+  the Ctrl+wheel for itself and the pinch scaled the whole window.
+
 ## 2.1.8
 
 - **WSL uses only the Windows app's database:** with the Windows app installed, the CLI in WSL always goes through the

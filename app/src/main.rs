@@ -14,10 +14,10 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
-/// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's zoom control is off, so
-/// Ctrl+wheel, touchpad or touch pinch and Ctrl+plus, minus or zero never scale the interface, on any page or frame, and any
-/// zoom change is set back to 100% (see `keep_scale`), as is a pinch scale of the page (see `capture`); the webview delivers a touchpad pinch to the page as cancelable
-/// Ctrl+wheel events, which every frame cancels and only the canvas turns into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
+/// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's zoom and pinch stay on,
+/// as in the browser, so a touchpad pinch reaches the page as cancelable Ctrl+wheel events, which every frame cancels and only
+/// the canvas turns into its own zoom; Ctrl+plus, minus and zero are cancelled too, any zoom change is set back to 100% (see
+/// `keep_scale`), and so is a pinch scale of the page (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
@@ -51,7 +51,7 @@ fn main() {
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
-                .zoom_hotkeys_enabled(false)
+                .zoom_hotkeys_enabled(true)
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,TouchpadAsyncPinchEvents")
                 .initialization_script_for_all_frames(
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
@@ -206,21 +206,12 @@ fn recover(win: &tauri::WebviewWindow) {
     });
 }
 
-/// Keeps the page of the window `win` at 100%: sets its zoom factor to 1 now and again whenever anything changes it. Turns
-/// the webview's pinch gesture on, so a touchpad pinch reaches the page as the cancelable Ctrl+wheel events the canvas turns
-/// into its own zoom; the page cancels them, and any pinch scale left is set back to 100% (see `capture`).
+/// Keeps the page of the window `win` at 100%: sets its zoom factor to 1 now and again whenever anything changes it.
 #[cfg(windows)]
 fn keep_scale(win: &tauri::WebviewWindow) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings5;
     use webview2_com::ZoomFactorChangedEventHandler;
-    use windows::core::Interface;
     let _ = win.with_webview(|wv| unsafe {
         let ctl = wv.controller();
-        if let Ok(settings) = ctl.CoreWebView2().and_then(|core| core.Settings()) {
-            if let Ok(s5) = settings.cast::<ICoreWebView2Settings5>() {
-                let _ = s5.SetIsPinchZoomEnabled(true);
-            }
-        }
         let _ = ctl.SetZoomFactor(1.0);
         let me = ctl.clone();
         let mut token = 0;
