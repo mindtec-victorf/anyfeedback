@@ -1639,6 +1639,27 @@ def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_th
     assert abs(tb["x"] - (pb["x"] + pb["width"])) < 120 or abs(tb["x"] + tb["width"] - pb["x"]) < 120
 
 
+def test_artboard_link_opens_the_canvas_with_that_artboard_in_the_middle(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Six", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    arts = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{i}", "html": f"<p>page {i}</p>"})["id"] for i in range(6)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}?artboard={arts[5]}")
+    page.frame_locator(f'iframe[data-artboard="{arts[5]}"]').locator("p").wait_for(timeout=8000)
+    box = page.locator(f'.ab[data-id="{arts[5]}"] .frame').bounding_box()
+    stage = page.locator("#stage").bounding_box()
+    assert abs(box["x"] + box["width"] / 2 - (stage["x"] + stage["width"] / 2)) < 4
+    cam = lambda: page.evaluate("document.getElementById('world').style.transform")
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{arts[0]}"] .frame').wait_for()
+    _settle(page)
+    plain = cam()
+    page.goto(f"{base}/c/{c}?artboard=nope")
+    page.locator(f'.ab[data-id="{arts[0]}"] .frame').wait_for()
+    _settle(page)
+    assert cam() == plain
+    page.close()
+
+
 def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for_me(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": t, "author": "V", "anchor": {"kind": "canvas", "x": -300 + 20 * i, "y": -200}})["id"]
