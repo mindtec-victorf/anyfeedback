@@ -5,6 +5,8 @@
 - **WSL uses only the Windows app's database:** with the Windows app installed, the CLI in WSL always goes through the
   app's server, waits up to 60 s for it to start and never starts a server of its own, so canvases no longer split
   between two databases.
+- **Touchpad pinch zooms the canvas in the desktop app again:** the app turns the webview's pinch gesture back on, so the
+  pinch reaches the canvas; the interface still stays at 100%.
 - **An unknown canvas says so:** opening a canvas the server does not know shows "Canvas not found" with a link to the
   home page, instead of loading forever.
 
