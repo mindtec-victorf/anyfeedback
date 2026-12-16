@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.10
+
+- **The desktop app no longer freezes when it opens a canvas:** it stops setting the webview's zoom back to 100% on
+  every zoom change, which fought the zoom the webview restores for the page and blocked the window; the pages still
+  cancel Ctrl+wheel and Ctrl+plus, minus and zero.
+
 ## 2.1.9
 
 - **Touchpad pinch zooms only the canvas in the desktop app:** the app keeps the webview's own zoom control on, as the

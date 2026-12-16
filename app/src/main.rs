@@ -16,8 +16,8 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
 /// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's zoom and pinch stay on,
 /// as in the browser, so a touchpad pinch reaches the page as cancelable Ctrl+wheel events, which every frame cancels and only
-/// the canvas turns into its own zoom; Ctrl+plus, minus and zero are cancelled too, any zoom change is set back to 100% (see
-/// `keep_scale`), and so is a pinch scale of the page (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
+/// the canvas turns into its own zoom; Ctrl+plus, minus and zero are cancelled too, and a pinch scale of the page is set
+/// back to 100% (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
@@ -70,7 +70,6 @@ fn main() {
             {
                 capture(&win);
                 recover(&win);
-                keep_scale(&win);
                 reconnect(&win);
             }
             tray(app.handle())?;
@@ -198,29 +197,6 @@ fn recover(win: &tauri::WebviewWindow) {
                 args.ProcessFailedKind(&mut kind)?;
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
                     let _ = me.Reload();
-                }
-                Ok(())
-            })),
-            &mut token,
-        );
-    });
-}
-
-/// Keeps the page of the window `win` at 100%: sets its zoom factor to 1 now and again whenever anything changes it.
-#[cfg(windows)]
-fn keep_scale(win: &tauri::WebviewWindow) {
-    use webview2_com::ZoomFactorChangedEventHandler;
-    let _ = win.with_webview(|wv| unsafe {
-        let ctl = wv.controller();
-        let _ = ctl.SetZoomFactor(1.0);
-        let me = ctl.clone();
-        let mut token = 0;
-        let _ = ctl.add_ZoomFactorChanged(
-            &ZoomFactorChangedEventHandler::create(Box::new(move |_, _| {
-                let mut z = 1.0;
-                me.ZoomFactor(&mut z)?;
-                if z != 1.0 {
-                    me.SetZoomFactor(1.0)?;
                 }
                 Ok(())
             })),
