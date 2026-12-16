@@ -86,14 +86,22 @@ fn fixed_vh(css: &str, view_h: f64) -> String {
     }).into_owned()
 }
 
+/// Inline script that cancels every Ctrl or Cmd wheel event of the page, a touchpad pinch included, from the first moment the
+/// page parses, so a pinch over an artboard that is still loading never scales the window around it.
+const PINCH_GUARD: &str = "<script>addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false,capture:true})</script>";
+
 /// Return `html` with `fixed_vh` at viewport height `view_h` applied to the content of its <style> elements and its style
-/// attributes, and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
+/// attributes, `PINCH_GUARD` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
+/// and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
 fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
     static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
     let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
         Some(open) => format!("{}{}{}", open.as_str(), fixed_vh(&c[2], view_h), &c[3]),
         None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
     }).into_owned();
+    static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)^(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?").unwrap());
+    let at = LEAD.find(&html).map_or(0, |m| m.end());
+    let html = format!("{}{PINCH_GUARD}{}", &html[..at], &html[at..]);
     let tag = format!(r#"<script src="/bridge.js" data-artboard="{artboard_id}"></script>"#);
     match html.to_lowercase().rfind("</body>") {
         Some(i) if html.is_char_boundary(i) => format!("{}{tag}{}", &html[..i], &html[i..]),
@@ -262,7 +270,8 @@ impl App {
     }
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
-    /// files, the canvas page, the bridge, canvas and agent rail scripts, the script of this machine (`/local.js`, the file
+    /// files (framable by this server's own pages), the desktop app's frame page (`/app`, which shows in a full-window frame the
+    /// local path held in its address fragment), the canvas page, the bridge, canvas and agent rail scripts, the script of this machine (`/local.js`, the file
     /// `local.js` of the state directory, empty when there is none, which the home and canvas pages run last), artboard HTML, files of a flow folder (screens get the bridge),
     /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config, `/api/shot` (a picture of a page of this server taken with the installed Chrome or Edge, scaled by `s` when given, PNG, WebP or JPEG as its content type says, see `crate::shot::cached`; with `only=1` only a picture already cached, 404 when none is) and
     /// `/api/render` (the page `src` as Chrome draws it now in a `w`×`h` viewport, the part `x`, `y`, `cw`, `ch` at `scale` when
@@ -272,7 +281,8 @@ impl App {
     /// none came; with `gpu=1` Chrome draws it on the GPU, see `crate::shot::cast`).
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
         let page = Some("frame-ancestors 'none'");
-        if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
+        if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", Some("frame-ancestors 'self'"))); }
+        if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.briefs(brief_kind(m[0]), m[1])?)); }
@@ -905,4 +915,16 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let router = Router::new().fallback(handle).with_state(app);
     axum::serve(listener, router).await?;
     Ok(real)
+}
+
+#[cfg(test)]
+mod pinch_guard_tests {
+    use super::*;
+
+    #[test]
+    fn guard_comes_first_inside_head_and_keeps_the_doctype_first() {
+        let out = inject("<!DOCTYPE html><html lang=pt><head><title>x</title></head><body>a</body></html>", "ab", 900.0);
+        assert!(out.starts_with(&format!("<!DOCTYPE html><html lang=pt><head>{PINCH_GUARD}<title>")));
+        assert!(inject("<p>a</p>", "ab", 900.0).starts_with(PINCH_GUARD));
+    }
 }

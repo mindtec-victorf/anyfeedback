@@ -13,10 +13,14 @@ static WAITING: AtomicUsize = AtomicUsize::new(0);
 static PORT: AtomicU16 = AtomicU16::new(0);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
-/// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
-/// started with `--hidden`, as the system does at login; Ctrl+wheel, touchpad pinch and Ctrl+plus, minus or zero never zoom
-/// the page itself, on any page or frame: the webview delivers a touchpad pinch to the page as cancelable Ctrl+wheel events,
-/// which every frame cancels and only the canvas turns into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
+/// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window, always inside
+/// the server's frame page (`/app#<path>`, a full-window frame, so a touchpad's scroll and pinch reach every part of a page as
+/// they reach a frame, which the webview does not do for its top page) (hidden when
+/// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's zoom and pinch stay on,
+/// so a touchpad pinch reaches the page as Ctrl+wheel events, which the canvas turns into its own zoom, while the webview
+/// honours the viewport meta tag of each page, which every page sets to a scale of exactly 1, so the pinch cannot scale the
+/// interface; Ctrl+wheel and Ctrl+plus, minus and zero are cancelled in every frame, and any pinch scale left on the page is
+/// set back to 100% (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
@@ -35,7 +39,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
             show(app);
             if let (Some(p), Some(w)) = (target(&args), app.get_webview_window("main")) {
-                if let Ok(u) = format!("http://127.0.0.1:{}{p}", PORT.load(Ordering::Relaxed)).parse() {
+                if let Ok(u) = format!("http://127.0.0.1:{}/app#{p}", PORT.load(Ordering::Relaxed)).parse() {
                     let _ = w.navigate(u);
                 }
             }
@@ -44,17 +48,19 @@ fn main() {
         .setup(move |app| {
             record();
             let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
-            let url = format!("http://127.0.0.1:{}{path}", PORT.load(Ordering::Relaxed)).parse()?;
+            let url = format!("http://127.0.0.1:{}/app#{path}", PORT.load(Ordering::Relaxed)).parse()?;
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("AnyFeedback")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
                 .zoom_hotkeys_enabled(true)
-                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,TouchpadAsyncPinchEvents")
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=viewportEnabled=true,viewportMetaEnabled=true")
                 .initialization_script_for_all_frames(
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
-                     addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);",
+                     addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);
+                     if (window === top) addEventListener('DOMContentLoaded', () => { const m = document.querySelector('meta[name=viewport]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })); if (!/maximum-scale=1/.test(m.content)) m.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'; });
+                     if (window === top && window.chrome && chrome.webview) visualViewport.addEventListener('resize', () => { if (visualViewport.scale !== 1) chrome.webview.postMessage(JSON.stringify({ anyfeedback: 'unpinch' })); });",
                 )
                 .on_navigation(move |u| {
                     let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
@@ -87,8 +93,9 @@ fn main() {
 
 /// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
 /// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
-/// fails), taken through the DevTools protocol of the webview without a debugging port. Other web
-/// messages are left to Tauri.
+/// fails), taken through the DevTools protocol of the webview without a debugging port; a web message holding
+/// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol. Other web messages are
+/// left to Tauri.
 #[cfg(windows)]
 fn capture(win: &tauri::WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
@@ -105,6 +112,13 @@ fn capture(win: &tauri::WebviewWindow) {
                     return Ok(());
                 }
                 let msg: serde_json::Value = serde_json::from_str(&webview2_com::take_pwstr(raw)).unwrap_or_default();
+                if msg["anyfeedback"] == "unpinch" {
+                    return me.CallDevToolsProtocolMethod(
+                        &HSTRING::from("Emulation.setPageScaleFactor"),
+                        &HSTRING::from(r#"{"pageScaleFactor":1}"#),
+                        &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+                    );
+                }
                 if msg["anyfeedback"] != "capture" {
                     return Ok(());
                 }
@@ -128,7 +142,7 @@ fn capture(win: &tauri::WebviewWindow) {
 
 /// Brings the window `win` back to the AnyFeedback server when a page of it fails to load (the server stopped, or moved to
 /// another port): finds the running server again, or starts one (see `serve`), records its port as the one the window may
-/// browse, and opens the same path and query there.
+/// browse, and opens the same path, query and fragment there.
 #[cfg(windows)]
 fn reconnect(win: &tauri::WebviewWindow) {
     use webview2_com::NavigationCompletedEventHandler;
@@ -148,7 +162,7 @@ fn reconnect(win: &tauri::WebviewWindow) {
                 }
                 let mut raw = PWSTR::null();
                 src.Source(&mut raw)?;
-                let path = webview2_com::take_pwstr(raw).parse::<tauri::Url>().map(|u| format!("{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default())).unwrap_or_else(|_| "/".into());
+                let path = webview2_com::take_pwstr(raw).parse::<tauri::Url>().map(|u| format!("{}{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default(), u.fragment().map(|f| format!("#{f}")).unwrap_or_default())).unwrap_or_else(|_| "/app".into());
                 let win = me.clone();
                 std::thread::spawn(move || {
                     let Ok(p) = serve() else { return };
@@ -260,7 +274,7 @@ fn open_browser(url: &str) {
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         if !w.is_visible().unwrap_or(true) && WAITING.load(Ordering::Relaxed) > 0 {
-            let _ = w.eval("location.href = '/'");
+            let _ = w.eval("location.hash = '/'");
         }
         let _ = w.unminimize();
         let _ = w.show();

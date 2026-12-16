@@ -1,5 +1,61 @@
 # Changelog
 
+## 2.1.12
+
+- **Touchpad scroll and pinch move the canvas everywhere in the desktop app:** over the empty space between artboards the
+  webview delivered no touchpad events to the page, so nothing moved there. The app now shows every page inside a
+  full-window frame (the new `/app` page), where those events always arrive, as they already did over the artboards.
+
+## 2.1.11
+
+- **Touchpad pinch zooms only the canvas in the desktop app, for real:** the webview turns a touchpad pinch into Ctrl+wheel
+  events the page cannot cancel, so the app now has the webview honour each page's viewport meta tag, which locks the
+  page scale at 1; the canvas zooms from those events and the interface stays at 100%. The home page can no longer be
+  pinch-zoomed either.
+
+## 2.1.10
+
+- **The desktop app no longer freezes when it opens a canvas:** it stops setting the webview's zoom back to 100% on
+  every zoom change, which fought the zoom the webview restores for the page and blocked the window; the pages still
+  cancel Ctrl+wheel and Ctrl+plus, minus and zero.
+
+## 2.1.9
+
+- **Touchpad pinch zooms only the canvas in the desktop app:** the app keeps the webview's own zoom control on, as the
+  browser does, so the pinch reaches the canvas as Ctrl+wheel the page cancels; with that control off, the webview took
+  the Ctrl+wheel for itself and the pinch scaled the whole window.
+
+## 2.1.8
+
+- **WSL uses only the Windows app's database:** with the Windows app installed, the CLI in WSL always goes through the
+  app's server, waits up to 60 s for it to start and never starts a server of its own, so canvases no longer split
+  between two databases.
+- **Touchpad pinch zooms the canvas in the desktop app again:** the app turns the webview's pinch gesture back on, so the
+  pinch reaches the canvas; the interface still stays at 100%.
+- **An unknown canvas says so:** opening a canvas the server does not know shows "Canvas not found" with a link to the
+  home page, instead of loading forever.
+
+## 2.1.7
+
+- **WSL no longer hangs starting the Windows app:** the CLI starts the app without waiting for cmd.exe, which from WSL
+  stays open while the app runs, and then waits for the app's server.
+
+## 2.1.6
+
+- **Pinch over a loading artboard no longer scales the app:** every artboard cancels Ctrl+wheel from its first line,
+  and the desktop app sets any pinch scale of the page back to 100%.
+
+## 2.1.5
+
+- **Only the canvas zooms:** in the desktop app, touchpad pinch, Ctrl+wheel and Ctrl+plus or minus never scale the
+  interface; the page stays at 100% and only the canvas zooms.
+
+## 2.1.4
+
+- **WSL finds the Windows app on any port:** the CLI in WSL reads the port from the server.json the Windows app writes,
+  so it reaches the app when the app took another port than 4780 (WSL in mirrored networking mode shares the ports
+  with Windows).
+
 ## 2.1.3
 
 - **One server and one database under WSL:** inside WSL, when the AnyFeedback desktop app is installed on Windows, the

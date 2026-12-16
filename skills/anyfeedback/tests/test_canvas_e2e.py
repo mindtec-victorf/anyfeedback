@@ -108,6 +108,26 @@ def test_twin_link(setup):
     expect(page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".rf-chip").first).to_be_visible(timeout=3000)
 
 
+def test_unknown_canvas_says_not_found_instead_of_loading_forever(browser, base):
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/zzzzzzzz")
+    expect(page.locator("#ld-title")).to_have_text(re.compile("not found|não encontrado"), timeout=10000)
+    expect(page.locator("#ld-txt a")).to_have_attribute("href", "/")
+    page.close()
+
+
+def test_app_frame_page_shows_the_path_of_its_fragment_and_keeps_the_fragment_in_step(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Framed", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/app#/c/{c}")
+    expect(page.frame_locator("#page").locator("#stage")).to_be_attached(timeout=10000)
+    for bad in ["javascript:alert(1)", "/%5Cexample.com", "//example.com", "https://example.com/", "/.//example.com", "/app/x"]:
+        page.goto(f"{base}/app#{bad}")
+        page.wait_for_function("(() => { try { return document.getElementById('page').contentWindow.location.pathname === '/'; } catch { return false; } })()")
+        page.wait_for_function("location.hash === '#/'", timeout=3000)
+    page.close()
+
+
 def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its_height(browser, base):
     tall = '<body style="margin:0"><div style="height:1800px">top</div><button data-testid="end">End</button></body>'
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-x", "chat_label": "p"})["id"]
