@@ -1841,7 +1841,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
 
   /**
-   * Show every artboard at width `w` in this browser, and re-render.
+   * Show every artboard at width `w` in this browser, and re-render. A phone (touch screen narrower than 600 px) starts with every artboard at 390.
    * @param {number} w width in pixels
    * @returns {void}
    */
@@ -3679,6 +3679,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        if (!prev && TOUCH && innerWidth < 600) widthAll(390);
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); }
       } catch (e) { setTimeout(refresh, 1000); }
