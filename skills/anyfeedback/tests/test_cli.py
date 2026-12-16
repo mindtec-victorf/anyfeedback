@@ -348,6 +348,17 @@ def test_open_canvas_hands_the_address_to_the_recorded_app(env, anyfeedback_home
     assert seen.read_text().strip() == out["url"]
 
 
+def test_open_canvas_with_an_artboard_puts_it_in_the_address_and_refuses_one_that_is_not_there(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    page = tmp_path / "a.html"
+    page.write_text("<p>a</p>")
+    a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
+    out = cli(env, "open-canvas", "--canvas", c, "--artboard", a)
+    assert out["url"].endswith(f"/c/{c}?artboard={a}")
+    r = subprocess.run([*CMD, "open-canvas", "--canvas", c, "--artboard", "nope"], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode != 0 and "no artboard nope on canvas" in r.stderr
+
+
 def test_file_status_is_set_by_the_agent_and_listed_with_the_file(env, anyfeedback_home):
     c = cli(env, "create-canvas", "--title", "St", "--chat", "chat-st")
     assert cli(env, "file-status", "--canvas", c["id"], "--status", "approved") == {"id": c["file_id"], "status": "approved"}

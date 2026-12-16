@@ -205,7 +205,7 @@ When the user picks a version, run `$RF mark --artboard <chosen> --state chosen`
 - To take over a canvas that belongs to another chat, run `$RF adopt --canvas <canvas> --chat <chat-id> --label <label>`. Its pending comments move here.
 - Keep the file's situation current on its home card: `$RF file-status --canvas <canvas> --status doing|approved|delivered|rejected|abandoned` (the person can change it too).
 - To show a change or let the person choose between versions, open a comparison: `$RF compare --canvas <canvas> --artboards <base>,<other>[,...] --mode <mode>`. Pick the mode that shows it best: `diff` for a small visual change (pixels that differ in red, with their share), `curtain` or `blink` for a before/after of the same layout, `side` for different layouts, `family` for a parent and its variants side by side below it (the person approves the one that stays). The person can switch modes, and opens the same view with right-click › Compare with… on an artboard.
-- `$RF share-url --canvas <canvas>` prints the canvas URL again; `$RF open-canvas --canvas <canvas>` opens it again in the app.
+- `$RF share-url --canvas <canvas>` prints the canvas URL again; `$RF open-canvas --canvas <canvas>` opens it again in the app (`--artboard <id>` opens it on that artboard).
 - Keep what the next round must know on the canvas, not in your head: `$RF note --canvas <canvas> --text "<what and why>" [--artboard <id>]` leaves a note the person never sees (decisions, which version is the base, files that build each artboard); `--drop <n>` removes note n. When you come back to a canvas, run `$RF notes --canvas <canvas>` first.
 
 ## 6. Files

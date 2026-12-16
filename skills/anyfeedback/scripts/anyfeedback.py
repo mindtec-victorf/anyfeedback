@@ -369,7 +369,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--canvas", required=True); s.add_argument("--status", required=True, choices=["", "doing", "abandoned", "rejected", "approved", "delivered"])
     s = sub.add_parser("brief", help="show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it, or replace it with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard"); s.add_argument("--whole-file", action="store_true"); s.add_argument("--text")
-    s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser"); s.add_argument("--canvas", required=True)
+    s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser; --artboard <id> opens it on that artboard"); s.add_argument("--canvas", required=True); s.add_argument("--artboard")
     s = sub.add_parser("start", help="claim a comment and show the live status in one call")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True); s.add_argument("--text", required=True); s.add_argument("--artboards", default="")
     s = sub.add_parser("finish", help="republish artboards, reply, resolve and clear the status in one call")
@@ -591,8 +591,10 @@ def main(argv: list[str] | None = None) -> None:
         url = ensure() + f"/c/{a.canvas}?compare={','.join(ids)}" + (f"&mode={a.mode}" if a.mode else "")
         out = {"url": url, "opened": show(url)}
     elif a.verb == "open-canvas":
-        call("GET", f"/api/canvas/{a.canvas}")
-        url = ensure() + "/c/" + a.canvas
+        c = call("GET", f"/api/canvas/{a.canvas}")
+        if a.artboard and a.artboard not in {x["id"] for x in c["artboards"]}:
+            raise SystemExit(f"anyfeedback: no artboard {a.artboard} on canvas {a.canvas}")
+        url = ensure() + "/c/" + a.canvas + (f"?artboard={a.artboard}" if a.artboard else "")
         out = {"url": url, "opened": show(url)}
     else:
         call("GET", f"/api/canvas/{a.canvas}")

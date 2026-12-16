@@ -135,8 +135,8 @@ pub enum Verb {
     Notes { #[arg(long)] canvas: String },
     #[command(about = "Print the canvas URL again.")]
     ShareUrl { #[arg(long)] canvas: String },
-    #[command(about = "Open the canvas for the person in the AnyFeedback desktop app, else in the browser.")]
-    OpenCanvas { #[arg(long)] canvas: String },
+    #[command(about = "Open the canvas for the person in the AnyFeedback desktop app, else in the browser; --artboard <id> opens it on that artboard.")]
+    OpenCanvas { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String> },
     #[command(about = "Set the situation shown on the card of the canvas's file on the home: doing, abandoned, rejected, approved or delivered; --status \"\" clears it.")]
     FileStatus { #[arg(long)] canvas: String, #[arg(long, value_parser = ["", "doing", "abandoned", "rejected", "approved", "delivered"])] status: String },
     #[command(about = "Show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it, or replace it with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed.")]
@@ -1023,9 +1023,13 @@ pub fn run(cli: Cli) {
                 None => call("GET", &path, None, 15),
             }
         }
-        Verb::OpenCanvas { canvas } => {
-            call("GET", &format!("/api/canvas/{canvas}"), None, 15);
-            let url = format!("{}/c/{canvas}", ensure());
+        Verb::OpenCanvas { canvas, artboard } => {
+            let c = call("GET", &format!("/api/canvas/{canvas}"), None, 15);
+            let mut url = format!("{}/c/{canvas}", ensure());
+            if let Some(a) = artboard {
+                if !c["artboards"].as_array().is_some_and(|l| l.iter().any(|x| x["id"] == a)) { die(format!("no artboard {a} on canvas {canvas}")); }
+                url.push_str(&format!("?artboard={a}"));
+            }
             json!({"url": url, "opened": show(&url)})
         }
     };
