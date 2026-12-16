@@ -86,14 +86,22 @@ fn fixed_vh(css: &str, view_h: f64) -> String {
     }).into_owned()
 }
 
+/// Inline script that cancels every Ctrl or Cmd wheel event of the page, a touchpad pinch included, from the first moment the
+/// page parses, so a pinch over an artboard that is still loading never scales the window around it.
+const PINCH_GUARD: &str = "<script>addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false,capture:true})</script>";
+
 /// Return `html` with `fixed_vh` at viewport height `view_h` applied to the content of its <style> elements and its style
-/// attributes, and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
+/// attributes, `PINCH_GUARD` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
+/// and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
 fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
     static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
     let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
         Some(open) => format!("{}{}{}", open.as_str(), fixed_vh(&c[2], view_h), &c[3]),
         None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
     }).into_owned();
+    static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)^(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?").unwrap());
+    let at = LEAD.find(&html).map_or(0, |m| m.end());
+    let html = format!("{}{PINCH_GUARD}{}", &html[..at], &html[at..]);
     let tag = format!(r#"<script src="/bridge.js" data-artboard="{artboard_id}"></script>"#);
     match html.to_lowercase().rfind("</body>") {
         Some(i) if html.is_char_boundary(i) => format!("{}{tag}{}", &html[..i], &html[i..]),
@@ -905,4 +913,16 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let router = Router::new().fallback(handle).with_state(app);
     axum::serve(listener, router).await?;
     Ok(real)
+}
+
+#[cfg(test)]
+mod pinch_guard_tests {
+    use super::*;
+
+    #[test]
+    fn guard_comes_first_inside_head_and_keeps_the_doctype_first() {
+        let out = inject("<!DOCTYPE html><html lang=pt><head><title>x</title></head><body>a</body></html>", "ab", 900.0);
+        assert!(out.starts_with(&format!("<!DOCTYPE html><html lang=pt><head>{PINCH_GUARD}<title>")));
+        assert!(inject("<p>a</p>", "ab", 900.0).starts_with(PINCH_GUARD));
+    }
 }

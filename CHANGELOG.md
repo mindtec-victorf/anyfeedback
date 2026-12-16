@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.6
+
+- **Pinch over a loading artboard no longer scales the app:** every artboard cancels Ctrl+wheel from its first line,
+  and the desktop app sets any pinch scale of the page back to 100%.
+
 ## 2.1.5
 
 - **Only the canvas zooms:** in the desktop app, touchpad pinch, Ctrl+wheel and Ctrl+plus or minus never scale the

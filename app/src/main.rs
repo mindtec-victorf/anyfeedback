@@ -16,7 +16,7 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
 /// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's own zoom is off, so
 /// Ctrl+wheel, touchpad or touch pinch and Ctrl+plus, minus or zero never scale the interface, on any page or frame, and any
-/// zoom change is set back to 100% (see `keep_scale`); the webview delivers a touchpad pinch to the page as cancelable
+/// zoom change is set back to 100% (see `keep_scale`), as is a pinch scale of the page (see `capture`); the webview delivers a touchpad pinch to the page as cancelable
 /// Ctrl+wheel events, which every frame cancels and only the canvas turns into its own zoom) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
@@ -55,7 +55,8 @@ fn main() {
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,TouchpadAsyncPinchEvents")
                 .initialization_script_for_all_frames(
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
-                     addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);",
+                     addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);
+                     if (window === top && window.chrome && chrome.webview) visualViewport.addEventListener('resize', () => { if (visualViewport.scale !== 1) chrome.webview.postMessage(JSON.stringify({ anyfeedback: 'unpinch' })); });",
                 )
                 .on_navigation(move |u| {
                     let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
@@ -89,8 +90,9 @@ fn main() {
 
 /// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
 /// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
-/// fails), taken through the DevTools protocol of the webview without a debugging port. Other web
-/// messages are left to Tauri.
+/// fails), taken through the DevTools protocol of the webview without a debugging port; a web message holding
+/// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol. Other web messages are
+/// left to Tauri.
 #[cfg(windows)]
 fn capture(win: &tauri::WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
@@ -107,6 +109,13 @@ fn capture(win: &tauri::WebviewWindow) {
                     return Ok(());
                 }
                 let msg: serde_json::Value = serde_json::from_str(&webview2_com::take_pwstr(raw)).unwrap_or_default();
+                if msg["anyfeedback"] == "unpinch" {
+                    return me.CallDevToolsProtocolMethod(
+                        &HSTRING::from("Emulation.setPageScaleFactor"),
+                        &HSTRING::from(r#"{"pageScaleFactor":1}"#),
+                        &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+                    );
+                }
                 if msg["anyfeedback"] != "capture" {
                     return Ok(());
                 }
