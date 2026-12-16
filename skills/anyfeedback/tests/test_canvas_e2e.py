@@ -121,10 +121,10 @@ def test_app_frame_page_shows_the_path_of_its_fragment_and_keeps_the_fragment_in
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/app#/c/{c}")
     expect(page.frame_locator("#page").locator("#stage")).to_be_attached(timeout=10000)
-    page.goto(f"{base}/app#javascript:alert(1)")
-    expect(page.frame_locator("#page").locator("body")).to_be_attached()
-    page.wait_for_function("document.getElementById('page').contentWindow.location.pathname === '/'")
-    page.wait_for_function("location.hash === '#/'", timeout=3000)
+    for bad in ["javascript:alert(1)", "/%5Cexample.com", "//example.com", "https://example.com/"]:
+        page.goto(f"{base}/app#{bad}")
+        page.wait_for_function("(() => { try { return document.getElementById('page').contentWindow.location.pathname === '/'; } catch { return false; } })()")
+        page.wait_for_function("location.hash === '#/'", timeout=3000)
     page.close()
 
 

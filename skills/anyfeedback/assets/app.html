@@ -17,8 +17,9 @@
    * @returns {void}
    */
   const go = () => {
-    const p = decodeURI(location.hash.slice(1));
-    page.src = p.startsWith("/") && !p.startsWith("//") && !p.startsWith("/app") ? p : "/";
+    let u = null;
+    try { u = new URL(decodeURI(location.hash.slice(1)) || "/", location.origin); } catch {}
+    page.src = u && u.origin === location.origin && u.pathname !== "/app" ? u.pathname + u.search + u.hash : "/";
     page.focus();
   };
 
