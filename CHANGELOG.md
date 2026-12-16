@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.12
+
+- **Touchpad scroll and pinch move the canvas everywhere in the desktop app:** over the empty space between artboards the
+  webview delivered no touchpad events to the page, so nothing moved there. The app now shows every page inside a
+  full-window frame (the new `/app` page), where those events always arrive, as they already did over the artboards.
+
 ## 2.1.11
 
 - **Touchpad pinch zooms only the canvas in the desktop app, for real:** the webview turns a touchpad pinch into Ctrl+wheel

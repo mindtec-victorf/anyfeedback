@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>AnyFeedback</title>
+<style>html, body { margin: 0; height: 100%; overflow: hidden; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }</style>
+</head>
+<body>
+<iframe id="page" title="AnyFeedback"></iframe>
+<script>
+  const page = document.getElementById("page");
+
+  /**
+   * Show in the frame the local path held in the fragment of this page's address (the home page when the fragment is empty or is
+   * not a path of this server), and give the frame the keyboard.
+   * @returns {void}
+   */
+  const go = () => {
+    const p = decodeURI(location.hash.slice(1));
+    page.src = p.startsWith("/") && !p.startsWith("//") && !p.startsWith("/app") ? p : "/";
+    page.focus();
+  };
+
+  /**
+   * Keep the fragment of this page's address equal to the path the frame shows, so a reload of the window reopens the same page.
+   * @returns {void}
+   */
+  const follow = () => {
+    try {
+      const l = page.contentWindow.location;
+      const p = "#" + l.pathname + l.search + l.hash;
+      if (l.protocol.startsWith("http") && decodeURI(location.hash) !== p) history.replaceState(null, "", p);
+      if (page.contentDocument.title && document.title !== page.contentDocument.title) document.title = page.contentDocument.title;
+    } catch {}
+  };
+
+  addEventListener("hashchange", go);
+  page.addEventListener("load", () => { follow(); page.focus(); });
+  setInterval(follow, 1000);
+  go();
+</script>
+</body>
+</html>

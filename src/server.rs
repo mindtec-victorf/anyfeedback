@@ -270,7 +270,8 @@ impl App {
     }
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
-    /// files, the canvas page, the bridge, canvas and agent rail scripts, the script of this machine (`/local.js`, the file
+    /// files (framable by this server's own pages), the desktop app's frame page (`/app`, which shows in a full-window frame the
+    /// local path held in its address fragment), the canvas page, the bridge, canvas and agent rail scripts, the script of this machine (`/local.js`, the file
     /// `local.js` of the state directory, empty when there is none, which the home and canvas pages run last), artboard HTML, files of a flow folder (screens get the bridge),
     /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config, `/api/shot` (a picture of a page of this server taken with the installed Chrome or Edge, scaled by `s` when given, PNG, WebP or JPEG as its content type says, see `crate::shot::cached`; with `only=1` only a picture already cached, 404 when none is) and
     /// `/api/render` (the page `src` as Chrome draws it now in a `w`×`h` viewport, the part `x`, `y`, `cw`, `ch` at `scale` when
@@ -280,7 +281,8 @@ impl App {
     /// none came; with `gpu=1` Chrome draws it on the GPU, see `crate::shot::cast`).
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
         let page = Some("frame-ancestors 'none'");
-        if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", page)); }
+        if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", Some("frame-ancestors 'self'"))); }
+        if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.briefs(brief_kind(m[0]), m[1])?)); }

@@ -13,7 +13,9 @@ static WAITING: AtomicUsize = AtomicUsize::new(0);
 static PORT: AtomicU16 = AtomicU16::new(0);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
-/// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
+/// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window, always inside
+/// the server's frame page (`/app#<path>`, a full-window frame, so a touchpad's scroll and pinch reach every part of a page as
+/// they reach a frame, which the webview does not do for its top page) (hidden when
 /// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's zoom and pinch stay on,
 /// so a touchpad pinch reaches the page as Ctrl+wheel events, which the canvas turns into its own zoom, while the webview
 /// honours the viewport meta tag of each page, which every page sets to a scale of exactly 1, so the pinch cannot scale the
@@ -37,7 +39,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
             show(app);
             if let (Some(p), Some(w)) = (target(&args), app.get_webview_window("main")) {
-                if let Ok(u) = format!("http://127.0.0.1:{}{p}", PORT.load(Ordering::Relaxed)).parse() {
+                if let Ok(u) = format!("http://127.0.0.1:{}/app#{p}", PORT.load(Ordering::Relaxed)).parse() {
                     let _ = w.navigate(u);
                 }
             }
@@ -46,7 +48,7 @@ fn main() {
         .setup(move |app| {
             record();
             let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
-            let url = format!("http://127.0.0.1:{}{path}", PORT.load(Ordering::Relaxed)).parse()?;
+            let url = format!("http://127.0.0.1:{}/app#{path}", PORT.load(Ordering::Relaxed)).parse()?;
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("AnyFeedback")
                 .inner_size(1440.0, 900.0)
@@ -140,7 +142,7 @@ fn capture(win: &tauri::WebviewWindow) {
 
 /// Brings the window `win` back to the AnyFeedback server when a page of it fails to load (the server stopped, or moved to
 /// another port): finds the running server again, or starts one (see `serve`), records its port as the one the window may
-/// browse, and opens the same path and query there.
+/// browse, and opens the same path, query and fragment there.
 #[cfg(windows)]
 fn reconnect(win: &tauri::WebviewWindow) {
     use webview2_com::NavigationCompletedEventHandler;
@@ -160,7 +162,7 @@ fn reconnect(win: &tauri::WebviewWindow) {
                 }
                 let mut raw = PWSTR::null();
                 src.Source(&mut raw)?;
-                let path = webview2_com::take_pwstr(raw).parse::<tauri::Url>().map(|u| format!("{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default())).unwrap_or_else(|_| "/".into());
+                let path = webview2_com::take_pwstr(raw).parse::<tauri::Url>().map(|u| format!("{}{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default(), u.fragment().map(|f| format!("#{f}")).unwrap_or_default())).unwrap_or_else(|_| "/app".into());
                 let win = me.clone();
                 std::thread::spawn(move || {
                     let Ok(p) = serve() else { return };
@@ -272,7 +274,7 @@ fn open_browser(url: &str) {
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         if !w.is_visible().unwrap_or(true) && WAITING.load(Ordering::Relaxed) > 0 {
-            let _ = w.eval("location.href = '/'");
+            let _ = w.eval("location.hash = '/'");
         }
         let _ = w.unminimize();
         let _ = w.show();
