@@ -1177,11 +1177,30 @@ def _touch(page, *steps):
         page.evaluate(TOUCH, list(s))
 
 
-@pytest.mark.skip(reason="device-width button semantics changed in abf4fe5 (data-dev 'on' now follows artboard width, not viewport); deferred to card 82")
 def test_phone_shows_screens_at_phone_width(phone):
     page, base, c, a = phone
     expect(page.locator('[data-dev="390"]')).to_have_class("on")
     assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 390
+
+
+def test_phone_keeps_a_width_the_person_chose_after_the_canvas_updates(phone):
+    page, base, c, a = phone
+    page.evaluate("document.querySelector('[data-dev=\"768\"]').click()")
+    api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
+    page.wait_for_timeout(600)
+    assert page.locator(f'.ab[data-id="{a}"] .frame').evaluate("n => n.style.width") == "768px"
+
+
+def test_touch_screen_wider_than_a_phone_keeps_the_artboard_width(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
+    ctx = browser.new_context(viewport={"width": 820, "height": 1180}, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
+    page.wait_for_timeout(600)
+    assert page.locator(f'.ab[data-id="{a}"] .frame').evaluate("n => n.style.width") == "1100px"
+    ctx.close()
 
 
 def test_phone_toolbar_shows_cursor_screen_eye_and_more_as_big_buttons(phone):
@@ -1225,8 +1244,10 @@ def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
     page, base, c, a = phone
     box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
     _touch(page, ("pointerdown", 1, box["x"] + 20, box["y"] + 40), ("pointerup", 1, box["x"] + 20, box["y"] + 40))
-    box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
+    page.wait_for_timeout(600)
+    box = page.locator(f'iframe[data-artboard="{a}"]').bounding_box()
     assert abs(box["width"] - (390 - 24)) < 2
+    assert page.locator(f'iframe[data-artboard="{a}"]').count() == 1
     page.locator("#t-move").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
