@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.11
+
+- **Touchpad pinch zooms only the canvas in the desktop app, for real:** the webview turns a touchpad pinch into Ctrl+wheel
+  events the page cannot cancel, so the app now has the webview honour each page's viewport meta tag, which locks the
+  page scale at 1; the canvas zooms from those events and the interface stays at 100%. The home page can no longer be
+  pinch-zoomed either.
+
 ## 2.1.10
 
 - **The desktop app no longer freezes when it opens a canvas:** it stops setting the webview's zoom back to 100% on

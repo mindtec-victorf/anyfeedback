@@ -15,9 +15,10 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window (hidden when
 /// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's zoom and pinch stay on,
-/// as in the browser, so a touchpad pinch reaches the page as cancelable Ctrl+wheel events, which every frame cancels and only
-/// the canvas turns into its own zoom; Ctrl+plus, minus and zero are cancelled too, and a pinch scale of the page is set
-/// back to 100% (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
+/// so a touchpad pinch reaches the page as Ctrl+wheel events, which the canvas turns into its own zoom, while the webview
+/// honours the viewport meta tag of each page, which every page sets to a scale of exactly 1, so the pinch cannot scale the
+/// interface; Ctrl+wheel and Ctrl+plus, minus and zero are cancelled in every frame, and any pinch scale left on the page is
+/// set back to 100% (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
 /// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
@@ -52,10 +53,11 @@ fn main() {
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
                 .zoom_hotkeys_enabled(true)
-                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,TouchpadAsyncPinchEvents")
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=viewportEnabled=true,viewportMetaEnabled=true")
                 .initialization_script_for_all_frames(
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
                      addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);
+                     if (window === top) addEventListener('DOMContentLoaded', () => { const m = document.querySelector('meta[name=viewport]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })); if (!/maximum-scale=1/.test(m.content)) m.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'; });
                      if (window === top && window.chrome && chrome.webview) visualViewport.addEventListener('resize', () => { if (visualViewport.scale !== 1) chrome.webview.postMessage(JSON.stringify({ anyfeedback: 'unpinch' })); });",
                 )
                 .on_navigation(move |u| {
