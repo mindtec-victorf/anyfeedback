@@ -961,6 +961,27 @@ def test_pages_far_from_the_view_or_too_small_unload_and_come_back(browser, base
     page.close()
 
 
+def test_a_re_render_neither_unloads_nor_reloads_an_artboard_page(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Six", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    arts = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{i}", "html": f"<p>page {i}</p>"})["id"] for i in range(6)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("iframe[data-artboard]")).to_have_count(3, timeout=8000)
+    _settle(page)
+    page.evaluate("""() => { window.__n = 0; const has = (n) => n.tagName === 'IFRAME' || (n.querySelector && n.querySelector('iframe'));
+        new MutationObserver((ms) => { for (const m of ms) for (const n of [...m.addedNodes, ...m.removedNodes]) if (has(n)) __n++; })
+            .observe(document.getElementById('world'), { childList: true, subtree: true }); }""")
+    for i in range(8):
+        api(base, "POST", f"/api/canvas/{c}/status", {"text": f"step {i}", "artboards": [arts[i % 6]]})
+        page.wait_for_timeout(200)
+    for i in range(3):
+        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": f"c{i}", "author": "V", "anchor": {"kind": "canvas", "x": 50 * i, "y": -80}})
+        page.wait_for_timeout(200)
+    page.wait_for_timeout(1200)
+    assert page.evaluate("__n") == 0
+    page.close()
+
+
 def test_an_answered_question_gets_its_own_pin(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "why is this blue?")
@@ -1197,11 +1218,30 @@ def _touch(page, *steps):
         page.evaluate(TOUCH, list(s))
 
 
-@pytest.mark.skip(reason="device-width button semantics changed in abf4fe5 (data-dev 'on' now follows artboard width, not viewport); deferred to card 82")
 def test_phone_shows_screens_at_phone_width(phone):
     page, base, c, a = phone
     expect(page.locator('[data-dev="390"]')).to_have_class("on")
     assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 390
+
+
+def test_phone_keeps_a_width_the_person_chose_after_the_canvas_updates(phone):
+    page, base, c, a = phone
+    page.evaluate("document.querySelector('[data-dev=\"768\"]').click()")
+    api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
+    page.wait_for_timeout(600)
+    assert page.locator(f'.ab[data-id="{a}"] .frame').evaluate("n => n.style.width") == "768px"
+
+
+def test_touch_screen_wider_than_a_phone_keeps_the_artboard_width(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
+    ctx = browser.new_context(viewport={"width": 820, "height": 1180}, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
+    page.wait_for_timeout(600)
+    assert page.locator(f'.ab[data-id="{a}"] .frame').evaluate("n => n.style.width") == "1100px"
+    ctx.close()
 
 
 def test_phone_toolbar_shows_cursor_screen_eye_and_more_as_big_buttons(phone):
@@ -1245,8 +1285,10 @@ def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
     page, base, c, a = phone
     box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
     _touch(page, ("pointerdown", 1, box["x"] + 20, box["y"] + 40), ("pointerup", 1, box["x"] + 20, box["y"] + 40))
-    box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
+    page.wait_for_timeout(600)
+    box = page.locator(f'iframe[data-artboard="{a}"]').bounding_box()
     assert abs(box["width"] - (390 - 24)) < 2
+    assert page.locator(f'iframe[data-artboard="{a}"]').count() == 1
     page.locator("#t-move").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
@@ -1638,6 +1680,27 @@ def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_th
     assert abs(tb["x"] - (pb["x"] + pb["width"])) < 120 or abs(tb["x"] + tb["width"] - pb["x"]) < 120
 
 
+def test_artboard_link_opens_the_canvas_with_that_artboard_in_the_middle(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Six", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    arts = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{i}", "html": f"<p>page {i}</p>"})["id"] for i in range(6)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}?artboard={arts[5]}")
+    page.frame_locator(f'iframe[data-artboard="{arts[5]}"]').locator("p").wait_for(timeout=8000)
+    box = page.locator(f'.ab[data-id="{arts[5]}"] .frame').bounding_box()
+    stage = page.locator("#stage").bounding_box()
+    assert abs(box["x"] + box["width"] / 2 - (stage["x"] + stage["width"] / 2)) < 4
+    cam = lambda: page.evaluate("document.getElementById('world').style.transform")
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{arts[0]}"] .frame').wait_for()
+    _settle(page)
+    plain = cam()
+    page.goto(f"{base}/c/{c}?artboard=nope")
+    page.locator(f'.ab[data-id="{arts[0]}"] .frame').wait_for()
+    _settle(page)
+    assert cam() == plain
+    page.close()
+
+
 def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for_me(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": t, "author": "V", "anchor": {"kind": "canvas", "x": -300 + 20 * i, "y": -200}})["id"]
@@ -1659,6 +1722,27 @@ def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for
     page.mouse.click(page.locator("#stage").bounding_box()["x"] + 5, 300)
     page.keyboard.press("KeyN")
     expect(page.locator(".thread")).to_have_attribute("data-id", str(ids[1]))
+
+
+def test_a_comment_on_an_artboard_not_loaded_yet_still_has_a_pin_and_opens_from_the_panel(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Six", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    arts = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{i}", "html": f'<p data-testid="t">page {i}</p>'})["id"] for i in range(6)]
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="t"]'}, "text": f"note {i}", "author": "V"})["id"] for i, a in enumerate(arts)]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": arts[5], "anchor": {"kind": "verdict", "verdict": "approved"}, "text": "ok", "author": "V"})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("iframe[data-artboard]")).to_have_count(3, timeout=8000)
+    expect(page.locator(".pin:not(.canvas-pin)")).to_have_count(6)
+    expect(page.locator(".pin.approx")).to_have_count(3)
+    expect(page.locator(f'.ab[data-id="{arts[5]}"] .pin')).to_have_count(1)
+    page.locator("#t-q").click()
+    page.locator('.bp-tabs button[data-tab="queue"]').click()
+    page.locator(".bp-q", has_text="note 5").locator(".bp-go").click()
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(ids[5]), timeout=6000)
+    expect(page.locator(f'.pin[data-id="{ids[5]}"]')).not_to_have_class(re.compile("approx"))
+    box = page.locator(f'.pin[data-id="{ids[5]}"]').bounding_box()
+    assert abs(box["x"] + box["width"] / 2 - 800) < 220
+    page.close()
 
 
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="deleting an artboard is in the Rust engine")

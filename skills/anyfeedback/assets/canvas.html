@@ -161,6 +161,7 @@ button { font: inherit; }
 .pin.held { background: var(--amber); box-shadow: 0 6px 16px rgba(217,154,20,.4); }
 .pin.fail { background: var(--red); }
 .pin.lost { opacity: .6; border-style: dashed; }
+.pin.approx { outline: 2px dashed var(--text, #1e1e1e); outline-offset: 2px; }
 
 body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M3%2027V13A10%2010%200%200%201%2013%203h4a10%2010%200%200%201%2010%2010v1a10%2010%200%200%201-10%2010H6z%22%20fill%3D%22%230d99ff%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22/%3E%3Cpath%20d%3D%22M15%209v8M11%2013h8%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E") 3 27, crosshair; }
 .ov { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
@@ -1841,7 +1842,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const DEVICES = [[1920, "monitor"], [1440, "laptop"], [768, "tablet"], [390, "phone"]];
 
   /**
-   * Show every artboard at width `w` in this browser, and re-render.
+   * Show every artboard at width `w` in this browser, and re-render. A phone (touch screen narrower than 600 px) starts with every artboard at 390.
    * @param {number} w width in pixels
    * @returns {void}
    */
@@ -2141,7 +2142,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Create, move and restyle the pins and area boxes of every placed comment from the latest positions.
+   * Create, move and restyle the pins and area boxes of every placed comment from the latest positions. A comment on an
+   * artboard whose page has not reported its position yet gets an `approx` pin in a row at the top left of the frame.
    * @returns {void}
    */
   const drawPins = () => {
@@ -2153,10 +2155,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       for (const [k, n] of f.areas) if (!ids.has(k)) { n.remove(); f.areas.delete(k); }
     }
     for (const [k, n] of canvasPins) if (!ids.has(k)) { n.remove(); canvasPins.delete(k); }
-    for (const c of S.comments) {
+    const row = new Map();
+    for (const c of [...S.comments].sort((a, b) => a.number - b.number)) {
       const f = frames.get(c.artboard_id);
-      const p = pos.get(c.id);
-      if (!f || !p) continue;
+      if (!f || (c.anchor && c.anchor.kind === "verdict" && c.anchor.verdict !== "rejected")) continue;
+      const approx = !pos.has(c.id);
+      const i = approx ? row.get(c.artboard_id) || 0 : 0;
+      if (approx) row.set(c.artboard_id, i + 1);
+      const p = approx ? { x: 12 + 28 * i, y: 12, found: "approx" } : pos.get(c.id);
       let pin = f.pins.get(c.id);
       if (!pin) {
         pin = el("button", "pin");
@@ -2172,7 +2178,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
       pin.textContent = c.state === "resolved" || c.state === "delivered" ? "✓" : c.state === "asking" ? "?" : c.state === "answered" ? "💬" : c.state === "review" ? "👁" : String(c.number);
-      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "") + (shown(c) ? "" : " aged") + (p.off ? " off" : "");
+      pin.className = "pin" + st + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "") + (shown(c) ? "" : " aged") + (p.off ? " off" : "") + (approx ? " approx" : "");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
       pin.style.top = p.y + "px";
@@ -2957,7 +2963,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       drawRuler();
     }
     const st = $("stage").getBoundingClientRect();
-    const pinOf = () => { const f = frames.get(c.artboard_id); return (f && f.pins.get(c.id)) || canvasPins.get(c.id); };
+    const pinOf = () => { const f = frames.get(c.artboard_id); const p = (f && f.pins.get(c.id)) || canvasPins.get(c.id); return p && !p.classList.contains("approx") ? p : null; };
     const b = c.artboard_id && cv.box(c.artboard_id);
     if (b && !pinOf()) {
       const z = Math.min(1, Math.max(LIVE_MIN, Math.min((st.width * 0.85) / b.w, (st.height * 0.85) / b.h)));
@@ -3654,13 +3660,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   /**
    * Open the comment named by `?comment=<id>` in the page address: pan the camera, at its current zoom, so the comment's
-   * screen is centered in the stage, and open its conversation. Does nothing without the parameter or for an unknown comment.
+   * screen is centered in the stage, and open its conversation. Without `comment`, `?artboard=<id>` frames that artboard
+   * with the same fit as `goTo`. Does nothing without either parameter or for an unknown comment or artboard.
    * @returns {void}
    */
   const openFromLink = () => {
-    const id = Number(new URLSearchParams(location.search).get("comment"));
+    const q = new URLSearchParams(location.search), id = Number(q.get("comment"));
     const c = id ? S.comments.find((x) => x.id === id) : null;
-    if (!c) return;
+    if (!c) {
+      const ab = id ? null : cv.box(q.get("artboard"));
+      if (!ab) return;
+      const sr = stage.getBoundingClientRect(), z = Math.min(1, Math.max(LIVE_MIN, Math.min((sr.width * 0.85) / ab.w, (sr.height * 0.85) / ab.h)));
+      cv.look({ x: sr.width / 2 - (ab.x + ab.w / 2) * z, y: sr.height / 2 - (ab.y + Math.min(ab.h, sr.height / z) / 2) * z, s: z });
+      lazyCheck();
+      return;
+    }
     const b = c.artboard_id ? cv.box(c.artboard_id) : null, sr = stage.getBoundingClientRect(), s = cv.cam.s;
     if (b) cv.look({ x: sr.width / 2 - (b.x + b.w / 2) * s, y: sr.height / 2 - (b.y + b.h / 2) * s, s });
     openId = c.id;
@@ -3679,6 +3693,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        if (!prev && TOUCH && innerWidth < 600) widthAll(390);
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); }
       } catch (e) { setTimeout(refresh, 1000); }
