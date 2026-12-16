@@ -19,7 +19,7 @@
   const go = () => {
     let u = null;
     try { u = new URL(decodeURI(location.hash.slice(1)) || "/", location.origin); } catch {}
-    page.src = u && u.origin === location.origin && u.pathname !== "/app" ? u.pathname + u.search + u.hash : "/";
+    page.src = u && u.origin === location.origin && !/^\/(app(\/|$)|\/)/.test(u.pathname) ? u.href : "/";
     page.focus();
   };
 
