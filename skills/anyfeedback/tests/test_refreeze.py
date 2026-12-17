@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -90,14 +91,30 @@ def html_of(server, aid):
     return OPENER.open(server["url"] + f"/a/{aid}", timeout=10).read().decode()
 
 
+def drain(sock):
+    try:
+        while sock.recv(4096):
+            pass
+    except OSError:
+        pass
+
+
 @contextmanager
 def watching(server, canvas):
-    r = OPENER.open(server["url"] + f"/api/canvas/{canvas}/events", timeout=600)
-    threading.Thread(target=lambda: [None for _ in iter(r.readline, b"")], daemon=True).start()
+    s = socket.create_connection(("127.0.0.1", int(server["url"].rsplit(":", 1)[1])), timeout=600)
+    s.sendall(f"GET /api/canvas/{canvas}/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+    head = b""
+    while b"\r\n\r\n" not in head:
+        chunk = s.recv(4096)
+        assert chunk, "the events stream closed before its headers"
+        head += chunk
+    assert head.startswith(b"HTTP/1.1 200"), head[:80]
+    threading.Thread(target=drain, args=(s,), daemon=True).start()
     try:
         yield
     finally:
-        r.close()
+        s.shutdown(socket.SHUT_RDWR)
+        s.close()
 
 
 @contextmanager
