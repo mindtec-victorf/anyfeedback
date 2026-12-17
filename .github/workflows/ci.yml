@@ -34,6 +34,12 @@ jobs:
       - run: npx playwright@1.61.0 install chromium
       - run: npm ci --no-audit --no-fund
         working-directory: skills/anyfeedback/tests/fixtures/vite-app
+      - if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y bpftrace >/dev/null
+          sudo nohup setsid bpftrace -e 'tracepoint:signal:signal_generate /args->sig == 15/ { printf("%s sender %d %s -> target %d %s\n", strftime("%H:%M:%S", nsecs), pid, comm, args->pid, args->comm); }' > "$RUNNER_TEMP/sigterm.log" 2>&1 &
+          sleep 5
       - run: python -m pytest skills/anyfeedback/tests/test_refreeze.py -v -rfE -o faulthandler_timeout=300
         timeout-minutes: 20
       - if: success() || failure()
@@ -41,6 +47,8 @@ jobs:
         timeout-minutes: 40
       - run: python -m pytest skills/flow/tests -q
       - run: python -m pytest packages/noter/tests -q
+      - if: always() && runner.os == 'Linux'
+        run: cat "$RUNNER_TEMP/sigterm.log" || true
       - if: always()
         shell: bash
         run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"' || true
