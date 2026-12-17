@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "anyfeedback"
-version = "2.1.13"
+version = "2.1.14"
 dependencies = [
  "async-stream",
  "axum",
@@ -131,10 +131,11 @@ dependencies = [
 
 [[package]]
 name = "anyfeedback-app"
-version = "2.1.13"
+version = "2.1.14"
 dependencies = [
  "anyfeedback",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
