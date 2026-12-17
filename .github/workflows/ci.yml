@@ -34,8 +34,18 @@ jobs:
       - run: npx playwright@1.61.0 install chromium
       - run: npm ci --no-audit --no-fund
         working-directory: skills/anyfeedback/tests/fixtures/vite-app
-      - run: python -m pytest skills/anyfeedback/tests hooks/tests -v -rfE -o faulthandler_timeout=300
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y strace >/dev/null && strace -f --seccomp-bpf -e trace=kill,execve -e signal=none -s 200 -o "$RUNNER_TEMP/sys.log" python -m pytest skills/anyfeedback/tests hooks/tests -v -rfE -o faulthandler_timeout=300
         timeout-minutes: 40
+      - if: runner.os != 'Linux'
+        run: python -m pytest skills/anyfeedback/tests hooks/tests -v -rfE -o faulthandler_timeout=300
+        timeout-minutes: 40
+      - if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          f="$RUNNER_TEMP/sys.log"; [ -f "$f" ] || exit 0
+          grep -E 'kill\(.*SIG(TERM|KILL)' "$f" | grep -v ESRCH | tail -40 > "$RUNNER_TEMP/k.txt"; cat "$RUNNER_TEMP/k.txt"
+          for p in $(awk '{print $1}' "$RUNNER_TEMP/k.txt" | sort -u); do grep -E "^$p +execve" "$f" | tail -2; done
       - run: python -m pytest skills/flow/tests -q
       - run: python -m pytest packages/noter/tests -q
       - if: always()
