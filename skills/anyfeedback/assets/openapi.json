@@ -13,7 +13,7 @@
  "paths": {
   "/api/health": {
    "get": {
-    "summary": "Health check: {ok, pid}.",
+    "summary": "Health check: {ok, pid, version}. A server of another version is never reused.",
     "tags": [
      "server"
     ],
