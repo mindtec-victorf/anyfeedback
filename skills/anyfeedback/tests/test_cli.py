@@ -686,3 +686,70 @@ def test_verify_leaves_no_delivered_artboard_when_the_page_cannot_be_frozen(env,
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
     assert [x["label"] for x in arts] == ["Ref"]
+
+
+OLD_SERVER = """
+import http.server, json, os, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({"ok": True, "pid": os.getpid()}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"""
+
+
+def _old_server(port):
+    p = subprocess.Popen([sys.executable, "-c", OLD_SERVER, str(port)])
+    t0 = time.time()
+    while time.time() - t0 < 5:
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/api/health", timeout=1)
+            return p
+        except OSError:
+            time.sleep(0.1)
+    p.kill()
+    raise AssertionError("the stand-in old server did not start")
+
+
+def _health(port):
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/api/health", timeout=2) as r:
+        return json.loads(r.read())
+
+
+rust_only = pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="version check lives in the native binary")
+
+
+@rust_only
+def test_recorded_server_of_another_version_is_stopped(env, anyfeedback_home):
+    port = int(env["ANYFEEDBACK_PORT"])
+    old = _old_server(port)
+    try:
+        anyfeedback_home.mkdir(parents=True, exist_ok=True)
+        (anyfeedback_home / "server.json").write_text(json.dumps({"port": port, "pid": old.pid}))
+        assert cli(env, "inbox", "--chat", "x") == []
+        assert old.wait(timeout=5) is not None
+        rec = json.loads((anyfeedback_home / "server.json").read_text())
+        assert rec["pid"] != old.pid and _health(rec["port"])["version"]
+    finally:
+        old.kill()
+
+
+@rust_only
+def test_server_of_this_version_is_reused(env, anyfeedback_home):
+    cli(env, "inbox", "--chat", "x")
+    pid = json.loads((anyfeedback_home / "server.json").read_text())["pid"]
+    cli(env, "inbox", "--chat", "x")
+    assert json.loads((anyfeedback_home / "server.json").read_text())["pid"] == pid
+
+
+@rust_only
+def test_unrecorded_server_of_another_version_is_left_running(env, anyfeedback_home):
+    port = int(env["ANYFEEDBACK_PORT"])
+    old = _old_server(port)
+    try:
+        assert cli(env, "inbox", "--chat", "x") == []
+        assert old.poll() is None
+        assert json.loads((anyfeedback_home / "server.json").read_text())["port"] != port
+    finally:
+        old.kill()

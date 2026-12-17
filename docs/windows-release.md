@@ -11,3 +11,5 @@ After each release:
 3. Note each submission number in the release notes.
 
 Every `.exe` carries company IF Soluções, the product name and the crate version in its file properties, written by `build.rs`. The installers name IF Soluções as publisher.
+
+The setup also installs the CLI: it ships `anyfeedback.exe` as a sidecar and copies it to `~/.anyfeedback/bin`, so building the app locally on Windows needs the CLI at `app/binaries/anyfeedback-x86_64-pc-windows-msvc.exe`.

@@ -148,13 +148,13 @@ def test_artboard_served_with_sandbox_csp(base):
         assert "sandbox allow-scripts" in r.headers.get("Content-Security-Policy", "")
 
 
-def test_canvas_page_frames_only_in_local_pages_and_home_never(base):
+def test_canvas_page_frames_only_in_local_pages_and_home_only_in_this_server(base):
     c = _canvas(base)
     with urllib.request.urlopen(base + f"/c/{c}", timeout=5) as r:
         csp = r.headers.get("Content-Security-Policy", "")
     assert csp == "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*"
     with urllib.request.urlopen(base + "/", timeout=5) as r:
-        assert "frame-ancestors 'none'" in r.headers.get("Content-Security-Policy", "")
+        assert r.headers.get("Content-Security-Policy", "") == "frame-ancestors 'self'"
 
 
 @pytest.mark.skipif(shot.browser() is None, reason="no Chrome or Edge installed")

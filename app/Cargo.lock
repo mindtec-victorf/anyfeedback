@@ -106,13 +106,14 @@ dependencies = [
 
 [[package]]
 name = "anyfeedback"
-version = "2.1.12"
+version = "2.1.13"
 dependencies = [
  "async-stream",
  "axum",
  "base64 0.22.1",
  "clap",
  "futures-util",
+ "libc",
  "mime_guess",
  "percent-encoding",
  "qrcode",
@@ -130,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "anyfeedback-app"
-version = "2.1.12"
+version = "2.1.13"
 dependencies = [
  "anyfeedback",
  "serde_json",

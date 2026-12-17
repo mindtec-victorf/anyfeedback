@@ -280,12 +280,18 @@ fn start_windows(exe: &str, args: &[&str]) -> bool {
 }
 
 /// Return the port of the server recorded in server.json of the state directory `state` when it answers with the recorded
-/// pid, or `None`.
+/// pid and this program's version, or `None`. Ends the process with a message naming both versions and asking to update the
+/// older one when it answers with the recorded pid and another version; that server is never stopped from here.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn recorded_server(state: &Path) -> Option<u16> {
     let r: Value = serde_json::from_str(&std::fs::read_to_string(state.join("server.json")).ok()?).ok()?;
     let port = r["port"].as_u64()? as u16;
-    (server::health(port).is_some() && server::health(port) == r["pid"].as_u64()).then_some(port)
+    let v = server::probe(port)?;
+    if v["pid"] != r["pid"] { return None; }
+    if v["version"] != server::VERSION {
+        die(format!("the AnyFeedback app of Windows runs version {} and this command is {}: update the one that is behind", v["version"].as_str().unwrap_or("older than 2.1.13"), server::VERSION));
+    }
+    Some(port)
 }
 
 /// Return the base URL of the server of the Windows desktop app `exe` whose state directory is `state`, starting the app

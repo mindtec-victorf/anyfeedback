@@ -20,6 +20,7 @@ pub const MAX_BODY: usize = 22 * 1024 * 1024;
 pub const MAX_IMPORT: usize = crate::anyc::MAX_ANYC / 3 * 4 + 8 * 1024 * 1024;
 pub const MAX_HTML: usize = 20 * 1024 * 1024;
 pub const DEFAULT_PORT: u16 = 4780;
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PRESENCE_TTL: f64 = 30.0;
 const VIEW_H: f64 = 900.0;
 const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*";
@@ -386,7 +387,7 @@ impl App {
                 None => send(204, Vec::new(), "image/jpeg", None),
             });
         }
-        if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id()}))); }
+        if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id(), "version": VERSION}))); }
         if path == "/api/config" {
             let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
             return Ok(js(200, &json!({"lang": env("ANYFEEDBACK_LANG", "en"), "dither": env("ANYFEEDBACK_DITHER", "scan")})));
@@ -883,20 +884,64 @@ fn background(app: Arc<App>) {
     });
 }
 
-/// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port`, or None when none answers within 1 s.
-pub fn health(port: u16) -> Option<u64> {
+/// Return the `/api/health` answer of an AnyFeedback server on 127.0.0.1:`port` (`{ok: true, pid, version?}`, `version`
+/// absent when the server does not report one), or None when nothing answers within 1 s or the answer lacks `ok: true`.
+pub fn probe(port: u16) -> Option<Value> {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(1)).try_proxy_from_env(false).build();
     let v: Value = agent.get(&format!("http://127.0.0.1:{port}/api/health")).call().ok()?.into_json().ok()?;
-    v["pid"].as_u64()
+    (v["ok"] == true).then_some(v)
+}
+
+/// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port` with this program's `VERSION`, or None when
+/// none answers within 1 s or the one answering reports another version or none.
+pub fn health(port: u16) -> Option<u64> {
+    let v = probe(port)?;
+    (v["version"] == VERSION).then(|| v["pid"].as_u64()).flatten()
+}
+
+/// Stop the server recorded in server.json of the state directory `dir` when it still answers on its recorded port with its
+/// recorded pid and reports a version other than `VERSION` (or none): ends that process and waits up to 5 s for the port to
+/// stop answering. Nothing else is ever stopped: a server of this version, a server answering with another pid, and a server
+/// that is not the recorded one are left running. Fails with `Conflict` naming the port and pid when the recorded server of
+/// another version still answers after 5 s; the caller then starts no server of its own on the same database.
+pub fn retire(dir: &Path) -> Result<()> {
+    let Some(r) = std::fs::read_to_string(dir.join("server.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return Ok(()) };
+    let (Some(port), Some(pid)) = (r["port"].as_u64().map(|p| p as u16), r["pid"].as_u64()) else { return Ok(()) };
+    let Some(v) = probe(port) else { return Ok(()) };
+    if v["pid"].as_u64() != Some(pid) || v["version"] == VERSION { return Ok(()); }
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/F", "/PID", &pid.to_string()]).creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("kill");
+        c.arg(pid.to_string());
+        c
+    };
+    let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    let t0 = std::time::Instant::now();
+    while t0.elapsed() < Duration::from_secs(5) {
+        if probe(port).and_then(|v| v["pid"].as_u64()) != Some(pid) { return Ok(()); }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(Error::Conflict(format!("the AnyFeedback server of another version on port {port} (pid {pid}) did not stop; end that process and try again")))
 }
 
 /// Serve AnyFeedback on 127.0.0.1 until the process ends, on `port` (or ANYFEEDBACK_PORT, or 4780) or the first free port of the
 /// next 20, backed by the database in the state directory, and record {port, pid} in server.json; when an AnyFeedback server
-/// already answers on the first port, record it and return its port without starting another. `ready` is called with the port
-/// once the server listens.
+/// of this version already answers on the first port, record it and return its port without starting another. The server
+/// recorded in server.json is stopped first when it is of another version (see `retire`), and this fails when it does not
+/// stop; a server of another version that is not the recorded one is neither reused nor stopped, so this one takes the next
+/// free port. `ready` is called with the port once the server listens.
 pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let start = port.or_else(|| std::env::var("ANYFEEDBACK_PORT").ok().and_then(|p| p.parse().ok())).unwrap_or(DEFAULT_PORT);
     let dir = home();
+    let d = dir.clone();
+    tokio::task::spawn_blocking(move || retire(&d)).await.map_err(|e| Error::Internal(e.to_string()))??;
     if let Some(pid) = tokio::task::spawn_blocking(move || health(start)).await.ok().flatten() {
         std::fs::write(dir.join("server.json"), json!({"port": start, "pid": pid}).to_string())?;
         return Ok(start);

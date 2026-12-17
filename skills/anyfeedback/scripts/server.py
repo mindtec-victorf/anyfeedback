@@ -253,7 +253,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             p, qs = u.path, parse_qs(u.query)
             try:
                 if p == "/":
-                    return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'none'")
+                    return self._file(ASSETS / "home.html", "text/html; charset=utf-8", csp="frame-ancestors 'self'")
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/verify", p):
                     return self._json(200, {"approved": store.approved(m[1]), "latest": store.last_verify(m[1])})
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/source", p):
