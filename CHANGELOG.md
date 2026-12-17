@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.14
 
 - **Update from the tray:** the tray menu has "Update AnyFeedback". On Windows it downloads the latest release's setup,
   checks it against `SHA256SUMS`, installs it silently (the `anyfeedback` command too) and reopens the app; on macOS and
