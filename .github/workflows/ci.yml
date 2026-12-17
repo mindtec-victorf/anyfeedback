@@ -34,9 +34,10 @@ jobs:
       - run: npx playwright@1.61.0 install chromium
       - run: npm ci --no-audit --no-fund
         working-directory: skills/anyfeedback/tests/fixtures/vite-app
-      - run: python -m pytest skills/anyfeedback/tests hooks/tests -q
+      - run: python -m pytest skills/anyfeedback/tests hooks/tests -v -rfE -o faulthandler_timeout=300
+        timeout-minutes: 40
       - run: python -m pytest skills/flow/tests -q
       - run: python -m pytest packages/noter/tests -q
-      - if: failure()
+      - if: always()
         shell: bash
         run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'
