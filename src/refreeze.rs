@@ -41,7 +41,7 @@ fn key(dir: &Path) -> String {
 }
 
 /// Return the origin (`scheme://host:port`) of `url` when its host is this computer (`127.0.0.1`, `localhost` or `[::1]`),
-/// else None: pages of other hosts are never refrozen on their own and never get a dev server.
+/// else None.
 fn loopback(url: &str) -> Option<String> {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?)(?:[/?#]|$)").unwrap());
     RE.captures(url).map(|c| c[1].to_string())
@@ -217,7 +217,7 @@ fn secs(t: SystemTime) -> f64 {
 /// freeze-source changes), {id, status: "skipped", reason} for an artboard with no freeze-source, archived, generating or
 /// approved (see `Store::approved`), and {id, status: "error", error} when its page did not answer or could not be frozen.
 /// Each artboard frozen again gets its new freeze-source with `deps`, `at` and `stale` null. An approved artboard keeps its
-/// HTML and rev, since it is the reference `verify` compares against: its freeze-source gets `stale` (the time its code was
+/// HTML and rev, and its freeze-source gets `stale` (the time its code was
 /// first seen changed) and the canvas status names it. A page of this computer that does not answer gets its project's dev
 /// server first (see [`up`]). Only one refreeze of a canvas runs at a time; another waits for it. Each published artboard
 /// sends the canvas a live artboard event. Fail with `NotFound` for an unknown canvas.

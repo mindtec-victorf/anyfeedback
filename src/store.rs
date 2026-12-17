@@ -396,7 +396,7 @@ impl Store {
     }
 
     /// Publish like [`Store::publish`], and when `html` and `source` are both given keep `source` as the artboard's new
-    /// freeze-source (see `set_source`) in the same transaction as its HTML, so no reader ever sees the new HTML without it;
+    /// freeze-source (see `set_source`) in the same transaction as its HTML;
     /// with no `source`, or no `html`, this is [`Store::publish`].
     #[allow(clippy::too_many_arguments)]
     pub fn publish_with(&self, canvas_id: &str, label: &str, html: Option<&str>, artboard_id: Option<&str>, width: Option<i64>, height: Option<i64>,
