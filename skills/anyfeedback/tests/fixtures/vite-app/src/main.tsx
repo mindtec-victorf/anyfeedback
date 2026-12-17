@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import './styles.css'
-import { PageA } from './PageA'
-import { PageB } from './PageB'
 
-const Page = location.pathname.startsWith('/b') ? PageB : PageA
-createRoot(document.getElementById('root')!).render(<Page />)
+const page = location.pathname.startsWith('/b')
+  ? import('./PageB').then((m) => m.PageB)
+  : import('./PageA').then((m) => m.PageA)
+page.then((Page) => createRoot(document.getElementById('root')!).render(<Page />))

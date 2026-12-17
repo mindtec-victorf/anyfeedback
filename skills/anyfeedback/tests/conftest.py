@@ -6,6 +6,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "dev_idle(seconds): idle time of the dev servers the engine of the test starts")
+
+
 @pytest.fixture(autouse=True)
 def anyfeedback_home(tmp_path, monkeypatch):
     home = tmp_path / "home"
