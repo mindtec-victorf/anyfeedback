@@ -12,10 +12,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/target/release/anyfeedback${{ runner.os == 'Windows' && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v4
+      - shell: bash
+        run: echo "ANYFEEDBACK_BIN=$GITHUB_WORKSPACE/target/release/anyfeedback${{ runner.os == 'Windows' && '.exe' || '' }}" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --locked
       - run: cargo test --release --locked
