@@ -92,14 +92,14 @@ impl Ws {
 
 /// Return the DevTools port and browser WebSocket path of the browser kept running for pictures, starting `exe` headless with
 /// its profile in `home/chrome-warm` when none answers (a browser left from an earlier run is used again). The browser closes
-/// itself after two idle minutes. Fails with Internal when it does not start within 10 s.
+/// itself after two idle minutes. Fails with Internal when it does not start within 30 s.
 fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
     kept(&WARM, exe, &home.join("chrome-warm"), &["--disable-gpu"])
 }
 
 /// Return the DevTools port and browser WebSocket path of the browser kept in `slot`, starting `exe` headless with the
 /// extra arguments `extra` and its profile in `dir` when none answers (a browser left from an earlier run is used again).
-/// The browser closes itself after two idle minutes. Fails with Internal when it does not start within 10 s.
+/// The browser closes itself after two idle minutes. Fails with Internal when it does not start within 30 s.
 fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str]) -> Result<(u16, String)> {
     let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
     let dir = dir.to_path_buf();
@@ -127,7 +127,7 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
             let start = Instant::now();
             loop {
                 if let Some(p) = read() { break p; }
-                if start.elapsed() > Duration::from_secs(10) { return Err(Error::Internal("the browser did not start".into())); }
+                if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal("the browser did not start".into())); }
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
