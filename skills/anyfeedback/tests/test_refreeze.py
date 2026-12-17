@@ -192,6 +192,20 @@ def test_an_approved_artboard_is_never_refrozen_and_turns_stale(server):
 
 
 @needs_vite
+def test_publish_many_records_the_source_of_each_page(server, tmp_path):
+    c = bound_canvas(server, "Many")
+    freeze(server, c, "A", "/a")
+    pages = tmp_path / "pages.json"
+    page = {"label": "B", "url": DEV + "/b", "width": 800, "wait": ".scroller", "data": "keep", "scroll": {"selector": ".scroller", "to": 120}}
+    pages.write_text(json.dumps([page]), encoding="utf-8")
+    [b] = cli(server, "publish-many", "--canvas", c, "--pages", str(pages))
+    s = art(server, c, b["id"])["source"]
+    assert s["url"] == DEV + "/b" and s["data"] == "keep" and s["scroll"] == {"selector": ".scroller", "to": 120}
+    assert s["wait"] == ".scroller" and s["at"] > 0 and s["stale"] is None
+    assert "/src/PageB.tsx" in s["deps"] and "/src/PageA.tsx" not in s["deps"]
+
+
+@needs_vite
 def test_the_frozen_scroll_and_open_popover_come_back_on_the_canvas(server):
     from playwright.sync_api import sync_playwright
     c = bound_canvas(server, "Scroll")
