@@ -101,8 +101,9 @@ def drain(sock):
 
 @contextmanager
 def watching(server, canvas):
-    s = socket.create_connection(("127.0.0.1", int(server["url"].rsplit(":", 1)[1])), timeout=600)
-    s.sendall(f"GET /api/canvas/{canvas}/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+    port = int(server["url"].rsplit(":", 1)[1])
+    s = socket.create_connection(("127.0.0.1", port), timeout=600)
+    s.sendall(f"GET /api/canvas/{canvas}/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
     head = b""
     while b"\r\n\r\n" not in head:
         chunk = s.recv(4096)

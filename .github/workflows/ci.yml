@@ -43,4 +43,4 @@ jobs:
       - run: python -m pytest packages/noter/tests -q
       - if: always()
         shell: bash
-        run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'
+        run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"' || true
