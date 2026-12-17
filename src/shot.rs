@@ -117,14 +117,13 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
         None => {
             std::fs::create_dir_all(&dir)?;
             let _ = std::fs::remove_file(&file);
-            let child = Command::new(exe)
-                .args(["--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
+            let mut cmd = Command::new(exe);
+            cmd.args(["--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
                 .args(extra)
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg("about:blank")
-                .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-                .spawn()?;
-            tie(&child);
+                .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            spawn_tied(cmd)?;
             let start = Instant::now();
             loop {
                 if let Some(p) = read() { break p; }
@@ -138,26 +137,67 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
     Ok((port, path))
 }
 
-/// On Windows, put `child` in a job object that kills it when this process ends, however it ends; elsewhere do nothing, so
-/// a browser left by a server that was killed is used again (or closed when idle) by the next server on the same home.
+/// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
+/// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
+/// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
+/// when idle.
 #[cfg(windows)]
-fn tie(child: &std::process::Child) {
+fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::JobObjects::*;
+    let child = cmd.spawn()?;
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job.is_null() { return; }
-        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
-        AssignProcessToJobObject(job, child.as_raw_handle() as _);
+        if !job.is_null() {
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
+            AssignProcessToJobObject(job, child.as_raw_handle() as _);
+        }
     }
+    Ok(child)
 }
 
-/// On Windows, put `child` in a job object that kills it when this process ends, however it ends; elsewhere do nothing, so
-/// a browser left by a server that was killed is used again (or closed when idle) by the next server on the same home.
-#[cfg(not(windows))]
-fn tie(_child: &std::process::Child) {}
+/// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
+/// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
+/// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
+/// when idle.
+#[cfg(target_os = "linux")]
+fn spawn_tied(cmd: Command) -> std::io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    use std::sync::{mpsc, OnceLock};
+    type Job = (Command, mpsc::Sender<std::io::Result<std::process::Child>>);
+    static SPAWNER: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+    let tx = SPAWNER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::spawn(move || {
+            for (mut c, back) in rx {
+                let parent = std::process::id() as libc::pid_t;
+                unsafe {
+                    c.pre_exec(move || {
+                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 { return Err(std::io::Error::last_os_error()); }
+                        if libc::getppid() != parent { libc::_exit(0); }
+                        Ok(())
+                    });
+                }
+                let _ = back.send(c.spawn());
+            }
+        });
+        tx
+    });
+    let (back, got) = mpsc::channel();
+    tx.send((cmd, back)).map_err(|_| std::io::Error::other("the browser spawner stopped"))?;
+    got.recv().map_err(|_| std::io::Error::other("the browser spawner stopped"))?
+}
+
+/// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
+/// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
+/// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
+/// when idle.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
+    cmd.spawn()
+}
 
 /// Every 15 s, close each kept browser (for pictures and for `render`) once it has been idle for two minutes.
 fn close_when_idle() {

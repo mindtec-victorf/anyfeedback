@@ -83,6 +83,7 @@ dependencies = [
  "base64",
  "clap",
  "futures-util",
+ "libc",
  "mime_guess",
  "percent-encoding",
  "qrcode",
