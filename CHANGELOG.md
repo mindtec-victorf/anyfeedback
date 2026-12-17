@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.13
+
+- **The Windows installer alone gives a working install:** the setup .exe now carries the `anyfeedback` command and puts it
+  in `~/.anyfeedback/bin`, so the desktop app and the command are always the same version.
+- **A server of another version is never reused:** `/api/health` reports the server's version, and the app and the command
+  stop a recorded server of another version and start their own. An app updated over an older server no longer shows
+  "not found" in place of the canvas.
+
 ## 2.1.12
 
 - **Touchpad scroll and pinch move the canvas everywhere in the desktop app:** over the empty space between artboards the
