@@ -354,14 +354,108 @@ fn dotted(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-/// Returns the tray menu labels (open, start with the system, quit) in Portuguese when `ANYFEEDBACK_LANG` starts with `pt`, else
-/// in English.
-fn labels() -> [&'static str; 3] {
+/// Returns the tray menu labels (open, start with the system, update, quit) in Portuguese when `ANYFEEDBACK_LANG` starts with
+/// `pt`, else in English.
+fn labels() -> [&'static str; 4] {
     if portuguese() {
-        ["Abrir o AnyFeedback", "Iniciar com o sistema", "Sair"]
+        ["Abrir o AnyFeedback", "Iniciar com o sistema", "Atualizar o AnyFeedback", "Sair"]
     } else {
-        ["Open AnyFeedback", "Start with the system", "Quit"]
+        ["Open AnyFeedback", "Start with the system", "Update AnyFeedback", "Quit"]
     }
+}
+
+const RELEASES: &str = "https://github.com/mindtec-victorf/anyfeedback/releases";
+const SETUP: &str = "AnyFeedback-x86_64-pc-windows-msvc-setup.exe";
+
+/// Returns whether release tag `tag` (`v2.1.14` or `2.1.14`) names a version above `current` (`2.1.13`), comparing the
+/// dot-separated numbers in order; a part that is not a number counts as 0.
+fn is_newer(tag: &str, current: &str) -> bool {
+    let parts = |v: &str| v.trim_start_matches('v').split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(tag) > parts(current)
+}
+
+/// Fetches `url` with the system's curl (following redirects, failing on an HTTP error, at most 5 minutes) and returns the
+/// body, or writes it to `out` when given and returns nothing; fails with curl's message.
+fn fetch(url: &str, out: Option<&std::path::Path>) -> Result<Vec<u8>, String> {
+    let mut c = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    c.args(["-fsSL", "--max-time", "300", "-H", "User-Agent: AnyFeedback"]);
+    if let Some(p) = out { c.arg("-o").arg(p); }
+    c.arg(url);
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
+    let o = c.output().map_err(|e| e.to_string())?;
+    if !o.status.success() { return Err(String::from_utf8_lossy(&o.stderr).trim().to_string()); }
+    Ok(o.stdout)
+}
+
+/// Returns the tag of the latest AnyFeedback release on GitHub when it is newer than this app, else `None`.
+fn newer_release() -> Result<Option<String>, String> {
+    let body = fetch("https://api.github.com/repos/mindtec-victorf/anyfeedback/releases/latest", None)?;
+    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+    let tag = v["tag_name"].as_str().ok_or("the latest release has no tag")?.to_string();
+    Ok(is_newer(&tag, env!("CARGO_PKG_VERSION")).then_some(tag))
+}
+
+/// On Windows, downloads the setup of release `tag` into the temporary folder, checks its SHA-256 against the release's
+/// `SHA256SUMS`, then starts a hidden command that waits two seconds, runs the setup silently (it also updates the CLI in
+/// `~/.anyfeedback/bin`) and opens the updated app, and quits this app so the setup can replace it. Fails, leaving the app
+/// running, when a download fails or the checksum differs. Elsewhere, opens the release page in the browser.
+fn install(app: &AppHandle, tag: &str) -> Result<(), String> {
+    if !cfg!(windows) {
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        std::process::Command::new(opener).arg(format!("{RELEASES}/tag/{tag}")).spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    use sha2::{Digest, Sha256};
+    let dir = std::env::temp_dir().join(format!("anyfeedback-update-{tag}"));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let setup = dir.join(SETUP);
+    fetch(&format!("{RELEASES}/download/{tag}/{SETUP}"), Some(&setup))?;
+    let sums = String::from_utf8_lossy(&fetch(&format!("{RELEASES}/download/{tag}/SHA256SUMS"), None)?).to_string();
+    let want = sums.lines().find(|l| l.trim_end().ends_with(SETUP)).and_then(|l| l.split_whitespace().next()).ok_or("SHA256SUMS does not list the setup")?;
+    let got: String = Sha256::digest(std::fs::read(&setup).map_err(|e| e.to_string())?).iter().map(|b| format!("{b:02x}")).collect();
+    if !got.eq_ignore_ascii_case(want) { return Err("the setup's checksum does not match SHA256SUMS".into()); }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        std::process::Command::new("cmd")
+            .arg("/C")
+            .raw_arg(format!("\"ping -n 3 127.0.0.1 >nul & \"{}\" /S && start \"\" \"{}\"\"", setup.display(), exe.display()))
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    app.exit(0);
+    Ok(())
+}
+
+/// Runs the tray's update item on a background thread, showing each step in the item's own text: looking for a release,
+/// downloading it, and then either the update (see `install`), "up to date" or the failure; the item's label comes back
+/// 8 seconds after an "up to date" or a failure.
+fn update(app: AppHandle, item: MenuItem<tauri::Wry>) {
+    let pt = portuguese();
+    let label = labels()[2];
+    std::thread::spawn(move || {
+        let say = |t: String| { let _ = item.set_text(t); };
+        let _ = item.set_enabled(false);
+        say(if pt { "Procurando atualização…".into() } else { "Looking for an update…".into() });
+        let done = match newer_release() {
+            Ok(None) => if pt { format!("Já está na versão mais nova ({})", env!("CARGO_PKG_VERSION")) } else { format!("Up to date ({})", env!("CARGO_PKG_VERSION")) },
+            Ok(Some(tag)) => {
+                say(if pt { format!("Baixando {tag}…") } else { format!("Downloading {tag}…") });
+                match install(&app, &tag) {
+                    Ok(()) => label.to_string(),
+                    Err(e) => if pt { format!("Não deu para atualizar: {e}") } else { format!("Could not update: {e}") },
+                }
+            }
+            Err(e) => if pt { format!("Não deu para procurar: {e}") } else { format!("Could not look: {e}") },
+        };
+        say(done.chars().take(90).collect());
+        let _ = item.set_enabled(true);
+        std::thread::sleep(Duration::from_secs(8));
+        say(label.to_string());
+    });
 }
 
 /// Returns the tray icon as an `Image`: the AnyFeedback speech bubble, 64×64 RGBA, embedded at compile time from `icons/tray.png`.
@@ -370,14 +464,15 @@ fn tray_icon() -> Image<'static> {
 }
 
 /// Adds the tray icon: a left click opens the window; its menu opens the window, turns starting at login on or off (the check
-/// mark follows the system setting) and quits the app.
+/// mark follows the system setting), updates the app to the latest release (see `update`) and quits the app.
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let [open_l, auto_l, quit_l] = labels();
+    let [open_l, auto_l, update_l, quit_l] = labels();
     let open = MenuItem::with_id(app, "open", open_l, true, None::<&str>)?;
     let at_login = app.autolaunch().is_enabled().unwrap_or(false);
     let auto = CheckMenuItem::with_id(app, "autostart", auto_l, true, at_login, None::<&str>)?;
+    let upd = MenuItem::with_id(app, "update", update_l, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit_l, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &auto, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &auto, &upd, &PredefinedMenuItem::separator(app)?, &quit])?;
     TrayIconBuilder::with_id("main")
         .tooltip("AnyFeedback")
         .icon(tray_icon())
@@ -391,6 +486,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = if on { l.disable() } else { l.enable() };
                 let _ = auto.set_checked(l.is_enabled().unwrap_or(!on));
             }
+            "update" => update(app.clone(), upd.clone()),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -405,7 +501,16 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotted, target, tooltip, waiting};
+    use super::{dotted, is_newer, target, tooltip, waiting};
+
+    #[test]
+    fn only_a_higher_release_tag_is_newer() {
+        assert!(is_newer("v2.1.14", "2.1.13"));
+        assert!(is_newer("v2.2.0", "2.1.13"));
+        assert!(is_newer("v10.0.0", "9.9.9"));
+        assert!(!is_newer("v2.1.13", "2.1.13"));
+        assert!(!is_newer("v2.1.9", "2.1.13"));
+    }
 
     #[test]
     fn canvas_address_in_the_arguments_becomes_the_path_to_open() {

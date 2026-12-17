@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Update from the tray:** the tray menu has "Update AnyFeedback". On Windows it downloads the latest release's setup,
+  checks it against `SHA256SUMS`, installs it silently (the `anyfeedback` command too) and reopens the app; on macOS and
+  Linux it opens the release page. The item shows each step and says when the app is already up to date.
+
 ## 2.1.13
 
 - **The Windows installer alone gives a working install:** the setup .exe now carries the `anyfeedback` command and puts it
