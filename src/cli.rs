@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const PINNED: &str = "github:mindtec-victorf/anysnap#v1.3.2";
+const PINNED: &str = "github:mindtec-victorf/anysnap#v1.4.0";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
 People comment on the artboards you publish in a local canvas. Each comment reaches you through this CLI:
@@ -67,14 +67,21 @@ pub enum Verb {
         #[arg(long)] artboard: Option<String>, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Option<String>,
+        #[arg(long, value_parser = ["pii", "all", "keep"], help = "data AnySnap replaces with fakes: pii (default), all or keep")] data: Option<String>,
+        #[arg(long, help = "before freezing, scroll to this many px from the top (digits only) or bring this CSS selector to the top of its scrolling container")] scroll: Option<String>,
+        #[arg(long, requires = "scroll", help = "the CSS selector of the container --scroll scrolls")] scroll_in: Option<String>,
     },
-    #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?}; prints one result per page in order and exits 1 when any page failed.")]
+    #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?, data?, scroll?}; prints one result per page in order and exits 1 when any page failed.")]
     PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Render a page in a headless browser and freeze it into one self-contained HTML file.")]
     Snapshot {
         #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Option<String>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] css_dir: Option<PathBuf>,
     },
+    #[command(about = "Bind a canvas to the project folder that serves its frozen pages, with the package.json script that starts its dev server; the server starts that script when a page does not answer and refreezes the affected artboards when the files they loaded change. --dir \"\" unbinds it.")]
+    Project { #[arg(long)] canvas: String, #[arg(long)] dir: Option<String>, #[arg(long, default_value = "dev")] run: String },
+    #[command(about = "Freeze artboards again from the pages they were frozen from (all of the canvas when --artboards is empty) and print one result per artboard: published, unchanged, skipped (approved, archived or generating) or error.")]
+    Refreeze { #[arg(long)] canvas: String, #[arg(long, default_value = "")] artboards: String },
     #[command(about = "Take a PNG picture of a page (URL) with the Chrome or Edge installed here, in a --width x --height window.")]
     Shot { #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1280)] width: u32, #[arg(long, default_value_t = 800)] height: u32 },
     #[command(about = "Place an artboard at a world position (written into flow.json for a flow canvas).")]
@@ -529,13 +536,57 @@ pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<
     out
 }
 
+/// Return the `Command` that runs `args[0]` with the rest of `args`, without a console window of its own on Windows.
+fn command(args: &[String]) -> std::process::Command {
+    let mut c = std::process::Command::new(&args[0]);
+    c.args(&args[1..]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    c
+}
+
+/// Return the AnySnap `--scroll` value of the scroll target `to`: the number of px as digits, or the CSS selector as it is.
+fn scroll_to(to: &Value) -> String {
+    to.as_str().map(str::to_string).unwrap_or_else(|| to.to_string())
+}
+
+/// Return the scroll target {selector, to} of the `--scroll` text `to` (digits only: px from the top, as a number; any other
+/// text: a CSS selector) and the container selector `within`, or null without `to`.
+fn scroll_of(to: Option<&str>, within: Option<&str>) -> Value {
+    match to {
+        Some(t) if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) => json!({"selector": within, "to": t.parse::<u64>().unwrap_or(0)}),
+        Some(t) => json!({"selector": within, "to": t}),
+        None => Value::Null,
+    }
+}
+
+/// Return the paths `url`'s page requested from its own origin (scheme, host and port), out of AnySnap's `requests` list:
+/// without query or fragment, each once, in alphabetical order. Requests of other origins are left out.
+pub(crate) fn deps(url: &str, requests: &Value) -> Vec<String> {
+    let origin = |u: &str| u.split_once("://").map(|(s, r)| format!("{s}://{}", r.split(['/', '?', '#']).next().unwrap_or("")));
+    let Some(mine) = origin(url) else { return Vec::new() };
+    let mut out: Vec<String> = requests.as_array().into_iter().flatten().filter_map(Value::as_str)
+        .filter(|r| origin(r).as_deref() == Some(mine.as_str()))
+        .map(|r| { let rest = &r[mine.len()..]; let p = rest.split(['?', '#']).next().unwrap_or(""); if p.is_empty() { "/".to_string() } else { p.to_string() } })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Freeze `url` into an HTML file at `out` with AnySnap at a viewport `width` px wide, after loading the saved session `state`,
-/// visiting each `before` URL and clicking each `click` target in order, then waiting for the `wait_for` selector; each canvas
-/// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` the head CSS goes to
-/// one shared file there. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
-/// replaced}; end the process with AnySnap's message when it fails or cannot be found.
+/// visiting each `before` URL and clicking each `click` target in order, scrolling to `scroll` ({selector, to}, or null for no
+/// scroll), then waiting for the `wait_for` selector; each canvas matched by a `clip` CSS selector is recorded as a looping
+/// video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` the head CSS goes to one
+/// shared file there; `data` is AnySnap's data mode (pii when `None`) and `seed` makes its fake data the same on every run.
+/// Return AnySnap's JSON report {file, css, url, title, width, height, bytes, replaced, requests, scrolled, popovers}, or
+/// AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
-fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &[String], state: Option<&str>, click: &[String], clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
+pub(crate) fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &[String], state: Option<&str>, click: &[String], clip: &[String],
+                       clip_seconds: Option<u32>, css_dir: Option<&Path>, data: Option<&str>, seed: Option<&str>, scroll: &Value) -> std::result::Result<Value, String> {
     let mut args = snap_command();
     args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
@@ -544,54 +595,75 @@ fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &
     for c in clip { args.extend(["--clip".into(), c.clone()]); }
     if let Some(s) = clip_seconds { args.extend(["--clip-seconds".into(), s.to_string()]); }
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
+    if let Some(d) = data { args.extend(["--data".into(), d.into()]); }
+    if let Some(s) = seed { args.extend(["--seed".into(), s.into()]); }
+    if !scroll["to"].is_null() {
+        args.extend(["--scroll".into(), scroll_to(&scroll["to"])]);
+        if let Some(s) = scroll["selector"].as_str() { args.extend(["--scroll-in".into(), s.into()]); }
+    }
     if let Some(w) = wait_for { args.extend(["--wait".into(), w.into()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
-    let r = std::process::Command::new(&args[0]).args(&args[1..]).output().unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
+    let r = command(&args).output().map_err(|_| format!("snapshot needs AnySnap: npm i -g {PINNED}"))?;
     let stdout = String::from_utf8_lossy(&r.stdout);
     let report: Value = stdout.lines().rfind(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str(l).ok()).unwrap_or_else(|| json!({}));
     if !r.status.success() {
         let err = String::from_utf8_lossy(&r.stderr);
         let tail: String = err.trim().chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        die(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), report["message"].as_str().map(str::to_string).unwrap_or(tail)));
+        return Err(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), report["message"].as_str().map(str::to_string).unwrap_or(tail)));
     }
-    report
+    Ok(report)
 }
 
-/// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, and
-/// return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
-/// failed; exit with AnySnap's message when no browser starts or AnySnap cannot be found.
-fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
+/// Freeze every job of `jobs` ({"url", "out", "width", "data", "seed", "scroll", ...} as AnySnap's --batch reads them) in one
+/// browser, four at a time, and return AnySnap's report of each job in order: the report of `snapshot`, or {"error",
+/// "message", "url"} for a page that failed; or AnySnap's message when no browser starts or AnySnap cannot be found.
+pub(crate) fn snapshot_batch(jobs: &[Value]) -> std::result::Result<Vec<Value>, String> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
-    std::fs::write(&spec, Value::Array(jobs.to_vec()).to_string()).unwrap_or_else(|e| die(e));
+    std::fs::write(&spec, Value::Array(jobs.to_vec()).to_string()).map_err(|e| e.to_string())?;
     for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
     let mut args = snap_command();
     args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
-    let r = std::process::Command::new(&args[0]).args(&args[1..]).output();
+    let r = command(&args).output();
     let _ = std::fs::remove_file(&spec);
-    let r = r.unwrap_or_else(|_| die(format!("publish-many needs AnySnap: npm i -g {PINNED}")));
+    let r = r.map_err(|_| format!("freezing pages needs AnySnap: npm i -g {PINNED}"))?;
     let reports: Vec<Value> = String::from_utf8_lossy(&r.stdout).lines().filter(|l| l.trim_start().starts_with('{')).filter_map(|l| serde_json::from_str(l).ok()).collect();
     if reports.len() != jobs.len() {
         let err = String::from_utf8_lossy(&r.stderr);
         let tail: String = err.trim().chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        die(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), reports.last().and_then(|x| x["message"].as_str()).map(str::to_string).unwrap_or(tail)));
+        return Err(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), reports.last().and_then(|x| x["message"].as_str()).map(str::to_string).unwrap_or(tail)));
     }
-    reports
+    Ok(reports)
 }
 
-/// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?}) in one browser after
+/// Return the freeze-source of an artboard frozen from `url` (see `Store::set_source`): `fields` (label, width, height,
+/// viewport_height, wait, click, before, state, clip, clip_seconds, data, scroll) with `url`, the `deps` of AnySnap's `report`
+/// (see [`deps`]), `at`, the Unix time the freeze started, and `stale` null.
+pub(crate) fn source_of(fields: Value, url: &str, report: &Value, at: f64) -> Value {
+    let mut s = fields;
+    s["url"] = json!(url);
+    s["deps"] = json!(deps(url, &report["requests"]));
+    s["at"] = json!(at);
+    s["stale"] = Value::Null;
+    s
+}
+
+/// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?, "data"?, "scroll"?}) in one browser after
 /// loading the saved session `state` and visiting each `before` URL, then publish each on `canvas`, republishing "artboard" when
 /// given; width defaults to 1100 and a new artboard's height to the viewport (900 px, 844 below 768 px wide). Each page's snapshot
 /// is written to a file named by its index in `pages`, so pages sharing a label do not overwrite each other. Return one result
 /// per page in order: the published artboard with its `label` and `warnings`, or {"label", "url", "error"} for a page that could
 /// not be frozen or whose publish failed, so one failure does not abort the batch. Exit with a message when `pages` is not a list
-/// of objects with label and url.
+/// of objects with label and url. Each published artboard keeps how it was frozen as its freeze-source (see `source_of`), and
+/// each page's fake data comes from its label as seed, so freezing it again gives the same fakes.
 fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&str>) -> Value {
     let list = pages.as_array().filter(|a| a.iter().all(|p| p["label"].is_string() && p["url"].is_string()))
         .unwrap_or_else(|| die("--pages must be a JSON list of {label, url, ...}"));
     let jobs: Vec<Value> = list.iter().enumerate().map(|(i, p)| json!({"url": p["url"], "width": p["width"].as_i64().unwrap_or(1100), "maxAssetKb": 2048,
         "out": home().join("snapshots").join(canvas).join(format!("{i}.html")).to_string_lossy(),
-        "wait": p["wait"], "click": if p["click"].is_array() { p["click"].clone() } else { json!([]) }, "before": before, "state": state})).collect();
-    let reports = snapshot_batch(&jobs);
+        "wait": p["wait"], "click": if p["click"].is_array() { p["click"].clone() } else { json!([]) }, "before": before, "state": state,
+        "data": p["data"], "seed": p["label"], "scroll": p["scroll"]})).collect();
+    let at = crate::store::now();
+    let reports = snapshot_batch(&jobs).unwrap_or_else(|e| die(e));
     Value::Array(list.iter().zip(jobs.iter()).zip(reports).map(|((p, job), rep)| {
         if !rep["error"].is_null() {
             return json!({"label": p["label"], "url": p["url"], "error": rep["message"].as_str().unwrap_or(rep["error"].as_str().unwrap_or("error"))});
@@ -599,8 +671,10 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
         let html = read(Path::new(rep["file"].as_str().unwrap_or("")));
         let w = job["width"].as_i64().unwrap_or(1100);
         let h = p["height"].as_i64().or(if p["artboard"].is_string() { None } else { Some(if w < 768 { 844 } else { 900 }) });
+        let source = source_of(json!({"label": p["label"], "width": w, "height": p["height"], "viewport_height": null, "wait": p["wait"], "click": job["click"],
+            "before": before, "state": state, "clip": [], "clip_seconds": null, "data": p["data"], "scroll": p["scroll"]}), p["url"].as_str().unwrap_or(""), &rep, at);
         match try_call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(json!({"label": p["label"], "html": html,
-            "artboard_id": p["artboard"], "width": w, "height": h, "base": p["url"]})), 60) {
+            "artboard_id": p["artboard"], "width": w, "height": h, "base": p["url"], "source": source})), 60) {
             Ok(mut r) => {
                 let mut warn: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
                 warn.extend(warnings(&html, p["url"].as_str().unwrap_or(""), rep["height"].as_i64().unwrap_or(0), r["view_h"].as_f64()).into_iter().map(Value::String));
@@ -728,7 +802,8 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     let prev = info["latest"]["delivered_artboard"].clone();
     let did = if arts.iter().any(|x| x["id"] == prev) { prev } else { Value::Null };
     let created = did.is_null();
-    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, wait, before, state, click, &[], None, None);
+    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, wait, before, state, click, &[], None, None, None, None, &Value::Null)
+        .unwrap_or_else(|e| die(e));
     let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
     let base = ensure();
@@ -837,7 +912,7 @@ pub fn run(cli: Cli) {
                 let (mut file, height, mut measured) = (PathBuf::from(path), art["height"].clone(), 0);
                 if path.starts_with("http://") || path.starts_with("https://") {
                     let snap = snapshot(path, &home().join("snapshots").join(&cid).join(format!("{aid}.html")), art["width"].as_i64().unwrap_or(1100),
-                                        wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, None);
+                                        wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, None, None, None, &Value::Null).unwrap_or_else(|e| die(e));
                     file = PathBuf::from(snap["file"].as_str().unwrap_or(""));
                     measured = snap["height"].as_i64().unwrap_or(0);
                 }
@@ -904,12 +979,13 @@ pub fn run(cli: Cli) {
             json!({"file": out.display().to_string()})
         }
         Verb::Snapshot { url, out, width, wait, before, state, click, clip, clip_seconds, css_dir } => {
-            let mut r = snapshot(&url, &out, width, wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, css_dir.as_deref());
+            let mut r = snapshot(&url, &out, width, wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, css_dir.as_deref(), None, None, &Value::Null)
+                .unwrap_or_else(|e| die(e));
             let html = std::fs::read_to_string(r["file"].as_str().unwrap_or("")).unwrap_or_default();
             r["warnings"] = json!(warnings(&html, &url, r["height"].as_i64().unwrap_or(0), None));
             r
         }
-        Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, viewport_height, keep_vh, before, state, click, clip, clip_seconds, wait } => {
+        Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, viewport_height, keep_vh, before, state, click, clip, clip_seconds, wait, data, scroll, scroll_in } => {
             let src = if file.is_none() && url.is_none() && !generating {
                 let id = artboard.as_deref().unwrap_or_else(|| die("publish needs --file, --url or --generating, or --artboard of an artboard frozen from a page"));
                 let v = call("GET", &format!("/api/artboards/{id}/source"), None, 15)["source"].clone();
@@ -926,12 +1002,20 @@ pub fn run(cli: Cli) {
             let state = state.or_else(|| src["state"].as_str().map(str::to_string));
             let wait = wait.or_else(|| src["wait"].as_str().map(str::to_string));
             let clip_seconds = clip_seconds.or(src["clip_seconds"].as_u64().map(|n| n as u32));
+            let data = data.or_else(|| src["data"].as_str().map(str::to_string));
+            let scroll = if scroll.is_some() { scroll_of(scroll.as_deref(), scroll_in.as_deref()) } else { src["scroll"].clone() };
             let (mut w, mut h, mut measured) = (width, height, 0);
+            let mut source = Value::Null;
             let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
-                let snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, None);
+                call("POST", &format!("/api/canvas/{canvas}/up"), Some(json!({"url": u})), 90);
+                let at = crate::store::now();
+                let snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), wait.as_deref(), &before, state.as_deref(),
+                                    &click, &clip, clip_seconds, None, data.as_deref(), Some(label.as_str()), &scroll).unwrap_or_else(|e| die(e));
                 measured = snap["height"].as_i64().unwrap_or(0);
+                source = source_of(json!({"label": label, "width": width.or(Some(1100)), "height": height, "viewport_height": viewport_height, "wait": wait, "click": click,
+                                          "before": before, "state": state, "clip": clip, "clip_seconds": clip_seconds, "data": data, "scroll": scroll}), u, &snap, at);
                 let view = viewport_height.filter(|v| *v > 0.0).map(|v| v.round() as i64).unwrap_or(if w.unwrap_or(1100) < 768 { 844 } else { 900 });
                 h = height.or(if artboard.is_some() { None } else { Some(view) });
                 Value::String(read(Path::new(snap["file"].as_str().unwrap_or(""))))
@@ -942,16 +1026,19 @@ pub fn run(cli: Cli) {
             };
             let mut r = call("POST", &format!("/api/canvas/{canvas}/artboards"),
                              Some(json!({"label": label, "html": html, "artboard_id": artboard, "width": w, "height": h, "x": x, "y": y,
-                                         "viewport_height": if keep_vh { Some(0.0) } else { viewport_height }, "base": base})), 60);
+                                         "viewport_height": if keep_vh { Some(0.0) } else { viewport_height }, "base": base, "source": source})), 60);
             let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
             w.extend(warnings(html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), measured, r["view_h"].as_f64()).into_iter().map(Value::String));
             r["warnings"] = json!(w);
-            if let (Some(u), Some(id)) = (&url, r["id"].as_str()) {
-                call("POST", &format!("/api/artboards/{id}/source"), Some(json!({"label": label, "url": u, "width": width.or(Some(1100)), "height": height,
-                    "viewport_height": viewport_height, "wait": wait, "click": click, "before": before, "state": state, "clip": clip, "clip_seconds": clip_seconds})), 15);
-            }
             r
         }
+        Verb::Project { canvas, dir, .. } if dir.as_deref() == Some("") => call("POST", &format!("/api/canvas/{canvas}/project"), Some(json!({"dir": null})), 15),
+        Verb::Project { canvas, dir: Some(dir), run } => {
+            let dir = crate::flow::canon(Path::new(&dir)).to_string_lossy().into_owned();
+            call("POST", &format!("/api/canvas/{canvas}/project"), Some(json!({"dir": dir, "run": run})), 15)
+        }
+        Verb::Project { canvas, dir: None, .. } => call("GET", &format!("/api/canvas/{canvas}/project"), None, 15),
+        Verb::Refreeze { canvas, artboards } => call("POST", &format!("/api/canvas/{canvas}/refreeze"), Some(json!({"artboards": csv(&artboards)})), 300),
         Verb::PublishMany { canvas, pages, before, state } => {
             let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
             let out = publish_many(&canvas, &pages, &before, state.as_deref());

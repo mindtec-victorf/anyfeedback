@@ -4,6 +4,7 @@ pub mod cli;
 pub mod flow;
 pub mod freeze;
 pub mod mcp;
+pub mod refreeze;
 pub mod server;
 pub mod shot;
 pub mod store;

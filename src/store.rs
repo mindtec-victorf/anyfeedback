@@ -392,6 +392,15 @@ impl Store {
     #[allow(clippy::too_many_arguments)]
     pub fn publish(&self, canvas_id: &str, label: &str, html: Option<&str>, artboard_id: Option<&str>, width: Option<i64>, height: Option<i64>,
                    x: Option<f64>, y: Option<f64>, view_h: Option<f64>) -> Result<Value> {
+        self.publish_with(canvas_id, label, html, artboard_id, width, height, x, y, view_h, None)
+    }
+
+    /// Publish like [`Store::publish`], and when `html` and `source` are both given keep `source` as the artboard's new
+    /// freeze-source (see `set_source`) in the same transaction as its HTML, so no reader ever sees the new HTML without it;
+    /// with no `source`, or no `html`, this is [`Store::publish`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_with(&self, canvas_id: &str, label: &str, html: Option<&str>, artboard_id: Option<&str>, width: Option<i64>, height: Option<i64>,
+                        x: Option<f64>, y: Option<f64>, view_h: Option<f64>, source: Option<&Value>) -> Result<Value> {
         self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let state = if html.is_none() { "generating" } else { "active" };
         if let Some(aid) = artboard_id {
@@ -424,6 +433,9 @@ impl Store {
             }
             tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
             tx.execute("DELETE FROM meta WHERE k=?", params![format!("source:{aid}")])?;
+            if let Some(src) = source.filter(|s| s.is_object()) {
+                tx.execute("INSERT INTO meta VALUES (?, ?)", params![format!("source:{aid}"), src.to_string()])?;
+            }
         }
         tx.commit()?;
         self.artboard(&aid)
@@ -692,8 +704,8 @@ impl Store {
     }
 
     /// Keep `source`, how artboard `artboard_id` was frozen from a running page ({label, url, width, height, viewport_height,
-    /// wait, click, before, state, clip, clip_seconds}), so it can be frozen again by its id alone, and return it; fail with
-    /// `NotFound` for an unknown artboard.
+    /// wait, click, before, state, clip, clip_seconds, data, scroll, deps, at, stale}), so it can be frozen again by its id
+    /// alone, and return it; fail with `NotFound` for an unknown artboard.
     pub fn set_source(&self, artboard_id: &str, source: &Value) -> Result<Value> {
         self.one("SELECT id FROM artboards WHERE id=?", params![artboard_id], artboard_id)?;
         self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("source:{artboard_id}"), source.to_string()])?;
@@ -703,6 +715,30 @@ impl Store {
     /// Return how artboard `artboard_id` was last frozen from a running page (see `set_source`), or null when it never was.
     pub fn source(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("source:{artboard_id}")])?;
+        Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
+    }
+
+    /// Return every artboard of canvas `canvas_id` that has a freeze-source (see `set_source`), in canvas order, as
+    /// {id, label, state, source}.
+    pub fn sources(&self, canvas_id: &str) -> Result<Vec<Value>> {
+        Ok(self.all("SELECT a.id, a.label, a.state, m.v FROM artboards a JOIN meta m ON m.k = 'source:' || a.id WHERE a.canvas_id=? ORDER BY a.pos", params![canvas_id])?
+            .into_iter().map(|r| json!({"id": r["id"], "label": r["label"], "state": r["state"], "source": serde_json::from_str::<Value>(&s(&r, "v")).unwrap_or(Value::Null)}))
+            .collect())
+    }
+
+    /// Keep `project`, the project folder and dev-server script ({dir, run}) canvas `canvas_id` is frozen from, or forget it
+    /// when `project` is null, and return it; fail with `NotFound` for an unknown canvas.
+    pub fn set_project(&self, canvas_id: &str, project: &Value) -> Result<Value> {
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let key = format!("project:{canvas_id}");
+        if project.is_null() { self.write("DELETE FROM meta WHERE k=?", params![key])?; }
+        else { self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, project.to_string()])?; }
+        Ok(project.clone())
+    }
+
+    /// Return the project of canvas `canvas_id` kept by `set_project`, or null when it has none.
+    pub fn project(&self, canvas_id: &str) -> Result<Value> {
+        let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("project:{canvas_id}")])?;
         Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
     }
 

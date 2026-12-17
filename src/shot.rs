@@ -124,7 +124,7 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
                 .arg("about:blank")
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
                 .spawn()?;
-            tie(&child);
+            std::mem::forget(tie(&child));
             let start = Instant::now();
             loop {
                 if let Some(p) = read() { break p; }
@@ -138,26 +138,59 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
     Ok((port, path))
 }
 
-/// On Windows, put `child` in a job object that kills it when this process ends, however it ends; elsewhere do nothing, so
-/// a browser left by a server that was killed is used again (or closed when idle) by the next server on the same home.
+pub(crate) struct Tie(Option<isize>);
+
+#[cfg(not(windows))]
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+impl Tie {
+    /// Return the bond to the process group `pgid`, a child started as the leader of its own group: dropping it sends
+    /// SIGTERM to the whole group.
+    #[cfg(not(windows))]
+    pub(crate) fn group(pgid: u32) -> Tie {
+        Tie(Some(pgid as isize))
+    }
+}
+
+impl Drop for Tie {
+    /// End the process tree this bond holds: on Windows close its job object, which ends every process of the job; elsewhere
+    /// send SIGTERM to its process group. A bond that holds nothing does nothing.
+    fn drop(&mut self) {
+        let Some(h) = self.0.take() else { return };
+        #[cfg(windows)]
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(h as _); }
+        #[cfg(not(windows))]
+        unsafe { kill(-(h as i32), 15); }
+    }
+}
+
+/// On Windows, put `child` in a job object and return the [`Tie`] holding it: dropping it, or this process ending however
+/// it ends, kills `child` and every process it started. Elsewhere return a `Tie` that holds nothing, so a browser left by a
+/// server that was killed is used again (or closed when idle) by the next server on the same home.
 #[cfg(windows)]
-fn tie(child: &std::process::Child) {
+pub(crate) fn tie(child: &std::process::Child) -> Tie {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::JobObjects::*;
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job.is_null() { return; }
+        if job.is_null() { return Tie(None); }
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
         AssignProcessToJobObject(job, child.as_raw_handle() as _);
+        Tie(Some(job as isize))
     }
 }
 
-/// On Windows, put `child` in a job object that kills it when this process ends, however it ends; elsewhere do nothing, so
-/// a browser left by a server that was killed is used again (or closed when idle) by the next server on the same home.
+/// On Windows, put `child` in a job object and return the [`Tie`] holding it: dropping it, or this process ending however
+/// it ends, kills `child` and every process it started. Elsewhere return a `Tie` that holds nothing, so a browser left by a
+/// server that was killed is used again (or closed when idle) by the next server on the same home.
 #[cfg(not(windows))]
-fn tie(_child: &std::process::Child) {}
+pub(crate) fn tie(_child: &std::process::Child) -> Tie {
+    Tie(None)
+}
 
 /// Every 15 s, close each kept browser (for pictures and for `render`) once it has been idle for two minutes.
 fn close_when_idle() {
