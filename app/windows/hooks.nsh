@@ -1,0 +1,7 @@
+!macro NSIS_HOOK_POSTINSTALL
+  CreateDirectory "$PROFILE\.anyfeedback\bin"
+  Delete "$PROFILE\.anyfeedback\bin\anyfeedback.exe.old-*"
+  System::Call 'kernel32::GetTickCount() i .r0'
+  Rename "$PROFILE\.anyfeedback\bin\anyfeedback.exe" "$PROFILE\.anyfeedback\bin\anyfeedback.exe.old-$0"
+  CopyFiles /SILENT "$INSTDIR\anyfeedback.exe" "$PROFILE\.anyfeedback\bin\anyfeedback.exe"
+!macroend

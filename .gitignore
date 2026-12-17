@@ -4,3 +4,4 @@ node_modules/
 docs/media/make/out/
 /target/
 /app/target/
+/app/binaries/

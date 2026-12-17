@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "AnyFeedback local API",
-  "version": "2.1.12",
+  "version": "2.1.13",
   "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (artboard HTML)."
  },
  "servers": [
@@ -13,7 +13,7 @@
  "paths": {
   "/api/health": {
    "get": {
-    "summary": "Health check: {ok, pid}.",
+    "summary": "Health check: {ok, pid, version}. A server of another version is never reused.",
     "tags": [
      "server"
     ],
@@ -2506,65 +2506,65 @@
     }
    }
   },
- "/api/artboards/{id}/source": {
-  "get": {
-   "summary": "Return how the artboard was last frozen from a running page, {source} ({label, url, width, height, viewport_height, wait, click, before, state, clip, clip_seconds}; null when it never was).",
-   "tags": [
-    "artboards"
-   ],
-   "parameters": [
-    {
-     "name": "id",
-     "in": "path",
-     "required": true,
-     "schema": {
-      "type": "string"
-     }
-    }
-   ],
-   "responses": {
-    "200": {
-     "description": "JSON result {approved, latest: {delivered_artboard, diff, max_diff, ok, at, ...} | null}"
-    },
-    "404": {
-     "description": "unknown id, {error}"
-    }
-   }
-  },
-  "post": {
-   "summary": "Keep how the artboard was frozen from a running page, so `publish --artboard <id>` freezes it again by its id alone; returns it.",
-   "tags": [
-    "artboards"
-   ],
-   "parameters": [
-    {
-     "name": "id",
-     "in": "path",
-     "required": true,
-     "schema": {
-      "type": "string"
-     }
-    }
-   ],
-   "requestBody": {
-    "content": {
-     "application/json": {
+  "/api/artboards/{id}/source": {
+   "get": {
+    "summary": "Return how the artboard was last frozen from a running page, {source} ({label, url, width, height, viewport_height, wait, click, before, state, clip, clip_seconds, data, scroll, deps, at, stale}; null when it never was).",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
       "schema": {
-       "type": "object"
+       "type": "string"
       }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {approved, latest: {delivered_artboard, diff, max_diff, ok, at, ...} | null}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
      }
     }
    },
-   "responses": {
-    "200": {
-     "description": "JSON result: the record"
+   "post": {
+    "summary": "Keep how the artboard was frozen from a running page, so `publish --artboard <id>` freezes it again by its id alone; returns it.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
     },
-    "404": {
-     "description": "unknown id, {error}"
+    "responses": {
+     "200": {
+      "description": "JSON result: the record"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
     }
    }
-  }
- },
+  },
   "/api/artboards/{id}/verify": {
    "get": {
     "summary": "Return whether the artboard is approved (approved or chosen, or it was when it went into development) and the latest verify recorded against it, {approved, latest} (latest is null when none).",
@@ -2792,6 +2792,165 @@
      },
      "400": {
       "description": "not a closed top-level comment, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/project": {
+   "get": {
+    "summary": "Return the project the canvas is frozen from and its dev server: {dir, run, running, owned, log}, or {dir: null}.",
+    "tags": [
+     "canvases"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON {dir, run, running, owned, log}"
+     },
+     "400": {
+      "description": "bad request, {error}"
+     },
+     "403": {
+      "description": "from another device of the local network, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Bind the canvas to a project folder and the package.json script that starts its dev server ({dir, run}); {dir: null} unbinds it. Only from this computer.",
+    "tags": [
+     "canvases"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "{dir, run}"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON {dir, run, running, owned, log}"
+     },
+     "400": {
+      "description": "bad request, {error}"
+     },
+     "403": {
+      "description": "from another device of the local network, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/refreeze": {
+   "post": {
+    "summary": "Freeze artboards again from the pages they were frozen from ({artboards}; all with a source when empty): one {id, status: published|unchanged|skipped|error, rev?, deps?, reason?, error?} per artboard. Only from this computer.",
+    "tags": [
+     "canvases"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "{artboards}"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON list of results"
+     },
+     "400": {
+      "description": "bad request, {error}"
+     },
+     "403": {
+      "description": "from another device of the local network, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/up": {
+   "post": {
+    "summary": "Make the page {url} answer, starting the canvas project's dev server when it is a page of this computer that does not answer; {up}. Only from this computer.",
+    "tags": [
+     "canvases"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "{url}"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON {up}"
+     },
+     "400": {
+      "description": "bad request, {error}"
+     },
+     "403": {
+      "description": "from another device of the local network, {error}"
      },
      "404": {
       "description": "unknown id, {error}"

@@ -20,6 +20,7 @@ pub const MAX_BODY: usize = 22 * 1024 * 1024;
 pub const MAX_IMPORT: usize = crate::anyc::MAX_ANYC / 3 * 4 + 8 * 1024 * 1024;
 pub const MAX_HTML: usize = 20 * 1024 * 1024;
 pub const DEFAULT_PORT: u16 = 4780;
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PRESENCE_TTL: f64 = 30.0;
 const VIEW_H: f64 = 900.0;
 const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*";
@@ -38,7 +39,10 @@ pub struct App {
     presence: Mutex<HashMap<String, HashMap<String, Value>>>,
     lan: Mutex<Option<Lan>>,
     heard: Mutex<HashMap<String, f64>>,
-    views: Mutex<HashMap<String, usize>>,
+    pub(crate) views: Mutex<HashMap<String, usize>>,
+    pub(crate) devs: Mutex<HashMap<String, crate::refreeze::Dev>>,
+    pub(crate) starting: Mutex<()>,
+    pub(crate) rounds: Mutex<HashSet<String>>,
 }
 
 struct ViewGuard {
@@ -350,6 +354,7 @@ impl App {
         if let Some(m) = route("cv", path) {
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
+            if m[1] == "project" { self.store.get_canvas(m[0])?; return Ok(js(200, &crate::refreeze::info(self, m[0])?)); }
         }
         if let Some(m) = route("comment", path) {
             return Ok(js(200, &self.store.comment(m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?)?));
@@ -386,7 +391,7 @@ impl App {
                 None => send(204, Vec::new(), "image/jpeg", None),
             });
         }
-        if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id()}))); }
+        if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id(), "version": VERSION}))); }
         if path == "/api/config" {
             let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
             return Ok(js(200, &json!({"lang": env("ANYFEEDBACK_LANG", "en"), "dither": env("ANYFEEDBACK_DITHER", "scan")})));
@@ -471,8 +476,8 @@ impl App {
                 };
                 if html.as_ref().is_some_and(|h| h.len() > MAX_HTML) { return Err(Error::TooLarge); }
                 let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
-                let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
-                                       num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
+                let mut r = st.publish_with(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
+                                            num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?, b.get("source").filter(|s| s.is_object()))?;
                 r["warnings"] = json!(warnings);
                 (r, "artboard")
             }
@@ -482,6 +487,20 @@ impl App {
                 (st.move_to(id, &need(b, "artboard_id")?, &b["x"], &b["y"])?, "artboard")
             }
             "arrange" => (st.arrange(id)?, "artboard"),
+            "project" => {
+                st.get_canvas(id)?;
+                let p = if b["dir"].is_null() || b["dir"] == "" { Value::Null } else { crate::refreeze::check(b)? };
+                st.set_project(id, &p)?;
+                return crate::refreeze::info(self, id);
+            }
+            "refreeze" => {
+                let ids: Vec<String> = b["artboards"].as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                return crate::refreeze::refreeze(self, id, &ids);
+            }
+            "up" => {
+                st.get_canvas(id)?;
+                return Ok(json!({"up": crate::refreeze::up(self, id, &need(b, "url")?)?}));
+            }
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
             "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
@@ -568,7 +587,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
         }
     }
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
-    serve(app, req, &nets).await
+    serve(app, req, &nets, true).await
 }
 
 /// Answer one MCP message over HTTP (`POST /mcp`, JSON-RPC in the body, as `crate::mcp::answer` does over stdio): 403 for a
@@ -602,8 +621,10 @@ fn origin_ok(o: &str, nets: &[String]) -> bool {
 
 /// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
 /// refuses (including the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
-/// other methods get 404.
-async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
+/// other methods get 404. A request that is not `local` (one from another device of the local network) gets 403 for the
+/// writes that choose a page the server opens or a process it starts: the project, refreeze and up verbs of a canvas, the
+/// freeze-source of an artboard, and a publish that carries a `source`.
+async fn serve(app: Arc<App>, req: Request, nets: &[String], local: bool) -> Resp {
     let (parts, body) = req.into_parts();
     let (path, q) = (parts.uri.path().to_string(), parts.uri.query().unwrap_or("").to_string());
     let host = parts.headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -625,6 +646,10 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
         let b: Value = if raw.is_empty() { json!({}) } else {
             match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return fail(Error::Bad(e.to_string())) }
         };
+        let verb = route("cv", &path).map(|m| m[1].to_string()).unwrap_or_default();
+        if !local && (["project", "refreeze", "up"].contains(&verb.as_str()) || route("source", &path).is_some() || (verb == "artboards" && !b["source"].is_null())) {
+            return js(403, &json!({"error": "only from this computer"}));
+        }
         let a = app.clone();
         return tokio::task::spawn_blocking(move || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) })
             .await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
@@ -742,7 +767,7 @@ async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer
         return tokio::task::spawn_blocking(move || local_site(&target, local)).await.unwrap_or_else(|_| js(502, &json!({"error": "local site"})));
     }
     let screen = path.starts_with("/a/") || path.starts_with("/f/");
-    let r = serve(app, req, &[host]).await;
+    let r = serve(app, req, &[host], false).await;
     if screen { localize(r).await } else { r }
 }
 
@@ -851,9 +876,11 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
     Err(last.unwrap_or_else(|| std::io::Error::other("no free port")))
 }
 
-/// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event, and every
+/// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event; every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
-/// first time while watched) gets a live artboard event; a canvas no page watches is not walked.
+/// first time while watched) gets a live artboard event, and the artboards of watched canvases whose project files changed
+/// are refrozen (see `crate::refreeze::tick`); every 30 s (or the idle time of `crate::refreeze::idle` when shorter) the dev
+/// servers no watched canvas used for that idle time stop. A canvas no page watches is not walked.
 fn background(app: Arc<App>) {
     let a = app.clone();
     tokio::spawn(async move {
@@ -863,6 +890,21 @@ fn background(app: Arc<App>) {
             if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || b.store.expire_claims()).await {
                 for c in changed { a.emit(&c, "comment"); }
             }
+        }
+    });
+    let w = app.clone();
+    tokio::spawn(async move {
+        let state = Arc::new(Mutex::new(crate::refreeze::Watch::default()));
+        let mut last = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let idle = last.elapsed().as_secs_f64() >= crate::refreeze::idle().min(30.0);
+            if idle { last = std::time::Instant::now(); }
+            let (a, s) = (w.clone(), state.clone());
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::refreeze::tick(&a, &mut s.lock().unwrap_or_else(|e| e.into_inner()));
+                if idle { crate::refreeze::drop_idle(&a); }
+            }).await;
         }
     });
     tokio::spawn(async move {
@@ -883,20 +925,64 @@ fn background(app: Arc<App>) {
     });
 }
 
-/// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port`, or None when none answers within 1 s.
-pub fn health(port: u16) -> Option<u64> {
+/// Return the `/api/health` answer of an AnyFeedback server on 127.0.0.1:`port` (`{ok: true, pid, version?}`, `version`
+/// absent when the server does not report one), or None when nothing answers within 1 s or the answer lacks `ok: true`.
+pub fn probe(port: u16) -> Option<Value> {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(1)).try_proxy_from_env(false).build();
     let v: Value = agent.get(&format!("http://127.0.0.1:{port}/api/health")).call().ok()?.into_json().ok()?;
-    v["pid"].as_u64()
+    (v["ok"] == true).then_some(v)
+}
+
+/// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port` with this program's `VERSION`, or None when
+/// none answers within 1 s or the one answering reports another version or none.
+pub fn health(port: u16) -> Option<u64> {
+    let v = probe(port)?;
+    (v["version"] == VERSION).then(|| v["pid"].as_u64()).flatten()
+}
+
+/// Stop the server recorded in server.json of the state directory `dir` when it still answers on its recorded port with its
+/// recorded pid and reports a version other than `VERSION` (or none): ends that process and waits up to 5 s for the port to
+/// stop answering. Nothing else is ever stopped: a server of this version, a server answering with another pid, and a server
+/// that is not the recorded one are left running. Fails with `Conflict` naming the port and pid when the recorded server of
+/// another version still answers after 5 s; the caller then starts no server of its own on the same database.
+pub fn retire(dir: &Path) -> Result<()> {
+    let Some(r) = std::fs::read_to_string(dir.join("server.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return Ok(()) };
+    let (Some(port), Some(pid)) = (r["port"].as_u64().map(|p| p as u16), r["pid"].as_u64()) else { return Ok(()) };
+    let Some(v) = probe(port) else { return Ok(()) };
+    if v["pid"].as_u64() != Some(pid) || v["version"] == VERSION { return Ok(()); }
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/F", "/PID", &pid.to_string()]).creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("kill");
+        c.arg(pid.to_string());
+        c
+    };
+    let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    let t0 = std::time::Instant::now();
+    while t0.elapsed() < Duration::from_secs(5) {
+        if probe(port).and_then(|v| v["pid"].as_u64()) != Some(pid) { return Ok(()); }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(Error::Conflict(format!("the AnyFeedback server of another version on port {port} (pid {pid}) did not stop; end that process and try again")))
 }
 
 /// Serve AnyFeedback on 127.0.0.1 until the process ends, on `port` (or ANYFEEDBACK_PORT, or 4780) or the first free port of the
 /// next 20, backed by the database in the state directory, and record {port, pid} in server.json; when an AnyFeedback server
-/// already answers on the first port, record it and return its port without starting another. `ready` is called with the port
-/// once the server listens.
+/// of this version already answers on the first port, record it and return its port without starting another. The server
+/// recorded in server.json is stopped first when it is of another version (see `retire`), and this fails when it does not
+/// stop; a server of another version that is not the recorded one is neither reused nor stopped, so this one takes the next
+/// free port. `ready` is called with the port once the server listens.
 pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let start = port.or_else(|| std::env::var("ANYFEEDBACK_PORT").ok().and_then(|p| p.parse().ok())).unwrap_or(DEFAULT_PORT);
     let dir = home();
+    let d = dir.clone();
+    tokio::task::spawn_blocking(move || retire(&d)).await.map_err(|e| Error::Internal(e.to_string()))??;
     if let Some(pid) = tokio::task::spawn_blocking(move || health(start)).await.ok().flatten() {
         std::fs::write(dir.join("server.json"), json!({"port": start, "pid": pid}).to_string())?;
         return Ok(start);
@@ -904,7 +990,8 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()), views: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()), views: Mutex::new(HashMap::new()),
+                             devs: Mutex::new(HashMap::new()), starting: Mutex::new(()), rounds: Mutex::new(HashSet::new()) });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

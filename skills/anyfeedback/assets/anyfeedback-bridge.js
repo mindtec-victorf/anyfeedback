@@ -708,9 +708,28 @@
   document.documentElement.style.setProperty("overscroll-behavior", "auto", "important");
 
   /**
-   * Announce this artboard to the parent with its content height.
+   * Put the frozen page back as it was when AnySnap froze it: each element marked `data-anysnap-scroll="<top>,<left>"`
+   * (the page itself when the mark is on <html>) scrolls to those offsets, and each element marked
+   * `data-anysnap-popover="open"` opens as a popover; an element that cannot open stays as it is.
    * @returns {void}
    */
-  const ready = () => send("ready", { artboard, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) });
+  const restore = () => {
+    for (const el of document.querySelectorAll("[data-anysnap-scroll]")) {
+      const [top, left] = el.getAttribute("data-anysnap-scroll").split(",").map(Number);
+      const box = el === document.documentElement ? document.scrollingElement || el : el;
+      box.scrollTop = top || 0;
+      box.scrollLeft = left || 0;
+    }
+    for (const el of document.querySelectorAll('[data-anysnap-popover="open"]')) {
+      try { if (!el.matches(":popover-open")) el.showPopover(); } catch (e) {}
+    }
+  };
+  restore();
+
+  /**
+   * Put back the frozen scroll and popovers (see `restore`), then announce this artboard to the parent with its content height.
+   * @returns {void}
+   */
+  const ready = () => { restore(); send("ready", { artboard, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) }); };
   if (document.readyState === "complete") ready(); else addEventListener("load", ready);
 })();

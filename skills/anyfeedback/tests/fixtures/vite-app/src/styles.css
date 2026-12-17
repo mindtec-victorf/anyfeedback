@@ -1,0 +1,5 @@
+body { margin: 0; font-family: system-ui, sans-serif; background: #f6f7f9; color: #1c2230; }
+.page { padding: 24px; }
+.scroller { height: 240px; overflow: auto; border: 1px solid #c8ccd4; background: #fff; }
+.scroller .tall { height: 1200px; padding: 12px; }
+[popover] { border: 1px solid #c8ccd4; border-radius: 8px; padding: 16px; }

@@ -14,6 +14,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - shell: bash
+        run: echo "ANYFEEDBACK_BIN=$GITHUB_WORKSPACE/target/release/anyfeedback${{ runner.os == 'Windows' && '.exe' || '' }}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -25,11 +30,17 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - if: runner.os != 'Linux'
         run: python -m playwright install chromium
-      - run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.1.0
+      - run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.4.0
       - run: npx playwright@1.61.0 install chromium
-      - run: python -m pytest skills/anyfeedback/tests hooks/tests -q
+      - run: npm ci --no-audit --no-fund
+        working-directory: skills/anyfeedback/tests/fixtures/vite-app
+      - run: python -m pytest skills/anyfeedback/tests/test_refreeze.py -v -rfE -o faulthandler_timeout=300
+        timeout-minutes: 20
+      - if: success() || failure()
+        run: python -m pytest skills/anyfeedback/tests hooks/tests -v -rfE -o faulthandler_timeout=300 --ignore=skills/anyfeedback/tests/test_refreeze.py
+        timeout-minutes: 40
       - run: python -m pytest skills/flow/tests -q
       - run: python -m pytest packages/noter/tests -q
-      - if: failure()
+      - if: always()
         shell: bash
-        run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'
+        run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"' || true

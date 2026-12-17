@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/anyfeedback"],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
+  }
+}
