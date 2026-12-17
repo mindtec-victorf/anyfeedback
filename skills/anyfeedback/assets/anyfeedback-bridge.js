@@ -601,7 +601,8 @@
 
   /**
    * Send the canvas where each comment of `items` ({id, anchor}) sits now, in viewport px of this page, so its pin follows
-   * every scroll; `off` is true for a point outside the visible part of the page.
+   * every scroll; `off` is true for a point outside the visible part of the page. A comment whose element is gone (found
+   * "none") sits at its last stored place, moved inside the visible part of the page when it falls outside, and is never `off`.
    * @param {{id: (number|string), anchor: Object}[]} items
    * @returns {void}
    */
@@ -634,7 +635,8 @@
           }
           const rc = stored(a.rect || { x: 0, y: 0, w: 0, h: 0 });
           return { id: it.id, x: Math.round(rc.x + rc.w * rel.x), y: Math.round(rc.y + rc.h * rel.y), found };
-        }).map((o) => Object.assign(o, { off: !!o.hidden || o.x + (o.kind === "area" ? o.w : 0) < 0 || o.y + (o.kind === "area" ? o.h : 0) < 0 || o.x > innerWidth || o.y > innerHeight })),
+        }).map((o) => Object.assign(o, o.found === "none" ? { x: Math.min(Math.max(o.x, 0), innerWidth), y: Math.min(Math.max(o.y, 0), innerHeight), off: false }
+          : { off: !!o.hidden || o.x + (o.kind === "area" ? o.w : 0) < 0 || o.y + (o.kind === "area" ? o.h : 0) < 0 || o.x > innerWidth || o.y > innerHeight })),
       });
   };
   let placing = 0;

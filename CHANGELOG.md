@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A pin whose element left the page stays on the canvas, marked:** when a republished artboard no longer has the element
+  a comment points to, its pin sits at the last place it was known, moved inside the visible part of the page when that
+  place falls outside it, with a dashed border and the tooltip "element not found · last known place". Before, such a pin
+  vanished when that place was below the fold, and a resolved one showed no mark.
+
 ## 2.1.12
 
 - **Touchpad scroll and pinch move the canvas everywhere in the desktop app:** over the empty space between artboards the

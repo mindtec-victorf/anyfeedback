@@ -892,6 +892,27 @@ def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
     expect(pin).to_be_visible()
 
 
+def test_resolved_pin_whose_element_left_the_republished_page_shows_at_its_last_place_marked_orphan(setup):
+    page, base, c, a = setup
+    anchor = {"selector": '[data-testid="export"]', "text": "Export", "tag": "button", "rel": {"x": 0.5, "y": 0.5},
+              "rect": {"x": 40, "y": 1500, "w": 100, "h": 30}}
+    m = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "move it", "author": "Ana", "anchor": anchor})
+    expect(page.locator(f'.pin[data-id="{m["id"]}"]')).to_be_visible(timeout=3000)
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace('<button data-testid="export" style="margin:30px">Export</button>', "")})
+    api(base, "POST", f"/api/comments/{m['id']}/reply", {"text": "Removed", "files": ["a.html"]})
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
+    pin = page.locator(f'.pin.ok[data-id="{m["id"]}"]')
+    expect(pin).to_have_count(1, timeout=3000)
+    page.wait_for_timeout(1000)
+    expect(pin).to_be_visible()
+    expect(pin).to_have_class(re.compile(r"\blost\b"))
+    frame = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    box = pin.bounding_box()
+    assert frame["y"] <= box["y"] + box["height"] and box["y"] <= frame["y"] + frame["height"]
+    api(base, "POST", f"/api/comments/{m['id']}/reopen", {"text": "again"})
+    expect(page.locator(f'.pin[data-id="{m["id"]}"]:not(.ok)')).to_have_class(re.compile(r"\blost\b"), timeout=3000)
+
+
 def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
     page, base, c, a = setup
     page.keyboard.press("KeyC")
