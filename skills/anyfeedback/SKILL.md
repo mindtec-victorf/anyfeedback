@@ -93,7 +93,19 @@ The single verbs (`claim`, `status`, `publish`, `reply`, `resolve`) still exist 
 
 ## 3a. Artboards of a running system (staging, review)
 
-**After a change, republish only the artboards it touched.** To freeze several pages, use one `publish-many` call: it freezes them in one browser, four at a time, and publishes each (`$RF publish-many --canvas <canvas> --pages pages.json`, where pages.json is a list of `{"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?}`; `artboard` republishes that one). It prints one result per page in order, with `error` on a page that failed, and exits 1 when any failed.
+**Bind the canvas to its project once, then only edit code.** When the artboards come from a local dev server, run once:
+
+```bash
+$RF project --canvas <canvas> --dir <project folder> --run dev
+```
+
+`--run` is the name of a `package.json` script, never a command line. From then on the AnyFeedback server starts that script when a page does not answer (and stops it after 10 min with no one looking at the canvas), and it refreezes artboards by itself: each artboard keeps the files its page requested when it was frozen, and saving one of those files refreezes only the artboards that loaded it. Saving `package.json`, `index.html` or `vite.config.*` refreezes them all. Do not republish them by hand after a code change. An artboard whose HTML did not change keeps its version; an approved artboard is never refrozen: the canvas says its code changed since the approval, and `verify` compares the new code with it. `$RF project --canvas <canvas>` shows the project and whether its dev server runs (`log` is its output); `--dir ""` unbinds it.
+
+Refreeze by hand only when the watcher cannot see the change: a file the browser never requested (a CSS `@import`, a Sass partial, a Tailwind or PostCSS config, content Tailwind scans), a page served as one bundle, or a page frozen before the project was bound. Then run `$RF refreeze --canvas <canvas> --artboards <id>,<id>` (all artboards of the canvas when `--artboards` is left out). It prints one line per artboard: `published`, `unchanged`, `skipped` (approved, archived or generating, with the reason) or `error`.
+
+**A page that must open scrolled or with a popover open:** `--scroll <px or CSS selector>` (with `--scroll-in <container selector>` for a panel) scrolls before freezing; mark the target in the code (`data-snap-anchor`) instead of searching by text. A popover open when the page is frozen stays open on the canvas, and the scroll is restored. `--data keep` keeps the real data (only for data you may share); the default replaces personal data with fakes, the same fakes on every refreeze.
+
+To freeze several pages, use one `publish-many` call: it freezes them in one browser, four at a time, and publishes each (`$RF publish-many --canvas <canvas> --pages pages.json`, where pages.json is a list of `{"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?, "data"?, "scroll"?}`; `artboard` republishes that one, and `scroll` is `{"selector", "to"}`). It prints one result per page in order, with `error` on a page that failed, and exits 1 when any failed.
 
 To review artboards of an app that already runs (local, staging), freeze them instead of writing HTML by hand:
 
