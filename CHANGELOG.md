@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.15
+
+- **The server no longer falls over under load:** a busy server is waited for instead of being taken for dead, so a
+  second server is never started beside it; at most 2 page freezes run at once across processes
+  (`ANYFEEDBACK_MAX_SNAPSHOTS`), and a killed freeze frees its slot; `watch` keeps running and retries when the server
+  goes away, without printing again the comments it already printed. Under 20 simultaneous `publish --url`, memory went
+  from 13.5 GB to 2.7 GB with no failure.
+- **`bench_snap.py`** measures the weight and time of freezing pages, as loose artboards and as a flow folder.
+
 ## 2.1.14
 
 - **Update from the tray:** the tray menu has "Update AnyFeedback". On Windows it downloads the latest release's setup,
