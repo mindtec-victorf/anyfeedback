@@ -15,7 +15,7 @@ echo '[{"id":"list","label":"Imports","url":"http://127.0.0.1:8010/imports"},{"i
 $RF flow-import --flow flows/import --pages pages.json
 ```
 
-- `flow-import` freezes all pages in one browser (personal data replaced, scripts removed) and prints `{imported, failed}`. Each page takes `id`, `label`, `url` and optionally `width`, `height` and `steps` (`[{"click": "<text or selector>"}, {"wait": "<selector>"}, {"fill": {"selector": "<css>", "value": "<text>"}}, {"select": {"selector": "<css>", "value": "<value or label>"}}, ...]`, run in order; the older `click` and `wait` still work). Add `--before <login url>` or `--state <storageState.json>` when the app needs a session; use `127.0.0.1`, not `localhost`.
+- `flow-import` freezes all pages in one browser (personal data replaced, scripts removed) and prints `{imported, failed}` (each imported screen with its `warnings`, a warning shared by several pages only on the first). Each page takes `id`, `label`, `url` and optionally `width`, `height` and `steps` (`[{"click": "<text or selector>"}, {"wait": "<selector>"}, {"fill": {"selector": "<css>", "value": "<text>"}}, {"select": {"selector": "<css>", "value": "<value or label>"}}, ...]`, run in order; the older `click` and `wait` still work). Add `--before <login url>` or `--state <storageState.json>` when the app needs a session; use `127.0.0.1`, not `localhost`.
 - One screen: `$RF flow-add-screen --flow flows/import --id list --label "Imports" --url <page>`. A state with no URL (open menu, dialog): add `--click "<text or selector>"`, `--wait "<selector>"`, `--fill "<selector>=<text>"` and `--select "<selector>=<value or label>"`, repeatable and run in the order given; `flow-refresh` repeats them. A screen that does not exist yet: `--file draft.html` instead of `--url`.
 - Each stylesheet of the app is one file in `shared/`, shared by every screen that loads it; fonts and images are files in `shared/assets/`. The folder needs no network.
 - A login only a person can do: ask them to sign in on a Chrome started with `--remote-debugging-port=9222` and set `ANYSNAP_CDP=http://127.0.0.1:9222`.
@@ -69,7 +69,7 @@ $RF flow-add-variant --flow flows/import --screen new --id new-upload --label "U
 ## 7. Refresh and share
 
 - `$RF flow-refresh --flow flows/import [--id <screen>]` freezes the imported screens again from their URLs and **overwrites every edit made to them**. Run it only when the user asks, never on your own.
-- `$RF flow-check --flow flows/import` validates the folder. It must print no `warnings` (no `localhost` or app URL left) before exporting.
+- `$RF flow-check --flow flows/import` validates the folder. It must print no `warnings` (each is `network: <file>: <url>`, a `localhost` or app URL left) before exporting.
 - `$RF export --file <file id> --out flow.anyc` writes a `.anyc` with the whole folder; it opens elsewhere with no app and no network.
 
 ## Rules

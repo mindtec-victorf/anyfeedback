@@ -104,7 +104,7 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 /// Return `html`, read from `base` (an http(s) URL or the folder of the file, "" when unknown), as one self-contained file, and
 /// the warnings about what could not be inlined: each <link rel=stylesheet> becomes a <style> with its frozen CSS, each
 /// <script src> an inline script, each <img src> and every url(...) in the other <style> elements and in style attributes a
-/// data: URI. Addresses that cannot be read stay as they are and are named in one warning.
+/// data: URI. Addresses that cannot be read stay as they are and are named in one warning, with the code `not-inlined`.
 pub fn freeze(html: &str, base: &str) -> (String, Vec<String>) {
     static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<link\b[^>]*>").unwrap());
     static SHEET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\srel\s*=\s*["']?[^"'>]*stylesheet"#).unwrap());
@@ -146,7 +146,7 @@ pub fn freeze(html: &str, base: &str) -> (String, Vec<String>) {
     let mut seen = std::collections::HashSet::new();
     missed.retain(|m| seen.insert(m.clone()));
     let warnings = match missed.first() {
-        Some(first) => vec![format!("{} file(s) could not be inlined ({first}): the screen shows without them; publish again with them reachable", missed.len())],
+        Some(first) => vec![format!("not-inlined: {} file(s) could not be inlined ({first}): the screen shows without them; publish again with them reachable", missed.len())],
         None => Vec::new(),
     };
     (html, warnings)

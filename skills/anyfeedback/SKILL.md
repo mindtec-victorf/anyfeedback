@@ -117,12 +117,17 @@ Every artboard keeps the size you give it with `--width` and `--height` (a new o
 
 **An animated canvas** (a WebGL or 2D animation, a particle or dither effect): freezing keeps one still frame of it. Add `--clip "<CSS selector of the canvas>"` (repeatable) to `publish`, `finish` or `snapshot` and AnySnap records it as a looping video in its place. Set the length with `--clip-seconds <n>` (1 to 30, default 3): one full cycle of the animation, or long enough that the jump back is not noticed. Only name canvases that move: the freeze takes that much longer.
 
-**Check `warnings` in every `publish`, `finish` and `snapshot` result.** An empty list means the artboard will look as frozen. Each entry names a problem to fix before showing the artboard:
+**Check `warnings` in every `publish`, `finish`, `snapshot` and `flow-*` result.** An empty list means the artboard will look as frozen. Each entry starts with a code and a colon (`vh: the page uses vh; ...`) and names a problem to fix before showing the artboard:
 
-- **localhost in the URL:** use `127.0.0.1`. `localhost` can resolve to `::1` and miss a server that listens on IPv4 only, and then the styles stay out.
-- **Files that could not be inlined:** every artboard is frozen when it is published. Its stylesheets, scripts, images and the files its CSS points at are read once, from the page's folder (`--file`) or site (`--url`), and written into the artboard, so it never depends on a server or a folder. Files that could not be read are named here; the artboard shows without them. Make them reachable and publish again.
-- **The page uses `vh`:** an artboard on the canvas is as tall as its page, so `100vh` would grow with it. The canvas shows `vh`, `dvh`, `svh` and `lvh` as pixels of a window 900 px tall (844 px below 768 px wide). `--viewport-height <px>` changes that height; `--keep-vh` leaves `vh` alone.
-- **Height at the 12000 px cap:** AnySnap cut the bottom of the page.
+- **`localhost`, localhost in the URL:** use `127.0.0.1`. `localhost` can resolve to `::1` and miss a server that listens on IPv4 only, and then the styles stay out.
+- **`not-inlined`, files that could not be inlined:** every artboard is frozen when it is published. Its stylesheets, scripts, images and the files its CSS points at are read once, from the page's folder (`--file`) or site (`--url`), and written into the artboard, so it never depends on a server or a folder. Files that could not be read are named here; the artboard shows without them. Make them reachable and publish again.
+- **`vh`, the page uses `vh`:** an artboard on the canvas is as tall as its page, so `100vh` would grow with it. The canvas shows `vh`, `dvh`, `svh` and `lvh` as pixels of a window 900 px tall (844 px below 768 px wide). `--viewport-height <px>` changes that height; `--keep-vh` leaves `vh` alone.
+- **`network`, resources still on the network:** the frozen page still loads these http(s) addresses and shows without them when that server is off. `flow-check` reports each one as `network: <file>: <url>`.
+- **`height-cap`, height at the 12000 px cap:** AnySnap cut the bottom of the page.
+- **`origin-mismatch`, from AnySnap:** the page was opened at one local host (`127.0.0.1:3000`) and asked for resources at another on the same port (`localhost:3000`, usually the app's `APP_URL`). AnySnap fetched them from the host you opened, so the CSS is in; set the app URL to match.
+- **`no-hydration`, from AnySnap:** a request under `/_next/` failed or got a 4xx or 5xx, so the Next.js page was frozen without its JavaScript. On `next dev`, add the host to `allowedDevOrigins` in `next.config`, then freeze again.
+
+`--ignore-warning <code>` (repeatable, on any verb) leaves a code you already know about out of the output. `flow-import`, `flow-refresh` and `publish-many` show a warning on the first page that has it and do not repeat it on the next pages.
 
 **Size of an artboard:** `--width` and `--height` set it. With `--url`, the height defaults to the measured page; with `--file`, pass both, since a new artboard otherwise gets 1100×700. Republishing an artboard (`--artboard`, `finish --publish`) keeps its own width, height and viewport height when you leave them out.
 
