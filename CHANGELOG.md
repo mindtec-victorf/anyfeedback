@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.6.0
+
+- **Errors are JSON on stdout:** every failing command prints `{"error": ..., "message": ...}` on stdout and keeps the
+  `anyfeedback: <message>` line on stderr. Exit 1 for runtime errors, 2 for usage errors; an HTTP error is
+  `http_<status>`.
+- **WSL calls the Windows `.exe` reliably:** the launcher converts WSL paths given to `--flow`, `--state`, `--file`,
+  `--pages`, `--path`, `--out` and `--css-dir` to Windows paths, retries up to 3 times when the `.exe` fails with a
+  WSL transport error (`accept4 failed`) before writing anything, and prints `wsl_transport` when it gives up.
+  `watch` streams each line as it arrives.
+- **Flow folders on `\\wsl.localhost`:** where the file system cannot lock a file, the `flow-*` verbs lock the folder
+  with a `.flow.lock.d` directory instead (taken over after 30 s if its owner died).
+- **A claimed pin stays claimed while the agent works:** `watch`, `wait` and `status --comment` keep the claim alive;
+  a silent agent loses it after `ANYFEEDBACK_CLAIM_TTL` seconds (900 by default). A new `watch` marks pins it already
+  delivered with `redelivered=1`.
+- **AnySnap v1.5.1:** Google Fonts and other https assets are inlined behind an antivirus or proxy that inspects TLS.
+
 ## 2.5.0
 
 - **Import finds the shared parts:** `flow-extract-parts --flow <dir>` moves the blocks the screens repeat (header,
