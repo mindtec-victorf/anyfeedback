@@ -438,6 +438,25 @@ def test_publish_with_an_https_base_inlines_the_asset_when_the_system_trusts_its
         srv.shutdown()
 
 
+def test_export_tells_the_size_of_the_anyc_on_the_cli_and_the_mcp(env, tmp_path):
+    """`export` prints the .anyc size in bytes and for people (size), both on the CLI and through the MCP tool."""
+    page = tmp_path / "p.html"
+    page.write_text("<p>" + "x" * 5000 + "</p>", encoding="utf-8")
+    c = cli(env, "create-canvas", "--title", "Sized", "--chat", "chat-s", "--label", "s")
+    cli(env, "publish", "--canvas", c["id"], "--label", "One", "--file", str(page))
+    out = tmp_path / "s.anyc"
+    saved = cli(env, "export", "--file", c["file_id"], "--out", str(out))
+    kb = out.stat().st_size / 1024
+    assert saved["bytes"] == out.stat().st_size and saved["size"] == f"{kb:.1f}".removesuffix(".0") + " KB"
+    lines = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "export", "arguments": {"file": c["file_id"], "out": str(tmp_path / "m.anyc")}}},
+    ]
+    r = subprocess.run([*CMD, "mcp"], env=env, input="\n".join(json.dumps(x) for x in lines) + "\n", capture_output=True, text=True, timeout=60)
+    got = json.loads({m["id"]: m for m in map(json.loads, r.stdout.splitlines())}[2]["result"]["content"][0]["text"])
+    assert got["bytes"] == (tmp_path / "m.anyc").stat().st_size and got["size"].endswith(" KB")
+
+
 def test_mcp_lists_the_verbs_as_tools_and_runs_them(env):
     lines = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},

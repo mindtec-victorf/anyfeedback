@@ -19,13 +19,13 @@ Every verb prints one JSON line; a failure prints `{\"error\":\"<code>\",\"messa
 
 Pick a stable chat id for this conversation, for example `codex-<topic>` or `cursor-<topic>`, and use it as `--chat`.
 
-1. Start: a flow folder is the default. `$AF flow-init --flow <dir> --title \"<title>\"`, then `$AF flow-import --flow <dir> --pages pages.json` (a JSON list of `{id, label, url}` of a running app; add `--before <test-login url>` or `--state <storageState.json>` when it needs a session), then `$AF open --flow <dir> --chat <chat-id>`. Edit the screen HTML or the CSS in `<dir>/shared/` and the canvas follows by itself in about a second: no `publish`, no freezing again. A piece shared by several screens (header, menu, modal) lives once in `<dir>/parts/<name>.html` and a screen places it with `<af-part src=\"parts/<name>.html\"></af-part>` (inside it, `<af-set from=\"...\" to=\"...\"></af-set>` swaps one exact text of the part for that screen); `flow-import` and `flow-refresh` move the header, menu, footer and modal blocks the screens share into parts by themselves (`extracted` in their output; `flow-extract-parts --flow <dir>` runs it alone); before editing a screen, search `<dir>/parts/` for the text: when it is there, edit the part and every screen that uses it follows. `flow-refresh` overwrites those edits, so run it only when asked; `flow-check` must show no `warnings` before `export`. For one loose artboard, `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`. Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
+1. Start: a flow folder is the default. `$AF flow-init --flow <dir> --title \"<title>\"`, then `$AF flow-import --flow <dir> --pages pages.json` (a JSON list of `{id, label, url}` of a running app; add `--before <test-login url>` or `--state <storageState.json>` when it needs a session), then `$AF open --flow <dir> --chat <chat-id>`. Edit the screen HTML or the CSS in `<dir>/shared/` and the canvas follows by itself in about a second: no `publish`, no freezing again. A piece shared by several screens (header, menu, modal) lives once in `<dir>/parts/<name>.html` and a screen places it with `<af-part src=\"parts/<name>.html\"></af-part>` (inside it, `<af-set from=\"...\" to=\"...\"></af-set>` swaps one exact text of the part for that screen); `flow-import` and `flow-refresh` move the header, menu, footer and modal blocks the screens share into parts by themselves (`extracted` in their output; `flow-extract-parts --flow <dir>` runs it alone), and before that move each image repeated inline (`data:`) across the screens to one file in `<dir>/shared/assets/` (`images`; `flow-extract-images --flow <dir>` runs it alone); before editing a screen, search `<dir>/parts/` for the text: when it is there, edit the part and every screen that uses it follows. `flow-refresh` overwrites those edits, so run it only when asked; `flow-check` must show no `warnings` before `export`. For one loose artboard, `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`. Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again). A comment with `redelivered: true` reached you before and is still open: check its pin and `thread` before acting and do not redo work already done. A claimed comment stays yours while you keep running `wait` or post `status --comment`; after 15 minutes with neither, it goes back to open.
 3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the element, not the whole page: `$AF outline --canvas <canvas> --artboard <id>` lists the blocks with their selectors in about 2 KB (`--selector <sel>` opens one block), `$AF get-node --canvas <canvas> --artboard <id> --selector <sel>` prints that element's HTML (`--styles` adds its computed style), and `$AF patch --canvas <canvas> --artboard <id> --selector <sel> --html <new element>` (or `--text`, `--attr name=value`) changes only it, on a published artboard or a flow screen alike, and the canvas updates by itself; the pin is a hint, so patch the element the comment asks for, such as the container around the pinned text (its selector is in `anchor.trail`). Edit the files by hand only for larger changes.
    - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
-   - Read `warnings` in every `publish`/`finish`/`snapshot`/`flow-*` result and fix them before showing the artboard. Each starts with its code: `localhost` (use 127.0.0.1); `not-inlined` (files that could not be inlined show missing); `vh` (shown as pixels of a 900 px window: `--viewport-height`, `--keep-vh`); `network` (resources still loaded from a server); `height-cap` (12000 px, the bottom is cut); `origin-mismatch` (the page asked for its CSS at another local host on the same port: fix the app URL, APP_URL); `no-hydration` (a `/_next/` request failed, so the page froze without its JavaScript: on next dev, `allowedDevOrigins`). `--ignore-warning <code>` (repeatable) leaves a code you already know about out; `flow-import`, `flow-refresh` and `publish-many` name a warning on the first page that has it only. With `--file`, pass `--width` and `--height`.
+   - Read `warnings` in every `publish`/`finish`/`snapshot`/`flow-*` result and fix them before showing the artboard. Each starts with its code: `localhost` (use 127.0.0.1); `not-inlined` (files that could not be inlined show missing); `vh` (shown as pixels of a 900 px window: `--viewport-height`, `--keep-vh`); `network` (resources still loaded from a server); `height-cap` (12000 px, the bottom is cut); `origin-mismatch` (the page asked for its CSS at another local host on the same port: fix the app URL, APP_URL); `no-hydration` (a `/_next/` request failed, so the page froze without its JavaScript: on next dev, `allowedDevOrigins`); `repeated` (`flow-check`: a header, menu, footer or modal block several screens repeat without a part: `flow-extract-parts`). `--ignore-warning <code>` (repeatable) leaves a code you already know about out; `flow-import`, `flow-refresh` and `publish-many` name a warning on the first page that has it only. With `--file`, pass `--width` and `--height`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
    - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
 4. Go back to step 2 until the person says they are done.
@@ -44,7 +44,7 @@ pub struct Cli {
     #[arg(skip)]
     pub steps: Vec<Value>,
     /// Warning codes to leave out of every `warnings` list of the output (see `sift`).
-    #[arg(long = "ignore-warning", global = true, value_name = "CODE", help = "leave the warnings of this code out of the output (repeatable): localhost, vh, network, height-cap, not-inlined, origin-mismatch, no-hydration")]
+    #[arg(long = "ignore-warning", global = true, value_name = "CODE", help = "leave the warnings of this code out of the output (repeatable): localhost, vh, network, height-cap, not-inlined, origin-mismatch, no-hydration, repeated")]
     pub ignore_warning: Vec<String>,
 }
 
@@ -63,7 +63,7 @@ pub enum Verb {
     Folders,
     #[command(about = "Put a file in a folder of the home page (by id or name, created when missing), or in Drafts when --folder is empty.")]
     MoveFile { #[arg(long, help = "file id")] file: String, #[arg(long, default_value = "", help = "folder id or name; empty for Drafts")] folder: String },
-    #[command(about = "Save a file as .anyc.")]
+    #[command(about = "Save a file as .anyc and print {file, out, bytes, size}: tell the person its size (size, as in 2.3 MB) before they send it.")]
     Export { #[arg(long)] file: String, #[arg(long)] out: PathBuf },
     #[command(about = "Load an .anyc file as a new file.")]
     Import { #[arg(long)] path: PathBuf, #[arg(long, default_value = "")] chat: String, #[arg(long, default_value = "")] title: String },
@@ -118,7 +118,11 @@ pub enum Verb {
                   #[arg(long, help = "session file (storageState) to freeze with; needed when the flow's own lies outside its folder")] state: Option<String> },
     #[command(about = "Move the <header>, <nav>, <aside>, <footer> and <dialog> blocks repeated across the screens of a flow folder into parts/ and point the screens to them (<af-part>, with <af-set> for up to 8 differing tags); flow-import and flow-refresh run it at the end; prints {parts, screens, skipped}.")]
     FlowExtractParts { #[arg(long)] flow: PathBuf },
-    #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load.")]
+    #[command(about = "Move each base64 image or font (2 KB or more) that two or more screens of a flow folder repeat inline (data:) into one file shared/assets/<sha>.<ext>, linked by a relative path; flow-import, flow-refresh and flow-add-screen run it by themselves; --dry-run only lists what it would move; prints {assets, files, saved, skipped}.")]
+    FlowExtractImages { #[arg(long)] flow: PathBuf, #[arg(long = "dry-run")] dry_run: bool },
+    #[command(about = "Migrate older flow folders in one go: in each, flow-extract-images then flow-extract-parts, after a full copy of the folder into --backup (default <home>/backups/migrate-<time>) with its report.json; --flow (repeatable) names the folders, --linked takes every flow folder a canvas of this machine shows; --dry-run only lists, per folder, what would move; prints {dry_run, backup, flows}.")]
+    FlowMigrate { #[arg(long)] flow: Vec<PathBuf>, #[arg(long)] linked: bool, #[arg(long = "dry-run")] dry_run: bool, #[arg(long)] backup: Option<PathBuf> },
+    #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
     FlowCheck { #[arg(long)] flow: PathBuf },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
     PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
@@ -178,6 +182,8 @@ pub enum Verb {
     Adopt { #[arg(long)] canvas: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String },
     #[command(about = "Rename a canvas (a flow canvas gets the new title in its flow.json).")]
     RenameCanvas { #[arg(long)] canvas: String, #[arg(long)] title: String },
+    #[command(about = "Bind a flow canvas to a flow folder on this machine: a canvas whose folder is not here (moved, or opened from an older .anyc made on another machine) shows the flow again, its comments on the screens with the same ids; prints {id, flow_dir}.")]
+    RelinkFlow { #[arg(long)] canvas: String, #[arg(long)] flow: PathBuf },
     #[command(about = "Move a canvas to another file and/or to a place in its file's list (1 = first).")]
     MoveCanvas { #[arg(long)] canvas: String, #[arg(long, default_value = "")] file: String, #[arg(long)] position: Option<i64> },
     #[command(about = "Move a canvas to the trash, where it stays 14 days.")]
@@ -233,6 +239,13 @@ pub enum Verb {
     Mcp,
     HookSessionStart,
     HookUserPrompt,
+}
+
+/// Return `bytes` as a size for people: B below 1 KB, else KB, MB or GB (powers of 1024) with one decimal and no ".0".
+pub fn size(bytes: u64) -> String {
+    let (n, unit) = [(1u64 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB")].into_iter().find(|(n, _)| bytes >= *n).unwrap_or((1, "B"));
+    if n == 1 { return format!("{bytes} B"); }
+    format!("{} {unit}", format!("{:.1}", bytes as f64 / n as f64).trim_end_matches(".0"))
 }
 
 /// Return the guide for agents outside Claude Code, with `cli` as the command that runs this CLI.
@@ -1140,6 +1153,14 @@ pub fn run(cli: Cli) {
         Verb::FlowRefresh { flow: f, id, state } => crate::flow::refresh(&f, id.as_deref(), state.as_deref()).unwrap_or_else(|e| die(e)),
         Verb::FlowCheck { flow: f } => crate::flow::check(&f).unwrap_or_else(|e| die(e)),
         Verb::FlowExtractParts { flow: f } => crate::flow::extract_parts(&f).unwrap_or_else(|e| die(e)),
+        Verb::FlowMigrate { flow: mut flows, linked, dry_run, backup } => {
+            if linked { flows.extend(crate::migrate::linked(&home().join("anyfeedback.db")).unwrap_or_else(|e| die(e))); }
+            if flows.is_empty() { die("flow-migrate needs --flow <dir> (repeatable) or --linked"); }
+            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let backup = backup.unwrap_or_else(|| home().join("backups").join(format!("migrate-{secs}")));
+            crate::migrate::migrate(&flows, dry_run, &backup).unwrap_or_else(|e| die(e))
+        }
+        Verb::FlowExtractImages { flow: f, dry_run } => if dry_run { crate::images::dry_run(&f, crate::images::extract_images) } else { crate::images::extract_images(&f) }.unwrap_or_else(|e| die(e)),
         Verb::Files { q } => call("GET", &format!("/api/files?q={}", enc(&q)), None, 15),
         Verb::Folders => call("GET", "/api/folders", None, 15),
         Verb::MoveFile { file, folder } => {
@@ -1159,7 +1180,7 @@ pub fn run(cli: Cli) {
                 Err(e) => die(e),
             };
             std::fs::write(&out, &data).unwrap_or_else(|e| die(e));
-            json!({"file": file, "out": crate::flow::canon(&out).to_string_lossy(), "bytes": data.len()})
+            json!({"file": file, "out": crate::flow::canon(&out).to_string_lossy(), "bytes": data.len(), "size": size(data.len() as u64)})
         }
         Verb::Import { path, chat, title } => {
             let data = std::fs::read(&path).unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
@@ -1277,6 +1298,7 @@ pub fn run(cli: Cli) {
         }
         Verb::Resolve { comment } => call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({})), 15),
         Verb::Fail { comment, reason } => call("POST", &format!("/api/comments/{comment}/fail"), Some(json!({"reason": reason})), 15),
+        Verb::RelinkFlow { canvas, flow } => call("POST", &format!("/api/canvas/{canvas}/relink"), Some(json!({"dir": crate::flow::canon(&flow).to_string_lossy()})), 15),
         Verb::RenameCanvas { canvas, title } => call("POST", &format!("/api/canvas/{canvas}/rename"), Some(json!({"title": title})), 15),
         Verb::MoveCanvas { canvas, file, position } => call("POST", &format!("/api/canvas/{canvas}/move"), Some(json!({"file": file, "position": position})), 15),
         Verb::DeleteCanvas { canvas } => call("POST", &format!("/api/canvas/{canvas}/trash"), Some(json!({})), 15),
@@ -1350,7 +1372,7 @@ pub fn run(cli: Cli) {
 
 #[cfg(test)]
 mod codes {
-    use super::{sift, warnings};
+    use super::{sift, size, warnings};
     use serde_json::json;
 
     /// Every warning of `warnings` starts with its code, and `sift` drops an ignored code and, with `once`, a repeated warning.
@@ -1368,6 +1390,12 @@ mod codes {
         let mut again = json!([{"warnings": got.clone()}, {"warnings": got}]);
         sift(&mut again, &[], false, &mut Default::default());
         assert_eq!(again[1]["warnings"].as_array().unwrap().len(), 4);
+    }
+
+    /// Sizes read as people say them: bytes below 1 KB, then KB, MB and GB with at most one decimal.
+    #[test]
+    fn size_reads_like_people_say_it() {
+        assert_eq!([size(512), size(2048), size(2_433_024), size(3 << 30)], ["512 B", "2 KB", "2.3 MB", "3 GB"]);
     }
 }
 

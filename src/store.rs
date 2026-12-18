@@ -297,6 +297,28 @@ impl Store {
         Ok(Value::Object(c))
     }
 
+    /// Bind the canvas `canvas_id` to the flow folder `folder` (by its resolved path) and return {id, flow_dir}, so a canvas whose
+    /// folder is not on this machine (moved, deleted, or saved on another machine) shows the flow of `folder` again, its comments
+    /// pinned to the screens with the same ids. Fail with `NotFound` for an unknown canvas and with `Bad` when `folder` holds no
+    /// valid flow.json or the canvas holds published artboards (it is not a flow canvas).
+    pub fn relink_flow(&self, canvas_id: &str, folder: &str) -> Result<Value> {
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let root = flow::canon(Path::new(folder)).to_string_lossy().into_owned();
+        let fl = flow::load(Path::new(&root)).map_err(|e| Error::Bad(format!("{root} is not a flow folder: {e}")))?;
+        if !self.all("SELECT id FROM artboards WHERE canvas_id=? LIMIT 1", params![canvas_id])?.is_empty() {
+            return Err(Error::Bad(format!("canvas {canvas_id} holds published artboards; only a flow canvas takes a flow folder")));
+        }
+        self.write("UPDATE canvases SET flow_dir=? WHERE id=?", params![root, canvas_id])?;
+        self.flows.lock().unwrap_or_else(|e| e.into_inner()).insert(canvas_id.into(), fl);
+        Ok(json!({"id": canvas_id, "flow_dir": root}))
+    }
+
+    /// Return the message the canvas `canvas_id` shows when its flow folder `folder` is not on this machine: the folder and
+    /// the command that binds the canvas to a copy of it (see `relink_flow`).
+    pub fn missing_flow(canvas_id: &str, folder: &str) -> String {
+        format!("the flow folder of this canvas is not on this machine ({folder}); copy that folder here and run: anyfeedback relink-flow --canvas {canvas_id} --flow <folder>")
+    }
+
     /// Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and None, or, when it is invalid, the
     /// last valid flow read by this store (None when there is none) and the error. A valid flow also sets the canvas
     /// title to the flow's title.
@@ -383,7 +405,8 @@ impl Store {
     /// recorded for its chat by [`Store::set_host`], empty when none) and `file_held`, the number of held
     /// comments in every canvas of its file. A canvas bound to a flow folder
     /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
-    /// invalid, and `flow_error` names the problem, with `flow_limit` {kind, max, value} when the problem is a page limit (see
+    /// invalid, and `flow_error` names the problem (when the folder is not on this machine, the folder and how to relink it, see
+    /// `missing_flow`), with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
     /// `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
@@ -396,7 +419,7 @@ impl Store {
             let (fl, err) = self.flow_of(canvas_id, dir);
             if let Some(e) = err {
                 flow_limit = e.limit();
-                flow_error = e.to_string();
+                flow_error = if Path::new(dir).exists() { e.to_string() } else { Store::missing_flow(canvas_id, dir) };
             }
             match fl {
                 Some(f) => {
@@ -1829,7 +1852,7 @@ impl Store {
         }
         let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; dirs.get(cid).map(|dir| json!({"canvas": cid, "flow_dir": dir})) }).collect();
         let warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
-            .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled", cmap[&s(c, "id")])).collect();
+            .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {} --flow <folder>", cmap[&s(c, "id")], cmap[&s(c, "id")])).collect();
         Ok(json!({"id": fid, "title": title, "canvases": cmap.len(), "flows": flows, "warnings": warnings}))
     }
 
@@ -2309,6 +2332,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A flow canvas whose folder left this machine names the folder and the relink command, and relinking it to a copy of
+    /// the folder brings its screens back; a folder without flow.json is refused.
+    #[test]
+    fn a_canvas_whose_flow_folder_is_gone_says_how_to_relink_it() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-relink-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("home/anyfeedback.db")).unwrap();
+        sample_flow(&dir.join("flow"), 2);
+        let cid = st.open_flow(dir.join("flow").to_str().unwrap(), "chat", "lbl", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let old = st.flow_dir(&cid).unwrap().unwrap();
+        std::fs::rename(dir.join("flow"), dir.join("moved")).unwrap();
+        let c = st.get_canvas(&cid).unwrap();
+        assert_eq!(c["flow_error"], json!(Store::missing_flow(&cid, &old)), "{}", c["flow_error"]);
+        assert!(c["flow_error"].as_str().unwrap().contains(&format!("anyfeedback relink-flow --canvas {cid} --flow <folder>")));
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        assert!(matches!(st.relink_flow(&cid, dir.join("empty").to_str().unwrap()), Err(Error::Bad(_))));
+        let r = st.relink_flow(&cid, dir.join("moved").to_str().unwrap()).unwrap();
+        assert_eq!(r["flow_dir"], json!(flow::canon(&dir.join("moved")).to_string_lossy()));
+        let c = st.get_canvas(&cid).unwrap();
+        assert_eq!((c["flow_error"].clone(), c["artboards"].as_array().unwrap().len()), (json!(""), 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_version_2_anyc_saved_before_flow_folders_travelled_still_opens() {
         let dir = std::env::temp_dir().join(format!("anyfeedback-v2-{}", rand::random::<u64>()));
@@ -2316,7 +2361,7 @@ mod tests {
         let r = st.import_file(include_bytes!("testdata/v2-flow.anyc"), "", "").unwrap();
         assert_eq!((r["canvases"].clone(), r["flows"].clone()), (json!(1), json!([])));
         let cid = st.get_file(r["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
-        assert_eq!(r["warnings"], json!([format!("canvas {cid} came without its flow folder: this .anyc was saved before flow folders travelled")]));
+        assert_eq!(r["warnings"], json!([format!("canvas {cid} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {cid} --flow <folder>")]));
         assert!(st.flow_dir(&cid).unwrap().is_none());
         let c = st.get_canvas(&cid).unwrap();
         assert_eq!(c["comments"][0]["text"], json!("bigger"));

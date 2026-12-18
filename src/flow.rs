@@ -93,7 +93,7 @@ fn walk(root: &Path) -> std::io::Result<Vec<PathBuf>> {
 
 /// Return whether `p` is one of the files the flow verbs keep beside the flow while they work: the .flow.lock lock, a
 /// temporary flow.json (`.flow.*`) or a staged screen (`*.tmp.html`).
-fn scratch(p: &Path) -> bool {
+pub(crate) fn scratch(p: &Path) -> bool {
     let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     name.starts_with(".flow.") || name.ends_with(".tmp.html")
 }
@@ -291,7 +291,7 @@ fn str_or(v: &Value, key: &str, fallback: &str) -> String {
 }
 
 /// Return the items of the list at `key` of `v`, or none when it is missing or not a list.
-fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+pub(crate) fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
@@ -533,14 +533,14 @@ impl Drop for DirLock {
 
 /// Create a new empty file next to `path`, named like it with a random part and the extension `ext` added
 /// (`<name>.<random>.<ext>`), failing when that name already exists (a symbolic link included), and return its path.
-fn fresh(path: &Path, ext: &str) -> Result<PathBuf> {
+pub(crate) fn fresh(path: &Path, ext: &str) -> Result<PathBuf> {
     let p = path.with_extension(format!("{:016x}.{ext}", rand::random::<u64>()));
     std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?;
     Ok(p)
 }
 
 /// Return the parsed `folder`/flow.json; fail with `Bad` when it is missing (saying to run flow-init) or is not JSON.
-fn read(folder: &Path) -> Result<Value> {
+pub(crate) fn read(folder: &Path) -> Result<Value> {
     let raw = std::fs::read_to_string(folder.join("flow.json")).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::Bad(format!("no flow.json in {}; run flow-init first", folder.display())),
         _ => Error::Bad(format!("cannot read flow.json: {e}")),
@@ -733,12 +733,12 @@ fn back(data: &mut Value) -> &mut Value {
 
 /// Create the new empty file next to `dest` where a new HTML for it is written before it replaces `dest`
 /// (`<name>.<random>.tmp.html`, see `fresh`) and return its path.
-fn staged(dest: &Path) -> Result<PathBuf> {
+pub(crate) fn staged(dest: &Path) -> Result<PathBuf> {
     fresh(dest, "tmp.html")
 }
 
 /// Return whether `p` is a symbolic link itself.
-fn is_link(p: &Path) -> bool {
+pub(crate) fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
@@ -854,7 +854,8 @@ pub enum Html<'a> {
 }
 
 /// Add a version to the flow in `folder` and return its flow.json entry {id, label, file, width, height, source}, with the
-/// `warnings` of the frozen page (see `freeze`) for `Html::Url`: screen `id`
+/// `warnings` of the frozen page (see `freeze`) for `Html::Url` and `images`, the result of `crate::images::extract_images` run on
+/// the whole flow afterwards (or {error}): screen `id`
 /// labelled `label` of `size` (width, height) when `screen` is None, else a variant of screen `screen`, without a size (it takes
 /// its screen's). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze (http or
 /// https only). Its HTML goes to screens/<id>.html or variants/<id>.html: it is copied or frozen into a new staged file (see
@@ -902,14 +903,16 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     }));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
     if let Some(w) = warned { entry["warnings"] = json!(w); }
-    done.map(|_| entry)
+    done.map(|_| { entry["images"] = shared_images(&root); entry })
 }
 
 /// Freeze every page of `pages` ({id, label, url, width?, height?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
-/// size, and its `source` kept for `refresh`. Then move the blocks repeated across the screens into parts (see `extract_parts`).
-/// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], extracted: the
+/// size, and its `source` kept for `refresh`. Then move the images repeated across the screens into shared/assets/ (see
+/// `crate::images::extract_images`) and the blocks repeated across them into parts (see `extract_parts`).
+/// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], images: the
+/// result of `extract_images` or {error}, extracted: the
 /// result of `extract_parts` or {error}}; a page that failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
 /// symbolic link or lies outside the folder.
@@ -957,7 +960,12 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
         Ok(())
     });
     if done.is_err() { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } }
-    done.map(|_| json!({"imported": imported, "failed": failed, "extracted": extracted(&root)}))
+    done.map(|_| { let images = shared_images(&root); json!({"imported": imported, "failed": failed, "images": images, "extracted": extracted(&root)}) })
+}
+
+/// Return the result of `crate::images::extract_images` on the flow whose canonical folder is `root`, or {error} when it failed.
+fn shared_images(root: &Path) -> Value {
+    crate::images::extract_images(root).unwrap_or_else(|e| json!({"error": e.to_string()}))
 }
 
 /// Return the result of `extract_parts` on the flow whose canonical folder is `root`, or {error} when it failed.
@@ -985,7 +993,8 @@ fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
 /// `only` when given), with the options it was first taken with and the session file `state` when given (see `session`), and
 /// return {refreshed: [ids], failed: [{id, error}], warnings: [{id, warnings}] for each refreshed page with warnings (see `freeze`),
-/// extracted} in the order of flow.json, after moving the blocks repeated across
+/// images, extracted} in the order of flow.json, after moving the images repeated across the screens into shared/assets/
+/// (`images` is the result of `crate::images::extract_images`, or {error}) and the blocks repeated across
 /// the screens into parts (`extracted` is the result of `extract_parts`, or {error}). A version is refused, and listed in `failed`,
 /// when its url or a before address is not http or https or its session file lies outside the folder. Each page is frozen
 /// into a new staged file that replaces the version's file only when it froze, so a version that fails keeps its old file.
@@ -1034,7 +1043,8 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             Some(m) => failed.push(json!({"id": id, "error": m})),
         }
     }
-    Ok(json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "extracted": extracted(&root)}))
+    let images = shared_images(&root);
+    Ok(json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)}))
 }
 
 /// Add an arrow from screen or decision `from` to screen or decision `to` to the flow in `folder` and return it: id `id`, or
@@ -1202,6 +1212,42 @@ fn sets(base: &str, other: &str) -> Option<Vec<(String, String)>> {
     Some(out)
 }
 
+type Block = (String, std::ops::Range<usize>);
+type Screen = (String, PathBuf, String, Vec<Block>);
+type Group = (String, String, Vec<(usize, std::ops::Range<usize>, Vec<(String, String)>)>);
+
+/// Return (skipped, screens, groups) for the flow whose canonical folder is `root`: `skipped` holds {id, reason} for each
+/// version whose blocks do not balance (see `blocks`); `screens` holds (id, file, HTML, blocks) of every other version, in the
+/// order of flow.json; `groups` holds (tag, base block, members) for each block that two or more of those versions share, each
+/// member being (index in `screens`, byte range, `<af-set>` swaps from the base, see `sets`). A block is compared with the first
+/// block of the same tag seen before it. Fail with `Bad` when the flow is invalid (see `load`).
+fn repeated(root: &Path) -> Result<(Vec<Value>, Vec<Screen>, Vec<Group>)> {
+    let fl = load(root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
+    let data = read(root)?;
+    let mut skipped = Vec::new();
+    let mut screens: Vec<Screen> = Vec::new();
+    for v in items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))) {
+        let Some((id, p)) = v["id"].as_str().and_then(|id| fl.files.get(id).map(|p| (id.to_string(), p.clone()))) else { continue };
+        let html = std::fs::read_to_string(&p)?;
+        match blocks(&html) {
+            Ok(b) => screens.push((id, p, html, b)),
+            Err(why) => skipped.push(json!({"id": id, "reason": why})),
+        }
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for (si, (_, _, html, bl)) in screens.iter().enumerate() {
+        for (tag, r) in bl {
+            let block = &html[r.clone()];
+            match groups.iter().enumerate().find_map(|(gi, g)| if g.0 == *tag { sets(&g.1, block).map(|x| (gi, x)) } else { None }) {
+                Some((gi, x)) => groups[gi].2.push((si, r.clone(), x)),
+                None => groups.push((tag.clone(), block.to_string(), vec![(si, r.clone(), Vec::new())])),
+            }
+        }
+    }
+    groups.retain(|g| g.2.iter().map(|m| m.0).collect::<HashSet<_>>().len() >= 2);
+    Ok((skipped, screens, groups))
+}
+
 /// Move the blocks repeated across the screens and variants of the flow in `folder` into parts, and return {parts: [{file,
 /// new, screens}], screens: [ids changed], skipped: [{id, reason}]}. Each outermost `<header>`, `<nav>`, `<aside>`, `<footer>`
 /// and `<dialog>` of each version (see `blocks`) is compared, in the order of flow.json, with the first block of the same tag
@@ -1214,29 +1260,7 @@ fn sets(base: &str, other: &str) -> Option<Vec<(String, String)>> {
 /// Fail with `Bad` when the flow is invalid (see `load`) or parts/ is a symbolic link or lies outside the folder.
 pub fn extract_parts(folder: &Path) -> Result<Value> {
     let root = canon(folder);
-    let fl = load(&root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
-    let data = read(&root)?;
-    let mut skipped = Vec::new();
-    let mut screens: Vec<(String, PathBuf, String, Vec<(String, std::ops::Range<usize>)>)> = Vec::new();
-    for v in items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))) {
-        let Some((id, p)) = v["id"].as_str().and_then(|id| fl.files.get(id).map(|p| (id.to_string(), p.clone()))) else { continue };
-        let html = std::fs::read_to_string(&p)?;
-        match blocks(&html) {
-            Ok(b) => screens.push((id, p, html, b)),
-            Err(why) => skipped.push(json!({"id": id, "reason": why})),
-        }
-    }
-    let mut groups: Vec<(String, String, Vec<(usize, std::ops::Range<usize>, Vec<(String, String)>)>)> = Vec::new();
-    for (si, (_, _, html, bl)) in screens.iter().enumerate() {
-        for (tag, r) in bl {
-            let block = &html[r.clone()];
-            match groups.iter().enumerate().find_map(|(gi, g)| if g.0 == *tag { sets(&g.1, block).map(|x| (gi, x)) } else { None }) {
-                Some((gi, x)) => groups[gi].2.push((si, r.clone(), x)),
-                None => groups.push((tag.clone(), block.to_string(), vec![(si, r.clone(), Vec::new())])),
-            }
-        }
-    }
-    groups.retain(|g| g.2.iter().map(|m| m.0).collect::<HashSet<_>>().len() >= 2);
+    let (mut skipped, screens, groups) = repeated(&root)?;
     if groups.is_empty() {
         return Ok(json!({"parts": [], "screens": [], "skipped": skipped}));
     }
@@ -1307,7 +1331,9 @@ pub fn extract_parts(folder: &Path) -> Result<Value> {
 /// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, warnings}: the count
 /// of screens and variants, the count of arrows (with the one into each decision), and one "network: <file>: <url>" for each http(s)
 /// address that a screen's HTML (with its parts placed, see `assemble`) or a stylesheet of the folder still loads (see
-/// `remote`), which the screen misses when that server is off or the folder travels. Fail with `Bad` "invalid flow: <problem>"
+/// `remote`), which the screen misses when that server is off or the folder travels, and one "repeated: …" for each
+/// `<header>`, `<nav>`, `<aside>`, `<footer>` or `<dialog>` block that two or more screens still repeat without a part (see
+/// `repeated`), naming those screens, which `extract_parts` would move to parts/. Fail with `Bad` "invalid flow: <problem>"
 /// otherwise, and with `Bad` "invalid flow: screen <id> (<file>): <error>" (joined by "; ") for every part a screen cannot place.
 pub fn check(folder: &Path) -> Result<Value> {
     let fl = load(folder).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
@@ -1333,6 +1359,12 @@ pub fn check(folder: &Path) -> Result<Value> {
         urls.sort();
         urls.dedup();
         warnings.extend(urls.into_iter().map(|u| format!("network: {rel}: {u}")));
+    }
+    let (_, screens, groups) = repeated(&root)?;
+    for (tag, _, members) in &groups {
+        let mut ids: Vec<&str> = Vec::new();
+        members.iter().map(|m| screens[m.0].0.as_str()).for_each(|id| if !ids.contains(&id) { ids.push(id) });
+        warnings.push(format!("repeated: the <{tag}> of {} screens ({}) is the same block without a part; flow-extract-parts moves it to parts/", ids.len(), ids.join(", ")));
     }
     Ok(json!({"ok": true, "screens": fl.data["screens"].as_array().map_or(0, Vec::len), "edges": fl.data["edges"].as_array().map_or(0, Vec::len), "warnings": warnings}))
 }
