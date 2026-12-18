@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api
+from conftest import api, open_canvas
 import flow
 
 PAGE = '<body style="margin:0"><a class="go" href="#" style="display:block;margin:40px;width:120px">Next</a></body>'
@@ -245,7 +245,7 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto(f"{base}/c/{c}")
+    open_canvas(page, f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
     page.click("#t-arch")
@@ -317,7 +317,7 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, flow
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto(f"{base}/c/{c}")
+    open_canvas(page, f"{base}/c/{c}")
     page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
     page.keyboard.press("KeyC")
@@ -341,7 +341,7 @@ def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, bas
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": "list", "selector": "a.go", "text": "Only managers?"})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto(f"{base}/c/{c}")
+    open_canvas(page, f"{base}/c/{c}")
     pin = page.locator('.ab[data-id="list"] .pin.ask')
     pin.wait_for(timeout=10000)
     assert pin.text_content() == "?"
