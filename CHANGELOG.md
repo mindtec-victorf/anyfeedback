@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Clicks and waits in order:** `--wait` repeats in `snapshot`, `publish`, `finish`, `verify`, `flow-add-screen` and
+  `flow-add-variant`, and the `--click` and `--wait` steps reach AnySnap in the order of the command line. Each step
+  waits for a visible match, `">> nth=<n>"` picks the n-th one, and a step that fails says how many elements matched
+  and how many were visible. Needs AnySnap 1.6.0, now the pinned version.
+- **Steps per page:** `flow-import` and `publish-many` take `"steps": [{"click": ...}, {"wait": ...}]` per page. A
+  flow `source` and an artboard's recipe keep `steps`, so `flow-refresh` and a republish with `--artboard` repeat
+  them in order; an older `source` or recipe with `click` and `wait` still freezes again, with the clicks first.
+
 ## 2.6.0
 
 - **Errors are JSON on stdout:** every failing command prints `{"error": ..., "message": ...}` on stdout and keeps the

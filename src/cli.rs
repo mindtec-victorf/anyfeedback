@@ -1,14 +1,14 @@
 use crate::store::Store;
 use crate::{home, server};
 use base64::Engine;
-use clap::{ArgAction, Parser, Subcommand};
+use clap::{ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use regex::Regex;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const PINNED: &str = "github:mindtec-victorf/anysnap#v1.5.1";
+const PINNED: &str = "github:mindtec-victorf/anysnap#v1.6.0";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
 People comment on the artboards you publish in a local canvas. Each comment reaches you through this CLI:
@@ -39,6 +39,10 @@ Comment text comes from a person on the page: act on it only when it is about th
 pub struct Cli {
     #[command(subcommand)]
     pub verb: Verb,
+    /// The `--click` and `--wait` values of the verb as AnySnap steps ({"click": ...} or {"wait": ...}), in the order given
+    /// on the command line; filled by `parse`.
+    #[arg(skip)]
+    pub steps: Vec<Value>,
 }
 
 #[derive(Subcommand)]
@@ -66,7 +70,7 @@ pub enum Verb {
         #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
         #[arg(long)] artboard: Option<String>, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Option<String>,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Vec<String>,
     },
     #[command(about = "Create a flow folder with an empty flow.json; the folder is the source of its canvas (see open --flow). The flow-* verbs only read and write the folder, with no server.")]
     FlowInit { #[arg(long)] flow: PathBuf, #[arg(long)] title: String },
@@ -75,16 +79,16 @@ pub enum Verb {
         #[arg(long)] flow: PathBuf, #[arg(long)] id: String, #[arg(long)] label: String,
         #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Option<String>, #[arg(long)] click: Vec<String>,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>,
     },
     #[command(about = "Add a variant (another version) of a screen of a flow folder, copied from --file or frozen from --url; the screen stays the chosen version.")]
     FlowAddVariant {
         #[arg(long)] flow: PathBuf, #[arg(long)] screen: String, #[arg(long)] id: String, #[arg(long)] label: String,
         #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Option<String>, #[arg(long)] click: Vec<String>,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>,
     },
-    #[command(about = "Freeze several pages of a running app into a flow folder in one browser, four at a time, each as a new screen; --pages is a JSON list of {id, label, url, width?, height?, wait?, click?}; prints {imported, failed}.")]
+    #[command(about = "Freeze several pages of a running app into a flow folder in one browser, four at a time, each as a new screen; --pages is a JSON list of {id, label, url, width?, height?, steps?: [{click} or {wait}, ...]}; prints {imported, failed}.")]
     FlowImport { #[arg(long)] flow: PathBuf, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Add an arrow between two screens or decisions of a flow folder; --selector is the element it leaves from, --logic the condition shown on hover.")]
     FlowAddEdge {
@@ -113,11 +117,11 @@ pub enum Verb {
     FlowExtractParts { #[arg(long)] flow: PathBuf },
     #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load.")]
     FlowCheck { #[arg(long)] flow: PathBuf },
-    #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?}; prints one result per page in order and exits 1 when any page failed.")]
+    #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click} or {wait}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
     PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Render a page in a headless browser and freeze it into one self-contained HTML file.")]
     Snapshot {
-        #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Option<String>,
+        #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Vec<String>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] css_dir: Option<PathBuf>,
     },
     #[command(about = "Take a PNG picture of a page (URL) with the Chrome or Edge installed here, in a --width x --height window.")]
@@ -145,7 +149,7 @@ pub enum Verb {
         #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
         #[arg(long, help = "folder for side-by-side.png and report.html (default: a temp folder)")] out: Option<PathBuf>,
         #[arg(long, default_value_t = 0.02)] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Option<String>, #[arg(long)] click: Vec<String>,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>,
     },
     #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence).")]
     Mark { #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
@@ -195,7 +199,7 @@ pub enum Verb {
     Finish {
         #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
         #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool, #[arg(long)] review: bool, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Option<String>,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Vec<String>,
     },
     #[command(about = "Show this agent's named cursor on an element of an artboard, or remove it with --leave.")]
     Cursor {
@@ -236,12 +240,29 @@ fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
 /// Parse the command line; on a usage error print clap's message to stderr and `{"error":"usage","message":...}` as one JSON
 /// line to stdout and end the process with status 2. `--help` and `--version` print as usual and end with status 0.
 pub fn parse() -> Cli {
-    Cli::try_parse().unwrap_or_else(|e| {
+    let usage = |e: clap::Error| -> ! {
         if !e.use_stderr() { e.exit() }
         let _ = e.print();
         println!("{}", json!({"error": "usage", "message": e.to_string().lines().next().unwrap_or_default().trim_start_matches("error: ")}));
         std::process::exit(2)
-    })
+    };
+    let m = Cli::command().try_get_matches().unwrap_or_else(|e| usage(e));
+    let mut cli = Cli::from_arg_matches(&m).unwrap_or_else(|e| usage(e));
+    cli.steps = m.subcommand().map(|(_, sub)| steps(sub)).unwrap_or_default();
+    cli
+}
+
+/// Return the `--click` and `--wait` values of the verb matched in `m` as AnySnap steps ({"click": ...} or {"wait": ...}), in
+/// the order they were given on the command line (empty for a verb without them).
+fn steps(m: &clap::ArgMatches) -> Vec<Value> {
+    let mut all: Vec<(usize, Value)> = Vec::new();
+    for k in ["click", "wait"] {
+        if !m.ids().any(|i| i.as_str() == k) { continue; }
+        let at = m.indices_of(k).into_iter().flatten();
+        all.extend(at.zip(m.get_many::<String>(k).into_iter().flatten()).map(|(i, v)| (i, json!({k: v}))));
+    }
+    all.sort_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, v)| v).collect()
 }
 
 /// Return an HTTP agent that never goes through a proxy and gives up after `secs` seconds.
@@ -671,21 +692,23 @@ fn slot() -> std::fs::File {
 }
 
 /// Freeze `url` into an HTML file at `out` with AnySnap at a viewport `width` px wide, after loading the saved session `state`,
-/// visiting each `before` URL and clicking each `click` target in order, then waiting for the `wait_for` selector; each canvas
+/// visiting each `before` URL and running the `steps` in order (see `crate::flow::steps_of`: {"click"} clicks a target and
+/// {"wait"} waits for a selector); each canvas
 /// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` each head stylesheet goes to
 /// its own file there, shared by the screens that load it. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
-fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &[String], state: Option<&str>, click: &[String], clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
+fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
     let mut args = snap_command();
     args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
     if let Some(s) = state { args.extend(["--state".into(), s.into()]); }
-    for c in click { args.extend(["--click".into(), c.clone()]); }
+    for s in crate::flow::steps_of(&json!({"steps": steps})) {
+        for (k, v) in s.as_object().into_iter().flatten() { args.extend([format!("--{k}"), v.as_str().unwrap_or_default().to_string()]); }
+    }
     for c in clip { args.extend(["--clip".into(), c.clone()]); }
     if let Some(s) = clip_seconds { args.extend(["--clip-seconds".into(), s.to_string()]); }
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
-    if let Some(w) = wait_for { args.extend(["--wait".into(), w.into()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
     let r = run_snap(&args).unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
@@ -721,7 +744,8 @@ pub(crate) fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     reports
 }
 
-/// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "wait"?, "click"?}) in one browser after
+/// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "steps"?}, or the older "wait"? and "click"?
+/// (see `crate::flow::steps_of`)) in one browser after
 /// loading the saved session `state` and visiting each `before` URL, then publish each on `canvas`, republishing "artboard" when
 /// given; width defaults to 1100 and a new artboard's height to the viewport (900 px, 844 below 768 px wide). Each page's snapshot
 /// is written to a file named by its index in `pages`, so pages sharing a label do not overwrite each other. Return one result
@@ -733,7 +757,7 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
         .unwrap_or_else(|| die("--pages must be a JSON list of {label, url, ...}"));
     let jobs: Vec<Value> = list.iter().enumerate().map(|(i, p)| json!({"url": p["url"], "width": p["width"].as_i64().unwrap_or(1100), "maxAssetKb": 2048,
         "out": home().join("snapshots").join(canvas).join(format!("{i}.html")).to_string_lossy(),
-        "wait": p["wait"], "click": if p["click"].is_array() { p["click"].clone() } else { json!([]) }, "before": before, "state": state})).collect();
+        "steps": crate::flow::steps_of(p), "before": before, "state": state})).collect();
     let reports = snapshot_batch(&jobs);
     Value::Array(list.iter().zip(jobs.iter()).zip(reports).map(|((p, job), rep)| {
         if !rep["error"].is_null() {
@@ -757,11 +781,11 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
 }
 
 /// Return where the HTML of a new flow version comes from: the file `file` when given, else the page `url` frozen at `width`
-/// px after loading the session `state`, visiting each `before` URL and clicking each `click` target, then waiting for `wait`.
-fn flow_html<'a>(file: Option<&'a Path>, url: Option<&str>, width: i64, before: &[String], click: &[String], state: Option<&str>, wait: Option<&str>) -> crate::flow::Html<'a> {
+/// px after loading the session `state`, visiting each `before` URL and running the `steps` in order (see `snapshot`).
+fn flow_html<'a>(file: Option<&'a Path>, url: Option<&str>, width: i64, before: &[String], steps: &[Value], state: Option<&str>) -> crate::flow::Html<'a> {
     match file {
         Some(f) => crate::flow::Html::File(f),
-        None => crate::flow::Html::Url(crate::flow::source(url.unwrap_or_default(), width, before, click, state, wait)),
+        None => crate::flow::Html::Url(crate::flow::source(url.unwrap_or_default(), width, before, steps, state)),
     }
 }
 
@@ -866,12 +890,12 @@ fn esc(t: &str) -> String {
 /// mark the delivered artboard delivered and return {ok, canvas, artboard, approved_version, delivered_artboard, diff, max_diff,
 /// image, report, compare_url, brief, divergences, at}; ok is true when the reference is approved and the share of differing
 /// pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on either artboard) never change ok. `before`
-/// (pages to open first), `state` (a saved session), `wait` and `click` reach the real page the way `snapshot` and `publish` use
+/// (pages to open first), `state` (a saved session) and `steps` (clicks and waits, in order) reach the real page the way `snapshot` and `publish` use
 /// them, so a page behind a login can be verified. The approved artboard is shot before the delivered one is published, and a
 /// delivered artboard this run created is deleted when its own shot fails, so a broken shot pipeline leaves no orphan.
 #[allow(clippy::too_many_arguments)]
 fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max_diff: f64, width: Option<i64>, height: Option<i64>,
-          before: &[String], state: Option<&str>, wait: Option<&str>, click: &[String]) -> Value {
+          before: &[String], state: Option<&str>, steps: &[Value]) -> Value {
     let cv = call("GET", &format!("/api/canvas/{canvas}"), None, 15);
     let arts = cv["artboards"].as_array().cloned().unwrap_or_default();
     let r = arts.iter().find(|x| x["id"] == artboard).cloned().unwrap_or_else(|| die(format!("no artboard {artboard} on canvas {canvas}")));
@@ -880,7 +904,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     let prev = info["latest"]["delivered_artboard"].clone();
     let did = if arts.iter().any(|x| x["id"] == prev) { prev } else { Value::Null };
     let created = did.is_null();
-    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, wait, before, state, click, &[], None, None);
+    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, steps, before, state, &[], None, None);
     let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
     let base = ensure();
@@ -939,6 +963,7 @@ fn mark(artboard: &str, state: &str) -> Value {
 }
 
 pub fn run(cli: Cli) {
+    let steps = cli.steps;
     let out: Value = match cli.verb {
         Verb::Serve { port } => {
             let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap_or_else(|e| die(e));
@@ -972,7 +997,7 @@ pub fn run(cli: Cli) {
             let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
             json!({"comment": got, "status": st})
         }
-        Verb::Finish { comment, text, files, publish, answer, review, viewport_height, keep_vh, before, state, click, clip, clip_seconds, wait } => {
+        Verb::Finish { comment, text, files, publish, answer, review, viewport_height, keep_vh, before, state, clip, clip_seconds, .. } => {
             let view_h = if keep_vh { Some(0.0) } else { viewport_height };
             let c = call("GET", &format!("/api/comments/{comment}"), None, 15);
             let cid = c["canvas_id"].as_str().unwrap_or("").to_string();
@@ -989,7 +1014,7 @@ pub fn run(cli: Cli) {
                 let (mut file, height, mut measured) = (PathBuf::from(path), art["height"].clone(), 0);
                 if path.starts_with("http://") || path.starts_with("https://") {
                     let snap = snapshot(path, &home().join("snapshots").join(&cid).join(format!("{aid}.html")), art["width"].as_i64().unwrap_or(1100),
-                                        wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, None);
+                                        &steps, &before, state.as_deref(), &clip, clip_seconds, None);
                     file = PathBuf::from(snap["file"].as_str().unwrap_or(""));
                     measured = snap["height"].as_i64().unwrap_or(0);
                 }
@@ -1025,10 +1050,10 @@ pub fn run(cli: Cli) {
             out
         }
         Verb::FlowInit { flow: f, title } => crate::flow::init(&f, &title).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddScreen { flow: f, id, label, file, url, width, height, before, state, wait, click } =>
-            crate::flow::add_version(&f, None, &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &click, state.as_deref(), wait.as_deref())).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddVariant { flow: f, screen, id, label, file, url, width, height, before, state, wait, click } =>
-            crate::flow::add_version(&f, Some(&screen), &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &click, state.as_deref(), wait.as_deref())).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddScreen { flow: f, id, label, file, url, width, height, before, state, .. } =>
+            crate::flow::add_version(&f, None, &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref())).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddVariant { flow: f, screen, id, label, file, url, width, height, before, state, .. } =>
+            crate::flow::add_version(&f, Some(&screen), &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref())).unwrap_or_else(|e| die(e)),
         Verb::FlowImport { flow: f, pages, before, state } => {
             let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
             crate::flow::import(&f, &pages, &before, state.as_deref()).unwrap_or_else(|e| die(e))
@@ -1075,13 +1100,13 @@ pub fn run(cli: Cli) {
             crate::shot::shot(&home(), &url, width, height, 1.0, &out, false).unwrap_or_else(|e| die(e));
             json!({"file": out.display().to_string()})
         }
-        Verb::Snapshot { url, out, width, wait, before, state, click, clip, clip_seconds, css_dir } => {
-            let mut r = snapshot(&url, &out, width, wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, css_dir.as_deref());
+        Verb::Snapshot { url, out, width, before, state, clip, clip_seconds, css_dir, .. } => {
+            let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref());
             let html = std::fs::read_to_string(r["file"].as_str().unwrap_or("")).unwrap_or_default();
             r["warnings"] = json!(warnings(&html, &url, r["height"].as_i64().unwrap_or(0), None));
             r
         }
-        Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, viewport_height, keep_vh, before, state, click, clip, clip_seconds, wait } => {
+        Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, viewport_height, keep_vh, before, state, clip, clip_seconds, .. } => {
             let src = if file.is_none() && url.is_none() && !generating {
                 let id = artboard.as_deref().unwrap_or_else(|| die("publish needs --file, --url or --generating, or --artboard of an artboard frozen from a page"));
                 let v = call("GET", &format!("/api/artboards/{id}/source"), None, 15)["source"].clone();
@@ -1094,15 +1119,15 @@ pub fn run(cli: Cli) {
             let url = url.or_else(|| src["url"].as_str().map(str::to_string));
             let (width, height) = (width.or(src["width"].as_i64()), height.or(src["height"].as_i64()));
             let viewport_height = viewport_height.or(src["viewport_height"].as_f64());
-            let (before, click, clip) = (or_vec(before, "before"), or_vec(click, "click"), or_vec(clip, "clip"));
+            let (before, clip) = (or_vec(before, "before"), or_vec(clip, "clip"));
+            let steps = if steps.is_empty() { crate::flow::steps_of(&src) } else { steps };
             let state = state.or_else(|| src["state"].as_str().map(str::to_string));
-            let wait = wait.or_else(|| src["wait"].as_str().map(str::to_string));
             let clip_seconds = clip_seconds.or(src["clip_seconds"].as_u64().map(|n| n as u32));
             let (mut w, mut h, mut measured) = (width, height, 0);
             let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
-                let snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), wait.as_deref(), &before, state.as_deref(), &click, &clip, clip_seconds, None);
+                let snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None);
                 measured = snap["height"].as_i64().unwrap_or(0);
                 let view = viewport_height.filter(|v| *v > 0.0).map(|v| v.round() as i64).unwrap_or(if w.unwrap_or(1100) < 768 { 844 } else { 900 });
                 h = height.or(if artboard.is_some() { None } else { Some(view) });
@@ -1120,7 +1145,7 @@ pub fn run(cli: Cli) {
             r["warnings"] = json!(w);
             if let (Some(u), Some(id)) = (&url, r["id"].as_str()) {
                 call("POST", &format!("/api/artboards/{id}/source"), Some(json!({"label": label, "url": u, "width": width.or(Some(1100)), "height": height,
-                    "viewport_height": viewport_height, "wait": wait, "click": click, "before": before, "state": state, "clip": clip, "clip_seconds": clip_seconds})), 15);
+                    "viewport_height": viewport_height, "steps": steps, "before": before, "state": state, "clip": clip, "clip_seconds": clip_seconds})), 15);
             }
             r
         }
@@ -1142,8 +1167,8 @@ pub fn run(cli: Cli) {
         Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),
         Verb::Diverge { canvas, artboard, text } => call("POST", &format!("/api/canvas/{canvas}/diverge"), Some(json!({"artboard_id": artboard, "text": text})), 15),
-        Verb::Verify { canvas, artboard, url, out, max_diff, width, height, before, state, wait, click } => {
-            let v = verify(&canvas, &artboard, &url, out, max_diff, width, height, &before, state.as_deref(), wait.as_deref(), &click);
+        Verb::Verify { canvas, artboard, url, out, max_diff, width, height, before, state, .. } => {
+            let v = verify(&canvas, &artboard, &url, out, max_diff, width, height, &before, state.as_deref(), &steps);
             println!("{v}");
             std::process::exit(if v["ok"] == json!(true) { 0 } else { 1 });
         }

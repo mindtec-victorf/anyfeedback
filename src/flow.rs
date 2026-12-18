@@ -782,14 +782,30 @@ pub fn init(folder: &Path, title: &str) -> Result<Value> {
 }
 
 /// Return how a version frozen from `url` at `width` px is taken again by `refresh`: {url, width} and each of `before`,
-/// `click`, `state` and `wait` that is given.
-pub fn source(url: &str, width: i64, before: &[String], click: &[String], state: Option<&str>, wait: Option<&str>) -> Value {
+/// `steps` (AnySnap's {"click"} and {"wait"} steps, in order) and `state` that is given.
+pub fn source(url: &str, width: i64, before: &[String], steps: &[Value], state: Option<&str>) -> Value {
     let mut s = json!({"url": url, "width": width});
     if !before.is_empty() { s["before"] = json!(before); }
-    if !click.is_empty() { s["click"] = json!(click); }
+    if !steps.is_empty() { s["steps"] = json!(steps); }
     if let Some(v) = state.filter(|v| !v.is_empty()) { s["state"] = json!(v); }
-    if let Some(v) = wait.filter(|v| !v.is_empty()) { s["wait"] = json!(v); }
     s
+}
+
+/// Return the AnySnap steps of `v` (a page of a `--pages` list, a flow `source` or an artboard's recipe), in order: its
+/// `steps` list when it has one, else a {"click"} step for each of its older `click` (a list or one text) followed by a
+/// {"wait"} step for its older `wait` (one text or a list). Entries that are not {"click": text} or {"wait": text} are left out.
+pub fn steps_of(v: &Value) -> Vec<Value> {
+    let texts = |k: &str| -> Vec<Value> {
+        match &v[k] {
+            Value::String(t) if !t.is_empty() => vec![json!({k: t})],
+            Value::Array(a) => a.iter().filter_map(|x| x.as_str()).filter(|t| !t.is_empty()).map(|t| json!({k: t})).collect(),
+            _ => Vec::new(),
+        }
+    };
+    match v["steps"].as_array() {
+        Some(a) => a.iter().filter(|s| s.as_object().is_some_and(|o| o.len() == 1 && ["click", "wait"].iter().any(|k| o.get(*k).is_some_and(|t| t.as_str().is_some_and(|t| !t.is_empty()))))).cloned().collect(),
+        None => [texts("click"), texts("wait")].concat(),
+    }
 }
 
 /// Freeze each (source, out) of `jobs` (see `source`) whose addresses are http or https (see `refused`) with one AnySnap run
@@ -809,8 +825,8 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf)]) -> Result<Vec<Option<String>>
     let run: Vec<usize> = (0..jobs.len()).filter(|i| out[*i].is_none()).collect();
     if !run.is_empty() {
         let specs: Vec<Value> = run.iter().map(|&i| { let (s, o) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
-            "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "assetDir": shared.join("assets").to_string_lossy(), "wait": s["wait"], "state": s["state"],
-            "before": s.get("before").cloned().unwrap_or(json!([])), "click": s.get("click").cloned().unwrap_or(json!([]))}) }).collect();
+            "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "assetDir": shared.join("assets").to_string_lossy(), "state": s["state"],
+            "before": s.get("before").cloned().unwrap_or(json!([])), "steps": steps_of(s)}) }).collect();
         for (&i, r) in run.iter().zip(crate::cli::snapshot_batch(&specs)) {
             if !r["error"].is_null() {
                 out[i] = Some(r["message"].as_str().or(r["error"].as_str()).unwrap_or("the page could not be frozen").to_string());
@@ -877,7 +893,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     done.map(|_| entry)
 }
 
-/// Freeze every page of `pages` ({id, label, url, width?, height?, wait?, click?}; http or https only) with one AnySnap run,
+/// Freeze every page of `pages` ({id, label, url, width?, height?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
 /// size, and its `source` kept for `refresh`. Then move the blocks repeated across the screens into parts (see `extract_parts`).
@@ -889,7 +905,7 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     let root = canon(folder);
     let data = read(&root)?;
     let list = pages.as_array().filter(|a| a.iter().all(|p| p["id"].is_string() && p["label"].is_string() && p["url"].is_string()))
-        .ok_or_else(|| Error::Bad("--pages must be a JSON list of {id, label, url, width?, height?, wait?, click?}".into()))?;
+        .ok_or_else(|| Error::Bad("--pages must be a JSON list of {id, label, url, width?, height?, steps?}".into()))?;
     let mut seen = HashSet::new();
     for id in list.iter().filter_map(|p| p["id"].as_str()) {
         valid(id, "screen")?;
@@ -897,10 +913,9 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     }
     let entries: Vec<Value> = list.iter().map(|p| {
         let w = p["width"].as_i64().filter(|n| *n > 0).unwrap_or(1440);
-        let click: Vec<String> = p["click"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect()).unwrap_or_default();
         json!({"id": p["id"], "label": p["label"], "file": format!("screens/{}.html", p["id"].as_str().unwrap_or("")), "width": w,
                "height": p["height"].as_i64().filter(|n| *n > 0).unwrap_or(900),
-               "source": source(p["url"].as_str().unwrap_or(""), w, before, &click, state, p["wait"].as_str())})
+               "source": source(p["url"].as_str().unwrap_or(""), w, before, &steps_of(p), state)})
     }).collect();
     let dests: Vec<PathBuf> = entries.iter().map(|e| target(&root, e["file"].as_str().unwrap_or(""))).collect::<Result<_>>()?;
     let mut jobs: Vec<(&Value, PathBuf)> = Vec::new();
