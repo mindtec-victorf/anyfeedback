@@ -156,30 +156,41 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// Return the content of the part `src` of the flow whose canonical folder is `root`, with the `<af-set from to>` swaps of
-/// `inner` (the markup between `<af-part>` and `</af-part>`) applied in order, each replacing its `from` by its `to`. Fail with
-/// the reason when `src` is not a file under `root`/parts/ (see `check_rel`; symbolic links that leave parts/ included), is
-/// larger than MAX_HTML, holds an `<af-part>` itself, `inner` holds anything but `<af-set>` swaps, or a `from` is empty or
-/// does not appear exactly once in the part at that point.
-fn part(root: &Path, src: &str, inner: &str) -> std::result::Result<String, String> {
+/// Return the content of the part `src` of the flow whose canonical folder is `root`. Fail with the reason when `src` is not a
+/// file under `root`/parts/ (see `check_rel`), parts/ is a symbolic link or resolves elsewhere, the part resolves outside
+/// `root`/parts/ (through a symbolic link), is larger than MAX_HTML or holds an `<af-part>` itself.
+fn read_part(root: &Path, src: &str) -> std::result::Result<String, String> {
+    let outside = || format!("part {src:?} must be a file inside parts/");
     if !src.starts_with("parts/") || check_rel(src).is_err() {
-        return Err(format!("part {src:?} must be a file inside parts/"));
+        return Err(outside());
+    }
+    let dir = root.join("parts");
+    if is_link(&dir) || canon(&dir) != dir {
+        return Err(format!("parts/ must be a folder of the flow, not a link: {src}"));
     }
     let p = canon(&root.join(src));
-    if !p.starts_with(canon(&root.join("parts"))) {
-        return Err(format!("part {src:?} must be a file inside parts/"));
+    if !p.starts_with(root) || !p.starts_with(&dir) {
+        return Err(outside());
     }
     let meta = std::fs::metadata(&p).ok().filter(|m| m.is_file()).ok_or_else(|| format!("part {src} is missing"))?;
     if meta.len() > MAX_HTML {
         return Err(format!("part {src} is larger than 20 MB"));
     }
-    let mut body = std::fs::read_to_string(&p).map_err(|e| format!("part {src} cannot be read: {e}"))?;
+    let body = std::fs::read_to_string(&p).map_err(|e| format!("part {src} cannot be read: {e}"))?;
     if PART_OPEN.is_match(&body) {
         return Err(format!("part {src} holds an <af-part>; parts do not nest"));
     }
+    Ok(body)
+}
+
+/// Return `body`, the part `src`, with the `<af-set from to>` swaps of `inner` (the markup between `<af-part>` and
+/// `</af-part>`) applied in order, each replacing its `from` by its `to`. Fail with the reason when `inner` holds anything but
+/// `<af-set>` swaps, or a `from` is empty or does not appear exactly once in the part at that point.
+fn swap(body: &str, src: &str, inner: &str) -> std::result::Result<String, String> {
     if !SET.replace_all(inner, "").trim().is_empty() {
         return Err(format!("only <af-set from=\"...\" to=\"...\"></af-set> goes inside the <af-part> of {src}"));
     }
+    let mut body = body.to_string();
     for c in SET.captures_iter(inner) {
         let (from, to) = (unescape(&c[1]), unescape(&c[2]));
         let n = if from.is_empty() { 0 } else { body.matches(&from).count() };
@@ -192,18 +203,29 @@ fn part(root: &Path, src: &str, inner: &str) -> std::result::Result<String, Stri
 }
 
 /// Return the screen `html` of the flow in `root` with each `<af-part src="parts/<file>">…</af-part>` replaced by the content
-/// of that part, with no element around it, after its `<af-set from="…" to="…"></af-set>` swaps (see `part`), together with
-/// the error of each part that could not be placed. A part that fails is replaced by a red banner naming the error, and an
-/// `<af-part>` left without its `</af-part>` by the same banner, so the rest of the screen still shows. A screen without
-/// `<af-part>` comes back unchanged.
+/// of that part (see `read_part`, each part read once per call), with no element around it, after its
+/// `<af-set from="…" to="…"></af-set>` swaps (see `swap`), together with the error of each part that could not be placed. A
+/// part that fails is replaced by a red banner naming the error, and an `<af-part>` left without its `</af-part>` by the same
+/// banner, so the rest of the screen still shows. Once the screen would pass MAX_HTML bytes, the part that crosses the limit
+/// becomes a banner, with one error, and every later part is dropped. A screen without `<af-part>` comes back unchanged.
 pub fn assemble(root: &Path, html: &str) -> (String, Vec<String>) {
     if !PART_OPEN.is_match(html) {
         return (html.to_string(), Vec::new());
     }
     let root = canon(root);
     let mut errors = Vec::new();
+    let mut cache: std::collections::HashMap<String, std::result::Result<String, String>> = std::collections::HashMap::new();
+    let (mut total, mut full) = (html.len() as u64, false);
     let banner = |e: &str| format!(r#"<div data-af-part-error style="all:initial;display:block;background:#b42318;color:#fff;font:600 13px/1.4 system-ui,sans-serif;padding:8px 12px">{}</div>"#, escape(e));
-    let out = PART.replace_all(html, |c: &regex::Captures| part(&root, &c[1], &c[2]).unwrap_or_else(|e| { let b = banner(&e); errors.push(e); b })).into_owned();
+    let out = PART.replace_all(html, |c: &regex::Captures| {
+        if full { return String::new(); }
+        let got = cache.entry(c[1].to_string()).or_insert_with(|| read_part(&root, &c[1])).as_ref().map_err(Clone::clone).and_then(|b| swap(b, &c[1], &c[2]));
+        let got = got.and_then(|b| {
+            total += b.len() as u64;
+            if total > MAX_HTML { full = true; Err(format!("the screen with its parts passes 20 MB at part {}; later parts are left out", &c[1])) } else { Ok(b) }
+        });
+        got.unwrap_or_else(|e| { let b = banner(&e); errors.push(e); b })
+    }).into_owned();
     let out = PART_OPEN.replace_all(&out, |c: &regex::Captures| {
         let e = format!("{} has no </af-part>", &c[0]);
         let b = banner(&e);
@@ -1118,6 +1140,33 @@ mod tests {
         }
         let (html, errors) = assemble(&root, r#"<af-part src="parts/ok.html"><p>end</p>"#);
         assert!(errors[0].contains("no </af-part>") && html.ends_with("<p>end</p>"), "{errors:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A parts/ folder that is a symbolic link to a folder outside the flow is refused, with the banner on the screen.
+    #[cfg(unix)]
+    #[test]
+    fn a_parts_folder_linked_outside_is_refused() {
+        let outside = with_parts(&[("secret.html", "<b>secret</b>")]);
+        let root = std::env::temp_dir().join(format!("anyfeedback-parts-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::os::unix::fs::symlink(outside.join("parts"), root.join("parts")).unwrap();
+        let (html, errors) = assemble(&root, r#"<af-part src="parts/secret.html"></af-part>"#);
+        assert!(errors.len() == 1 && errors[0].contains("not a link"), "{errors:?}");
+        assert!(html.starts_with("<div data-af-part-error") && !html.contains("secret</b>"), "{html}");
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(&outside).unwrap();
+    }
+
+    /// A screen whose parts would make it pass MAX_HTML stops at the limit with one banner and one error.
+    #[test]
+    fn an_assembled_screen_stops_at_the_size_limit() {
+        let big = "x".repeat(10 * 1024);
+        let root = with_parts(&[("big.html", big.as_str())]);
+        let (html, errors) = assemble(&root, &r#"<af-part src="parts/big.html"></af-part>"#.repeat(10_000));
+        assert_eq!(errors.len(), 1, "{:?}", &errors[..errors.len().min(3)]);
+        assert!(errors[0].contains("passes 20 MB") && html.contains("data-af-part-error"));
+        assert!(html.len() as u64 <= MAX_HTML + 2048, "{}", html.len());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
