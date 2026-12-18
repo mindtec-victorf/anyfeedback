@@ -799,3 +799,86 @@ def test_anysnap_runs_with_the_system_ca_unless_the_user_set_it(env, tmp_path):
     assert dump.read_text() == "1"
     subprocess.run([*CMD, "snapshot", "--url", "http://127.0.0.1:9/", "--out", str(tmp_path / "o.html")], env={**env, "NODE_USE_SYSTEM_CA": "0"}, capture_output=True, text=True, timeout=20)
     assert dump.read_text() == "0"
+
+
+@rust_only
+def test_every_error_prints_json_on_stdout_and_keeps_the_stderr_line(env, tmp_path):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    cases = [
+        (["brief", "--canvas", "no-such-canvas", "--text", "x"], 1),
+        (["publish", "--canvas", c, "--label", "A", "--file", str(tmp_path / "missing.html")], 1),
+        (["compare", "--canvas", c, "--artboards", "nope1,nope2"], 1),
+        (["flow-check", "--flow", str(tmp_path)], 1),
+        (["inbox", "--chat", "x", "--no-such-option"], 2),
+    ]
+    for args, code in cases:
+        r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, timeout=20)
+        assert r.returncode == code, (args, r.stdout, r.stderr)
+        out = json.loads(r.stdout)
+        assert out["error"] and out["message"], args
+        assert (out["error"] == "usage") == (code == 2), out
+        if code == 1:
+            assert f"anyfeedback: {out['message']}" in r.stderr, (args, r.stderr)
+
+
+LAUNCHER = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.sh"
+wsl_only = pytest.mark.skipif(not __import__("shutil").which("wslpath"), reason="the launcher's .exe path runs inside WSL")
+
+
+def _fake_exe(tmp_path, body):
+    home = tmp_path / "h"
+    exe = home / ".anyfeedback" / "bin" / "anyfeedback.exe"
+    exe.parent.mkdir(parents=True)
+    log = tmp_path / "calls.txt"
+    exe.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {log}\nN=$(wc -l < {log})\n{body}\n')
+    exe.chmod(0o755)
+    return {**os.environ, "HOME": str(home), "WSL_DISTRO_NAME": "test"}, log
+
+
+def _launch(env, *args):
+    return subprocess.run(["sh", str(LAUNCHER), *args], env=env, capture_output=True, text=True, timeout=30)
+
+
+@wsl_only
+def test_launcher_retries_a_wsl_transport_failure_until_the_exe_answers(tmp_path):
+    env, log = _fake_exe(tmp_path, '[ "$N" -le 2 ] && { echo "<3>WSL (1) ERROR: UtilAcceptVsock:271: accept4 failed 110" >&2; exit 1; }\necho \'{"ok":true}\'')
+    r = _launch(env, "inbox", "--chat", "x")
+    assert r.returncode == 0 and json.loads(r.stdout) == {"ok": True}
+    assert len(log.read_text().splitlines()) == 3
+
+
+@wsl_only
+def test_launcher_stops_after_three_transport_failures_with_a_json_error(tmp_path):
+    env, log = _fake_exe(tmp_path, 'echo "UtilAcceptVsock:271: accept4 failed 110" >&2; exit 1')
+    r = _launch(env, "inbox", "--chat", "x")
+    assert r.returncode == 1 and json.loads(r.stdout)["error"] == "wsl_transport"
+    assert len(log.read_text().splitlines()) == 3
+
+
+@wsl_only
+def test_launcher_never_repeats_a_command_that_wrote_to_stdout(tmp_path):
+    env, log = _fake_exe(tmp_path, 'echo \'{"id":"half"}\'; echo "accept4 failed 110" >&2; exit 1')
+    r = _launch(env, "publish", "--canvas", "c")
+    assert r.returncode == 1 and json.loads(r.stdout) == {"id": "half"}
+    assert len(log.read_text().splitlines()) == 1
+
+
+@wsl_only
+def test_launcher_streams_watch_lines_as_they_come(tmp_path):
+    env, _ = _fake_exe(tmp_path, 'echo first; sleep 5; echo second')
+    t0 = time.time()
+    p = subprocess.Popen(["sh", str(LAUNCHER), "watch", "--chat", "x"], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout.readline().strip() == "first" and time.time() - t0 < 3
+    finally:
+        p.kill()
+
+
+@wsl_only
+def test_launcher_hands_wsl_paths_to_the_exe_as_windows_paths(tmp_path):
+    env, log = _fake_exe(tmp_path, 'echo "{}"')
+    _launch(env, "flow-import", "--flow", "/home/u/flows/a", "--state=/home/u/s.json", "--pages", "[]")
+    args = log.read_text().split()
+    assert args[2].startswith("\\\\wsl") and args[2].endswith("\\home\\u\\flows\\a")
+    assert args[3].startswith("--state=\\\\wsl") and args[3].endswith("\\home\\u\\s.json")
+    assert args[4:] == ["--pages", "[]"]

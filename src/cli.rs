@@ -15,6 +15,8 @@ People comment on the artboards you publish in a local canvas. Each comment reac
 
     AF=\"{CLI}\"
 
+Every verb prints one JSON line; a failure prints `{\"error\":\"<code>\",\"message\":\"...\"}` (exit 1; `usage` with exit 2 for a wrong verb or option) and the message on stderr.
+
 Pick a stable chat id for this conversation, for example `codex-<topic>` or `cursor-<topic>`, and use it as `--chat`.
 
 1. Start: a flow folder is the default. `$AF flow-init --flow <dir> --title \"<title>\"`, then `$AF flow-import --flow <dir> --pages pages.json` (a JSON list of `{id, label, url}` of a running app; add `--before <test-login url>` or `--state <storageState.json>` when it needs a session), then `$AF open --flow <dir> --chat <chat-id>`. Edit the screen HTML or the CSS in `<dir>/shared/` and the canvas follows by itself in about a second: no `publish`, no freezing again. A piece shared by several screens (header, menu, modal) lives once in `<dir>/parts/<name>.html` and a screen places it with `<af-part src=\"parts/<name>.html\"></af-part>` (inside it, `<af-set from=\"...\" to=\"...\"></af-set>` swaps one exact text of the part for that screen); `flow-import` and `flow-refresh` move the header, menu, footer and modal blocks the screens share into parts by themselves (`extracted` in their output; `flow-extract-parts --flow <dir>` runs it alone); before editing a screen, search `<dir>/parts/` for the text: when it is there, edit the part and every screen that uses it follows. `flow-refresh` overwrites those edits, so run it only when asked; `flow-check` must show no `warnings` before `export`. For one loose artboard, `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`. Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
@@ -216,10 +218,30 @@ pub fn guide(cli: &str) -> String {
     GUIDE.replace("{CLI}", cli)
 }
 
-/// Print `msg` prefixed with "anyfeedback: " to stderr and end the process with status 1.
+/// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":"failed","message":msg}`
+/// as one JSON line to stdout (see `fail`).
 fn die(msg: impl std::fmt::Display) -> ! {
+    fail("failed", msg)
+}
+
+/// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":code,"message":msg}`
+/// as one JSON line to stdout, so a caller that parses stdout always gets JSON.
+fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
+    let msg = msg.to_string();
     eprintln!("anyfeedback: {msg}");
+    println!("{}", json!({"error": code, "message": msg}));
     std::process::exit(1)
+}
+
+/// Parse the command line; on a usage error print clap's message to stderr and `{"error":"usage","message":...}` as one JSON
+/// line to stdout and end the process with status 2. `--help` and `--version` print as usual and end with status 0.
+pub fn parse() -> Cli {
+    Cli::try_parse().unwrap_or_else(|e| {
+        if !e.use_stderr() { e.exit() }
+        let _ = e.print();
+        println!("{}", json!({"error": "usage", "message": e.to_string().lines().next().unwrap_or_default().trim_start_matches("error: ")}));
+        std::process::exit(2)
+    })
 }
 
 /// Return an HTTP agent that never goes through a proxy and gives up after `secs` seconds.
@@ -427,7 +449,7 @@ pub fn call(method: &str, path: &str, body: Option<Value>, secs: u64) -> Value {
     let res = match body { Some(b) => req.send_string(&b.to_string()), None => req.call() };
     match res {
         Ok(r) => r.into_json().unwrap_or_else(|e| die(e)),
-        Err(ureq::Error::Status(code, r)) => die(format!("{code} {}", r.into_string().unwrap_or_default())),
+        Err(ureq::Error::Status(code, r)) => fail(&format!("http_{code}"), format!("{code} {}", r.into_string().unwrap_or_default())),
         Err(e) => die(e),
     }
 }
@@ -1036,7 +1058,7 @@ pub fn run(cli: Cli) {
             let url = format!("{}/api/files/{}/download", ensure(), enc(&file));
             let data = match agent(120).get(&url).call() {
                 Ok(r) => { let mut b = Vec::new(); r.into_reader().read_to_end(&mut b).unwrap_or_else(|e| die(e)); b }
-                Err(ureq::Error::Status(code, r)) => die(format!("{code} {}", r.into_string().unwrap_or_default())),
+                Err(ureq::Error::Status(code, r)) => fail(&format!("http_{code}"), format!("{code} {}", r.into_string().unwrap_or_default())),
                 Err(e) => die(e),
             };
             std::fs::write(&out, &data).unwrap_or_else(|e| die(e));
