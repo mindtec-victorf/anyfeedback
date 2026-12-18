@@ -121,6 +121,7 @@ def test_app_frame_page_shows_the_path_of_its_fragment_and_keeps_the_fragment_in
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/app#/c/{c}")
     expect(page.frame_locator("#page").locator("#stage")).to_be_attached(timeout=10000)
+    expect(page.frame_locator("#page").locator("#loader")).to_be_hidden(timeout=20000)
     for bad in ["javascript:alert(1)", "/%5Cexample.com", "//example.com", "https://example.com/", "/.//example.com", "/app/x"]:
         page.goto(f"{base}/app#{bad}")
         page.wait_for_function("(() => { try { return document.getElementById('page').contentWindow.location.pathname === '/'; } catch { return false; } })()")
@@ -1725,10 +1726,12 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     expect(page.locator(".shape.section")).to_have_count(1)
     sec = api(base, "GET", f"/api/canvas/{c}")["shapes"][1]
     api(base, "POST", f"/api/canvas/{c}/shapes", {"shape": dict(sec, x=-200, y=-200, w=4000, h=3000)})
+    page.wait_for_function("(s => s && s.style.left === '-200px' && s.style.width === '4000px')(document.querySelector('.shape.section'))", timeout=5000)
     for _ in range(4):
         page.keyboard.press("Control+Minus")
     title = page.locator(".shape.section .tx")
     expect(title).to_be_visible()
+    _settle(page)
     x0 = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["x"] or 0
     tb = title.bounding_box()
     page.mouse.move(tb["x"] + 10, tb["y"] + 5)
@@ -1736,10 +1739,13 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     page.mouse.move(tb["x"] + 60, tb["y"] + 5, steps=5)
     page.mouse.move(tb["x"] + 110, tb["y"] + 5, steps=5)
     page.mouse.up()
-    page.wait_for_timeout(500)
+    end = time.time() + 5
     st = api(base, "GET", f"/api/canvas/{c}")
+    while not (st["shapes"][1]["x"] > -200 and (st["artboards"][0]["x"] or 0) > x0) and time.time() < end:
+        time.sleep(0.1)
+        st = api(base, "GET", f"/api/canvas/{c}")
     assert st["shapes"][1]["x"] > -200
-    assert st["artboards"][0]["x"] > x0
+    assert (st["artboards"][0]["x"] or 0) > x0
 
 
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
