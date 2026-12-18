@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0
+
+- **Import finds the shared parts:** `flow-extract-parts --flow <dir>` moves the blocks the screens repeat (header,
+  navigation, footer) to `parts/` and points every screen at them, with `<af-set>` for what differs between screens
+  (the active menu item). Every screen assembles back to the same bytes. `flow-import` and `flow-refresh` run it and
+  report it under `extracted`. A part edited by hand is never overwritten: a refresh writes a new part beside it. A
+  screen whose tags do not balance is left as it was and listed under `skipped`.
+
 ## 2.4.0
 
 - **Shared parts, assembled live:** a screen of a flow can place `<af-part src="parts/header.html">` (and swap one exact
