@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.2.0
+
+- **The flow folder is the source, with no Python:** the `flow-*` verbs (`flow-init`, `flow-import`, `flow-add-screen`,
+  `flow-add-variant`, `flow-add-edge`, `flow-add-decision`, `flow-add-node`, `flow-add-wire`, `flow-add-step`,
+  `flow-refresh`, `flow-check`) are part of the binary and of the MCP server, so the flow works on Windows from the `.exe`.
+  `flow-import` freezes many pages in one AnySnap run: 10 screens import in 3.4 s instead of 78.8 s as loose artboards.
+  The verbs refuse non-http addresses and never follow symbolic links.
+- **The `.anyc` of a flow carries the whole folder** (format version 3): it opens on another machine without the original
+  folder or the app it came from, in a new folder under `flows/`. Each file is stored once. An `.anyc` of version 1 or 2
+  never binds a canvas to a local folder.
+- **The skill teaches the flow folder as the default:** import once, then edit the screen HTML or the CSS in `shared/`
+  and the canvas follows within a second, with no `publish` and no freezing again.
+
 ## 2.1.15
 
 - **The server no longer falls over under load:** a busy server is waited for instead of being taken for dead, so a
