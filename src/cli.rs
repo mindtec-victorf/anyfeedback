@@ -569,6 +569,15 @@ fn choose_snap(over: Option<&str>, path: &std::ffi::OsStr) -> Vec<String> {
     npx_pinned()
 }
 
+/// Run the AnySnap command line `args` with the system CA store on (Node 22.15+/23.8+), so npx and AnySnap work behind TLS
+/// inspection; a NODE_USE_SYSTEM_CA the user already set is kept.
+fn run_snap(args: &[String]) -> std::io::Result<std::process::Output> {
+    let mut c = std::process::Command::new(&args[0]);
+    c.args(&args[1..]);
+    if std::env::var_os("NODE_USE_SYSTEM_CA").is_none() { c.env("NODE_USE_SYSTEM_CA", "1"); }
+    c.output()
+}
+
 fn npx_pinned() -> Vec<String> {
     vec![if cfg!(windows) { "npx.cmd" } else { "npx" }.into(), "-y".into(), PINNED.into()]
 }
@@ -654,7 +663,7 @@ fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &
     if let Some(w) = wait_for { args.extend(["--wait".into(), w.into()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
-    let r = std::process::Command::new(&args[0]).args(&args[1..]).output().unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
+    let r = run_snap(&args).unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
     let stdout = String::from_utf8_lossy(&r.stdout);
     let report: Value = stdout.lines().rfind(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str(l).ok()).unwrap_or_else(|| json!({}));
     if !r.status.success() {
@@ -675,7 +684,7 @@ pub(crate) fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     let mut args = snap_command();
     args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
     let _slot = slot();
-    let r = std::process::Command::new(&args[0]).args(&args[1..]).output();
+    let r = run_snap(&args);
     let _ = std::fs::remove_file(&spec);
     let r = r.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
     let reports: Vec<Value> = String::from_utf8_lossy(&r.stdout).lines().filter(|l| l.trim_start().starts_with('{')).filter_map(|l| serde_json::from_str(l).ok()).collect();
