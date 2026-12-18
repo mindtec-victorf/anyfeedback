@@ -93,7 +93,7 @@ fn walk(root: &Path) -> std::io::Result<Vec<PathBuf>> {
 
 /// Return whether `p` is one of the files the flow verbs keep beside the flow while they work: the .flow.lock lock, a
 /// temporary flow.json (`.flow.*`) or a staged screen (`*.tmp.html`).
-fn scratch(p: &Path) -> bool {
+pub(crate) fn scratch(p: &Path) -> bool {
     let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     name.starts_with(".flow.") || name.ends_with(".tmp.html")
 }
@@ -291,7 +291,7 @@ fn str_or(v: &Value, key: &str, fallback: &str) -> String {
 }
 
 /// Return the items of the list at `key` of `v`, or none when it is missing or not a list.
-fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+pub(crate) fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
@@ -533,14 +533,14 @@ impl Drop for DirLock {
 
 /// Create a new empty file next to `path`, named like it with a random part and the extension `ext` added
 /// (`<name>.<random>.<ext>`), failing when that name already exists (a symbolic link included), and return its path.
-fn fresh(path: &Path, ext: &str) -> Result<PathBuf> {
+pub(crate) fn fresh(path: &Path, ext: &str) -> Result<PathBuf> {
     let p = path.with_extension(format!("{:016x}.{ext}", rand::random::<u64>()));
     std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?;
     Ok(p)
 }
 
 /// Return the parsed `folder`/flow.json; fail with `Bad` when it is missing (saying to run flow-init) or is not JSON.
-fn read(folder: &Path) -> Result<Value> {
+pub(crate) fn read(folder: &Path) -> Result<Value> {
     let raw = std::fs::read_to_string(folder.join("flow.json")).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::Bad(format!("no flow.json in {}; run flow-init first", folder.display())),
         _ => Error::Bad(format!("cannot read flow.json: {e}")),
@@ -733,12 +733,12 @@ fn back(data: &mut Value) -> &mut Value {
 
 /// Create the new empty file next to `dest` where a new HTML for it is written before it replaces `dest`
 /// (`<name>.<random>.tmp.html`, see `fresh`) and return its path.
-fn staged(dest: &Path) -> Result<PathBuf> {
+pub(crate) fn staged(dest: &Path) -> Result<PathBuf> {
     fresh(dest, "tmp.html")
 }
 
 /// Return whether `p` is a symbolic link itself.
-fn is_link(p: &Path) -> bool {
+pub(crate) fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
@@ -854,7 +854,8 @@ pub enum Html<'a> {
 }
 
 /// Add a version to the flow in `folder` and return its flow.json entry {id, label, file, width, height, source}, with the
-/// `warnings` of the frozen page (see `freeze`) for `Html::Url`: screen `id`
+/// `warnings` of the frozen page (see `freeze`) for `Html::Url` and `images`, the result of `crate::images::extract_images` run on
+/// the whole flow afterwards (or {error}): screen `id`
 /// labelled `label` of `size` (width, height) when `screen` is None, else a variant of screen `screen`, without a size (it takes
 /// its screen's). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze (http or
 /// https only). Its HTML goes to screens/<id>.html or variants/<id>.html: it is copied or frozen into a new staged file (see
@@ -902,14 +903,16 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     }));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
     if let Some(w) = warned { entry["warnings"] = json!(w); }
-    done.map(|_| entry)
+    done.map(|_| { entry["images"] = shared_images(&root); entry })
 }
 
 /// Freeze every page of `pages` ({id, label, url, width?, height?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
-/// size, and its `source` kept for `refresh`. Then move the blocks repeated across the screens into parts (see `extract_parts`).
-/// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], extracted: the
+/// size, and its `source` kept for `refresh`. Then move the images repeated across the screens into shared/assets/ (see
+/// `crate::images::extract_images`) and the blocks repeated across them into parts (see `extract_parts`).
+/// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], images: the
+/// result of `extract_images` or {error}, extracted: the
 /// result of `extract_parts` or {error}}; a page that failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
 /// symbolic link or lies outside the folder.
@@ -957,7 +960,12 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
         Ok(())
     });
     if done.is_err() { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } }
-    done.map(|_| json!({"imported": imported, "failed": failed, "extracted": extracted(&root)}))
+    done.map(|_| { let images = shared_images(&root); json!({"imported": imported, "failed": failed, "images": images, "extracted": extracted(&root)}) })
+}
+
+/// Return the result of `crate::images::extract_images` on the flow whose canonical folder is `root`, or {error} when it failed.
+fn shared_images(root: &Path) -> Value {
+    crate::images::extract_images(root).unwrap_or_else(|e| json!({"error": e.to_string()}))
 }
 
 /// Return the result of `extract_parts` on the flow whose canonical folder is `root`, or {error} when it failed.
@@ -985,7 +993,8 @@ fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
 /// `only` when given), with the options it was first taken with and the session file `state` when given (see `session`), and
 /// return {refreshed: [ids], failed: [{id, error}], warnings: [{id, warnings}] for each refreshed page with warnings (see `freeze`),
-/// extracted} in the order of flow.json, after moving the blocks repeated across
+/// images, extracted} in the order of flow.json, after moving the images repeated across the screens into shared/assets/
+/// (`images` is the result of `crate::images::extract_images`, or {error}) and the blocks repeated across
 /// the screens into parts (`extracted` is the result of `extract_parts`, or {error}). A version is refused, and listed in `failed`,
 /// when its url or a before address is not http or https or its session file lies outside the folder. Each page is frozen
 /// into a new staged file that replaces the version's file only when it froze, so a version that fails keeps its old file.
@@ -1034,7 +1043,8 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             Some(m) => failed.push(json!({"id": id, "error": m})),
         }
     }
-    Ok(json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "extracted": extracted(&root)}))
+    let images = shared_images(&root);
+    Ok(json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)}))
 }
 
 /// Add an arrow from screen or decision `from` to screen or decision `to` to the flow in `folder` and return it: id `id`, or

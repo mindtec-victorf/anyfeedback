@@ -3,6 +3,7 @@ pub mod blob;
 pub mod cli;
 pub mod flow;
 pub mod freeze;
+pub mod images;
 pub mod mcp;
 pub mod server;
 pub mod shot;
