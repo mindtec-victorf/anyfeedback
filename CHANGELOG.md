@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.1
+
+- **https assets are inlined when publishing with a base:** the server fetches https stylesheets, fonts and images
+  with TLS and the operating system's certificate store, so an `html` + `base` publish behind an antivirus or proxy
+  that inspects TLS embeds them instead of warning `not-inlined`.
+
 ## 2.7.0
 
 - **`shot` as the canvas shows it:** `shot --canvas <id> --artboard <id>` writes the picture the canvas shows of that
