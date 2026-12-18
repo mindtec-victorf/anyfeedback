@@ -39,6 +39,7 @@ pub struct App {
     presence: Mutex<HashMap<String, HashMap<String, Value>>>,
     lan: Mutex<Option<Lan>>,
     views: Mutex<HashMap<String, usize>>,
+    watchers: Mutex<HashMap<String, (u128, u32)>>,
 }
 
 struct ViewGuard {
@@ -258,6 +259,17 @@ impl App {
 
     /// Record that the known chat `chat` is waiting for comments now; see `Store::hear`.
     fn hear(&self, chat: &str) { self.store.hear(chat) }
+
+    /// Return false when a watch of `chat` newer than `watcher` (start time in nanoseconds, process id) has polled the inbox;
+    /// otherwise record `watcher` as the newest watch of `chat`, waking every inbox long-poll when it replaces an older one, and
+    /// return true.
+    fn current_watch(&self, chat: &str, watcher: (u128, u32)) -> bool {
+        let mut w = self.watchers.lock().unwrap_or_else(|e| e.into_inner());
+        let newest = w.entry(chat.to_string()).or_insert(watcher);
+        if watcher < *newest { return false; }
+        if watcher > *newest { *newest = watcher; self.chat.notify_waiters(); }
+        true
+    }
 
     /// Return true when the chat `chat` runs `watch` (or `wait`) now; see `Store::listening`.
     fn listening(&self, chat: &str) -> bool { self.store.listening(chat) }
@@ -667,9 +679,12 @@ async fn events(app: Arc<App>, canvas_id: String) -> Resp {
 }
 
 /// Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (30 at most);
-/// with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event.
+/// with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event. With
+/// `watcher=<start time in nanoseconds>-<process id>` the poll belongs to that watch process: the newest watcher seen for the
+/// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing.
 async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let chat = param(q, "chat");
+    let watcher = param(q, "watcher").split_once('-').and_then(|(t, p)| Some((t.parse::<u128>().ok()?, p.parse::<u32>().ok()?)));
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
     let mark = param(q, "mark") == "1";
@@ -685,6 +700,9 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
             Ok(Err(e)) => return fail(e),
             Err(e) => return fail(Error::Internal(e.to_string())),
         };
+        if watcher.is_some_and(|w| !app.current_watch(&chat, w)) {
+            return js(410, &json!({"error": format!("a newer watch of chat {chat} took over"), "superseded": true}));
+        }
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
         if !items.is_empty() || left.is_zero() {
             if mark && !items.is_empty() {
@@ -969,7 +987,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()) });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

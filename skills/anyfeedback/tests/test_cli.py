@@ -1132,6 +1132,32 @@ def test_a_claim_lives_while_status_is_posted_and_expires_when_the_agent_goes_si
     assert [i["id"] for i in cli(e, "inbox", "--chat", "chat-y")] == [a["id"]]
 
 
+def test_a_new_watch_of_a_chat_ends_the_older_one(env, anyfeedback_home):
+    """A second watch of a chat makes the first print why and exit with 0; the second gets the open comment and later ones,
+    and a watch of another chat keeps running."""
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    cli(env, "create-canvas", "--title", "T", "--chat", "chat-o", "--label", "l")
+    procs = [subprocess.Popen([*CMD, "watch", "--chat", chat], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+             for chat in ("chat-o", "chat-x")]
+    try:
+        other, first = procs
+        time.sleep(0.5)
+        a = _post_comment(env, anyfeedback_home, c, "first")
+        assert any(f"comment={a['id']} " in l for l in _lines(first, 3))
+        second = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        procs.append(second)
+        assert any(f"comment={a['id']} " in l for l in _lines(second, 3))
+        assert first.wait(timeout=10) == 0
+        assert [l.strip() for l in _lines(first, 1)] == ["anyfeedback: a newer watch of chat chat-x took over; this watch ends"]
+        b = _post_comment(env, anyfeedback_home, c, "second")
+        assert any(f"comment={b['id']} " in l for l in _lines(second, 3))
+        assert second.poll() is None and other.poll() is None
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+
+
 FAKE_SNAP_ARGS = r'''
 import json, sys
 from pathlib import Path

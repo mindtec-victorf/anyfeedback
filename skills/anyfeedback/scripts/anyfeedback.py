@@ -1,6 +1,7 @@
 import argparse
 import base64
 import json
+import os
 import subprocess
 import sys
 import time
@@ -142,14 +143,21 @@ def _line(item: dict) -> str:
 
 
 def watch(chat: str) -> None:
-    """Print one line per comment that becomes open for `chat` (new, expired claim or adopted) forever, restarting the server whenever it stops answering."""
+    """Print one line per comment that becomes open for `chat` (new, expired claim or adopted), restarting the server whenever it stops answering, until a newer watch of the same chat starts: each poll carries this process's watcher token (start time in nanoseconds and process id), and when the server answers that a newer watch took over, this one prints "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and returns."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    me = f"{time.time_ns()}-{os.getpid()}"
     since = 0
     while True:
         try:
-            items = call("GET", f"/api/inbox?chat={chat}&since={since}&wait=25&mark=1", timeout=40)
-        except (OSError, SystemExit):
+            items = call("GET", f"/api/inbox?chat={chat}&since={since}&wait=25&mark=1&watcher={me}", timeout=40)
+        except SystemExit as e:
+            if '"superseded"' in str(e):
+                print(f"anyfeedback: a newer watch of chat {chat} took over; this watch ends", flush=True)
+                return
+            time.sleep(1)
+            continue
+        except OSError:
             time.sleep(1)
             continue
         for it in items:
