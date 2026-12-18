@@ -641,3 +641,59 @@ def test_a_missing_part_shows_a_banner_on_its_screen_only_and_fails_flow_check(b
     r = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "flow-check", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
     assert r.returncode != 0
     assert "screen s1 (screens/s1.html)" in r.stdout + r.stderr and "parts/gone.html" in r.stdout + r.stderr
+
+
+def _menu_flow(root: Path, n: int = 10) -> list[str]:
+    """Write a flow of `n` screens s0…s<n-1>, each with the same header, a menu whose link to itself is aria-current and its own
+    main; s5 also has an aside no other screen has. Return the ids."""
+    ids = [f"s{i}" for i in range(n)]
+    menu = lambda me: '<nav class="menu">' + "".join(f'<a href="#{i}"{" aria-current=\"page\"" if i == me else ""}>{i.upper()}</a>' for i in ids) + "</nav>"
+    page = lambda me: ('<!doctype html><html><body style="margin:0">\n<header class="top"><b id="brand">Acme</b></header>\n' + menu(me)
+                       + (f'\n<aside id="only">{me}</aside>' if me == "s5" else "") + f'\n<main id="m">{me}</main>\n</body></html>')
+    data = {"version": 1, "title": "Menu", "screens": [{"id": i, "label": i, "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids], "edges": []}
+    write_flow(root, data, {f"screens/{i}.html": page(i) for i in ids})
+    return ids
+
+
+def _extract(flow_dir: Path) -> dict:
+    """Run flow-extract-parts of the binary on `flow_dir`, check it succeeded and return its JSON answer."""
+    import os
+    import subprocess
+    r = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "flow-extract-parts", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@NEEDS_BIN
+def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_item(browser, base, flow_dir):
+    import urllib.request
+    ids = _menu_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    get = lambda i: urllib.request.urlopen(f"{base}/f/{c}/screens/{i}.html", timeout=5).read()
+    before = {i: get(i) for i in ids}
+    out = _extract(flow_dir)
+    assert sorted(p.name for p in (flow_dir / "parts").iterdir()) == ["header.html", "nav.html"]
+    assert [(p["file"], p["new"], p["screens"]) for p in out["parts"]] == [("parts/header.html", True, ids), ("parts/nav.html", True, ids)]
+    assert out["screens"] == ids and out["skipped"] == []
+    for i in ids:
+        html = (flow_dir / "screens" / f"{i}.html").read_text(encoding="utf-8")
+        assert '<af-part src="parts/header.html"></af-part>' in html and '<af-part src="parts/nav.html">' in html and "<nav" not in html
+        assert get(i) == before[i], i
+    assert '<aside id="only">s5</aside>' in (flow_dir / "screens" / "s5.html").read_text(encoding="utf-8")
+    files = lambda: {p: p.read_bytes() for p in flow_dir.rglob("*") if p.is_file() and p.name != ".flow.lock"}
+    snap = files()
+    stamp = {p: p.stat().st_mtime_ns for p in snap}
+    assert _extract(flow_dir) == {"parts": [], "screens": [], "skipped": []}
+    assert files() == snap and {p: p.stat().st_mtime_ns for p in files()} == stamp
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
+    page.wait_for_function("document.querySelectorAll('iframe[data-artboard]').length > 0", timeout=15000)
+    live = page.evaluate("[...document.querySelectorAll('iframe[data-artboard]')].map(f => f.dataset.artboard)")
+    assert live
+    for i in live:
+        expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator('nav a[aria-current="page"]')).to_have_text(i.upper())
+    for i in ids:
+        page.goto(f"{base}/f/{c}/screens/{i}.html")
+        assert page.locator('nav a[aria-current="page"]').all_text_contents() == [i.upper()]
+    page.close()

@@ -197,7 +197,7 @@ def test_refresh_freezes_again_the_screens_taken_from_a_url(env: dict, tmp_path:
     assert screen["source"] == {"url": f"{app.url}/live", "width": 800}
     app.pages["/live"] = "<p>New text</p>"
     out = run(env, "refresh", "--flow", flow)
-    assert out == {"refreshed": ["home"], "failed": []}
+    assert out["refreshed"] == ["home"] and out["failed"] == []
     html = (flow / "screens" / "home.html").read_text(encoding="utf-8")
     assert "New text" in html and "Old text" not in html
     assert not list((flow / "screens").glob("*.refresh.html")) and not list((flow / "screens").glob("*.tmp.html"))
@@ -369,7 +369,7 @@ def test_mcp_lists_the_flow_verbs() -> None:
     r = subprocess.run([BIN, "mcp"], input=req, capture_output=True, text=True, encoding="utf-8", timeout=30)
     names = {t["name"] for t in json.loads(r.stdout.splitlines()[0])["result"]["tools"]}
     assert {"flow_init", "flow_import", "flow_add_screen", "flow_add_variant", "flow_add_edge", "flow_add_decision", "flow_add_node",
-            "flow_add_wire", "flow_add_step", "flow_refresh", "flow_check"} <= names
+            "flow_add_wire", "flow_add_step", "flow_refresh", "flow_check", "flow_extract_parts"} <= names
 
 
 @needs_bin
@@ -433,3 +433,49 @@ def test_a_shared_folder_that_is_a_symbolic_link_is_refused(snap: tuple[dict, Pa
     _link(flow / "shared" / "assets", other)
     assert "shared/assets is a symbolic link" in run(env, "import", "--flow", flow, "--pages", tmp_path / "pages.json", ok=False)["error"]
     assert not calls.exists() and list(other.iterdir()) == []
+
+
+def _menu_pages(tmp_path: Path, app: App, ids: list[str]) -> Path:
+    """Serve one page per id at /<id> with the same header and a menu whose link to that page is aria-current, and write the
+    --pages list of flow-import for them; return its path."""
+    for me in ids:
+        menu = "".join(f'<a href="/{i}"{" aria-current=\"page\"" if i == me else ""}>{i}</a>' for i in ids)
+        app.pages[f"/{me}"] = f'<html><body><header><b>Acme</b></header><nav>{menu}</nav><main>{me}</main></body></html>'
+    p = tmp_path / "pages.json"
+    p.write_text(json.dumps([{"id": i, "label": i.upper(), "url": f"{app.url}/{i}"} for i in ids]), encoding="utf-8")
+    return p
+
+
+@needs_bin
+def test_import_extracts_the_shared_parts_and_refresh_never_overwrites_an_edited_one(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
+    env, _ = snap
+    flow = tmp_path / "f"
+    ids = [f"p{i}" for i in range(10)]
+    run(env, "init", "--flow", flow, "--title", "Parts")
+    out = run(env, "import", "--flow", flow, "--pages", _menu_pages(tmp_path, app, ids))
+    assert [(p["file"], p["new"], p["screens"]) for p in out["extracted"]["parts"]] == [("parts/header.html", True, ids), ("parts/nav.html", True, ids)]
+    assert run(env, "check", "--flow", flow)["screens"] == 10
+    edited = "<header><b>Acme by hand</b></header>"
+    (flow / "parts" / "header.html").write_text(edited, encoding="utf-8")
+    out = run(env, "refresh", "--flow", flow)
+    assert out["refreshed"] == ids
+    assert [(p["file"], p["new"]) for p in out["extracted"]["parts"]] == [("parts/header-2.html", True), ("parts/nav.html", False)]
+    assert (flow / "parts" / "header.html").read_text(encoding="utf-8") == edited
+    assert all('<af-part src="parts/header-2.html">' in (flow / "screens" / f"{i}.html").read_text(encoding="utf-8") for i in ids)
+
+
+@needs_bin
+def test_a_screen_whose_tags_do_not_balance_is_skipped_and_left_as_it_was(env: dict, tmp_path: Path) -> None:
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Skip")
+    good = "<header><b>Acme</b></header><main>x</main>"
+    bad = {"open": "<header><b>Acme</b></header><nav><a>x</a><main>x</main>",
+           "attr": '<header><b>Acme</b></header><div title="<nav>">x</div>',
+           "cross": "<header><b>Acme</b><nav></header></nav>"}
+    for i, html in [("a", good), ("b", good), *bad.items()]:
+        (tmp_path / f"{i}.html").write_text(html, encoding="utf-8")
+        run(env, "add-screen", "--flow", flow, "--id", i, "--label", i, "--file", tmp_path / f"{i}.html")
+    out = run(env, "extract-parts", "--flow", flow)
+    assert out["screens"] == ["a", "b"] and sorted(s["id"] for s in out["skipped"]) == sorted(bad)
+    for i, html in bad.items():
+        assert (flow / "screens" / f"{i}.html").read_text(encoding="utf-8") == html
