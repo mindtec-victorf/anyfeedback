@@ -19,6 +19,8 @@ pub fn claim_ttl() -> f64 {
 }
 /// Seconds a chat counts as listening after it last long-polled the inbox (see `Store::hear`).
 pub const LISTEN_TTL: f64 = 40.0;
+/// Most chats `Store::hear` remembers at once; past it the ones heard longest ago are forgotten.
+pub const HEARD_MAX: usize = 1000;
 pub const MAX_FLOW_FILES: usize = 5000;
 pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
 pub const TRASH_TTL: f64 = 14.0 * 86400.0;
@@ -199,8 +201,20 @@ impl Store {
     }
 
     /// Record that the chat `chat` is waiting for comments now (a long-poll of the inbox with a wait); ignored for an empty chat.
+    /// Chats heard longer ago than LISTEN_TTL or `claim_ttl()`, whichever is longer, are forgotten, and at most HEARD_MAX chats
+    /// are kept, the ones heard longest ago going first.
     pub fn hear(&self, chat: &str) {
-        if !chat.is_empty() { self.heard.lock().unwrap_or_else(|e| e.into_inner()).insert(chat.to_string(), now()); }
+        if chat.is_empty() { return; }
+        let t = now();
+        let keep = LISTEN_TTL.max(claim_ttl());
+        let mut h = self.heard.lock().unwrap_or_else(|e| e.into_inner());
+        h.insert(chat.to_string(), t);
+        h.retain(|_, at| t - *at <= keep);
+        if h.len() > HEARD_MAX {
+            let mut by_age: Vec<(String, f64)> = h.iter().map(|(c, at)| (c.clone(), *at)).collect();
+            by_age.sort_by(|a, b| a.1.total_cmp(&b.1));
+            for (c, _) in by_age.into_iter().take(h.len() - HEARD_MAX) { h.remove(&c); }
+        }
     }
 
     /// Return true when the chat `chat` long-polled the inbox in the last LISTEN_TTL (40) seconds, that is, an agent of that chat
@@ -215,12 +229,19 @@ impl Store {
     /// `claim_ttl()` seconds more counted from its last long-poll.
     pub fn expire_claims(&self) -> Result<Vec<String>> {
         let (t, ttl) = (now(), claim_ttl());
-        let alive: Vec<Sql> = self.heard.lock().unwrap_or_else(|e| e.into_inner()).iter()
-            .filter(|(_, h)| t - **h <= LISTEN_TTL.max(ttl)).map(|(c, _)| Sql::Text(c.clone())).collect();
-        let mut args = vec![Sql::Real(t - ttl)];
-        let spare = if alive.is_empty() { String::new() } else { format!(" AND claimed_by NOT IN ({})", vec!["?"; alive.len()].join(",")) };
-        args.extend(alive);
-        self.reopen(&format!("state='claimed' AND MAX(claimed_at, COALESCE(step_at, 0)) < ?{spare}"), args)
+        const STALE: &str = "state='claimed' AND MAX(claimed_at, COALESCE(step_at, 0)) < ?";
+        let rows = self.all(&format!("SELECT id, claimed_by FROM comments WHERE parent_id IS NULL AND {STALE}"), params![t - ttl])?;
+        if rows.is_empty() { return Ok(Vec::new()); }
+        let ids: Vec<i64> = {
+            let heard = self.heard.lock().unwrap_or_else(|e| e.into_inner());
+            rows.iter().filter(|r| !heard.get(r["claimed_by"].as_str().unwrap_or("")).is_some_and(|h| t - h <= LISTEN_TTL.max(ttl)))
+                .filter_map(|r| r["id"].as_i64()).collect()
+        };
+        let mut out: Vec<String> = Vec::new();
+        for id in ids {
+            for c in self.reopen(&format!("id=? AND {STALE}"), vec![Sql::Integer(id), Sql::Real(t - ttl)])? { if !out.contains(&c) { out.push(c); } }
+        }
+        Ok(out)
     }
 
     /// Return the id of the file a new canvas of `chat_id` goes into, never one in the trash: with `name`, the file whose id is
@@ -2382,4 +2403,22 @@ mod tests {
         assert!(st.blob(&sha).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn hearing_many_chats_keeps_the_map_capped_and_claims_still_expire() {
+        let dir = std::env::temp_dir().join(format!("af-heard-{}-{}", std::process::id(), now()));
+        let st = Store::open(&dir.join("state.db")).unwrap();
+        for i in 0..5000 { st.hear(&format!("chat-{i}")); }
+        assert_eq!(st.heard.lock().unwrap().len(), HEARD_MAX);
+        assert!(st.listening("chat-4999") && !st.listening("chat-0"));
+        for (chat, canvas) in [("chat-4999", "kept"), ("chat-0", "freed")] {
+            st.write("INSERT INTO comments (canvas_id, parent_id, state, claimed_by, claimed_at, step_at, created_at) VALUES (?, NULL, 'claimed', ?, 0, 0, 0)", params![canvas, chat]).unwrap();
+        }
+        assert_eq!(st.expire_claims().unwrap(), vec!["freed".to_string()]);
+        let left = st.all("SELECT canvas_id FROM comments WHERE state='claimed'", []).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0]["canvas_id"], "kept");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
+
