@@ -406,6 +406,38 @@ def test_publish_file_inlines_its_stylesheets_scripts_images_and_css_files(env, 
     assert "rgb(1,2,3)" in html and "window.ok = 1;" in html and html.count("data:image/png;base64,") == 3
 
 
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine fetches the assets")
+def test_publish_with_an_https_base_inlines_the_asset_when_the_system_trusts_its_ca(env, anyfeedback_home, tmp_path):
+    import ssl, threading, http.server
+    ca, cakey, crt, key, csr, ext = (tmp_path / n for n in ("ca.pem", "ca.key", "leaf.pem", "leaf.key", "leaf.csr", "leaf.ext"))
+    sh = lambda *a: subprocess.run(["openssl", *a], check=True, capture_output=True)
+    sh("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(cakey), "-out", str(ca), "-days", "1", "-subj", "/CN=test-ca")
+    sh("req", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out", str(csr), "-subj", "/CN=localhost")
+    ext.write_text("subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\n")
+    sh("x509", "-req", "-in", str(csr), "-CA", str(ca), "-CAkey", str(cakey), "-CAcreateserial", "-out", str(crt), "-days", "1", "-extfile", str(ext))
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("Content-Type", "text/css"); self.send_header("Content-Length", "20"); self.end_headers(); self.wfile.write(b"h1{color:rgb(7,8,9)}")
+        def log_message(self, *a): pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(crt, key)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        env = {**env, "SSL_CERT_FILE": str(ca)}  # the platform store on Linux; Windows reads its own store
+        c = cli(env, "create-canvas", "--title", "Tls", "--chat", "chat-tls")["id"]
+        port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+        body = {"label": "T", "width": 400, "height": 300, "base": f"https://localhost:{srv.server_port}/", "html": '<html><head><link rel="stylesheet" href="a.css"></head><body><h1>x</h1></body></html>'}
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/canvas/{c}/artboards", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        a = json.loads(urllib.request.urlopen(req, timeout=30).read())
+        assert not any(w.startswith("not-inlined") for w in a["warnings"]), a["warnings"]
+        html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
+        assert "rgb(7,8,9)" in html and "a.css" not in html
+    finally:
+        srv.shutdown()
+
+
 def test_mcp_lists_the_verbs_as_tools_and_runs_them(env):
     lines = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
