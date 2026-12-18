@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.7.0
 
 - **`shot` as the canvas shows it:** `shot --canvas <id> --artboard <id>` writes the picture the canvas shows of that
   artboard, at its own width and height; a flow screen comes with its parts. `shot --url` keeps any width, 390 included
