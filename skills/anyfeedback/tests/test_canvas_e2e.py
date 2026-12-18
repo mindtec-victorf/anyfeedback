@@ -934,6 +934,30 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
         assert not _red(past), f"width {w}: the picture reaches past the artboard: {past}"
         snap(f"3-width-{w}")
 
+    page.locator('[data-dev="1440"]').click()
+    expect(frame).to_have_css("width", "1440px")
+    _settled_board(page)
+    grip = page.locator(f'.ab[data-id="{a}"] .frame .grip')
+    for dx in (-300, 200):
+        b = frame.bounding_box()
+        g = grip.bounding_box()
+        page.mouse.move(g["x"] + g["width"] / 2, g["y"] + g["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(g["x"] + g["width"] / 2 + dx, g["y"] + g["height"] / 2, steps=8)
+        _settled_board(page)
+        mid = frame.bounding_box()
+        k = mid["width"] / int(page.locator(f'.ab[data-id="{a}"] .frame').evaluate("n => parseInt(n.style.width)"))
+        past = (mid["x"] + mid["width"] + 40 * k + 10, mid["y"] + 15)
+        assert not _red(_board_pixels(page, [past])[0]), f"grip {dx}: while dragging, the old picture reaches past the artboard"
+        snap(f"3-grip-{dx}-dragging")
+        page.mouse.up()
+        _settled_board(page)
+        after = frame.bounding_box()
+        assert abs(after["width"] - b["width"] - dx) < 4
+        assert not _red(_board_pixels(page, [past])[0]), f"grip {dx}: after release, the old picture reaches past the artboard"
+        _until_red(page, (after["x"] + after["width"] - 20 * k, after["y"] + 15))
+        snap(f"3-grip-{dx}-released")
+
     before = frame.bounding_box()
     page.locator("#t-arrange").click()
     expect(page.locator(".undo")).to_contain_text("Artboards arranged")

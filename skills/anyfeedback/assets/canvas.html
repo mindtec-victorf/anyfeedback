@@ -1404,7 +1404,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Replace layer `k` ("base", the still of the whole page, or "sharp", a picture of part of it at the resolution of the zoom)
    * of frame `f` with picture `blob` placed over `box`, the part of the page it shows in fractions of the page (x, y, w, h),
    * freeing the texture it had; a picture that no longer belongs to the frame's current revision (`key` differs from the
-   * frame's `glKey`) is dropped. Redraws the board.
+   * frame's `glKey`) is dropped. The layer keeps the page size of `key` ("rev:width:height"), so `drawBoard` draws it at that
+   * size while the frame changes width. Redraws the board.
    * @param {Object} f frame record
    * @param {("base"|"sharp")} k layer
    * @param {Blob} blob picture
@@ -1417,7 +1418,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!t) return;
     if (key !== f.glKey) { gl.deleteTexture(t.tex); return; }
     if (f[k]) gl.deleteTexture(f[k].tex);
-    f[k] = { ...t, box };
+    const [, pw, ph] = key.split(":").map(Number);
+    f[k] = { ...t, box, pw, ph };
     kickBoard();
   };
 
@@ -1433,7 +1435,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Draw every artboard in view into the GPU canvas under the world: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
-   * part printed at the resolution of the zoom (`sharp`) where it has them. The labels, pins and live pages stay in the world
+   * part printed at the resolution of the zoom (`sharp`) where it has them, each at the page size it was printed for and cut to
+   * the page, so a picture of an older width never reaches past the artboard. The labels, pins and live pages stay in the world
    * above it, so a live page covers its picture while it shows. While the world animates a camera move (class `ac-anim`) the
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. Does nothing without WebGL.
    * @returns {void}
@@ -1472,7 +1475,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         const L = f[k];
         if (!L) continue;
         gl.bindTexture(gl.TEXTURE_2D, L.tex);
-        gl.uniform4f(glU.r, px + L.box.x * pw, py + L.box.y * ph, L.box.w * pw, L.box.h * ph);
+        const lw = (L.pw || fw) * s * d, lh = (L.ph || fh) * s * d;
+        gl.uniform4f(glU.r, px + L.box.x * lw, py + L.box.y * lh, L.box.w * lw, L.box.h * lh);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
     }
@@ -2029,6 +2033,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           setWidth(a.id, w);
           f.fr.style.width = w + "px";
           f.wl.textContent = String(w);
+          kickBoard();
         };
         const up = () => {
           grip.removeEventListener("pointermove", move);
