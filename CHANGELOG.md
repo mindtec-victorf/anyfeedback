@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.0
+
+- **Shared parts, assembled live:** a screen of a flow can place `<af-part src="parts/header.html">` (and swap one exact
+  passage with `<af-set from to>`). The server assembles the screen under `/f/`, so editing a part restyles every screen
+  that uses it in about a second, with no freezing again. A missing part shows an error strip on that screen only, and
+  `flow-check` names the screen and the part. Parts outside `parts/`, a `parts/` that is a symbolic link and an assembled
+  screen over 20 MB are refused.
+- **The pinned AnySnap is used:** an `anysnap` on the PATH runs only when its `--version` is at least the pinned release;
+  otherwise the pinned release runs through npx. AnySnap runs with `NODE_USE_SYSTEM_CA=1`, so it downloads and captures
+  on networks that inspect TLS with their own certificate authority.
+
 ## 2.3.0
 
 - **The screens of a flow share one base:** the `flow-*` verbs freeze with AnySnap 1.5.0, which writes each stylesheet
