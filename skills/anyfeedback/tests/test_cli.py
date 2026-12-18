@@ -36,7 +36,7 @@ def env(anyfeedback_home, monkeypatch):
 
 
 def cli(env, *args):
-    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -900,8 +900,15 @@ def test_watch_outlives_a_killed_server_and_prints_only_the_new_pin(env: dict, a
         _post_comment(env, anyfeedback_home, c, "before the kill")
         assert "before the kill" in lines.get(timeout=10)
         pid = json.loads((anyfeedback_home / "server.json").read_text())["pid"]
-        os.kill(pid, signal.SIGKILL)
-        db.rename(db.with_suffix(".kept"))
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        for _ in range(50):
+            try:
+                db.rename(db.with_suffix(".kept"))
+                break
+            except PermissionError:
+                time.sleep(0.2)
+        else:
+            db.rename(db.with_suffix(".kept"))
         db.mkdir()
         time.sleep(20)
         assert p.poll() is None
@@ -917,10 +924,14 @@ def test_watch_outlives_a_killed_server_and_prints_only_the_new_pin(env: dict, a
 
 
 def test_anysnap_runs_with_the_system_ca_unless_the_user_set_it(env, tmp_path):
-    fake = tmp_path / "fake.sh"
     dump = tmp_path / "env.txt"
-    fake.write_text(f'#!/bin/sh\nprintf "%s" "$NODE_USE_SYSTEM_CA" > {dump}\nexit 1\n')
-    fake.chmod(0o755)
+    if os.name == "nt":
+        fake = tmp_path / "fake.cmd"
+        fake.write_text(f'@echo off\r\n<nul set /p="%NODE_USE_SYSTEM_CA%" >"{dump}"\r\nexit /b 1\r\n')
+    else:
+        fake = tmp_path / "fake.sh"
+        fake.write_text(f'#!/bin/sh\nprintf "%s" "$NODE_USE_SYSTEM_CA" > {dump}\nexit 1\n')
+        fake.chmod(0o755)
     env = {**env, "ANYFEEDBACK_ANYSNAP": str(fake)}
     env.pop("NODE_USE_SYSTEM_CA", None)
     subprocess.run([*CMD, "snapshot", "--url", "http://127.0.0.1:9/", "--out", str(tmp_path / "o.html")], env=env, capture_output=True, text=True, timeout=20)
@@ -1013,10 +1024,17 @@ def test_launcher_hands_wsl_paths_to_the_exe_as_windows_paths(tmp_path):
 
 
 def _lines(p, seconds):
-    import select
+    import queue
+    import threading
+    if not hasattr(p, "_q"):
+        p._q = queue.Queue()
+        threading.Thread(target=lambda: [p._q.put(x) for x in p.stdout], daemon=True).start()
     out, end = [], time.time() + seconds
-    while (left := end - time.time()) > 0 and select.select([p.stdout], [], [], left)[0]:
-        out.append(p.stdout.readline())
+    while (left := end - time.time()) > 0:
+        try:
+            out.append(p._q.get(timeout=left))
+        except queue.Empty:
+            break
     return out
 
 
