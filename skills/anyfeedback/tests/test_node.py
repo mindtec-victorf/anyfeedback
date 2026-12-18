@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import time
 import urllib.request
 
 from test_cli import CMD, cli, env  # noqa: F401
@@ -93,3 +94,33 @@ def test_get_node_with_styles_reads_the_computed_style_from_chrome(env, tmp_path
     node = json.loads(r.stdout)
     assert node["styles"]["display"] == "flex" and node["styles"]["gap"] == "12px" and node["styles"]["color"] == "rgb(200, 0, 0)"
     assert len(node["styles"]["box"].split()) == 4
+
+
+def test_pin_on_text_then_outline_and_patch_on_its_container_updates_the_canvas(env, anyfeedback_home, tmp_path):
+    from playwright.sync_api import expect, sync_playwright
+    c, a = _published(env, tmp_path)
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page(viewport={"width": 1600, "height": 900})
+        page.goto(f"http://127.0.0.1:{port}/c/{c}")
+        view = page.frame_locator(f'iframe[data-artboard="{a}"]')
+        view.locator("p", has_text="Rua A, 1").wait_for()
+        page.wait_for_timeout(800)
+        page.keyboard.press("KeyC")
+        view.locator("p", has_text="Rua A, 1").click()
+        box = page.locator(".composer textarea")
+        box.wait_for()
+        box.fill("Make this whole card stand out")
+        box.press("Control+Enter")
+        t0, items = time.time(), []
+        while not items and time.time() - t0 < 5:
+            items = _get(anyfeedback_home, "/api/inbox?chat=node-chat")
+            time.sleep(0.1)
+        anchor = items[0]["anchor"]
+        assert anchor["selector"] == TEXT and anchor["trail"][0]["selector"] == CARD
+        assert f"{CARD} section" in cli(env, "outline", "--canvas", c, "--artboard", a)["outline"]
+        cli(env, "patch", "--canvas", c, "--artboard", a, "--selector", anchor["trail"][0]["selector"], "--attr", "style=outline:4px solid rgb(255, 0, 0)")
+        expect(view.locator("section.card").nth(1)).to_have_attribute("style", "outline:4px solid rgb(255, 0, 0)", timeout=8000)
+        page.screenshot(path=str(tmp_path / "patched.png"))
+        b.close()

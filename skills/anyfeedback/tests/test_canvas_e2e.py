@@ -178,7 +178,7 @@ def test_context_menu_parent_layer_is_intentional(setup):
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click(button="right")
     menu = page.locator(".ctx")
     expect(menu).to_be_visible()
-    expect(menu.locator(".layer").first).to_contain_text("button")
+    expect(menu.locator(".layer code")).to_have_text(["artboard", "main", "button"])
     menu.locator(".layer").nth(1).click()
     box = page.locator(".composer textarea")
     box.fill("the whole block")
@@ -187,6 +187,43 @@ def test_context_menu_parent_layer_is_intentional(setup):
     assert it["meta"]["via"] == "context-menu"
     assert it["meta"]["layer"] == "main"
     assert it["anchor"]["selector"] == '[data-rf="Test screen"]'
+
+
+def test_context_menu_closes_when_the_camera_moves_zooms_the_artboard_is_dragged_or_resized_or_the_page_scrolls(setup):
+    page, base, c, a = setup
+    view = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    page.keyboard.press("KeyC")
+    menu = page.locator(".ctx")
+
+    def opened():
+        expect(menu).to_have_count(0)
+        view.locator('[data-testid="export"]').click(button="right")
+        expect(menu).to_be_visible()
+
+    def stage_point():
+        m, vw, vh = menu.bounding_box(), page.viewport_size["width"], page.viewport_size["height"]
+        return (vw * 0.2 if m["x"] > vw / 2 else vw * 0.8), vh - 140
+
+    for zoom in (False, True):
+        opened()
+        page.mouse.move(*stage_point())
+        if zoom:
+            page.keyboard.down("Control")
+        page.mouse.wheel(0, 120)
+        expect(menu).to_have_count(0)
+        page.mouse.wheel(0, -120)
+        if zoom:
+            page.keyboard.up("Control")
+        page.wait_for_timeout(600)
+    opened()
+    page.locator(".ab-lab").first.dispatch_event("pointerdown", {"button": 0, "pointerId": 1, "isPrimary": True})
+    expect(menu).to_have_count(0)
+    opened()
+    page.locator(".grip").first.dispatch_event("pointerdown", {"button": 0, "pointerId": 1, "isPrimary": True})
+    expect(menu).to_have_count(0)
+    opened()
+    view.locator("body").evaluate("b => { const d = document.createElement('div'); d.id = 'sc'; d.style.cssText = 'height:40px;overflow:auto'; d.innerHTML = '<div style=\"height:400px\"></div>'; b.append(d); d.scrollTop = 120; }")
+    expect(menu).to_have_count(0)
 
 
 def test_batch_mode_holds_until_send(setup):

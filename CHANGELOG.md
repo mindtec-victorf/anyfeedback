@@ -8,6 +8,11 @@
   its computed style from Chrome); `patch` replaces one element (`--html`, `--html-file`), its text (`--text`) or one
   attribute (`--attr`), keeps every other byte, and the canvas updates: a published artboard gets a new revision, a
   flow screen or the part holding the element is written. Built on lol_html 2; the same tools come through `mcp`.
+- **Pins at any level:** a click pins the element under the cursor, a container included, and a click on the page
+  background pins the whole artboard (`anchor.board`, `target=board` on the watcher line, the pin in its top-left
+  corner). The right-click list shows the whole artboard and the containers above and the children under the cursor
+  below; hovering one outlines it on the artboard, choosing one pins it. Every pin carries `anchor.trail`, the selectors
+  of its nearest containers. The text tool still edits only an element with text.
 
 ## 2.7.2
 

@@ -185,24 +185,70 @@ def test_area_follows_contained_elements_on_reflow(browser, base):
     assert abs(it["h"] - (nb["bottom"] - na["top"] + 12)) < 6
     assert abs(it["w"] - (na["width"] + 12)) < 6
 
-def test_click_in_empty_space_sticks_to_the_nearest_element(browser, base):
-    html = ('<body style="margin:0"><main id="root" style="padding:80px;height:600px">'
-            '<div style="padding:40px"><h2 style="margin:0">Title</h2><button id="save" style="margin-left:300px">Save</button></div>'
-            '</main></body>')
-    page, f, a = _open(browser, base, html)
+CARD = ('<body style="margin:0"><main id="root" style="padding:80px;height:600px">'
+        '<div class="card" style="padding:40px;width:500px"><h2 style="margin:0">Title</h2><button id="save" style="margin-left:300px">Save</button></div>'
+        '</main></body>')
+
+
+def _overlay_on(page):
+    return page.frame_locator("#f").locator("anyfeedback-overlay").evaluate("h => h.shadowRoot.getElementById('hover').classList.contains('on')")
+
+
+def test_click_inside_a_container_without_text_of_its_own_pins_the_container(browser, base):
+    page, f, a = _open(browser, base, CARD)
     page.evaluate("send({type: 'pick', on: true})")
     box = f.locator("#save").bounding_box()
-    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 30)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 20)
     m = _wait(page, "picked")
-    assert m["anchor"]["selector"] == "#save"
-    assert m["anchor"]["rel"]["y"] > 1
+    assert m["anchor"]["selector"] == "#root > div:nth-of-type(1)" and m["label"] == "div.card"
+    assert m["anchor"]["trail"][0] == {"selector": "#root", "label": "main#root"}
 
 
-def test_click_on_page_background_sticks_to_the_nearest_element(browser, base):
+def test_click_on_page_background_pins_the_whole_artboard(browser, base):
     page, f, a = _open(browser, base, '<body style="margin:0;height:600px"><p id="note" style="margin:200px 0 0 40px">Hi</p></body>')
     page.evaluate("send({type: 'pick', on: true})")
     page.mouse.click(600, 500)
-    assert _wait(page, "picked")["anchor"]["selector"] == "#note"
+    m = _wait(page, "picked")
+    assert m["board"] and m["anchor"]["board"] and m["anchor"]["selector"] == "" and m["anchor"]["trail"] == []
+    page.evaluate("send({type: 'anchors', items: [{id: 1, anchor: %s}]})" % __import__("json").dumps(m["anchor"]))
+    assert _wait(page, "positions")["items"][0] == {"id": 1, "x": 14, "y": 14, "found": "board", "off": False}
+
+
+def test_right_click_lists_the_artboard_and_ancestors_above_and_children_under_the_pointer_below(browser, base):
+    page, f, a = _open(browser, base, CARD)
+    page.evaluate("send({type: 'pick', on: true})")
+    box = f.locator("#save").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 20, button="right")
+    m = _wait(page, "context")
+    got = [(ly["depth"], ly["label"], ly["anchor"]["selector"]) for ly in m["layers"]]
+    assert got[:3] == [(0, "div.card", "#root > div:nth-of-type(1)"), (1, "main#root", "#root"), (2, "artboard", "")]
+    page.evaluate("window.__m = []")
+    page.mouse.click(box["x"] + 5, box["y"] + 5, button="right")
+    m = _wait(page, "context")
+    assert [(ly["depth"], ly["label"]) for ly in m["layers"]] == [(0, "button#save"), (1, "div.card"), (2, "main#root"), (3, "artboard")]
+    page.evaluate("window.__m = []")
+    page.frame_locator("#f").locator("#root").evaluate("r => r.style.pointerEvents = 'auto'")
+    page.frame_locator("#f").locator(".card").evaluate("c => c.style.pointerEvents = 'none'")
+    page.mouse.click(box["x"] + 5, box["y"] + 5, button="right")
+    m = _wait(page, "context")
+    assert [(ly["depth"], ly["label"]) for ly in m["layers"]] == [(0, "main#root"), (1, "artboard"), (-1, "div.card"), (-2, "button#save")]
+    page.evaluate("send({type: 'hilite', anchor: %s})" % __import__("json").dumps(m["layers"][2]["anchor"]))
+    page.wait_for_timeout(100)
+    assert _overlay_on(page)
+    page.evaluate("send({type: 'hilite', anchor: null})")
+    page.wait_for_timeout(100)
+    assert not _overlay_on(page)
+
+
+def test_text_edit_still_takes_only_an_element_with_text(browser, base):
+    page, f, a = _open(browser, base, CARD)
+    page.evaluate("send({type: 'text', on: true})")
+    box = f.locator("#save").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 20)
+    page.wait_for_timeout(100)
+    editing = page.frame_locator("#f").locator("[data-rf-editing]")
+    assert editing.count() == 1 and editing.evaluate("e => e.id") == "save"
+    assert page.frame_locator("#f").locator(".card").get_attribute("contenteditable") is None
 
 
 def test_interacting_with_the_page_tells_the_canvas_once(browser, base):
