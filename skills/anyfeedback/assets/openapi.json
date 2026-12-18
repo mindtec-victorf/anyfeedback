@@ -1836,6 +1836,9 @@
      },
      "404": {
       "description": "unknown id, {error}"
+     },
+     "410": {
+      "description": "a newer watcher of this chat took over, {error, superseded: true}; nothing was marked"
      }
     },
     "parameters": [
@@ -1858,6 +1861,14 @@
       "in": "query",
       "schema": {
        "type": "integer"
+      }
+     },
+     {
+      "name": "watcher",
+      "in": "query",
+      "description": "token of the watch process, <start time in nanoseconds>-<process id>; per chat the newest token wins and polls of older ones get 410",
+      "schema": {
+       "type": "string"
       }
      }
     ]

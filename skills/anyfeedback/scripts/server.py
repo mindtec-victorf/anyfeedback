@@ -110,6 +110,18 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
     presence: dict[str, dict[str, dict]] = {}
     plock = threading.Lock()
     heard: dict[str, float] = {}
+    watchers: dict[str, tuple[int, int]] = {}
+
+    def current_watch(chat: str, watcher: tuple[int, int]) -> bool:
+        """Return False when a watch of `chat` newer than `watcher` (start time in nanoseconds, process id) has polled the inbox; otherwise record `watcher` as the newest watch of `chat`, waking every inbox long-poll when it replaces an older one, and return True."""
+        with hub.chat:
+            newest = watchers.setdefault(chat, watcher)
+            if watcher < newest:
+                return False
+            if watcher > newest:
+                watchers[chat] = watcher
+                hub.chat.notify_all()
+            return True
 
     def listening(chat: str) -> bool:
         """Return True when the chat `chat` waited for comments in the last LISTEN_TTL seconds, that is, an agent of that chat runs `watch` (or `wait`) now."""
@@ -227,8 +239,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 hub.unsubscribe(canvas_id, q)
 
         def _inbox(self, qs: dict) -> None:
-            """Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (max 30); with mark=1 the returned comments are marked as received by the agent."""
+            """Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (max 30); with mark=1 the returned comments are marked as received by the agent. With `watcher=<start time in nanoseconds>-<process id>` the poll belongs to that watch process: the newest watcher seen for the chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing."""
             chat = qs.get("chat", [""])[0]
+            t, _, pid = qs.get("watcher", [""])[0].partition("-")
+            watcher = (int(t), int(pid)) if t.isdigit() and pid.isdigit() else None
             since = int(qs.get("since", ["0"])[0] or 0)
             wait = min(float(qs.get("wait", ["0"])[0] or 0), 30)
             if wait > 0 and chat:
@@ -236,6 +250,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
             deadline = time.time() + wait
             while True:
                 items = store.inbox(chat, since)
+                if watcher and not current_watch(chat, watcher):
+                    return self._json(410, {"error": f"a newer watch of chat {chat} took over", "superseded": True})
                 left = deadline - time.time()
                 if items or left <= 0:
                     if items and qs.get("mark", ["0"])[0] == "1":

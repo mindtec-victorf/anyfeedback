@@ -45,7 +45,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    ```
    Write out the value of `RF` in the Monitor command, because Monitor runs in its own shell.
    Choose your picture on the agent rail once: `$RF avatar --chat <chat-id> --text "🦊"` (a letter or an emoji), or `--image logo.svg` (an svg, png, jpg, webp or gif up to 128 KB); `--clear` goes back to the initials.
-   When Monitor reports the watch expired, arm it again.
+   A chat keeps one watch: arming a new one ends the previous watch of this chat by itself (it prints `anyfeedback: a newer watch of chat <chat-id> took over; this watch ends`) and lists every open comment again with `redelivered=1`, so no comment is lost. When Monitor reports the watch expired, rearm it once; never start a second watch of the same chat while one runs.
    Without the watcher, nothing is lost: each time the person sends you a message, the comments that reached no agent yet come with it in the context, as `AnyFeedback: N new comment(s) from the canvas` followed by the same lines. Handle them before the message. The watcher only adds that comments wake you while the person says nothing.
 
 ## 2. Handle each comment
