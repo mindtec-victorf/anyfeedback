@@ -647,7 +647,8 @@ def _menu_flow(root: Path, n: int = 10) -> list[str]:
     """Write a flow of `n` screens s0…s<n-1>, each with the same header, a menu whose link to itself is aria-current and its own
     main; s5 also has an aside no other screen has. Return the ids."""
     ids = [f"s{i}" for i in range(n)]
-    menu = lambda me: '<nav class="menu">' + "".join(f'<a href="#{i}"{" aria-current=\"page\"" if i == me else ""}>{i.upper()}</a>' for i in ids) + "</nav>"
+    cur = ' aria-current="page"'
+    menu = lambda me: '<nav class="menu">' + "".join(f'<a href="#{i}"{cur if i == me else ""}>{i.upper()}</a>' for i in ids) + "</nav>"
     page = lambda me: ('<!doctype html><html><body style="margin:0">\n<header class="top"><b id="brand">Acme</b></header>\n' + menu(me)
                        + (f'\n<aside id="only">{me}</aside>' if me == "s5" else "") + f'\n<main id="m">{me}</main>\n</body></html>')
     data = {"version": 1, "title": "Menu", "screens": [{"id": i, "label": i, "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids], "edges": []}

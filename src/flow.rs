@@ -441,8 +441,10 @@ pub fn load(folder: &Path) -> Result<Flow> {
 /// Apply `change` to the parsed `folder`/flow.json and write it back with every other field kept, through a temporary file
 /// renamed over flow.json, holding a process-wide lock and an exclusive lock on `folder`/.flow.lock (opened without following
 /// a symbolic link), so the server and any number of CLI processes editing the same flow never lose each other's changes; the
-/// temporary file gets a new random name (see `fresh`). Fail with `Bad` when flow.json is missing or is not JSON or
-/// .flow.lock is a symbolic link, and pass on the error of `change`, writing nothing.
+/// temporary file gets a new random name (see `fresh`). Where the file system cannot lock files (a `\\wsl.localhost` share
+/// seen from Windows, see `unsupported`) the lock is the folder `folder`/.flow.lock.d instead (see `DirLock`). Fail with `Bad`
+/// when flow.json is missing or is not JSON or .flow.lock is a symbolic link, with `Conflict` when .flow.lock.d stays taken
+/// for 10 s, and pass on the error of `change`, writing nothing.
 fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
     let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut opts = std::fs::OpenOptions::new();
@@ -455,13 +457,78 @@ fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<
     if is_link(&folder.join(".flow.lock")) {
         return Err(Error::Bad(format!("{} has a .flow.lock that is a symbolic link", folder.display())));
     }
-    lock.lock()?;
+    match lock.lock() {
+        Ok(()) => rewrite(folder, change),
+        Err(e) if unsupported(&e) => {
+            let _held = DirLock::take(folder, DirLock::STALE)?;
+            rewrite(folder, change)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Apply `change` to the parsed `folder`/flow.json and write it back through a temporary file renamed over flow.json, with no
+/// lock of its own (see `edit`). Fail with `Bad` when flow.json is missing or is not JSON, and pass on the error of `change`,
+/// writing nothing.
+fn rewrite(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
     let mut data = read(folder)?;
     change(&mut data)?;
     let tmp = fresh(&folder.join(".flow.json"), "tmp")?;
     std::fs::write(&tmp, serde_json::to_string_pretty(&data).unwrap_or_default() + "\n")?;
     std::fs::rename(&tmp, folder.join("flow.json"))?;
     Ok(())
+}
+
+/// Return whether `e` says the file system cannot lock files: `Unsupported`, ERROR_INVALID_FUNCTION on Windows (what a
+/// `\\wsl.localhost` share answers), or ENOLCK, ENOTSUP or EOPNOTSUPP on Unix.
+fn unsupported(e: &std::io::Error) -> bool {
+    #[cfg(windows)]
+    let codes = [1];
+    #[cfg(unix)]
+    let codes = [libc::ENOLCK, libc::ENOTSUP, libc::EOPNOTSUPP];
+    #[cfg(not(any(windows, unix)))]
+    let codes: [i32; 0] = [];
+    e.kind() == std::io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
+}
+
+/// The cross-process lock of a flow folder whose file system cannot lock files: the folder `.flow.lock.d` inside it, created
+/// atomically by the one holder and removed when this value is dropped, whatever the holder's work ended with.
+struct DirLock(PathBuf);
+
+impl DirLock {
+    /// How old (by modification time) a `.flow.lock.d` must be to count as left behind by a process that died holding it.
+    const STALE: std::time::Duration = std::time::Duration::from_secs(30);
+
+    /// Take the lock of `folder` by creating `folder`/.flow.lock.d, trying again every 50 ms while another holder has it and
+    /// removing one older than `stale` first; fail with `Conflict` naming the folder when it is still taken after 10 s, or
+    /// with the error of creating it when that is not "already exists".
+    fn take(folder: &Path, stale: std::time::Duration) -> Result<DirLock> {
+        let dir = folder.join(".flow.lock.d");
+        let t0 = std::time::Instant::now();
+        loop {
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(DirLock(dir)),
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
+                Err(_) => {}
+            }
+            let age = std::fs::metadata(&dir).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            if age.is_some_and(|a| a > stale) {
+                let _ = std::fs::remove_dir(&dir);
+                continue;
+            }
+            if t0.elapsed() >= std::time::Duration::from_secs(10) {
+                return Err(Error::Conflict(format!("{} is locked by another command ({} has stayed for 10 s); run it again", folder.display(), dir.display())));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for DirLock {
+    /// Remove the `.flow.lock.d` folder, giving the lock up.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
 }
 
 /// Create a new empty file next to `path`, named like it with a random part and the extension `ext` added
@@ -1259,6 +1326,51 @@ mod tests {
         add_version(&root, None, "a", "A", (1440, 900), Html::File(&page)).unwrap();
         assert!(root.join(".flow.lock").is_file());
         assert_eq!(signature(&root).1, before.1 + 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Ten threads that each take the folder lock `.flow.lock.d` and add one screen to flow.json leave all ten screens, never
+    /// losing one another's change, and the lock folder is gone after them; it never counts in the signature.
+    #[test]
+    fn the_folder_lock_keeps_every_parallel_edit() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-dirlock-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&root).unwrap();
+        init(&root, "Lock").unwrap();
+        let before = signature(&root);
+        std::thread::scope(|s| {
+            for i in 0..10 {
+                let root = &root;
+                s.spawn(move || {
+                    let _held = DirLock::take(root, DirLock::STALE).unwrap();
+                    assert_eq!(signature(root).1, before.1);
+                    rewrite(root, |d| {
+                        let screens = d["screens"].as_array_mut().unwrap();
+                        let n = screens.len();
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        screens.insert(n, json!({"id": format!("s{i}")}));
+                        Ok(())
+                    }).unwrap();
+                });
+            }
+        });
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(root.join("flow.json")).unwrap()).unwrap();
+        assert_eq!(data["screens"].as_array().unwrap().len(), 10);
+        assert!(!root.join(".flow.lock.d").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A `.flow.lock.d` older than the stale age is taken over at once, and the lock is given up even when the edit fails.
+    #[test]
+    fn a_stale_folder_lock_is_taken_over() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-stale-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(root.join(".flow.lock.d")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let t0 = std::time::Instant::now();
+        let held = DirLock::take(&root, std::time::Duration::from_millis(10)).unwrap();
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1));
+        assert!(rewrite(&root, |_| Ok(())).is_err());
+        drop(held);
+        assert!(!root.join(".flow.lock.d").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
