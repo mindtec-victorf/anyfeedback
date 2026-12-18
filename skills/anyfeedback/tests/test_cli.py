@@ -948,9 +948,9 @@ print(json.dumps({"file": out, "url": a[0], "width": 1100, "height": 900, "bytes
 
 
 def _steps_seen(fake: Path) -> list[list[tuple[str, str]]]:
-    """Return the --click and --wait pairs of each run of the fake AnySnap `fake`, in the order of its arguments."""
+    """Return the --click, --wait, --fill and --select pairs of each run of the fake AnySnap `fake`, in the order of its arguments."""
     runs = [json.loads(l) for l in Path(f"{fake}.args").read_text().splitlines()]
-    return [[(a[i], a[i + 1]) for i in range(len(a) - 1) if a[i] in ("--click", "--wait")] for a in runs]
+    return [[(a[i], a[i + 1]) for i in range(len(a) - 1) if a[i] in ("--click", "--wait", "--fill", "--select")] for a in runs]
 
 
 @rust_only
@@ -967,3 +967,22 @@ def test_click_and_wait_reach_anysnap_in_order_and_the_artboard_recipe_keeps_the
     _api(anyfeedback_home, "POST", f"/api/artboards/{art}/source", {"label": "Edit", "url": "http://127.0.0.1:9/x", "width": 1100, "click": ["A", "C"], "wait": "B"})
     cli(env, "publish", "--canvas", c, "--artboard", art)
     assert _steps_seen(fake) == [order, order, order, [("--click", "A"), ("--click", "C"), ("--wait", "B")]]
+
+
+@rust_only
+def test_fill_and_select_reach_anysnap_in_order_and_the_artboard_recipe_keeps_them(env, anyfeedback_home, tmp_path):
+    fake = tmp_path / "fakesnap.py"
+    fake.write_text(FAKE_SNAP_ARGS, encoding="utf-8")
+    env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}"}
+    flags = ["--select", "#p=Sim", "--fill", "input[name=cpf]=123", "--click", "Salvar", "--wait", ".msg", "--fill", "input >> nth=1=x=y"]
+    order = [("--select", "#p=Sim"), ("--fill", "input[name=cpf]=123"), ("--click", "Salvar"), ("--wait", ".msg"), ("--fill", "input >> nth=1=x=y")]
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    art = cli(env, "publish", "--canvas", c, "--label", "Form", "--url", "http://127.0.0.1:9/x", *flags)["id"]
+    assert _api(anyfeedback_home, "GET", f"/api/artboards/{art}/source", None)["source"]["steps"] == [
+        {"select": {"selector": "#p", "value": "Sim"}}, {"fill": {"selector": "input[name=cpf]", "value": "123"}}, {"click": "Salvar"},
+        {"wait": ".msg"}, {"fill": {"selector": "input >> nth=1", "value": "x=y"}}]
+    cli(env, "publish", "--canvas", c, "--artboard", art)
+    assert _steps_seen(fake) == [order, order]
+    bad = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "snapshot", "--url", "http://127.0.0.1:9/x", "--out", str(tmp_path / "b.html"), "--fill", "no-equals"],
+                         env=env, capture_output=True, text=True, check=False)
+    assert bad.returncode == 2 and "needs <selector>=<value>" in bad.stdout

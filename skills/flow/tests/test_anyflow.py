@@ -520,3 +520,42 @@ def test_an_older_source_with_click_and_wait_still_refreshes_and_import_takes_st
     (flow / "flow.json").write_text(json.dumps(data), encoding="utf-8")
     assert run(env, "refresh", "--flow", flow, "--id", "a")["refreshed"] == ["a"]
     assert json.loads(Path(f"{calls}.jobs").read_text())[0]["steps"] == older
+
+
+FORM = ('<form><input name="cpf" id="cpf"><select id="p"><option value="">-</option><option value="S">Sim</option></select>'
+        '<button type="button" onclick="m.textContent=cpf.value.length>=3?\'ok\':\'CPF invalid\'">Salvar</button></form><p id="a"></p><p id="m"></p>'
+        '<script>p.onchange=()=>{a.textContent=p.selectedOptions[0].text==="Sim"?"Portability warning":""}</script>')
+
+
+@needs_bin
+def test_fill_and_select_reach_anysnap_in_order_and_refresh_repeats_them(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
+    env, calls = snap
+    app.pages["/live"] = "<p>Live</p>"
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Fill")
+    order = [{"select": {"selector": "#p", "value": "Sim"}}, {"fill": {"selector": "input[name=cpf]", "value": "123"}}, {"click": "Salvar"}]
+    screen = run(env, "add-screen", "--flow", flow, "--id", "home", "--label", "Home", "--url", f"{app.url}/live",
+                 "--select", "#p=Sim", "--fill", "input[name=cpf]=123", "--click", "Salvar")
+    assert json.loads(Path(f"{calls}.jobs").read_text())[0]["steps"] == order
+    assert screen["source"]["steps"] == order
+    Path(f"{calls}.jobs").unlink()
+    assert run(env, "refresh", "--flow", flow)["refreshed"] == ["home"]
+    assert json.loads(Path(f"{calls}.jobs").read_text())[0]["steps"] == order
+
+
+REAL_SNAP = os.environ.get("ANYFEEDBACK_ANYSNAP")
+
+
+@needs_bin
+@pytest.mark.skipif(not REAL_SNAP, reason="needs ANYFEEDBACK_ANYSNAP")
+def test_a_screen_frozen_with_fill_and_select_is_frozen_again_in_the_same_state_by_refresh(env: dict, tmp_path: Path, app: App) -> None:
+    app.pages["/form"] = FORM
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Real")
+    run(env, "add-screen", "--flow", flow, "--id", "form", "--label", "Form", "--url", f"{app.url}/form",
+        "--select", "#p=Sim", "--fill", "input[name=cpf]=123", "--click", "Salvar")
+    html = (flow / "screens" / "form.html").read_text(encoding="utf-8")
+    assert "Portability warning" in html and '<p id="m">ok</p>' in html
+    (flow / "screens" / "form.html").write_text(html.replace("Portability warning", "stale"), encoding="utf-8")
+    assert run(env, "refresh", "--flow", flow, "--id", "form")["refreshed"] == ["form"]
+    assert "Portability warning" in (flow / "screens" / "form.html").read_text(encoding="utf-8")
