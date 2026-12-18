@@ -3,7 +3,7 @@ import json
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api
+from conftest import api, open_canvas
 from test_flow import write_flow
 import flow
 
@@ -143,7 +143,7 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     q = api(base, "POST", f"/api/canvas/{c}/ask", {"node": "db", "text": "Postgres or SQLite?", "options": ["Postgres", "SQLite"], "suggest": 2})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto(f"{base}/c/{c}")
+    open_canvas(page, f"{base}/c/{c}")
     page.locator('#t-mode button[data-m="backend"]').click()
     page.locator(".canvas-pin.ask").wait_for()
     assert page.locator("#t-q b").text_content() == "1"
