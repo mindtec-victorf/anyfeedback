@@ -51,9 +51,10 @@ def build_assets() -> tuple[bytes, bytes]:
 
 
 def page_html(n: int) -> str:
-    """Return page `n` of the app: the header and menu every page shares plus a table, except the last page, which holds the
-    login failure message and no table."""
-    head = f'<!doctype html><html><head><meta charset="utf-8"><title>Page {n}</title><link rel="stylesheet" href="/app.css"></head><body>'
+    """Return page `n` of the app: the stylesheet every page shares and one of its own, the header and menu every page shares
+    plus a table, except the last page, which holds the login failure message and no table."""
+    head = (f'<!doctype html><html><head><meta charset="utf-8"><title>Page {n}</title><link rel="stylesheet" href="/app.css">'
+            f'<link rel="stylesheet" href="/p{n}.css"></head><body>')
     shell = f'<header><h1 id="t">Bench app</h1><nav>{MENU}</nav></header>'
     if n == PAGES - 1:
         body = '<main class="c1"><h2>Falha de login</h2><p>Usuario ou senha invalidos.</p></main>'
@@ -67,6 +68,7 @@ def serve_app(port: int) -> http.server.ThreadingHTTPServer:
     """Start the 10-page local app on 127.0.0.1:`port` in a daemon thread and return its server; shut it down to end it."""
     css, font = build_assets()
     pages = {f"/p{i}": page_html(i).encode() for i in range(PAGES)}
+    own = {f"/p{i}.css": f"main h2{{letter-spacing:{i}px;color:#{i:06x}}}".encode() for i in range(PAGES)}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -76,6 +78,8 @@ def serve_app(port: int) -> http.server.ThreadingHTTPServer:
                 data, mime = pages[path], "text/html"
             elif path == "/app.css":
                 data, mime = css, "text/css"
+            elif path in own:
+                data, mime = own[path], "text/css"
             elif path == "/fonts/bench.woff2":
                 data, mime = font, "font/woff2"
             else:
@@ -186,6 +190,19 @@ def flow_import(rig: Rig, folder: Path) -> float:
         screens = list(pool.map(one, json.loads(pj.read_text())))
     (folder / "flow.json").write_text(json.dumps({"version": 1, "title": "Bench", "screens": screens, "edges": []}))
     return time.time() - t
+
+
+def second_screen(rig: Rig) -> dict:
+    """Import the first page into a new flow folder with flow-import, add the second with flow-add-screen and return how many
+    bytes the folder grew by (second_screen_added_bytes) and the bytes of the second screen's HTML (second_screen_html_bytes)."""
+    folder = rig.tmp / "flow-second"
+    pj = rig.tmp / "flow-second-pages.json"
+    pj.write_text(json.dumps([{"id": "p0", "label": "Page 0", "url": f"{rig.app}/p0"}]))
+    rig.run("flow-init", "--flow", str(folder), "--title", "Second")
+    rig.run("flow-import", "--flow", str(folder), "--pages", str(pj))
+    before = tree_size(folder)
+    rig.run("flow-add-screen", "--flow", str(folder), "--id", "p1", "--label", "Page 1", "--url", f"{rig.app}/p1")
+    return {"second_screen_added_bytes": tree_size(folder) - before, "second_screen_html_bytes": (folder / "screens" / "p1.html").stat().st_size}
 
 
 def tree_size(p: Path) -> int:
@@ -398,11 +415,12 @@ def cid(opened: dict) -> str:
 
 
 def main() -> None:
-    """Serve a 10-page app (shared header and menu, a 3 MB app.css, 1 MB of fonts, one page without a table: the login failure),
+    """Serve a 10-page app (shared header and menu, a 3 MB app.css, a small stylesheet of each page, 1 MB of fonts, one page
+    without a table: the login failure),
     import it into AnyFeedback both as loose artboards (publish-many) and as a flow folder (flow-import when the binary has it,
     else snapshot --css-dir per page), and print one JSON object with, for each path, the bytes of each HTML, of the folder and
     of the .anyc, the median of 3 import times, the seconds until the canvas shows the 10 screens and, for the flow, the seconds
-    from a write in shared/ until the 10 screens reload. With --stress N, also fire N simultaneous `publish --url` with a flow
+    from a write in shared/ until the 10 screens reload, and how many bytes a second screen adds to a flow of one. With --stress N, also fire N simultaneous `publish --url` with a flow
     canvas open and report the failures, the peak summed RSS of anyfeedback, node and chrome and the most node processes alive.
     The binary is ANYFEEDBACK_BIN; the home and port are temporary, and everything the run starts ends before it exits."""
     ap = argparse.ArgumentParser()
@@ -440,7 +458,7 @@ def main() -> None:
             f0 = folders[0]
             htmls = {p.stem: p.stat().st_size for p in (f0 / "screens").glob("*.html")}
             fc = cid(rig.json("open", "--flow", str(f0), "--chat", "bench", "--label", "bench"))
-            css = next((f0 / "shared").rglob("*.css"), None)
+            css = max((f0 / "shared").rglob("*.css"), key=lambda p: p.stat().st_size, default=None)
             with view(pw, f"{rig.base}/api/health") as page:
                 names = [x["file"] for x in json.loads((f0 / "flow.json").read_text())["screens"]]
                 shows = show_screens(page, [f"{rig.base}/f/{fc}/{n}" for n in names])
@@ -455,6 +473,8 @@ def main() -> None:
                     "import_seconds": [round(x, 2) for x in flow_t], "import_seconds_median": round(statistics.median(flow_t), 2),
                     "canvas_shows_screens_seconds": round(shows, 2),
                     "shared_write_to_live_screens_reload_seconds": None if reload_s is None else round(reload_s, 2), "live_frames_on_canvas": live}
+            if rig.has_verb("flow-add-screen"):
+                flow.update(second_screen(rig))
             result.update(loose=loose, flow=flow)
             if a.stress:
                 fc2 = cid(rig.json("open", "--flow", str(folders[-1]), "--chat", "bench", "--label", "stress"))

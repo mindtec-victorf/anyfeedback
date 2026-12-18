@@ -610,8 +610,8 @@ fn slot() -> std::fs::File {
 
 /// Freeze `url` into an HTML file at `out` with AnySnap at a viewport `width` px wide, after loading the saved session `state`,
 /// visiting each `before` URL and clicking each `click` target in order, then waiting for the `wait_for` selector; each canvas
-/// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` the head CSS goes to
-/// one shared file there. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
+/// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` each head stylesheet goes to
+/// its own file there, shared by the screens that load it. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
 fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &[String], state: Option<&str>, click: &[String], clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
