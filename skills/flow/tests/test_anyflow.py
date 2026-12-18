@@ -45,7 +45,7 @@ def run(env, *args, ok=True):
     cmd = [BIN, verb if verb == "open" else f"flow-{verb}", *rest] if BIN else [sys.executable, str(CLI), verb, *rest]
     r = subprocess.run(cmd, check=False, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
     lines = r.stdout.strip().splitlines()
-    out = json.loads(lines[-1]) if lines else {"error": r.stderr.strip()}
+    out = json.loads(lines[-1]) if lines and (ok or not BIN) else {"error": r.stderr.strip()}
     assert (r.returncode == 0) == ok, (r.returncode, out, r.stderr)
     return out
 
