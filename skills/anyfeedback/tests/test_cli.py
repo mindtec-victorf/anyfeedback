@@ -901,7 +901,14 @@ def test_watch_outlives_a_killed_server_and_prints_only_the_new_pin(env: dict, a
         assert "before the kill" in lines.get(timeout=10)
         pid = json.loads((anyfeedback_home / "server.json").read_text())["pid"]
         os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
-        db.rename(db.with_suffix(".kept"))
+        for _ in range(50):
+            try:
+                db.rename(db.with_suffix(".kept"))
+                break
+            except PermissionError:
+                time.sleep(0.2)
+        else:
+            db.rename(db.with_suffix(".kept"))
         db.mkdir()
         time.sleep(20)
         assert p.poll() is None
