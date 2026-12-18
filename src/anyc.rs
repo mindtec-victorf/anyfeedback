@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub const APP_ID: i64 = 0x414E5943;
-pub const VERSION: i64 = 2;
+pub const VERSION: i64 = 3;
 pub const MAX_ANYC: usize = 1024 * 1024 * 1024;
 const SCHEMA: &str = "
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT);
@@ -17,9 +17,11 @@ CREATE TABLE artboards (id TEXT PRIMARY KEY, canvas_id TEXT, label TEXT, state T
 CREATE TABLE links (canvas_id TEXT, key TEXT, artboard_id TEXT, selector TEXT);
 CREATE TABLE comments (id INTEGER PRIMARY KEY, canvas_id TEXT, artboard_id TEXT, parent_id INTEGER, number INTEGER, anchor TEXT,
   text TEXT, author TEXT, files TEXT, state TEXT, reason TEXT, created_at REAL, meta TEXT);
+CREATE TABLE flow_files (canvas_id TEXT, path TEXT, sha TEXT);
 ";
 pub const CANVASES: [&str; 6] = ["id", "title", "chat_label", "created_at", "flow_dir", "next_number"];
 pub const ARTBOARDS: [&str; 11] = ["id", "canvas_id", "label", "state", "rev", "width", "height", "pos", "x", "y", "updated_at"];
+pub const FLOW_FILES: [&str; 3] = ["canvas_id", "path", "sha"];
 pub const LINKS: [&str; 4] = ["canvas_id", "key", "artboard_id", "selector"];
 pub const COMMENTS: [&str; 13] = ["id", "canvas_id", "artboard_id", "parent_id", "number", "anchor", "text", "author", "files", "state", "reason",
     "created_at", "meta"];
@@ -27,12 +29,14 @@ pub const COMMENTS: [&str; 13] = ["id", "canvas_id", "artboard_id", "parent_id",
 pub type Rows = Vec<Map<String, Value>>;
 
 pub struct Unpacked {
+    pub version: i64,
     pub meta: Map<String, Value>,
     pub canvases: Rows,
     pub artboards: Rows,
     pub links: Rows,
     pub comments: Rows,
     pub assets: Vec<crate::blob::Blob>,
+    pub flow_files: Rows,
 }
 
 /// Return the JSON value of the SQL value `v`: null, integer, real, text, or a blob decoded as UTF-8 text.
@@ -75,8 +79,10 @@ fn scratch() -> std::path::PathBuf {
 /// Return the bytes of an .anyc file: an SQLite database marked with application_id APP_ID ("ANYC") and user_version VERSION
 /// holding `meta` as key/value text, the rows of `canvases`, `artboards`, `links` and `comments` (each object carrying the keys
 /// of its column list), for each artboard its `html` stored once per distinct content in `blobs` by SHA-256, and `assets`, the
-/// embedded files those HTML texts name as `/b/<sha>`, in `assets`.
-pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links: &Rows, comments: &Rows, assets: &[crate::blob::Blob]) -> Result<Vec<u8>> {
+/// embedded files those HTML texts name as `/b/<sha>`, in `assets`, and `flow_files`, the files of each canvas's flow folder as
+/// {canvas_id, path, sha} rows whose bytes are the asset of that sha. An asset is stored once per sha, the first given winning.
+pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links: &Rows, comments: &Rows, assets: &[crate::blob::Blob],
+            flow_files: &Rows) -> Result<Vec<u8>> {
     let path = scratch();
     let out = (|| -> Result<Vec<u8>> {
         let db = Connection::open(&path)?;
@@ -95,6 +101,7 @@ pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links:
         put("canvases", &CANVASES, canvases)?;
         put("links", &LINKS, links)?;
         put("comments", &COMMENTS, comments)?;
+        put("flow_files", &FLOW_FILES, flow_files)?;
         let sql = format!("INSERT INTO artboards ({}, html_sha) VALUES ({})", ARTBOARDS.join(","), vec!["?"; ARTBOARDS.len() + 1].join(","));
         for a in artboards {
             let data = a.get("html").and_then(Value::as_str).unwrap_or("").as_bytes().to_vec();
@@ -117,9 +124,9 @@ pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links:
 
 /// Read the bytes of an .anyc file and return its parts: `meta` as text values, the other tables as lists of objects with the
 /// keys of their column lists, each artboard with its `html` text, comments in id order, artboards in `pos` order and the
-/// embedded files of `assets` (none in a version 1 file). Fail with `Bad` when `data` is larger than MAX_ANYC, does not start
-/// with the SQLite header or is not a readable SQLite database, lacks the application_id APP_ID or has a user_version other
-/// than 1 or VERSION.
+/// embedded files of `assets` (none in a version 1 file), the `flow_files` rows in rowid order (none before version 3) and the
+/// file's `version`. Fail with `Bad` when `data` is larger than MAX_ANYC, does not start with the SQLite header or is not a
+/// readable SQLite database, lacks the application_id APP_ID or has a user_version outside 1 to VERSION.
 pub fn unpack(data: &[u8]) -> Result<Unpacked> {
     if data.len() > MAX_ANYC {
         return Err(Error::Bad("file larger than 1 GB".into()));
@@ -136,7 +143,7 @@ pub fn unpack(data: &[u8]) -> Result<Unpacked> {
         if app != APP_ID {
             return Err(Error::Bad("not an .anyc file".into()));
         }
-        if ver != 1 && ver != VERSION {
+        if !(1..=VERSION).contains(&ver) {
             return Err(Error::Bad(format!(".anyc version {ver} is not supported (expected {VERSION})")));
         }
         let all = |sql: &str| -> Result<Rows> {
@@ -159,8 +166,28 @@ pub fn unpack(data: &[u8]) -> Result<Unpacked> {
             let rows = st.query_map([], |r| Ok(crate::blob::Blob { sha: r.get(0)?, mime: r.get(1)?, data: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows
         };
-        Ok(Unpacked { meta, canvases, artboards, links, comments, assets })
+        let flow_files = if ver < 3 { Vec::new() } else { all(&format!("SELECT {} FROM flow_files ORDER BY rowid", FLOW_FILES.join(",")))? };
+        Ok(Unpacked { version: ver, meta, canvases, artboards, links, comments, assets, flow_files })
     })();
     let _ = std::fs::remove_file(&path);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_file_shared_by_two_canvases_is_stored_once() {
+        let sha = format!("{:x}", Sha256::digest(b"a{}"));
+        let css = || crate::blob::Blob { sha: sha.clone(), mime: "text/css".into(), data: b"a{}".to_vec() };
+        let row = |c: &str| json!({"canvas_id": c, "path": "shared/app.css", "sha": sha}).as_object().unwrap().clone();
+        let canvases = vec![json!({"id": "c1"}).as_object().unwrap().clone(), json!({"id": "c2"}).as_object().unwrap().clone()];
+        let data = pack(&Map::new(), &canvases, &vec![], &vec![], &vec![], &[css(), css()], &vec![row("c1"), row("c2")]).unwrap();
+        let back = unpack(&data).unwrap();
+        assert_eq!((back.version, back.assets.len(), back.flow_files.len()), (VERSION, 1, 2));
+        assert_eq!(back.assets[0].data, b"a{}");
+        assert_eq!(back.flow_files[1], row("c2"));
+    }
 }

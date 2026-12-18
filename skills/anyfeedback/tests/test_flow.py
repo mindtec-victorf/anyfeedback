@@ -489,3 +489,57 @@ def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_th
     assert [t.strip() for t in card.locator("button").all_text_contents()] == ["← A", "← D (Back)", "→ X (No access)", "→ C"]
     assert page.locator('path.ac-edge[data-lit]').count() == 4
     page.close()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="flow folders travel inside the .anyc of the Rust engine")
+def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, tmp_path):
+    import base64
+    import os
+    import shutil
+    import subprocess
+    import urllib.request
+    from conftest import free_port
+    page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><a class="go">Next</a></body></html>'
+    ids = [f"s{i}" for i in range(5)]
+    data = {"version": 1, "title": "Five", "screens": [{"id": i, "label": i, "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids],
+            "edges": [{"id": f"e{n}", "from": a, "to": b, "label": "Next"} for n, (a, b) in enumerate(zip(ids, ids[1:]))]}
+    write_flow(flow_dir, data, {f"screens/{i}.html": page for i in ids})
+    (flow_dir / "shared").mkdir()
+    (flow_dir / "shared" / "app.css").write_text(".go{color:rgb(255, 0, 0)}", encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})
+    api(base, "POST", f"/api/canvas/{c['id']}/comments", {"artboard_id": "s1", "anchor": {"selector": "a.go"}, "text": "bigger", "author": "v"})
+    with urllib.request.urlopen(f"{base}/api/files/{c['file_id']}/download", timeout=10) as r:
+        packed = r.read()
+    assert str(flow_dir).encode() not in packed
+    shutil.rmtree(flow_dir)
+    home2 = tmp_path / "home2"
+    port = free_port()
+    server = subprocess.Popen([os.environ["ANYFEEDBACK_BIN"], "serve", "--port", str(port)], env={**os.environ, "ANYFEEDBACK_HOME": str(home2)})
+    try:
+        base2 = f"http://127.0.0.1:{port}"
+        for _ in range(100):
+            try:
+                urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base2 + "/api/health", timeout=1).read()
+                break
+            except OSError:
+                time.sleep(0.05)
+        got = api(base2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode()})
+        [fl] = got["flows"]
+        folder = Path(fl["flow_dir"])
+        assert folder.parent == (home2 / "flows").resolve() and (folder / "shared" / "app.css").exists()
+        canvas = api(base2, "GET", f"/api/canvas/{fl['canvas']}")
+        assert [x["text"] for x in canvas["comments"]] == ["bigger"]
+        assert [a["id"] for a in canvas["artboards"]] == ids
+        view = browser.new_page(viewport={"width": 1600, "height": 900})
+        for a in canvas["artboards"]:
+            view.goto(base2 + a["src"])
+            assert view.locator("a.go").evaluate("e => getComputedStyle(e).color") == "rgb(255, 0, 0)"
+        view.goto(f"{base2}/c/{fl['canvas']}")
+        view.frame_locator('iframe[data-artboard="s0"]').locator("a.go").wait_for(timeout=10000)
+        time.sleep(0.05)
+        (folder / "screens" / "s0.html").write_text(page.replace("Next", '<span id="v2">second</span>'), encoding="utf-8")
+        view.frame_locator('iframe[data-artboard="s0"]').locator("#v2").wait_for(timeout=10000)
+        view.close()
+    finally:
+        server.kill()
+        server.wait()

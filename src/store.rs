@@ -13,6 +13,8 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const CLAIM_TTL: f64 = 900.0;
+pub const MAX_FLOW_FILES: usize = 5000;
+pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
 pub const TRASH_TTL: f64 = 14.0 * 86400.0;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -1602,11 +1604,15 @@ impl Store {
     }
 
     /// Return (title, bytes) of file `file_id` packed as .anyc: its canvases, their artboards with HTML and the blobs it names,
-    /// links and comments with replies and the images attached to them; a canvas bound to a flow folder carries the folder path and not its screens. Fail with `NotFound` for an unknown
-    /// file.
+    /// links and comments with replies and the images attached to them. A canvas bound to a flow folder carries every file of the
+    /// folder (see [`flow::files`]) as `flow_files` rows sorted by path, each file's bytes stored once per sha among the assets,
+    /// and only the folder's name as its `flow_dir`. Fail with `NotFound` for an unknown file, with `Bad` when a flow folder
+    /// is missing, is a symlink rather than a real folder, cannot be resolved or read, or the file's flow folders hold more than [`MAX_FLOW_FILES`] files, and with a `Limit` of kind
+    /// "file_bytes" when the flow files, each counted as at least [`MIN_FLOW_FILE_BYTES`], add up to more than
+    /// [`crate::MAX_FILE_BYTES`].
     pub fn export_file(&self, file_id: &str) -> Result<(String, Vec<u8>)> {
         let f = self.one("SELECT id, title FROM files WHERE id=?", params![file_id], file_id)?;
-        let canvases = self.all("SELECT id, title, chat_label, created_at, flow_dir, next_number FROM canvases WHERE file_id=? ORDER BY created_at", params![file_id])?;
+        let mut canvases = self.all("SELECT id, title, chat_label, created_at, flow_dir, next_number FROM canvases WHERE file_id=? ORDER BY created_at", params![file_id])?;
         let ids: Vec<Sql> = canvases.iter().map(|c| Sql::Text(s(c, "id"))).collect();
         let q = if ids.is_empty() { "''".to_string() } else { vec!["?"; ids.len()].join(",") };
         let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
@@ -1627,22 +1633,54 @@ impl Store {
             let rows = st.query_map(params_from_iter(ids.iter().chain(ids.iter())),|r| Ok(Blob { sha: r.get(0)?, mime: r.get(1)?, data: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows
         };
+        let mut assets = assets;
+        let mut packed: std::collections::HashSet<String> = assets.iter().map(|b| b.sha.clone()).collect();
+        let (mut flow_files, mut total) = (Rows::new(), 0u64);
+        for c in canvases.iter_mut() {
+            let Some(dir) = c.get("flow_dir").and_then(Value::as_str).map(PathBuf::from) else { continue };
+            let real = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) && std::fs::canonicalize(&dir).is_ok();
+            if !real {
+                return Err(Error::Bad(format!("canvas {}: flow folder {} is missing or is not a real folder", s(c, "id"), dir.display())));
+            }
+            let list = flow::files(&dir).map_err(|e| Error::Bad(format!("flow folder {} cannot be read: {e}", dir.display())))?;
+            if flow_files.len() + list.len() > MAX_FLOW_FILES {
+                return Err(Error::Bad(format!("the flow folders of this file hold more than {MAX_FLOW_FILES} files")));
+            }
+            for (rel, path) in list {
+                total = total.saturating_add(std::fs::metadata(&path)?.len().max(MIN_FLOW_FILE_BYTES));
+                if total > crate::MAX_FILE_BYTES {
+                    return Err(Error::Limit { kind: "file_bytes", max: crate::MAX_FILE_BYTES, value: total });
+                }
+                let data = std::fs::read(&path)?;
+                let sha = format!("{:x}", sha2::Sha256::digest(&data));
+                flow_files.push(json!({"canvas_id": s(c, "id"), "path": rel, "sha": sha}).as_object().cloned().unwrap_or_default());
+                if packed.insert(sha.clone()) { assets.push(Blob { sha, mime: "application/octet-stream".into(), data }); }
+            }
+            let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            c.insert("flow_dir".into(), json!(name));
+        }
         let title = s(&f, "title");
         let mut meta = Map::new();
         meta.insert("title".into(), json!(title));
         meta.insert("exported_at".into(), json!(now().to_string()));
         meta.insert("app".into(), json!("anyfeedback"));
         if !images.is_empty() { meta.insert("comment_images".into(), Value::Object(images)); }
-        Ok((title.clone(), anyc::pack(&meta, &canvases, &artboards, &links, &comments, &assets)?))
+        Ok((title.clone(), anyc::pack(&meta, &canvases, &artboards, &links, &comments, &assets, &flow_files)?))
     }
 
     /// Load the .anyc bytes `data` as a new file with new canvas, artboard and comment ids, bound to `chat_id` ("" for none),
-    /// titled `title` or the title stored in the file, and return {id, title, canvases}; comments claimed when the file was saved
-    /// come back open. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
+    /// titled `title` or the title stored in the file, and return {id, title, canvases, flows, warnings}; comments claimed when the file was
+    /// saved come back open. The `flow_files` of each canvas are written, each with a new file that never replaces an existing
+    /// one, to a new folder `flows/<new canvas id>` beside the database, the canvas is bound to it and `flows` lists
+    /// {canvas, flow_dir} for those canvases. Any other canvas has no folder: the folder path a version 1 or 2 file was saved
+    /// with is ignored, and `warnings` names each canvas that came without its flow folder that way. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
     /// their SHA-256 are stored too, each artboard's `refs` are the blobs its HTML names, and each comment gets back the images
     /// the file lists for it under the meta key `comment_images`. Fail with `Bad` when `data` is not
-    /// a valid .anyc file, with the `Limit` of [`crate::check_page`] when one of its canvases fails it, and with a `Limit` of kind
-    /// "file_bytes" when its screens' HTML and distinct blobs pass [`crate::MAX_FILE_BYTES`].
+    /// a valid .anyc file or one of its flow files has a path refused by [`flow::check_rel`], appears twice in its canvas, belongs
+    /// to no canvas of the file or has no matching asset, or the file holds more than [`MAX_FLOW_FILES`] flow files, writing
+    /// nothing then; with the `Limit` of [`crate::check_page`] when one of its canvases fails it, and with a `Limit` of kind
+    /// "file_bytes" when its screens' HTML and distinct blobs plus its flow files, each counted as at least
+    /// [`MIN_FLOW_FILE_BYTES`], pass [`crate::MAX_FILE_BYTES`]. A failure after the folders are written removes them.
     pub fn import_file(&self, data: &[u8], chat_id: &str, title: &str) -> Result<Value> {
         let mut d = anyc::unpack(data)?;
         let mut assets: HashMap<String, Blob> = std::mem::take(&mut d.assets).into_iter()
@@ -1672,15 +1710,70 @@ impl Store {
         for (n, area, bytes, r) in pages.values() {
             crate::check_page(*n, *area, Self::weight(*bytes, r.iter().cloned()))?;
         }
-        let total = Self::weight(pages.values().map(|p| p.2).sum(), pages.values().flat_map(|p| p.3.iter().cloned()));
+        let cmap: HashMap<String, String> = d.canvases.iter().map(|c| (s(c, "id"), new_id())).collect();
+        let mut tree: HashMap<String, Vec<(String, &Blob)>> = HashMap::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut flow_bytes = 0u64;
+        if d.flow_files.len() > MAX_FLOW_FILES {
+            return Err(Error::Bad(format!("the file holds more than {MAX_FLOW_FILES} flow files")));
+        }
+        for f in &d.flow_files {
+            let (cid, rel) = (s(f, "canvas_id"), s(f, "path"));
+            flow::check_rel(&rel)?;
+            let new = cmap.get(&cid).ok_or_else(|| Error::Bad(format!("flow file {rel:?} belongs to no canvas of the file")))?;
+            if !seen.insert((cid.clone(), rel.to_lowercase())) { return Err(Error::Bad(format!("flow file {rel:?} appears twice"))); }
+            let b = assets.get(&s(f, "sha")).ok_or_else(|| Error::Bad(format!("flow file {rel:?} has no content")))?;
+            flow_bytes = flow_bytes.saturating_add((b.data.len() as u64).max(MIN_FLOW_FILE_BYTES));
+            tree.entry(new.clone()).or_default().push((rel, b));
+        }
+        let total = Self::weight(pages.values().map(|p| p.2).sum(), pages.values().flat_map(|p| p.3.iter().cloned())).saturating_add(flow_bytes);
         if total > crate::MAX_FILE_BYTES {
             return Err(Error::Limit { kind: "file_bytes", max: crate::MAX_FILE_BYTES, value: total });
         }
-        let fid = new_id();
         let stored = d.meta.get("title").and_then(Value::as_str).unwrap_or("");
         let title: String = (if !title.is_empty() { title } else if !stored.is_empty() { stored } else { "Imported" }).trim().chars().take(200).collect();
-        let cmap: HashMap<String, String> = d.canvases.iter().map(|c| (s(c, "id"), new_id())).collect();
         let amap: HashMap<String, String> = d.artboards.iter().map(|a| (s(a, "id"), new_id())).collect();
+        let flows_root = self.path.parent().unwrap_or(Path::new(".")).join("flows");
+        let mut dirs: HashMap<String, String> = HashMap::new();
+        let made = (|| -> Result<()> {
+            for (cid, list) in &tree {
+                std::fs::create_dir_all(&flows_root)?;
+                let dir = flows_root.join(cid);
+                std::fs::create_dir(&dir)?;
+                dirs.insert(cid.clone(), flow::canon(&dir).to_string_lossy().into_owned());
+                for (rel, b) in list {
+                    let p = dir.join(rel);
+                    if let Some(up) = p.parent() { std::fs::create_dir_all(up)?; }
+                    std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?, &b.data)?;
+                }
+            }
+            Ok(())
+        })();
+        let undo = |dirs: &HashMap<String, String>| for cid in dirs.keys() { let _ = std::fs::remove_dir_all(flows_root.join(cid)); };
+        if let Err(e) = made { undo(&dirs); return Err(e); }
+        let saved = self.import_rows(&d, chat_id, &title, &cmap, &amap, &refs, &assets, &dirs);
+        let (fid, mmap) = match saved { Ok(v) => v, Err(e) => { undo(&dirs); return Err(e); } };
+        let pics: Map<String, Value> = d.meta.get("comment_images").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+        for (old, shas) in &pics {
+            let Some(new) = old.parse::<i64>().ok().and_then(|o| mmap.get(&o)) else { continue };
+            let blobs: Vec<Blob> = shas.as_array().into_iter().flatten().filter_map(|h| assets.get(h.as_str()?))
+                .map(|b| Blob { sha: b.sha.clone(), mime: b.mime.clone(), data: b.data.clone() }).collect();
+            self.attach(*new, &blobs)?;
+        }
+        let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; dirs.get(cid).map(|dir| json!({"canvas": cid, "flow_dir": dir})) }).collect();
+        let warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
+            .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled", cmap[&s(c, "id")])).collect();
+        Ok(json!({"id": fid, "title": title, "canvases": cmap.len(), "flows": flows, "warnings": warnings}))
+    }
+
+    /// Insert, in one transaction, the file of the unpacked .anyc `d` titled `title` for `chat_id` with its canvases (new ids in
+    /// `cmap`, bound to the folders of `dirs` and to no folder when they are not in it),
+    /// artboards (new ids in `amap`, their blobs of `refs` taken from `assets`), links and comments; return the new file id and
+    /// the map from old to new comment ids.
+    #[allow(clippy::too_many_arguments)]
+    fn import_rows(&self, d: &anyc::Unpacked, chat_id: &str, title: &str, cmap: &HashMap<String, String>, amap: &HashMap<String, String>,
+                   refs: &HashMap<String, Vec<(String, u64)>>, assets: &HashMap<String, Blob>, dirs: &HashMap<String, String>) -> Result<(String, HashMap<i64, i64>)> {
+        let fid = new_id();
         let mut mmap: HashMap<i64, i64> = HashMap::new();
         let art = |v: &Value| -> Sql { v.as_str().map(|a| Sql::Text(amap.get(a).cloned().unwrap_or_else(|| a.to_string()))).unwrap_or(Sql::Null) };
         let or_now = |v: &Value| v.as_f64().unwrap_or_else(now);
@@ -1689,7 +1782,8 @@ impl Store {
         tx.execute("INSERT INTO files (id, title, chat_id, created_at) VALUES (?,?,?,?)", params![fid, title, chat_id, now()])?;
         for c in &d.canvases {
             tx.execute("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir, next_number, file_id) VALUES (?,?,?,?,?,?,?,?)",
-                       params![cmap[&s(c, "id")], c["title"].as_str(), chat_id, s(c, "chat_label"), or_now(&c["created_at"]), c["flow_dir"].as_str(),
+                       params![cmap[&s(c, "id")], c["title"].as_str(), chat_id, s(c, "chat_label"), or_now(&c["created_at"]),
+                               dirs.get(&cmap[&s(c, "id")]),
                                c["next_number"].as_i64().filter(|n| *n != 0).unwrap_or(1), fid])?;
         }
         for a in &d.artboards {
@@ -1720,14 +1814,7 @@ impl Store {
             if let Some(old) = c["id"].as_i64() { mmap.insert(old, tx.last_insert_rowid()); }
         }
         tx.commit()?;
-        let pics: Map<String, Value> = d.meta.get("comment_images").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
-        for (old, shas) in &pics {
-            let Some(new) = old.parse::<i64>().ok().and_then(|o| mmap.get(&o)) else { continue };
-            let blobs: Vec<Blob> = shas.as_array().into_iter().flatten().filter_map(|h| assets.get(h.as_str()?))
-                .map(|b| Blob { sha: b.sha.clone(), mime: b.mime.clone(), data: b.data.clone() }).collect();
-            self.attach(*new, &blobs)?;
-        }
-        Ok(json!({"id": fid, "title": title, "canvases": cmap.len()}))
+        Ok((fid, mmap))
     }
 
     /// Return [{id, title, pending}] for every canvas bound to `chat_id`, oldest first, `pending` being its open comment count.
@@ -1742,6 +1829,20 @@ impl Store {
 mod tests {
     use super::*;
     use base64::Engine;
+
+    fn sample_flow(root: &Path, screens: usize) {
+        std::fs::create_dir_all(root.join("screens")).unwrap();
+        std::fs::create_dir_all(root.join("shared")).unwrap();
+        std::fs::write(root.join("shared/app.css"), ".go{color:rgb(255, 0, 0)}\n".repeat(200)).unwrap();
+        let list: Vec<Value> = (0..screens).map(|i| {
+            let body = format!("<html><head><link rel=\"stylesheet\" href=\"../shared/app.css\"></head><body><a class=\"go\">Screen {i}</a>{}</body></html>", "<p>lorem ipsum dolor</p>".repeat(100));
+            std::fs::write(root.join(format!("screens/s{i}.html")), body).unwrap();
+            json!({"id": format!("s{i}"), "label": format!("S{i}"), "file": format!("screens/s{i}.html"), "width": 1440, "height": 900, "x": i * 1600, "y": 0})
+        }).collect();
+        let edges: Vec<Value> = (1..screens).map(|i| json!({"id": format!("e{i}"), "from": format!("s{}", i - 1), "to": format!("s{i}"), "label": "Next"})).collect();
+        std::fs::write(root.join("flow.json"), json!({"version": 1, "title": "Sample", "screens": list, "edges": edges}).to_string()).unwrap();
+    }
+
 
     #[test]
     fn a_file_without_canvases_lists_an_empty_chat_label() {
@@ -2059,6 +2160,166 @@ mod tests {
         assert_eq!(st.archive_file(&fid, true).unwrap()["archived_at"], first);
         assert_eq!(st.list_files("", false).unwrap()[0]["archived_at"], first);
         assert!(st.archive_file(&fid, false).unwrap()["archived_at"].is_null());
+    }
+
+    fn flow_rows(packed: &[u8]) -> Vec<(String, String)> {
+        anyc::unpack(packed).unwrap().flow_files.iter().map(|r| (s(r, "path"), s(r, "sha"))).collect()
+    }
+
+    fn edited(packed: &[u8], sql: &str) -> Vec<u8> {
+        let p = std::env::temp_dir().join(format!("anyc-edit-{}.db", rand::random::<u64>()));
+        std::fs::write(&p, packed).unwrap();
+        Connection::open(&p).unwrap().execute_batch(sql).unwrap();
+        let out = std::fs::read(&p).unwrap();
+        let _ = std::fs::remove_file(&p);
+        out
+    }
+
+    #[test]
+    fn a_flow_folder_travels_inside_the_anyc_and_comes_back_in_a_new_folder() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-flowpack-{}", rand::random::<u64>()));
+        let src = dir.join("work").join("flow");
+        sample_flow(&src, 5);
+        std::fs::write(src.join(".flow.lock"), "x").unwrap();
+        std::fs::create_dir_all(src.join(".git")).unwrap();
+        std::fs::write(src.join(".git/HEAD"), "x").unwrap();
+        let st = Store::open(&dir.join("a/anyfeedback.db")).unwrap();
+        let c = st.open_flow(src.to_str().unwrap(), "chat", "lbl", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        let q = st.add_comment(&cid, Some("s1"), &json!({"selector": "a.go"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.reply(q, "done", &[]).unwrap();
+        let (_, packed) = st.export_file(&fid).unwrap();
+        let rows = flow_rows(&packed);
+        assert_eq!(rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+                   ["flow.json", "screens/s0.html", "screens/s1.html", "screens/s2.html", "screens/s3.html", "screens/s4.html", "shared/app.css"]);
+        assert_eq!(flow_rows(&st.export_file(&fid).unwrap().1), rows);
+        assert_eq!(anyc::unpack(&packed).unwrap().canvases[0]["flow_dir"], json!("flow"));
+        let root = flow::canon(&dir).to_string_lossy().into_owned();
+        assert!(!packed.windows(root.len()).any(|w| w == root.as_bytes()));
+        let before: Vec<Vec<u8>> = rows.iter().map(|(p, _)| std::fs::read(src.join(p)).unwrap()).collect();
+        let comments = |st: &Store, cid: &str| -> Vec<Value> {
+            st.get_canvas(cid).unwrap()["comments"].as_array().unwrap().iter()
+                .map(|c| json!([c["artboard_id"], c["anchor"], c["text"], c["author"], c["state"], c["replies"].as_array().map(|r| r.iter().map(|x| x["text"].clone()).collect::<Vec<_>>())])).collect()
+        };
+        let old_comments = comments(&st, &cid);
+        std::fs::remove_dir_all(&src).unwrap();
+        let other = Store::open(&dir.join("b/anyfeedback.db")).unwrap();
+        let one = other.import_file(&packed, "", "").unwrap();
+        let two = other.import_file(&packed, "", "").unwrap();
+        let place = |r: &Value| (r["flows"][0]["canvas"].as_str().unwrap().to_string(), PathBuf::from(r["flows"][0]["flow_dir"].as_str().unwrap()));
+        let ((c1, d1), (c2, d2)) = (place(&one), place(&two));
+        assert_ne!(d1, d2);
+        assert_eq!(d1, flow::canon(&dir.join("b/flows").join(&c1)));
+        for (i, (p, _)) in rows.iter().enumerate() {
+            assert_eq!(std::fs::read(d1.join(p)).unwrap(), before[i]);
+        }
+        assert!(!d1.join(".flow.lock").exists() && !d1.join(".git").exists());
+        assert_eq!(other.get_canvas(&c1).unwrap()["artboards"].as_array().unwrap().len(), 5);
+        assert_eq!(comments(&other, &c1), old_comments);
+        std::fs::write(d1.join("shared/app.css"), "changed").unwrap();
+        assert_eq!(std::fs::read(d2.join("shared/app.css")).unwrap(), *before.last().unwrap());
+        assert_eq!(other.get_canvas(&c2).unwrap()["artboards"].as_array().unwrap().len(), 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_flow_file_path_outside_the_folder_is_refused_and_nothing_is_written() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-flowbad-{}", rand::random::<u64>()));
+        sample_flow(&dir.join("flow"), 1);
+        let st = Store::open(&dir.join("a/anyfeedback.db")).unwrap();
+        let fid = st.open_flow(dir.join("flow").to_str().unwrap(), "chat", "lbl", "", false).unwrap()["file_id"].as_str().unwrap().to_string();
+        let (_, packed) = st.export_file(&fid).unwrap();
+        let other = Store::open(&dir.join("b/anyfeedback.db")).unwrap();
+        let escape = dir.join("escaped.txt").to_string_lossy().replace('\\', "/");
+        for bad in ["../x".to_string(), "screens/../../x".into(), escape.clone(), "C:/x".into(), "/tmp/x".into(), "a\\..\\x".into(), ".flow.lock".into(), "NUL".into(), "".into()] {
+            let hostile = edited(&packed, &format!("UPDATE flow_files SET path='{bad}' WHERE path='screens/s0.html'"));
+            assert!(matches!(other.import_file(&hostile, "", ""), Err(Error::Bad(_))), "{bad}");
+        }
+        let twice = edited(&packed, "UPDATE flow_files SET path='flow.json' WHERE path='screens/s0.html'");
+        assert!(matches!(other.import_file(&twice, "", ""), Err(Error::Bad(_))));
+        assert!(!dir.join("x").exists() && !Path::new(&escape).exists() && !dir.join("b/flows").exists());
+        assert!(other.list_files("", false).unwrap().as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_version_2_anyc_saved_before_flow_folders_travelled_still_opens() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-v2-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let r = st.import_file(include_bytes!("testdata/v2-flow.anyc"), "", "").unwrap();
+        assert_eq!((r["canvases"].clone(), r["flows"].clone()), (json!(1), json!([])));
+        let cid = st.get_file(r["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(r["warnings"], json!([format!("canvas {cid} came without its flow folder: this .anyc was saved before flow folders travelled")]));
+        assert!(st.flow_dir(&cid).unwrap().is_none());
+        let c = st.get_canvas(&cid).unwrap();
+        assert_eq!(c["comments"][0]["text"], json!("bigger"));
+        assert_eq!(c["comments"][0]["replies"][0]["text"], json!("ok"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_version_2_flow_dir_never_binds_the_canvas_to_a_folder() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-v2bind-{}", rand::random::<u64>()));
+        let secret = dir.join("secret");
+        sample_flow(&secret, 1);
+        std::fs::write(secret.join("id_rsa"), "PRIVATE").unwrap();
+        let st = Store::open(&dir.join("home/anyfeedback.db")).unwrap();
+        sample_flow(&dir.join("flow"), 1);
+        let fid = st.open_flow(dir.join("flow").to_str().unwrap(), "chat", "lbl", "", false).unwrap()["file_id"].as_str().unwrap().to_string();
+        let taken = st.import_file(&st.export_file(&fid).unwrap().1, "", "").unwrap()["flows"][0]["flow_dir"].as_str().unwrap().to_string();
+        let sneaky = format!("{}/../../secret", dir.join("home/flows/ghost").display());
+        for target in [flow::canon(&secret).to_string_lossy().into_owned(), taken.clone(), sneaky] {
+            let hostile = edited(include_bytes!("testdata/v2-flow.anyc"), &format!("UPDATE canvases SET flow_dir='{}'", target.replace('\'', "''")));
+            let r = st.import_file(&hostile, "", "").unwrap();
+            assert_eq!(r["flows"], json!([]));
+            assert_eq!(r["warnings"].as_array().unwrap().len(), 1);
+            let cid = st.get_file(r["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
+            assert!(st.flow_dir(&cid).unwrap().is_none(), "{target}");
+            let (_, again) = st.export_file(r["id"].as_str().unwrap()).unwrap();
+            assert!(flow_rows(&again).is_empty() && !again.windows(7).any(|w| w == b"PRIVATE"));
+        }
+        assert_eq!(st.all("SELECT id FROM canvases WHERE flow_dir=?", params![taken]).unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_flow_folder_reached_through_a_symlink_is_not_exported() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-flowlink-{}", rand::random::<u64>()));
+        sample_flow(&dir.join("flow"), 1);
+        let st = Store::open(&dir.join("home/anyfeedback.db")).unwrap();
+        let c = st.open_flow(dir.join("flow").to_str().unwrap(), "chat", "lbl", "", false).unwrap();
+        std::os::unix::fs::symlink(dir.join("flow"), dir.join("link")).unwrap();
+        st.write("UPDATE canvases SET flow_dir=? WHERE id=?", params![dir.join("link").to_string_lossy(), c["id"].as_str()]).unwrap();
+        assert!(matches!(st.export_file(c["file_id"].as_str().unwrap()), Err(Error::Bad(_))));
+        std::fs::remove_dir_all(dir.join("flow")).unwrap();
+        std::fs::remove_file(dir.join("link")).unwrap();
+        assert!(matches!(st.export_file(c["file_id"].as_str().unwrap()), Err(Error::Bad(_))));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn too_many_flow_files_or_too_deep_a_path_is_refused_before_anything_is_written() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-flowmany-{}", rand::random::<u64>()));
+        sample_flow(&dir.join("flow"), 1);
+        let st = Store::open(&dir.join("a/anyfeedback.db")).unwrap();
+        let fid = st.open_flow(dir.join("flow").to_str().unwrap(), "chat", "lbl", "", false).unwrap()["file_id"].as_str().unwrap().to_string();
+        let (_, packed) = st.export_file(&fid).unwrap();
+        let empty = format!("{:x}", sha2::Sha256::digest(b""));
+        let many = edited(&packed, &format!("INSERT INTO assets VALUES ('{empty}', 'text/plain', x'');
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000)
+            INSERT INTO flow_files SELECT (SELECT canvas_id FROM flow_files LIMIT 1), 'e/' || i, '{empty}' FROM n;"));
+        let other = Store::open(&dir.join("b/anyfeedback.db")).unwrap();
+        assert!(matches!(other.import_file(&many, "", ""), Err(Error::Bad(_))));
+        let deep = vec!["d"; 17].join("/");
+        let long = "a".repeat(256);
+        for bad in [deep, long] {
+            let hostile = edited(&packed, &format!("UPDATE flow_files SET path='{bad}' WHERE path='screens/s0.html'"));
+            assert!(matches!(other.import_file(&hostile, "", ""), Err(Error::Bad(_))));
+        }
+        assert!(!dir.join("b/flows").exists());
+        assert!(other.list_files("", false).unwrap().as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
