@@ -1350,17 +1350,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       in vec2 p; uniform vec4 r; uniform vec4 uv; uniform vec2 vp; out vec2 t;
       void main() { vec2 q = (r.xy + p * r.zw) / vp * 2.0 - 1.0; gl_Position = vec4(q.x, -q.y, 0.0, 1.0); t = mix(uv.xy, uv.zw, p); }`));
     gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, `#version 300 es
-      precision highp float; in vec2 t; uniform sampler2D tex; uniform vec4 col; uniform int img; uniform vec4 page; uniform vec2 vp; uniform float rad; out vec4 o;
+      precision highp float; in vec2 t; uniform sampler2D tex; uniform vec4 col; uniform int img; uniform vec4 page; uniform vec2 vp; uniform float rad; uniform float dim; out vec4 o;
       float box(vec2 p, vec4 b, float r) { vec2 c = b.xy + b.zw * 0.5, q = abs(p - c) - b.zw * 0.5 + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       void main() {
         vec2 p = vec2(gl_FragCoord.x, vp.y - gl_FragCoord.y);
         float d = box(p, page, rad), in_ = clamp(0.5 - d, 0.0, 1.0);
         if (img == 2) { float sh = rad * 2.6; o = vec4(0.02, 0.18, 0.25, 1.0) * 0.13 * (1.0 - smoothstep(-sh * 0.3, sh, box(p - vec2(0.0, rad * 0.9), page, rad))) * (1.0 - in_); return; }
-        o = (img == 1 ? texture(tex, t) : col) * in_;
+        vec4 c = img == 1 ? texture(tex, t) : col;
+        if (img == 1 && dim > 0.0) c = vec4(mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.7), 1.0) * c.a * 0.45;
+        o = c * in_;
       }`));
     gl.linkProgram(glProg);
     gl.useProgram(glProg);
-    for (const k of ["r", "uv", "vp", "tex", "col", "img", "page", "rad"]) glU[k] = gl.getUniformLocation(glProg, k);
+    for (const k of ["r", "uv", "vp", "tex", "col", "img", "page", "rad", "dim"]) glU[k] = gl.getUniformLocation(glProg, k);
     glQuad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, glQuad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -1369,6 +1371,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    for (const t of ["pointerover", "pointerout"]) world.addEventListener(t, (e) => { if (e.target.closest && e.target.closest(".ab.archived")) kickBoard(); });
   }
 
   /**
@@ -1433,12 +1436,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Whether the live page of frame `f` is fully on screen: loaded, ready, not waiting, not hidden while the camera zooms or
+   * stands far (a frame with a still hides its page then) and done fading in. While the page is still fading in, the board is
+   * asked to draw again on the next frame (`kickBoard`), so its picture leaves the moment the page is opaque.
+   * @param {Object} f frame record
+   * @returns {boolean} whether the page shows
+   */
+  const pageShows = (f) => {
+    if (!f.iframe || !f.ready || f.fr.classList.contains("waiting")) return false;
+    if (f.fr.classList.contains("has-still") && (stage.classList.contains("zooming") || stage.classList.contains("far"))) return false;
+    if (+getComputedStyle(f.iframe).opacity < 1) { kickBoard(); return false; }
+    return true;
+  };
+
+  /**
    * Draw every artboard in view into the GPU canvas under the world: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
    * part printed at the resolution of the zoom (`sharp`) where it has them, each at the page size it was printed for and cut to
    * the page, so a picture of an older width never reaches past the artboard. A frame shows pictures of one width only: those of
-   * its current width when it has one; else, while its live page is loaded, none (the page may be see-through, as an archived
-   * artboard is, and must not show an older layout under it); else its older still alone. The labels, pins and live pages stay in the world
+   * its current width when it has one; else, while its live page shows (`pageShows`), none; else its older still alone. An
+   * archived artboard that is not hovered looks the same from its picture as from its live page: the picture is drawn 70% grey
+   * at 45% opacity over the white page, as CSS draws the archived page, and no picture is drawn under its live page while that
+   * page shows, so swapping one for the other changes nothing on screen. The labels, pins and live pages stay in the world
    * above it, so a live page covers its picture while it shows. While the world animates a camera move (class `ac-anim`) the
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. Does nothing without WebGL.
    * @returns {void}
@@ -1473,7 +1492,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.uniform1i(glU.img, 1);
       gl.uniform4f(glU.uv, 0, 0, 1, 1);
-      const size = ["base", "sharp"].some((k) => f[k] && f[k].pw === fw) ? fw : f.iframe && f.ready ? -1 : f.base && f.base.pw;
+      const shows = pageShows(f), dim = f.sec.classList.contains("archived") && !f.sec.matches(":hover");
+      const size = dim && shows ? -1 : ["base", "sharp"].some((k) => f[k] && f[k].pw === fw) ? fw : shows ? -1 : f.base && f.base.pw;
+      gl.uniform1f(glU.dim, dim ? 1 : 0);
       for (const k of ["base", "sharp"]) {
         const L = f[k];
         if (!L || L.pw !== size) continue;
@@ -1873,7 +1894,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       zoomS = cv.cam.s;
       stage.classList.add("zooming");
       clearTimeout(zoomEnd);
-      zoomEnd = setTimeout(() => stage.classList.remove("zooming"), 220);
+      zoomEnd = setTimeout(() => { stage.classList.remove("zooming"); kickBoard(); }, 220);
     }
     kick();
     if (!lazyTimer) lazyTimer = setTimeout(() => { lazyTimer = 0; lazyCheck(); }, 150);
@@ -2125,6 +2146,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       ifr.addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => {
         ifr.style.transition = "none";
         f.fr.classList.remove("waiting");
+        kickBoard();
         requestAnimationFrame(() => { ifr.style.transition = ""; });
       })), { once: true });
       f.fr.prepend(f.iframe);
@@ -4141,6 +4163,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     next.dataset.artboard = id;
     f.iframe = next;
     f.ready = true;
+    kickBoard();
     if (m.height && m.height !== f.h) { measured(id, f, m.height); render(); }
     post(f, { type: "pick", on: picking });
     sendLinks(id);
@@ -4769,6 +4792,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.ready = true;
       f.fr.classList.remove("waiting");
       f.fr.classList.remove("stilled");
+      kickBoard();
       if (m.height && m.height !== f.h) { measured(id, f, m.height); render(); }
       post(f, { type: "pick", on: picking });
       post(f, { type: "text", on: texting });

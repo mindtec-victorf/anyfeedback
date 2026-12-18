@@ -954,6 +954,8 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
         assert not _red(_board_pixels(page, [past])[0]), f"grip {dx}: while dragging, the old picture reaches past the artboard"
         snap(f"3-grip-{dx}-dragging")
         page.mouse.up()
+        if dx > 0:
+            _steady_frames(page, frame, 1.0, "grip released")
         _settled_board(page)
         after = frame.bounding_box()
         assert abs(after["width"] - b["width"] - dx) < 4
@@ -983,7 +985,9 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page.frame_locator(f'iframe[data-artboard="{h}"]').locator("main").wait_for()
     _settle(page)
     frame = page.locator(f'.ab[data-id="{h}"] .frame')
-    held = []
+    held, settled = [], []
+    for ev in ("requestfinished", "requestfailed"):
+        page.on(ev, lambda r: settled.append(r.url) if "/api/shot" in r.url or "/api/render" in r.url else None)
     page.route("**/api/shot**", lambda r: held.append(r))
     page.route("**/api/render**", lambda r: held.append(r))
 
@@ -1003,6 +1007,9 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page.mouse.down()
     page.mouse.move(g["x"] + g["width"] / 2 - 300, g["y"] + g["height"] / 2, steps=8)
     page.mouse.up()
+    page.mouse.move(5, 880)
+    page.wait_for_timeout(250)
+    _steady_frames(page, frame, 1.5, "archived, grip released")
     w = frame.evaluate("n => parseInt(n.style.width)")
     assert w < 1300
     one_picture(w, "grip-released")
@@ -1011,24 +1018,79 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     one_picture(768, "width-768")
     page.unroute("**/api/shot**")
     page.unroute("**/api/render**")
-    for r in held:
-        try:
-            r.continue_()
-        except PlaywrightError:
-            pass
+
+    def release():
+        for r in held:
+            try:
+                r.continue_()
+            except PlaywrightError:
+                pass
+
+    _steady_frames(page, frame, 2.0, "archived, new picture arriving", midway=release)
+    end = time.time() + 10
+    while len(settled) < len(held) and time.time() < end:
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(500)
+    one_picture(768, "new-picture")
     b = frame.bounding_box()
     k = b["width"] / 768
-    end = time.time() + 8
-    while not _blue_board(page, (b["x"] + 552 * k, b["y"] + 40 * k)) and time.time() < end:
-        page.wait_for_timeout(200)
-    assert _blue_board(page, (b["x"] + 552 * k, b["y"] + 40 * k)), "the picture of the new width never reached the board"
-    one_picture(768, "new-picture")
+    spots = [(b["x"] + 150 * k, b["y"] + 40 * k), (b["x"] + 600 * k, b["y"] + 40 * k)]
+    live = _board_pixels(page, spots, world=True)
+    page.mouse.move(5, 500)
+    for _ in range(2):
+        page.keyboard.down("Control")
+        page.mouse.wheel(0, 100)
+        page.keyboard.up("Control")
+        page.wait_for_timeout(150)
+    page.wait_for_timeout(400)
+    _settled_board(page)
+    assert page.evaluate("document.getElementById('stage').classList.contains('far')")
+    b = frame.bounding_box()
+    k = b["width"] / 768
+    page.mouse.move(5, 880)
+    page.wait_for_timeout(300)
+    _settled_board(page)
+    board = _board_pixels(page, [(b["x"] + 150 * k, b["y"] + 40 * k), (b["x"] + 600 * k, b["y"] + 40 * k)], world=True)
+    snap("5-archived-far")
+    for u, v in zip(live, board):
+        assert max(abs(x - y) for x, y in zip(u, v)) < 16, f"the archived artboard looks different from its picture than from its live page: {u} vs {v}"
     page.close()
 
 
-def _blue_board(page, point):
-    c = _board_pixels(page, [point])[0]
-    return c[2] > 120 and c[0] < 90
+def _steady_frames(page, frame, seconds, label, midway=None):
+    import base64
+    pngs, end, half = [], time.time() + seconds, time.time() + seconds / 2
+    while time.time() < end:
+        pngs.append(base64.b64encode(page.screenshot(clip=frame.bounding_box())).decode())
+        if midway and time.time() > half:
+            midway()
+            midway = None
+    blank = page.context.browser.new_page()
+    try:
+        stats = blank.evaluate("""async (all) => {
+            const out = [];
+            for (const d of all) {
+                const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + d)).blob(), { resizeWidth: 64, resizeHeight: 48 });
+                const g = new OffscreenCanvas(64, 48).getContext('2d');
+                g.drawImage(img, 0, 0);
+                const px = g.getImageData(0, 0, 64, 48).data;
+                let sum = 0, white = 0;
+                for (let i = 0; i < px.length; i += 4) {
+                    const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+                    sum += l;
+                    if (px[i] > 235 && px[i + 1] > 235 && px[i + 2] > 235) white++;
+                }
+                out.push([sum / (px.length / 4), white / (px.length / 4)]);
+            }
+            return out;
+        }""", pngs)
+    finally:
+        blank.close()
+    assert len(stats) >= 5, f"{label}: too few frames captured"
+    for i, (mean, white) in enumerate(stats):
+        assert white < 0.5, f"{label}: frame {i} is mostly white ({white:.0%}): {stats}"
+        if i:
+            assert abs(mean - stats[i - 1][0]) < 30, f"{label}: brightness jumps between frames {i - 1} and {i}: {stats}"
 
 
 def _type_width(page, a, text):
