@@ -782,7 +782,7 @@ pub fn init(folder: &Path, title: &str) -> Result<Value> {
 }
 
 /// Return how a version frozen from `url` at `width` px is taken again by `refresh`: {url, width} and each of `before`,
-/// `steps` (AnySnap's {"click"} and {"wait"} steps, in order) and `state` that is given.
+/// `steps` (AnySnap's {"click"}, {"wait"}, {"fill"} and {"select"} steps, in order) and `state` that is given.
 pub fn source(url: &str, width: i64, before: &[String], steps: &[Value], state: Option<&str>) -> Value {
     let mut s = json!({"url": url, "width": width});
     if !before.is_empty() { s["before"] = json!(before); }
@@ -793,7 +793,8 @@ pub fn source(url: &str, width: i64, before: &[String], steps: &[Value], state: 
 
 /// Return the AnySnap steps of `v` (a page of a `--pages` list, a flow `source` or an artboard's recipe), in order: its
 /// `steps` list when it has one, else a {"click"} step for each of its older `click` (a list or one text) followed by a
-/// {"wait"} step for its older `wait` (one text or a list). Entries that are not {"click": text} or {"wait": text} are left out.
+/// {"wait"} step for its older `wait` (one text or a list). Entries that are not {"click": text}, {"wait": text},
+/// {"fill": {selector, value}} or {"select": {selector, value}} (a selector with text, a value with text or empty) are left out.
 pub fn steps_of(v: &Value) -> Vec<Value> {
     let texts = |k: &str| -> Vec<Value> {
         match &v[k] {
@@ -803,7 +804,9 @@ pub fn steps_of(v: &Value) -> Vec<Value> {
         }
     };
     match v["steps"].as_array() {
-        Some(a) => a.iter().filter(|s| s.as_object().is_some_and(|o| o.len() == 1 && ["click", "wait"].iter().any(|k| o.get(*k).is_some_and(|t| t.as_str().is_some_and(|t| !t.is_empty()))))).cloned().collect(),
+        Some(a) => a.iter().filter(|s| s.as_object().is_some_and(|o| o.len() == 1 && (
+            ["click", "wait"].iter().any(|k| o.get(*k).is_some_and(|t| t.as_str().is_some_and(|t| !t.is_empty())))
+            || ["fill", "select"].iter().any(|k| o.get(*k).is_some_and(|t| t["selector"].as_str().is_some_and(|t| !t.is_empty()) && t["value"].is_string()))))).cloned().collect(),
         None => [texts("click"), texts("wait")].concat(),
     }
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fill and select steps:** `--fill "<selector>=<text>"` and `--select "<selector>=<value or label>"` join `--click` and
+  `--wait` in `snapshot`, `publish`, `finish`, `verify`, `flow-add-screen` and `flow-add-variant`, run in the order of the
+  command line, and `steps` takes `{"fill": {"selector", "value"}}` and `{"select": {"selector", "value"}}` in
+  `flow-import` and `publish-many`. A flow `source` and an artboard's recipe keep them, so `flow-refresh` and a republish
+  with `--artboard` repeat them. Needs AnySnap 1.7.0, now the pinned version.
 - **Clicks and waits in order:** `--wait` repeats in `snapshot`, `publish`, `finish`, `verify`, `flow-add-screen` and
   `flow-add-variant`, and the `--click` and `--wait` steps reach AnySnap in the order of the command line. Each step
   waits for a visible match, `">> nth=<n>"` picks the n-th one, and a step that fails says how many elements matched
