@@ -1288,3 +1288,39 @@ def test_flow_import_and_publish_show_the_warnings_of_anysnap(env, tmp_path, sit
     c = cli(env, "create-canvas", "--title", "Next", "--chat", "chat-next")["id"]
     published = _run(env, "publish", "--canvas", c, "--label", "Next", "--url", f"{base}/next.html")
     assert "no-hydration" in _codes(published["warnings"])
+
+
+@needs_rust_and_chrome
+def test_a_named_state_comes_from_its_recipe_and_refreshes_pixel_for_pixel(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    (root / "login.html").write_text(
+        '<html><head><style>body{margin:0;font:16px sans-serif;background:#fff}#err{display:none;background:#c00;color:#fff;height:80px}'
+        '#err.on{display:block}</style></head><body><form onsubmit="event.preventDefault();'
+        "document.getElementById('err').classList.toggle('on',document.getElementById('email').value!=='ok')\">"
+        '<div id="err">E-mail ou senha incorretos</div><input id="email"><button id="go">Entrar</button></form></body></html>',
+        encoding="utf-8")
+    flow = tmp_path / "flow"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Login")
+    _run(env, "flow-add-screen", "--flow", str(flow), "--id", "login", "--label", "Login", "--url", f"{base}/login.html",
+         "--width", "390", "--height", "300")
+    added = _run(env, "flow-add-variant", "--flow", str(flow), "--screen", "login", "--id", "login-erro", "--label", "Erro de senha",
+                 "--url", f"{base}/login.html", "--width", "390", "--fill", "#email=x", "--click", "#go")
+    assert added["source"]["steps"] == [{"fill": {"selector": "#email", "value": "x"}}, {"click": "#go"}]
+    canvas = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
+    shots = []
+    for n in range(3):
+        if n:
+            assert _run(env, "flow-refresh", "--flow", str(flow))["refreshed"] == ["login", "login-erro"]
+        out = tmp_path / f"erro{n}.png"
+        cli(env, "shot", "--canvas", canvas, "--artboard", "login-erro", "--out", str(out))
+        shots.append(out)
+    w, h, px = _png(shots[0])
+    assert (w, h) == (390, 300) and px(195, 40) == (204, 0, 0)
+    grid = [(x, y) for x in range(w) for y in range(h)]
+    first = [px(x, y) for x, y in grid]
+    for s in shots[1:]:
+        sw, sh, spx = _png(s)
+        assert (sw, sh) == (w, h) and [spx(x, y) for x, y in grid] == first
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    board = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{canvas}", timeout=10).read())
+    assert {a["id"]: a["label"] for a in board["artboards"]}["login-erro"] == "Erro de senha"
