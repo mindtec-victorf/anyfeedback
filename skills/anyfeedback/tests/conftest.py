@@ -68,6 +68,12 @@ def base(anyfeedback_home):
     srv.server_close()
 
 
+def open_canvas(page, url):
+    from playwright.sync_api import expect
+    page.goto(url)
+    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
+
+
 def api(base, method, path, body=None):
     import json
     import urllib.request
