@@ -1,5 +1,6 @@
 import json
 import time
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
@@ -8,6 +9,14 @@ from conftest import api
 import flow
 
 PAGE = '<body style="margin:0"><a class="go" href="#" style="display:block;margin:40px;width:120px">Next</a></body>'
+
+
+@pytest.fixture
+def flow_dir(tmp_path: Path) -> Path:
+    """Return a new flow folder beside the server home of `anyfeedback_home`, never holding it."""
+    d = tmp_path / "flow"
+    d.mkdir()
+    return d
 
 
 def write_flow(root, data=None, pages=None):
@@ -73,16 +82,16 @@ def test_load_rejects_broken_json_and_missing_files(tmp_path):
         flow.load(tmp_path)
 
 
-def test_open_flow_reuses_the_canvas_of_the_same_folder(base, tmp_path):
-    write_flow(tmp_path)
-    a = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1", "chat_label": "x"})
-    b = api(base, "POST", "/api/flows", {"dir": str(tmp_path / "." ), "chat_id": "c1", "chat_label": "x"})
+def test_open_flow_reuses_the_canvas_of_the_same_folder(base, flow_dir):
+    write_flow(flow_dir)
+    a = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1", "chat_label": "x"})
+    b = api(base, "POST", "/api/flows", {"dir": str(flow_dir / "." ), "chat_id": "c1", "chat_label": "x"})
     assert a["id"] == b["id"] and a["title"] == "Import"
 
 
-def test_flow_canvas_lists_screens_edges_and_serves_html(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_flow_canvas_lists_screens_edges_and_serves_html(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     data = api(base, "GET", f"/api/canvas/{c}")
     assert [a["id"] for a in data["artboards"]] == ["list", "new", "new-b"]
     assert data["artboards"][2]["src"] == f"/f/{c}/variants/new-b.html" and data["artboards"][2]["group"] == "new"
@@ -94,47 +103,47 @@ def test_flow_canvas_lists_screens_edges_and_serves_html(base, tmp_path):
         assert "sandbox allow-scripts" in r.headers["Content-Security-Policy"]
 
 
-def test_unknown_or_hostile_screen_is_404(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_unknown_or_hostile_screen_is_404(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     import urllib.error
     import urllib.request
-    (tmp_path.parent / "secret.txt").write_text("secret", encoding="utf-8")
+    (flow_dir.parent / "secret.txt").write_text("secret", encoding="utf-8")
     for path in [f"/f/{c}/ghost", f"/f/{c}/screens/ghost.html", f"/f/{c}/..%2Fsecret.txt", f"/f/{c}/screens/..%2F..%2Fsecret.txt", f"/f/{c}/%2E%2E/secret.txt"]:
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(base + path, timeout=5)
         assert e.value.code == 404
 
 
-def test_invalid_flow_json_keeps_the_last_valid_state_and_reports_the_error(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_invalid_flow_json_keeps_the_last_valid_state_and_reports_the_error(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     api(base, "GET", f"/api/canvas/{c}")
-    (tmp_path / "flow.json").write_text('{"version": 1, "screens": [', encoding="utf-8")
+    (flow_dir / "flow.json").write_text('{"version": 1, "screens": [', encoding="utf-8")
     data = api(base, "GET", f"/api/canvas/{c}")
     assert [a["id"] for a in data["artboards"]] == ["list", "new", "new-b"]
     assert data["flow_error"]
 
 
-def test_comment_on_a_deleted_screen_stays_in_the_inbox(base, tmp_path):
-    data = write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_comment_on_a_deleted_screen_stays_in_the_inbox(base, flow_dir):
+    data = write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": "list", "anchor": {"selector": "a.go"}, "text": "bigger", "author": "v"})
     data["screens"].pop(0)
     data["edges"] = []
-    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    (flow_dir / "flow.json").write_text(json.dumps(data), encoding="utf-8")
     canvas = api(base, "GET", f"/api/canvas/{c}")
     assert "list" not in [a["id"] for a in canvas["artboards"]]
     assert [x["text"] for x in canvas["comments"]] == ["bigger"]
     assert [x["text"] for x in api(base, "GET", "/api/inbox?chat=c1")] == ["bigger"]
 
 
-def test_changing_a_screen_file_raises_its_rev(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_changing_a_screen_file_raises_its_rev(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     rev0 = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["rev"]
     time.sleep(0.05)
-    (tmp_path / "screens" / "list.html").write_text(PAGE + "<p>v2</p>", encoding="utf-8")
+    (flow_dir / "screens" / "list.html").write_text(PAGE + "<p>v2</p>", encoding="utf-8")
     assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["rev"] > rev0
 
 
@@ -155,9 +164,9 @@ def browser():
         b.close()
 
 
-def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(browser, base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
@@ -168,9 +177,9 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     assert page.locator('.ab[data-id="new-b"] .vn').text_content() == "2/2"
     assert page.locator('.ab[data-id="list"] .rev').text_content() == ""
     time.sleep(0.05)
-    (tmp_path / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
+    (flow_dir / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
     page.frame_locator('iframe[data-artboard="list"]').locator("#v2").wait_for(timeout=10000)
-    (tmp_path / "flow.json").write_text("{broken", encoding="utf-8")
+    (flow_dir / "flow.json").write_text("{broken", encoding="utf-8")
     page.wait_for_function("document.getElementById('status-text').textContent.includes('⚠')", timeout=10000)
     assert page.locator('.ab[data-id="list"]').count() == 1
     page.close()
@@ -185,11 +194,11 @@ def test_load_reads_positions(tmp_path):
     assert (f["screens"][1]["x"], f["screens"][1]["y"]) == (None, None)
 
 
-def test_moving_a_flow_screen_writes_x_and_y_to_flow_json(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_moving_a_flow_screen_writes_x_and_y_to_flow_json(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "new-b", "x": 3000, "y": 1200})
-    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    data = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))
     assert data["screens"][1]["variants"][0]["x"] == 3000 and data["screens"][1]["variants"][0]["y"] == 1200
     assert data["edges"][0]["logic"] == "managers only"
     art = [a for a in api(base, "GET", f"/api/canvas/{c}")["artboards"] if a["id"] == "new-b"][0]
@@ -205,36 +214,36 @@ def test_moving_a_published_artboard_is_kept(base):
     assert [(x["x"], x["y"]) for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [(-500, 900)]
 
 
-def test_moving_an_unknown_screen_is_404(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_moving_an_unknown_screen_is_404(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     import urllib.error
     with pytest.raises(urllib.error.HTTPError) as e:
         api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "ghost", "x": 1, "y": 1})
     assert e.value.code == 404
 
 
-def test_flow_folder_serves_shared_assets_and_reloads_screens_when_they_change(base, tmp_path):
+def test_flow_folder_serves_shared_assets_and_reloads_screens_when_they_change(base, flow_dir):
     page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><a class="go">Next</a></body></html>'
-    write_flow(tmp_path, pages={"screens/list.html": page, "screens/new.html": page, "variants/new-b.html": page})
-    (tmp_path / "shared").mkdir()
-    (tmp_path / "shared" / "app.css").write_text(".go{color:red}", encoding="utf-8")
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    write_flow(flow_dir, pages={"screens/list.html": page, "screens/new.html": page, "variants/new-b.html": page})
+    (flow_dir / "shared").mkdir()
+    (flow_dir / "shared" / "app.css").write_text(".go{color:red}", encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     import urllib.request
     with urllib.request.urlopen(f"{base}/f/{c}/shared/app.css", timeout=5) as r:
         assert r.read() == b".go{color:red}" and r.headers["Content-Type"].startswith("text/css")
     revs0 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
-    s0 = flow.signature(tmp_path)
+    s0 = flow.signature(flow_dir)
     time.sleep(0.05)
-    (tmp_path / "shared" / "app.css").write_text(".go{color:blue}", encoding="utf-8")
-    assert flow.signature(tmp_path) != s0
+    (flow_dir / "shared" / "app.css").write_text(".go{color:blue}", encoding="utf-8")
+    assert flow.signature(flow_dir) != s0
     revs1 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
     assert all(b > a for a, b in zip(revs0, revs1))
 
 
-def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser, base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"] .ve').click()
@@ -263,9 +272,9 @@ def test_choose_sets_the_chosen_version_and_keeps_the_rest(tmp_path):
         flow.choose(tmp_path, "nope")
 
 
-def test_choose_through_the_api(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_choose_through_the_api(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     api(base, "POST", f"/api/canvas/{c}/choose", {"artboard_id": "new"})
     states = {a["id"]: a["state"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]}
     assert states == {"list": "active", "new": "chosen", "new-b": "archived"}
@@ -273,9 +282,9 @@ def test_choose_through_the_api(base, tmp_path):
         api(base, "POST", f"/api/canvas/{c}/choose", {"artboard_id": "list"})
 
 
-def test_choose_button_on_an_archived_version(browser, base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_choose_button_on_an_archived_version(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"]').hover()
@@ -285,15 +294,15 @@ def test_choose_button_on_an_archived_version(browser, base, tmp_path):
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
     page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('can-pick')", timeout=10000)
-    assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
+    assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
     page.close()
 
 
-def test_resize_writes_the_width_to_flow_json_or_the_database(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_resize_writes_the_width_to_flow_json_or_the_database(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     api(base, "POST", f"/api/canvas/{c}/width", {"artboard_id": "new-b", "width": 1280})
-    assert json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))["screens"][1]["variants"][0]["width"] == 1280
+    assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["variants"][0]["width"] == 1280
     assert {a["id"]: a["width"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]}["new-b"] == 1280
     for bad in (100, 4000, "wide", 1280.5):
         with pytest.raises(Exception, match="400"):
@@ -304,9 +313,9 @@ def test_resize_writes_the_width_to_flow_json_or_the_database(base, tmp_path):
     assert api(base, "GET", f"/api/canvas/{d}")["artboards"][0]["width"] == 768
 
 
-def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
@@ -327,9 +336,9 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, tmp_
     page.close()
 
 
-def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": "list", "selector": "a.go", "text": "Only managers?"})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
@@ -347,12 +356,12 @@ def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, bas
     page.close()
 
 
-def test_arrange_forgets_positions_in_flow_json_and_the_database(base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_arrange_forgets_positions_in_flow_json_and_the_database(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "new-b", "x": 3000, "y": 1200})
     api(base, "POST", f"/api/canvas/{c}/arrange", {})
-    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    data = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))
     assert all("x" not in v and "y" not in v for s in data["screens"] for v in [s, *s.get("variants", [])])
     assert data["edges"] and data["screens"][1]["chosen"] == "new-b"
     d = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "c2", "chat_label": "p"})["id"]
@@ -390,9 +399,9 @@ def test_a_decision_gets_an_edge_from_its_screen_and_edges_leave_from_it(tmp_pat
         flow.load(tmp_path)
 
 
-def test_a_decision_is_drawn_as_a_diamond_and_moving_it_writes_flow_json(browser, base, tmp_path):
-    _decision_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_a_decision_is_drawn_as_a_diamond_and_moving_it_writes_flow_json(browser, base, flow_dir):
+    _decision_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     assert api(base, "GET", f"/api/canvas/{c}")["decisions"][0]["label"] == "Is a manager?"
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
@@ -404,14 +413,14 @@ def test_a_decision_is_drawn_as_a_diamond_and_moving_it_writes_flow_json(browser
     assert dots[0] == dots[1] == [box[0] + 168, box[1] + 40 + 52]
     page.close()
     api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "is-manager", "x": 2000, "y": 300})
-    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    data = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))
     assert (data["decisions"][0]["x"], data["decisions"][0]["y"]) == (2000, 300)
     assert api(base, "GET", f"/api/canvas/{c}")["decisions"][0]["x"] == 2000
 
 
-def test_arrows_button_hides_the_arrows_and_remembers_it(browser, base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c-arrows"})["id"]
+def test_arrows_button_hides_the_arrows_and_remembers_it(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c-arrows"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.locator(".ac-edge-dot").first.wait_for()
@@ -426,9 +435,9 @@ def test_arrows_button_hides_the_arrows_and_remembers_it(browser, base, tmp_path
     page.close()
 
 
-def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, tmp_path):
-    write_flow(tmp_path)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"]').wait_for()
@@ -450,15 +459,15 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, tm
     page.close()
 
 
-def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_the_screen_in_focus(browser, base, tmp_path):
+def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_the_screen_in_focus(browser, base, flow_dir):
     ids = ["a", "b", "c", "d", "x"]
     pages = {f"screens/{i}.html": PAGE for i in ids}
     screens = [{"id": i, "label": i.upper(), "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids]
     screens[0]["note"] = "Sign in with the company e-mail"
     edges = [{"id": "ab", "from": "a", "to": "b"}, {"id": "bx", "from": "b", "to": "x", "label": "No access"},
              {"id": "bc", "from": "b", "to": "c"}, {"id": "cd", "from": "c", "to": "d"}, {"id": "db", "from": "d", "to": "b", "label": "Back"}]
-    write_flow(tmp_path, {"version": 1, "title": "Trail", "screens": screens, "edges": edges}, pages)
-    c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
+    write_flow(flow_dir, {"version": 1, "title": "Trail", "screens": screens, "edges": edges}, pages)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.frame_locator('iframe[data-artboard="b"]').locator("a.go").wait_for()
