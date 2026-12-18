@@ -17,7 +17,7 @@ $RF flow-import --flow flows/import --pages pages.json
 
 - `flow-import` freezes all pages in one browser (personal data replaced, scripts removed) and prints `{imported, failed}`. Each page takes `id`, `label`, `url` and optionally `width`, `height`, `wait`, `click`. Add `--before <login url>` or `--state <storageState.json>` when the app needs a session; use `127.0.0.1`, not `localhost`.
 - One screen: `$RF flow-add-screen --flow flows/import --id list --label "Imports" --url <page>`. A state with no URL (open menu, dialog): add `--click "<text or selector>"` and `--wait "<selector>"`. A screen that does not exist yet: `--file draft.html` instead of `--url`.
-- All screens share one stylesheet in `shared/`.
+- Each stylesheet of the app is one file in `shared/`, shared by every screen that loads it; fonts and images are files in `shared/assets/`. The folder needs no network.
 - A login only a person can do: ask them to sign in on a Chrome started with `--remote-debugging-port=9222` and set `ANYSNAP_CDP=http://127.0.0.1:9222`.
 
 ## 2. Open it

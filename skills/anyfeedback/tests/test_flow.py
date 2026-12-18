@@ -499,13 +499,16 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
     import subprocess
     import urllib.request
     from conftest import free_port
-    page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><a class="go">Next</a></body></html>'
+    page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><a class="go">Next</a><img id="pic" src="../shared/assets/dot.png"></body></html>'
     ids = [f"s{i}" for i in range(5)]
     data = {"version": 1, "title": "Five", "screens": [{"id": i, "label": i, "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids],
             "edges": [{"id": f"e{n}", "from": a, "to": b, "label": "Next"} for n, (a, b) in enumerate(zip(ids, ids[1:]))]}
     write_flow(flow_dir, data, {f"screens/{i}.html": page for i in ids})
     (flow_dir / "shared").mkdir()
     (flow_dir / "shared" / "app.css").write_text(".go{color:rgb(255, 0, 0)}", encoding="utf-8")
+    (flow_dir / "shared" / "assets").mkdir()
+    (flow_dir / "shared" / "assets" / "f.woff2").write_bytes(b"wOF2")
+    (flow_dir / "shared" / "assets" / "dot.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})
     api(base, "POST", f"/api/canvas/{c['id']}/comments", {"artboard_id": "s1", "anchor": {"selector": "a.go"}, "text": "bigger", "author": "v"})
     with urllib.request.urlopen(f"{base}/api/files/{c['file_id']}/download", timeout=10) as r:
@@ -526,14 +529,19 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
         got = api(base2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode()})
         [fl] = got["flows"]
         folder = Path(fl["flow_dir"])
-        assert folder.parent == (home2 / "flows").resolve() and (folder / "shared" / "app.css").exists()
+        assert folder.parent == (home2 / "flows").resolve() and (folder / "shared" / "app.css").exists() and (folder / "shared" / "assets" / "dot.png").exists()
         canvas = api(base2, "GET", f"/api/canvas/{fl['canvas']}")
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{base2}/f/{fl['canvas']}/shared/assets/f.woff2", timeout=10) as r:
+            assert r.headers["Access-Control-Allow-Origin"] == "*"
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{base2}/f/{fl['canvas']}/shared/assets/dot.png", timeout=10) as r:
+            assert r.headers["Access-Control-Allow-Origin"] is None
         assert [x["text"] for x in canvas["comments"]] == ["bigger"]
         assert [a["id"] for a in canvas["artboards"]] == ids
         view = browser.new_page(viewport={"width": 1600, "height": 900})
         for a in canvas["artboards"]:
             view.goto(base2 + a["src"])
             assert view.locator("a.go").evaluate("e => getComputedStyle(e).color") == "rgb(255, 0, 0)"
+            assert view.locator("#pic").evaluate("e => e.complete && e.naturalWidth") == 1
         view.goto(f"{base2}/c/{fl['canvas']}")
         view.frame_locator('iframe[data-artboard="s0"]').locator("a.go").wait_for(timeout=10000)
         time.sleep(0.05)

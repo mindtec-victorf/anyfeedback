@@ -631,19 +631,23 @@ pub fn source(url: &str, width: i64, before: &[String], click: &[String], state:
 }
 
 /// Freeze each (source, out) of `jobs` (see `source`) whose addresses are http or https (see `refused`) with one AnySnap run
-/// (see `crate::cli::snapshot_batch`), the stylesheets of the page head going to the folder shared/ of the flow whose canonical
-/// folder is `root`, and return in order None for a page frozen into its out file or why the page was refused or failed, whose
-/// out file is removed. Fail with `Bad`, freezing nothing, when shared/ is a symbolic link or resolves outside `root`.
+/// (see `crate::cli::snapshot_batch`), each stylesheet of the page head going to its own file in the folder shared/ of the flow
+/// whose canonical folder is `root` and each font and image the page loads to its own file in shared/assets/, linked by
+/// relative path, and return in order None for a page frozen into its out file or why the page was refused or failed, whose
+/// out file is removed. Fail with `Bad`, freezing nothing, when shared/ or shared/assets/ is a symbolic link or resolves
+/// outside `root`.
 fn freeze(root: &Path, jobs: &[(&Value, PathBuf)]) -> Result<Vec<Option<String>>> {
     let shared = root.join("shared");
-    if is_link(&shared) { return Err(Error::Bad("shared/ is a symbolic link".into())); }
-    std::fs::create_dir_all(&shared)?;
-    if !canon(&shared).starts_with(root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
+    for d in [shared.clone(), shared.join("assets")] {
+        if is_link(&d) { return Err(Error::Bad(format!("{} is a symbolic link", d.strip_prefix(root).unwrap_or(&d).display()))); }
+        std::fs::create_dir_all(&d)?;
+        if !canon(&d).starts_with(root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
+    }
     let mut out: Vec<Option<String>> = jobs.iter().map(|(s, _)| refused(s)).collect();
     let run: Vec<usize> = (0..jobs.len()).filter(|i| out[*i].is_none()).collect();
     if !run.is_empty() {
         let specs: Vec<Value> = run.iter().map(|&i| { let (s, o) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
-            "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "wait": s["wait"], "state": s["state"],
+            "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "assetDir": shared.join("assets").to_string_lossy(), "wait": s["wait"], "state": s["state"],
             "before": s.get("before").cloned().unwrap_or(json!([])), "click": s.get("click").cloned().unwrap_or(json!([]))}) }).collect();
         for (&i, r) in run.iter().zip(crate::cli::snapshot_batch(&specs)) {
             if !r["error"].is_null() {
@@ -713,7 +717,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 
 /// Freeze every page of `pages` ({id, label, url, width?, height?, wait?, click?}; http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
-/// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/, 1440 x 900 unless the page gives its
+/// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
 /// size, and its `source` kept for `refresh`. Return {imported: [screen entries], failed: [{id, error}]}; a page that failed
 /// is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a

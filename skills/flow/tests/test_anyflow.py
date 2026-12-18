@@ -212,7 +212,9 @@ from pathlib import Path
 from typing import Iterator
 with open(os.environ["FAKE_SNAP_CALLS"], "a") as f:
     f.write("call\n")
-for j in json.loads(Path(sys.argv[sys.argv.index("--batch") + 1]).read_text()):
+jobs = json.loads(Path(sys.argv[sys.argv.index("--batch") + 1]).read_text())
+Path(os.environ["FAKE_SNAP_CALLS"] + ".jobs").write_text(json.dumps(jobs))
+for j in jobs:
     try:
         html = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(j["url"], timeout=10).read().decode()
         Path(j["out"]).write_text(html, encoding="utf-8")
@@ -321,6 +323,9 @@ def test_import_freezes_every_page_in_one_anysnap_run(snap: tuple[dict, Path], t
     out = run(env, "import", "--flow", flow, "--pages", _pages(tmp_path, app, ["a", "b", "c", "d", "e"]))
     assert [s["id"] for s in out["imported"]] == ["a", "b", "c", "d", "e"] and out["failed"] == []
     assert len(calls.read_text().splitlines()) == 1
+    jobs = json.loads(Path(f"{calls}.jobs").read_text())
+    shared = (flow / "shared").resolve()
+    assert {(Path(j["cssDir"]), Path(j["assetDir"])) for j in jobs} == {(shared, shared / "assets")}
     data = json.loads((flow / "flow.json").read_text(encoding="utf-8"))
     assert [s["source"] for s in data["screens"]] == [{"url": f"{app.url}/{i}", "width": 1440} for i in "abcde"]
     assert "<h1>c v1</h1>" in (flow / "screens" / "c.html").read_text(encoding="utf-8")
@@ -423,3 +428,8 @@ def test_a_shared_folder_that_is_a_symbolic_link_is_refused(snap: tuple[dict, Pa
     _link(flow / "shared", other)
     assert "symbolic link" in run(env, "import", "--flow", flow, "--pages", _pages(tmp_path, app, ["a"]), ok=False)["error"]
     assert not calls.exists() and list(other.iterdir()) == [] and not list((flow / "screens").iterdir())
+    (flow / "shared").unlink()
+    (flow / "shared").mkdir()
+    _link(flow / "shared" / "assets", other)
+    assert "shared/assets is a symbolic link" in run(env, "import", "--flow", flow, "--pages", tmp_path / "pages.json", ok=False)["error"]
+    assert not calls.exists() and list(other.iterdir()) == []
