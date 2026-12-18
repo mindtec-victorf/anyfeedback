@@ -2,7 +2,7 @@ import re
 import time
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 
 import shot
 from conftest import api
@@ -850,11 +850,13 @@ def test_dragging_carries_the_open_composer(setup):
     assert abs((box1["y"] - box0["y"]) - 120) < 3
 
 
-def _board_pixels(page, points):
+def _board_pixels(page, points, world=False):
     import base64
-    page.evaluate("document.getElementById('world').style.visibility = 'hidden'")
+    if not world:
+        page.evaluate("document.getElementById('world').style.visibility = 'hidden'")
     png = base64.b64encode(page.screenshot()).decode()
-    page.evaluate("document.getElementById('world').style.visibility = ''")
+    if not world:
+        page.evaluate("document.getElementById('world').style.visibility = ''")
     blank = page.context.browser.new_page()
     try:
         return blank.evaluate("""async ([d, pts]) => {
@@ -929,9 +931,9 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
         _settled_board(page)
         b = frame.bounding_box()
         k = b["width"] / w
-        inside, past = _board_pixels(page, [(b["x"] + b["width"] / 2, b["y"] + 15), (b["x"] + b["width"] + 40 * k + 10, b["y"] + 15)])
-        assert _red(inside), f"width {w}: the picture is not over the artboard: {inside}"
+        past = _board_pixels(page, [(b["x"] + b["width"] + 40 * k + 10, b["y"] + 15)])[0]
         assert not _red(past), f"width {w}: the picture reaches past the artboard: {past}"
+        _until_red(page, (b["x"] + b["width"] / 2, b["y"] + 15))
         snap(f"3-width-{w}")
 
     page.locator('[data-dev="1440"]').click()
@@ -969,6 +971,63 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     assert _red(here), f"after auto-arrange the picture is not over the artboard: {here}"
     snap("4-after-arrange")
     page.close()
+
+    halves = '<body style="margin:0"><main data-rf="Halves" style="display:flex;height:700px"><div style="flex:1;background:#c00"></div><div style="flex:1;background:#00c"></div></main></body>'
+    c2 = api(base, "POST", "/api/canvas", {"title": "Archived", "chat_id": "chat-board-arch", "chat_label": "p"})["id"]
+    h = api(base, "POST", f"/api/canvas/{c2}/artboards", {"label": "H", "html": halves, "width": 1440})["id"]
+    api(base, "POST", f"/api/artboards/{h}/state", {"state": "archived"})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c2}")
+    expect(page.locator(f'.ab.archived[data-id="{h}"] .frame.has-still')).to_have_count(1, timeout=8000)
+    page.frame_locator(f'iframe[data-artboard="{h}"]').locator("main").wait_for()
+    _settle(page)
+    frame = page.locator(f'.ab[data-id="{h}"] .frame')
+    held = []
+    page.route("**/api/shot**", lambda r: held.append(r))
+    page.route("**/api/render**", lambda r: held.append(r))
+
+    def one_picture(w, label):
+        page.mouse.move(5, 880)
+        page.wait_for_timeout(300)
+        _settled_board(page)
+        b = frame.bounding_box()
+        k = b["width"] / w
+        y = b["y"] + 40 * k
+        band, right = _board_pixels(page, [(b["x"] + (w / 2 + 720) / 2 * k, y), (b["x"] + b["width"] - 20 * k, y)], world=True)
+        snap(f"5-archived-{label}")
+        assert max(abs(u - v) for u, v in zip(band, right)) < 12, f"{label}: the archived artboard shows two pictures at once: {band} vs {right}"
+
+    g = page.locator(f'.ab[data-id="{h}"] .frame .grip').bounding_box()
+    page.mouse.move(g["x"] + g["width"] / 2, g["y"] + g["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(g["x"] + g["width"] / 2 - 300, g["y"] + g["height"] / 2, steps=8)
+    page.mouse.up()
+    w = frame.evaluate("n => parseInt(n.style.width)")
+    assert w < 1300
+    one_picture(w, "grip-released")
+    page.locator('[data-dev="768"]').click()
+    expect(frame).to_have_css("width", "768px")
+    one_picture(768, "width-768")
+    page.unroute("**/api/shot**")
+    page.unroute("**/api/render**")
+    for r in held:
+        try:
+            r.continue_()
+        except PlaywrightError:
+            pass
+    b = frame.bounding_box()
+    k = b["width"] / 768
+    end = time.time() + 8
+    while not _blue_board(page, (b["x"] + 552 * k, b["y"] + 40 * k)) and time.time() < end:
+        page.wait_for_timeout(200)
+    assert _blue_board(page, (b["x"] + 552 * k, b["y"] + 40 * k)), "the picture of the new width never reached the board"
+    one_picture(768, "new-picture")
+    page.close()
+
+
+def _blue_board(page, point):
+    c = _board_pixels(page, [point])[0]
+    return c[2] > 120 and c[0] < 90
 
 
 def _type_width(page, a, text):

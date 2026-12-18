@@ -1436,7 +1436,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Draw every artboard in view into the GPU canvas under the world: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
    * part printed at the resolution of the zoom (`sharp`) where it has them, each at the page size it was printed for and cut to
-   * the page, so a picture of an older width never reaches past the artboard. The labels, pins and live pages stay in the world
+   * the page, so a picture of an older width never reaches past the artboard. A frame shows pictures of one width only: those of
+   * its current width when it has one; else, while its live page is loaded, none (the page may be see-through, as an archived
+   * artboard is, and must not show an older layout under it); else its older still alone. The labels, pins and live pages stay in the world
    * above it, so a live page covers its picture while it shows. While the world animates a camera move (class `ac-anim`) the
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. Does nothing without WebGL.
    * @returns {void}
@@ -1471,9 +1473,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.uniform1i(glU.img, 1);
       gl.uniform4f(glU.uv, 0, 0, 1, 1);
+      const size = ["base", "sharp"].some((k) => f[k] && f[k].pw === fw) ? fw : f.iframe && f.ready ? -1 : f.base && f.base.pw;
       for (const k of ["base", "sharp"]) {
         const L = f[k];
-        if (!L) continue;
+        if (!L || L.pw !== size) continue;
         gl.bindTexture(gl.TEXTURE_2D, L.tex);
         const lw = (L.pw || fw) * s * d, lh = (L.ph || fh) * s * d;
         gl.uniform4f(glU.r, px + L.box.x * lw, py + L.box.y * lh, L.box.w * lw, L.box.h * lh);
@@ -1585,7 +1588,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Take the page of frame `f` away: remove its iframe and the one fading in, free its place among the loading pages
-   * (`pumpLoads`) and mark it not ready.
+   * (`pumpLoads`), mark it not ready and redraw the board, which shows its still again.
    * @param {Object} f frame record
    * @returns {void}
    */
@@ -1594,6 +1597,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (f.iframe) f.iframe.remove();
     if (f.next) f.next.remove();
     Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0, loadWant: null });
+    kickBoard();
     pumpLoads();
   };
 
