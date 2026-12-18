@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.0
+
+- **The screens of a flow share one base:** the `flow-*` verbs freeze with AnySnap 1.5.0, which writes each stylesheet
+  once in `shared/` and each font and image once in `shared/assets/`, linked by a relative path. Ten screens weigh
+  4.0 MB instead of 43.4 MB, and a second screen adds about 2 KB instead of 4.3 MB. Editing a shared stylesheet restyles
+  every screen that uses it. Fonts and images the browser already received are reused, so a large font served slowly
+  still lands in the folder.
+- **Fonts in a flow folder load:** the server sends fonts under `/f/` with `Access-Control-Allow-Origin: *`, as it does
+  for blobs, since the screens run with an opaque origin.
+
 ## 2.2.0
 
 - **The flow folder is the source, with no Python:** the `flow-*` verbs (`flow-init`, `flow-import`, `flow-add-screen`,
