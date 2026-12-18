@@ -256,7 +256,7 @@ impl App {
         Value::Array(list)
     }
 
-    /// Record that the chat `chat` is waiting for comments now; see `Store::hear`.
+    /// Record that the known chat `chat` is waiting for comments now; see `Store::hear`.
     fn hear(&self, chat: &str) { self.store.hear(chat) }
 
     /// Return true when the chat `chat` runs `watch` (or `wait`) now; see `Store::listening`.
@@ -672,7 +672,7 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
     let mark = param(q, "mark") == "1";
-    if wait > 0.0 { app.hear(&chat); }
+    if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || a.hear(&c)).await; }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
         let notified = app.chat.notified();

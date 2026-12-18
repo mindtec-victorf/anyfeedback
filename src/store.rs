@@ -19,7 +19,7 @@ pub fn claim_ttl() -> f64 {
 }
 /// Seconds a chat counts as listening after it last long-polled the inbox (see `Store::hear`).
 pub const LISTEN_TTL: f64 = 40.0;
-/// Most chats `Store::hear` remembers at once; past it the ones heard longest ago are forgotten.
+/// Most chats `Store::hear` remembers at once; while that many are remembered, a new chat is not recorded.
 pub const HEARD_MAX: usize = 1000;
 pub const MAX_FLOW_FILES: usize = 5000;
 pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
@@ -200,21 +200,19 @@ impl Store {
         Ok(out)
     }
 
-    /// Record that the chat `chat` is waiting for comments now (a long-poll of the inbox with a wait); ignored for an empty chat.
-    /// Chats heard longer ago than LISTEN_TTL or `claim_ttl()`, whichever is longer, are forgotten, and at most HEARD_MAX chats
-    /// are kept, the ones heard longest ago going first.
+    /// Record that the chat `chat` is waiting for comments now (a long-poll of the inbox with a wait). Only a known chat is
+    /// recorded, one that owns a canvas or claimed a comment: an empty or unknown chat, or one the database cannot be read for, is
+    /// ignored. Chats heard longer ago than LISTEN_TTL or `claim_ttl()`, whichever is longer, are forgotten; while HEARD_MAX
+    /// chats are still remembered a new one is not recorded, and no remembered chat is ever pushed out.
     pub fn hear(&self, chat: &str) {
         if chat.is_empty() { return; }
+        let known = self.all("SELECT 1 FROM canvases WHERE chat_id=?1 UNION ALL SELECT 1 FROM comments WHERE claimed_by=?1 LIMIT 1", params![chat]);
+        if !known.is_ok_and(|r| !r.is_empty()) { return; }
         let t = now();
         let keep = LISTEN_TTL.max(claim_ttl());
         let mut h = self.heard.lock().unwrap_or_else(|e| e.into_inner());
-        h.insert(chat.to_string(), t);
         h.retain(|_, at| t - *at <= keep);
-        if h.len() > HEARD_MAX {
-            let mut by_age: Vec<(String, f64)> = h.iter().map(|(c, at)| (c.clone(), *at)).collect();
-            by_age.sort_by(|a, b| a.1.total_cmp(&b.1));
-            for (c, _) in by_age.into_iter().take(h.len() - HEARD_MAX) { h.remove(&c); }
-        }
+        if h.len() < HEARD_MAX || h.contains_key(chat) { h.insert(chat.to_string(), t); }
     }
 
     /// Return true when the chat `chat` long-polled the inbox in the last LISTEN_TTL (40) seconds, that is, an agent of that chat
@@ -2405,16 +2403,25 @@ mod tests {
     }
 
     #[test]
-    fn hearing_many_chats_keeps_the_map_capped_and_claims_still_expire() {
+    fn only_known_chats_are_heard_and_a_full_map_never_pushes_a_live_chat_out() {
         let dir = std::env::temp_dir().join(format!("af-heard-{}-{}", std::process::id(), now()));
         let st = Store::open(&dir.join("state.db")).unwrap();
-        for i in 0..5000 { st.hear(&format!("chat-{i}")); }
-        assert_eq!(st.heard.lock().unwrap().len(), HEARD_MAX);
-        assert!(st.listening("chat-4999") && !st.listening("chat-0"));
-        for (chat, canvas) in [("chat-4999", "kept"), ("chat-0", "freed")] {
+        for (chat, canvas) in [("live", "kept"), ("gone", "freed")] {
             st.write("INSERT INTO comments (canvas_id, parent_id, state, claimed_by, claimed_at, step_at, created_at) VALUES (?, NULL, 'claimed', ?, 0, 0, 0)", params![canvas, chat]).unwrap();
         }
+        st.hear("live");
+        for i in 0..5000 { st.hear(&format!("chat-{i}")); }
+        assert_eq!(st.heard.lock().unwrap().len(), 1);
+        assert!(st.listening("live") && !st.listening("chat-0"));
         assert_eq!(st.expire_claims().unwrap(), vec!["freed".to_string()]);
+        {
+            let mut h = st.heard.lock().unwrap();
+            for i in 0..HEARD_MAX { h.insert(format!("other-{i}"), now()); }
+        }
+        st.write("UPDATE comments SET claimed_by='late' WHERE canvas_id='freed'", []).unwrap();
+        st.hear("late");
+        st.hear("live");
+        assert!(!st.listening("late") && st.listening("live"));
         let left = st.all("SELECT canvas_id FROM comments WHERE state='claimed'", []).unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0]["canvas_id"], "kept");
