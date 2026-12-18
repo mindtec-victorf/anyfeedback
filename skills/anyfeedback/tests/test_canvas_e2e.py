@@ -1074,23 +1074,25 @@ def _steady_frames(page, frame, seconds, label, midway=None):
                 const g = new OffscreenCanvas(64, 48).getContext('2d');
                 g.drawImage(img, 0, 0);
                 const px = g.getImageData(0, 0, 64, 48).data;
-                let sum = 0, white = 0;
+                let sum = 0, sat = 0, white = 0;
                 for (let i = 0; i < px.length; i += 4) {
-                    const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
-                    sum += l;
+                    sum += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+                    sat += Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]);
                     if (px[i] > 235 && px[i + 1] > 235 && px[i + 2] > 235) white++;
                 }
-                out.push([sum / (px.length / 4), white / (px.length / 4)]);
+                const n = px.length / 4;
+                out.push([sum / n, sat / n, white / n]);
             }
             return out;
         }""", pngs)
     finally:
         blank.close()
     assert len(stats) >= 5, f"{label}: too few frames captured"
-    for i, (mean, white) in enumerate(stats):
+    for i, (mean, sat, white) in enumerate(stats):
         assert white < 0.5, f"{label}: frame {i} is mostly white ({white:.0%}): {stats}"
         if i:
             assert abs(mean - stats[i - 1][0]) < 30, f"{label}: brightness jumps between frames {i - 1} and {i}: {stats}"
+            assert abs(sat - stats[i - 1][1]) < 30, f"{label}: saturation jumps between frames {i - 1} and {i}: {stats}"
 
 
 def _type_width(page, a, text):
