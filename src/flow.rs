@@ -7,6 +7,8 @@ use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 pub const MAX_HTML: u64 = 20 * 1024 * 1024;
+pub const MAX_REL_BYTES: usize = 255;
+pub const MAX_REL_DEPTH: usize = 16;
 pub const KINDS: [&str; 7] = ["request", "server", "service", "queue", "worker", "db", "external"];
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,62}$").unwrap());
 static ABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([a-zA-Z]:)?[\\/]|^[a-zA-Z]:").unwrap());
@@ -115,13 +117,14 @@ pub fn files(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
 
 /// Accept `rel` as the path of a file to create inside a flow folder from an untrusted source: one or more names joined by /,
 /// none of which is empty, starts with a dot, ends with a dot or a space, holds a control character or one of
-/// `\ : * ? " < > |`, or names a Windows device (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension). Fail with
-/// `Bad` otherwise, so an absolute path or one with `..` is refused.
+/// `\ : * ? " < > |`, or names a Windows device (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension), with at
+/// most MAX_REL_DEPTH names and MAX_REL_BYTES bytes in all. Fail with `Bad` otherwise, so an absolute path or one with `..` is
+/// refused.
 pub fn check_rel(rel: &str) -> Result<()> {
     static DEVICE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$").unwrap());
     let bad = |n: &str| n.is_empty() || n.starts_with('.') || n.ends_with(['.', ' ']) || DEVICE.is_match(n)
         || n.chars().any(|c| c.is_control() || "\\:*?\"<>|".contains(c));
-    if rel.split('/').any(bad) {
+    if rel.len() > MAX_REL_BYTES || rel.split('/').count() > MAX_REL_DEPTH || rel.split('/').any(bad) {
         return Err(Error::Bad(format!("flow file path must be relative and stay inside the folder: {rel:?}")));
     }
     Ok(())
