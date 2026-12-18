@@ -68,6 +68,49 @@ pub enum Verb {
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Option<String>,
     },
+    #[command(about = "Create a flow folder with an empty flow.json; the folder is the source of its canvas (see open --flow). The flow-* verbs only read and write the folder, with no server.")]
+    FlowInit { #[arg(long)] flow: PathBuf, #[arg(long)] title: String },
+    #[command(about = "Add a screen to a flow folder, copied from --file or frozen from --url with AnySnap (its stylesheet goes to the folder's shared/, and flow-refresh can freeze it again).")]
+    FlowAddScreen {
+        #[arg(long)] flow: PathBuf, #[arg(long)] id: String, #[arg(long)] label: String,
+        #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
+        #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Option<String>, #[arg(long)] click: Vec<String>,
+    },
+    #[command(about = "Add a variant (another version) of a screen of a flow folder, copied from --file or frozen from --url; the screen stays the chosen version.")]
+    FlowAddVariant {
+        #[arg(long)] flow: PathBuf, #[arg(long)] screen: String, #[arg(long)] id: String, #[arg(long)] label: String,
+        #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
+        #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
+        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Option<String>, #[arg(long)] click: Vec<String>,
+    },
+    #[command(about = "Freeze several pages of a running app into a flow folder in one browser, four at a time, each as a new screen; --pages is a JSON list of {id, label, url, width?, height?, wait?, click?}; prints {imported, failed}.")]
+    FlowImport { #[arg(long)] flow: PathBuf, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
+    #[command(about = "Add an arrow between two screens or decisions of a flow folder; --selector is the element it leaves from, --logic the condition shown on hover.")]
+    FlowAddEdge {
+        #[arg(long)] flow: PathBuf, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long)] label: String, #[arg(long)] logic: Option<String>,
+        #[arg(long)] selector: Option<String>, #[arg(long)] id: Option<String>, #[arg(long, help = "fixed color of this arrow, #rgb or #rrggbb")] color: Option<String>,
+    },
+    #[command(about = "Add a decision diamond after a screen of a flow folder; its branches are arrows from it (flow-add-edge --from <decision>).")]
+    FlowAddDecision { #[arg(long)] flow: PathBuf, #[arg(long)] id: String, #[arg(long)] label: String, #[arg(long)] from: String, #[arg(long)] selector: Option<String> },
+    #[command(about = "Add a back-end node (request, server, service, queue, worker, db or external) to a flow folder.")]
+    FlowAddNode {
+        #[arg(long)] flow: PathBuf, #[arg(long)] id: String, #[arg(long)] kind: String, #[arg(long)] title: String,
+        #[arg(long, help = "key=value, repeatable")] row: Vec<String>, #[arg(long)] code: Option<String>,
+        #[arg(long, value_parser = ["all", "any"], help = "the node waits for all incoming wires (AND) or any one (OR)")] join: Option<String>,
+    },
+    #[command(about = "Add a back-end wire between two nodes of a flow folder; --step is the number flow-add-step printed.")]
+    FlowAddWire {
+        #[arg(long)] flow: PathBuf, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long, default_value = "")] label: String,
+        #[arg(long, allow_negative_numbers = true)] step: Option<i64>, #[arg(long)] id: Option<String>, #[arg(long, help = "fixed color of this wire, #rgb or #rrggbb")] color: Option<String>,
+    },
+    #[command(about = "Append a step to the back-end step-by-step of a flow folder and print its number.")]
+    FlowAddStep { #[arg(long)] flow: PathBuf, #[arg(long)] title: String, #[arg(long, default_value = "")] text: String },
+    #[command(about = "Freeze again, in one browser, the screens and variants of a flow folder taken from a URL (--id for one); one that fails keeps its file and is listed in failed.")]
+    FlowRefresh { #[arg(long)] flow: PathBuf, #[arg(long, help = "only this screen or variant")] id: Option<String>,
+                  #[arg(long, help = "session file (storageState) to freeze with; needed when the flow's own lies outside its folder")] state: Option<String> },
+    #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load.")]
+    FlowCheck { #[arg(long)] flow: PathBuf },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?}; prints one result per page in order and exits 1 when any page failed.")]
     PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Render a page in a headless browser and freeze it into one self-contained HTML file.")]
@@ -527,8 +570,8 @@ fn folder(file: &Path) -> String {
 
 /// Return what can make the screen `html` look wrong on the canvas, one sentence each: `url` names the host localhost (it can
 /// resolve to ::1 and miss a server listening on IPv4 only, so styles are not inlined); viewport-height lengths in its CSS (shown
-/// as pixels of a `view_h`-pixel viewport, 900 or 844 below 768 px wide when None, and left as `vh` when `view_h` is 0, so they grow with the frame); stylesheets,
-/// icons, images or CSS urls of a page frozen from `url` still pointing at http(s) addresses (counted, the first named); a page `height` at AnySnap's 12000 px
+/// as pixels of a `view_h`-pixel viewport, 900 or 844 below 768 px wide when None, and left as `vh` when `view_h` is 0, so they grow with the frame); the http(s)
+/// addresses a page frozen from `url` still loads (see [`crate::flow::remote`]; counted, the first named); a page `height` at AnySnap's 12000 px
 /// cap (the bottom is cut).
 pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<String> {
     let mut out = Vec::new();
@@ -544,12 +587,7 @@ pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<
                          v.map_or("900 px (844 px below 768 px wide)".to_string(), |v| format!("{v} px"))),
         });
     }
-    let rel = Regex::new(r#"(?i)\brel\s*=\s*["']?[^"'>]*\b(stylesheet|icon)\b"#).unwrap();
-    let href = Regex::new(r#"(?i)\bhref\s*=\s*["']?(https?://[^"'\s>]+)"#).unwrap();
-    let mut left: Vec<String> = Regex::new(r"(?is)<link\b[^>]*>").unwrap().find_iter(html).map(|t| t.as_str()).filter(|t| rel.is_match(t))
-        .flat_map(|t| href.captures_iter(t).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
-    let media = Regex::new(r#"(?i)<(?:img|source|video|image|input)\b[^>]*?\s(?:src|poster|href)\s*=\s*["']?(https?://[^"'\s>]+)|url\(\s*["']?(https?://[^"')\s]+)"#).unwrap();
-    left.extend(media.captures_iter(html).filter_map(|c| c.get(1).or(c.get(2)).map(|m| m.as_str().to_string())));
+    let left = crate::flow::remote(html);
     if let Some(first) = left.first().filter(|_| !url.is_empty()) {
         out.push(format!("{} resource(s) still load from the network ({first}): the screen shows without them when that server is off; freeze again with it reachable", left.len()));
     }
@@ -604,7 +642,7 @@ fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &
 /// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, and
 /// return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
 /// failed; exit with AnySnap's message when no browser starts or AnySnap cannot be found.
-fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
+pub(crate) fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
     std::fs::write(&spec, Value::Array(jobs.to_vec()).to_string()).unwrap_or_else(|e| die(e));
     for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
@@ -613,7 +651,7 @@ fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     let _slot = slot();
     let r = std::process::Command::new(&args[0]).args(&args[1..]).output();
     let _ = std::fs::remove_file(&spec);
-    let r = r.unwrap_or_else(|_| die(format!("publish-many needs AnySnap: npm i -g {PINNED}")));
+    let r = r.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
     let reports: Vec<Value> = String::from_utf8_lossy(&r.stdout).lines().filter(|l| l.trim_start().starts_with('{')).filter_map(|l| serde_json::from_str(l).ok()).collect();
     if reports.len() != jobs.len() {
         let err = String::from_utf8_lossy(&r.stderr);
@@ -656,6 +694,15 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
             Err(e) => json!({"label": p["label"], "url": p["url"], "error": e}),
         }
     }).collect())
+}
+
+/// Return where the HTML of a new flow version comes from: the file `file` when given, else the page `url` frozen at `width`
+/// px after loading the session `state`, visiting each `before` URL and clicking each `click` target, then waiting for `wait`.
+fn flow_html<'a>(file: Option<&'a Path>, url: Option<&str>, width: i64, before: &[String], click: &[String], state: Option<&str>, wait: Option<&str>) -> crate::flow::Html<'a> {
+    match file {
+        Some(f) => crate::flow::Html::File(f),
+        None => crate::flow::Html::Url(crate::flow::source(url.unwrap_or_default(), width, before, click, state, wait)),
+    }
 }
 
 /// Return a short file-safe name for `text`: runs of other characters become "-", lowercase, at most 80 characters, "tela" when
@@ -917,6 +964,25 @@ pub fn run(cli: Cli) {
             out["url"] = json!(format!("{}/c/{}", ensure(), out["id"].as_str().unwrap_or("")));
             out
         }
+        Verb::FlowInit { flow: f, title } => crate::flow::init(&f, &title).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddScreen { flow: f, id, label, file, url, width, height, before, state, wait, click } =>
+            crate::flow::add_version(&f, None, &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &click, state.as_deref(), wait.as_deref())).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddVariant { flow: f, screen, id, label, file, url, width, height, before, state, wait, click } =>
+            crate::flow::add_version(&f, Some(&screen), &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &click, state.as_deref(), wait.as_deref())).unwrap_or_else(|e| die(e)),
+        Verb::FlowImport { flow: f, pages, before, state } => {
+            let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
+            crate::flow::import(&f, &pages, &before, state.as_deref()).unwrap_or_else(|e| die(e))
+        }
+        Verb::FlowAddEdge { flow: f, from, to, label, logic, selector, id, color } =>
+            crate::flow::add_edge(&f, &from, &to, &label, logic.as_deref(), selector.as_deref(), id.as_deref(), color.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddDecision { flow: f, id, label, from, selector } => crate::flow::add_decision(&f, &id, &label, &from, selector.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddNode { flow: f, id, kind, title, row, code, join } =>
+            crate::flow::add_node(&f, &id, &kind, &title, &row, code.as_deref(), join.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddWire { flow: f, from, to, label, step, id, color } =>
+            crate::flow::add_wire(&f, &from, &to, &label, step, id.as_deref(), color.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddStep { flow: f, title, text } => crate::flow::add_step(&f, &title, &text).unwrap_or_else(|e| die(e)),
+        Verb::FlowRefresh { flow: f, id, state } => crate::flow::refresh(&f, id.as_deref(), state.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::FlowCheck { flow: f } => crate::flow::check(&f).unwrap_or_else(|e| die(e)),
         Verb::Files { q } => call("GET", &format!("/api/files?q={}", enc(&q)), None, 15),
         Verb::Folders => call("GET", "/api/folders", None, 15),
         Verb::MoveFile { file, folder } => {

@@ -147,9 +147,11 @@ class Rig:
 
 
 def pages_json(rig: Rig, name: str) -> Path:
-    """Write the list of the 10 pages ({label, url}) as `name` in the temporary folder and return its path."""
+    """Write the list of the 10 pages ({id, label, url}; the login failure has id "login") as `name` in the temporary folder and
+    return its path."""
     p = rig.tmp / name
-    p.write_text(json.dumps([{"label": FAIL_LABEL if i == PAGES - 1 else f"Page {i}", "url": f"{rig.app}/p{i}"} for i in range(PAGES)]))
+    p.write_text(json.dumps([{"id": "login" if i == PAGES - 1 else f"p{i}", "label": FAIL_LABEL if i == PAGES - 1 else f"Page {i}",
+                              "url": f"{rig.app}/p{i}"} for i in range(PAGES)]))
     return p
 
 
@@ -163,12 +165,13 @@ def loose_import(rig: Rig, title: str) -> tuple[dict, float]:
 
 
 def flow_import(rig: Rig, folder: Path) -> float:
-    """Import the app into the new flow folder `folder` and return the seconds taken: with flow-import when the binary has the
-    verb, else one snapshot per page (four at a time) into folder/shared, and a flow.json written after them."""
+    """Import the app into the new flow folder `folder` and return the seconds taken: with flow-init and flow-import when the
+    binary has the verb, else one snapshot per page (four at a time) into folder/shared, and a flow.json written after them."""
     folder.mkdir(parents=True)
     t = time.time()
     pj = pages_json(rig, f"{folder.name}-pages.json")
     if rig.has_verb("flow-import"):
+        rig.run("flow-init", "--flow", str(folder), "--title", "Bench")
         rig.run("flow-import", "--flow", str(folder), "--pages", str(pj))
         return time.time() - t
     (folder / "screens").mkdir()
