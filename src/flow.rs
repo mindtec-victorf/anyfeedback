@@ -1212,6 +1212,42 @@ fn sets(base: &str, other: &str) -> Option<Vec<(String, String)>> {
     Some(out)
 }
 
+type Block = (String, std::ops::Range<usize>);
+type Screen = (String, PathBuf, String, Vec<Block>);
+type Group = (String, String, Vec<(usize, std::ops::Range<usize>, Vec<(String, String)>)>);
+
+/// Return (skipped, screens, groups) for the flow whose canonical folder is `root`: `skipped` holds {id, reason} for each
+/// version whose blocks do not balance (see `blocks`); `screens` holds (id, file, HTML, blocks) of every other version, in the
+/// order of flow.json; `groups` holds (tag, base block, members) for each block that two or more of those versions share, each
+/// member being (index in `screens`, byte range, `<af-set>` swaps from the base, see `sets`). A block is compared with the first
+/// block of the same tag seen before it. Fail with `Bad` when the flow is invalid (see `load`).
+fn repeated(root: &Path) -> Result<(Vec<Value>, Vec<Screen>, Vec<Group>)> {
+    let fl = load(root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
+    let data = read(root)?;
+    let mut skipped = Vec::new();
+    let mut screens: Vec<Screen> = Vec::new();
+    for v in items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))) {
+        let Some((id, p)) = v["id"].as_str().and_then(|id| fl.files.get(id).map(|p| (id.to_string(), p.clone()))) else { continue };
+        let html = std::fs::read_to_string(&p)?;
+        match blocks(&html) {
+            Ok(b) => screens.push((id, p, html, b)),
+            Err(why) => skipped.push(json!({"id": id, "reason": why})),
+        }
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for (si, (_, _, html, bl)) in screens.iter().enumerate() {
+        for (tag, r) in bl {
+            let block = &html[r.clone()];
+            match groups.iter().enumerate().find_map(|(gi, g)| if g.0 == *tag { sets(&g.1, block).map(|x| (gi, x)) } else { None }) {
+                Some((gi, x)) => groups[gi].2.push((si, r.clone(), x)),
+                None => groups.push((tag.clone(), block.to_string(), vec![(si, r.clone(), Vec::new())])),
+            }
+        }
+    }
+    groups.retain(|g| g.2.iter().map(|m| m.0).collect::<HashSet<_>>().len() >= 2);
+    Ok((skipped, screens, groups))
+}
+
 /// Move the blocks repeated across the screens and variants of the flow in `folder` into parts, and return {parts: [{file,
 /// new, screens}], screens: [ids changed], skipped: [{id, reason}]}. Each outermost `<header>`, `<nav>`, `<aside>`, `<footer>`
 /// and `<dialog>` of each version (see `blocks`) is compared, in the order of flow.json, with the first block of the same tag
@@ -1224,29 +1260,7 @@ fn sets(base: &str, other: &str) -> Option<Vec<(String, String)>> {
 /// Fail with `Bad` when the flow is invalid (see `load`) or parts/ is a symbolic link or lies outside the folder.
 pub fn extract_parts(folder: &Path) -> Result<Value> {
     let root = canon(folder);
-    let fl = load(&root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
-    let data = read(&root)?;
-    let mut skipped = Vec::new();
-    let mut screens: Vec<(String, PathBuf, String, Vec<(String, std::ops::Range<usize>)>)> = Vec::new();
-    for v in items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))) {
-        let Some((id, p)) = v["id"].as_str().and_then(|id| fl.files.get(id).map(|p| (id.to_string(), p.clone()))) else { continue };
-        let html = std::fs::read_to_string(&p)?;
-        match blocks(&html) {
-            Ok(b) => screens.push((id, p, html, b)),
-            Err(why) => skipped.push(json!({"id": id, "reason": why})),
-        }
-    }
-    let mut groups: Vec<(String, String, Vec<(usize, std::ops::Range<usize>, Vec<(String, String)>)>)> = Vec::new();
-    for (si, (_, _, html, bl)) in screens.iter().enumerate() {
-        for (tag, r) in bl {
-            let block = &html[r.clone()];
-            match groups.iter().enumerate().find_map(|(gi, g)| if g.0 == *tag { sets(&g.1, block).map(|x| (gi, x)) } else { None }) {
-                Some((gi, x)) => groups[gi].2.push((si, r.clone(), x)),
-                None => groups.push((tag.clone(), block.to_string(), vec![(si, r.clone(), Vec::new())])),
-            }
-        }
-    }
-    groups.retain(|g| g.2.iter().map(|m| m.0).collect::<HashSet<_>>().len() >= 2);
+    let (mut skipped, screens, groups) = repeated(&root)?;
     if groups.is_empty() {
         return Ok(json!({"parts": [], "screens": [], "skipped": skipped}));
     }
@@ -1317,7 +1331,9 @@ pub fn extract_parts(folder: &Path) -> Result<Value> {
 /// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, warnings}: the count
 /// of screens and variants, the count of arrows (with the one into each decision), and one "network: <file>: <url>" for each http(s)
 /// address that a screen's HTML (with its parts placed, see `assemble`) or a stylesheet of the folder still loads (see
-/// `remote`), which the screen misses when that server is off or the folder travels. Fail with `Bad` "invalid flow: <problem>"
+/// `remote`), which the screen misses when that server is off or the folder travels, and one "repeated: …" for each
+/// `<header>`, `<nav>`, `<aside>`, `<footer>` or `<dialog>` block that two or more screens still repeat without a part (see
+/// `repeated`), naming those screens, which `extract_parts` would move to parts/. Fail with `Bad` "invalid flow: <problem>"
 /// otherwise, and with `Bad` "invalid flow: screen <id> (<file>): <error>" (joined by "; ") for every part a screen cannot place.
 pub fn check(folder: &Path) -> Result<Value> {
     let fl = load(folder).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
@@ -1343,6 +1359,12 @@ pub fn check(folder: &Path) -> Result<Value> {
         urls.sort();
         urls.dedup();
         warnings.extend(urls.into_iter().map(|u| format!("network: {rel}: {u}")));
+    }
+    let (_, screens, groups) = repeated(&root)?;
+    for (tag, _, members) in &groups {
+        let mut ids: Vec<&str> = Vec::new();
+        members.iter().map(|m| screens[m.0].0.as_str()).for_each(|id| if !ids.contains(&id) { ids.push(id) });
+        warnings.push(format!("repeated: the <{tag}> of {} screens ({}) is the same block without a part; flow-extract-parts moves it to parts/", ids.len(), ids.join(", ")));
     }
     Ok(json!({"ok": true, "screens": fl.data["screens"].as_array().map_or(0, Vec::len), "edges": fl.data["edges"].as_array().map_or(0, Vec::len), "warnings": warnings}))
 }

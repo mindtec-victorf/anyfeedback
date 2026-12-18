@@ -25,7 +25,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
    - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
-   - Read `warnings` in every `publish`/`finish`/`snapshot`/`flow-*` result and fix them before showing the artboard. Each starts with its code: `localhost` (use 127.0.0.1); `not-inlined` (files that could not be inlined show missing); `vh` (shown as pixels of a 900 px window: `--viewport-height`, `--keep-vh`); `network` (resources still loaded from a server); `height-cap` (12000 px, the bottom is cut); `origin-mismatch` (the page asked for its CSS at another local host on the same port: fix the app URL, APP_URL); `no-hydration` (a `/_next/` request failed, so the page froze without its JavaScript: on next dev, `allowedDevOrigins`). `--ignore-warning <code>` (repeatable) leaves a code you already know about out; `flow-import`, `flow-refresh` and `publish-many` name a warning on the first page that has it only. With `--file`, pass `--width` and `--height`.
+   - Read `warnings` in every `publish`/`finish`/`snapshot`/`flow-*` result and fix them before showing the artboard. Each starts with its code: `localhost` (use 127.0.0.1); `not-inlined` (files that could not be inlined show missing); `vh` (shown as pixels of a 900 px window: `--viewport-height`, `--keep-vh`); `network` (resources still loaded from a server); `height-cap` (12000 px, the bottom is cut); `origin-mismatch` (the page asked for its CSS at another local host on the same port: fix the app URL, APP_URL); `no-hydration` (a `/_next/` request failed, so the page froze without its JavaScript: on next dev, `allowedDevOrigins`); `repeated` (`flow-check`: a header, menu, footer or modal block several screens repeat without a part: `flow-extract-parts`). `--ignore-warning <code>` (repeatable) leaves a code you already know about out; `flow-import`, `flow-refresh` and `publish-many` name a warning on the first page that has it only. With `--file`, pass `--width` and `--height`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
    - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
 4. Go back to step 2 until the person says they are done.
@@ -44,7 +44,7 @@ pub struct Cli {
     #[arg(skip)]
     pub steps: Vec<Value>,
     /// Warning codes to leave out of every `warnings` list of the output (see `sift`).
-    #[arg(long = "ignore-warning", global = true, value_name = "CODE", help = "leave the warnings of this code out of the output (repeatable): localhost, vh, network, height-cap, not-inlined, origin-mismatch, no-hydration")]
+    #[arg(long = "ignore-warning", global = true, value_name = "CODE", help = "leave the warnings of this code out of the output (repeatable): localhost, vh, network, height-cap, not-inlined, origin-mismatch, no-hydration, repeated")]
     pub ignore_warning: Vec<String>,
 }
 
@@ -120,7 +120,9 @@ pub enum Verb {
     FlowExtractParts { #[arg(long)] flow: PathBuf },
     #[command(about = "Move each base64 image or font (2 KB or more) that two or more screens of a flow folder repeat inline (data:) into one file shared/assets/<sha>.<ext>, linked by a relative path; flow-import, flow-refresh and flow-add-screen run it by themselves; --dry-run only lists what it would move; prints {assets, files, saved, skipped}.")]
     FlowExtractImages { #[arg(long)] flow: PathBuf, #[arg(long = "dry-run")] dry_run: bool },
-    #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load.")]
+    #[command(about = "Migrate older flow folders in one go: in each, flow-extract-images then flow-extract-parts, after a full copy of the folder into --backup (default <home>/backups/migrate-<time>) with its report.json; --flow (repeatable) names the folders, --linked takes every flow folder a canvas of this machine shows; --dry-run only lists, per folder, what would move; prints {dry_run, backup, flows}.")]
+    FlowMigrate { #[arg(long)] flow: Vec<PathBuf>, #[arg(long)] linked: bool, #[arg(long = "dry-run")] dry_run: bool, #[arg(long)] backup: Option<PathBuf> },
+    #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
     FlowCheck { #[arg(long)] flow: PathBuf },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
     PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
@@ -1130,6 +1132,13 @@ pub fn run(cli: Cli) {
         Verb::FlowRefresh { flow: f, id, state } => crate::flow::refresh(&f, id.as_deref(), state.as_deref()).unwrap_or_else(|e| die(e)),
         Verb::FlowCheck { flow: f } => crate::flow::check(&f).unwrap_or_else(|e| die(e)),
         Verb::FlowExtractParts { flow: f } => crate::flow::extract_parts(&f).unwrap_or_else(|e| die(e)),
+        Verb::FlowMigrate { flow: mut flows, linked, dry_run, backup } => {
+            if linked { flows.extend(crate::migrate::linked(&home().join("anyfeedback.db")).unwrap_or_else(|e| die(e))); }
+            if flows.is_empty() { die("flow-migrate needs --flow <dir> (repeatable) or --linked"); }
+            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let backup = backup.unwrap_or_else(|| home().join("backups").join(format!("migrate-{secs}")));
+            crate::migrate::migrate(&flows, dry_run, &backup).unwrap_or_else(|e| die(e))
+        }
         Verb::FlowExtractImages { flow: f, dry_run } => if dry_run { crate::images::dry_run(&f, crate::images::extract_images) } else { crate::images::extract_images(&f) }.unwrap_or_else(|e| die(e)),
         Verb::Files { q } => call("GET", &format!("/api/files?q={}", enc(&q)), None, 15),
         Verb::Folders => call("GET", "/api/folders", None, 15),

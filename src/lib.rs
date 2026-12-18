@@ -5,6 +5,7 @@ pub mod flow;
 pub mod freeze;
 pub mod images;
 pub mod mcp;
+pub mod migrate;
 pub mod server;
 pub mod shot;
 pub mod store;
