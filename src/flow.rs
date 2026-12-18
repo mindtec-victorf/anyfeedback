@@ -89,13 +89,13 @@ fn walk(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// Return the newest modification time in ns of the files under `root` that are neither HTML nor flow.json (stylesheets, images
-/// and fonts shared by the screens), or 0 when there are none.
+/// Return the newest modification time in ns of the files under `root` that are neither HTML, flow.json nor the .flow.* lock and
+/// temporary files (so stylesheets, images and fonts shared by the screens), or 0 when there are none.
 fn assets_mtime(root: &Path) -> u128 {
     walk(root).unwrap_or_default().iter().filter(|p| {
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        ext != "html" && ext != "htm" && !name.starts_with(".flow.json") && !name.starts_with("flow.json")
+        ext != "html" && ext != "htm" && !name.starts_with(".flow.") && !name.starts_with("flow.json")
     }).map(|p| mtime_ns(p)).max().unwrap_or(0)
 }
 
@@ -303,18 +303,29 @@ pub fn load(folder: &Path) -> Result<Flow> {
 }
 
 /// Apply `change` to the parsed `folder`/flow.json and write it back with every other field kept, through a temporary file
-/// renamed over flow.json under a process-wide lock; fail with `Bad` when flow.json cannot be read as JSON, and pass on the
-/// error of `change`, writing nothing.
+/// renamed over flow.json, holding a process-wide lock and an exclusive lock on `folder`/.flow.lock, so the server and any
+/// number of CLI processes editing the same flow never lose each other's changes; fail with `Bad` when flow.json is missing
+/// or is not JSON, and pass on the error of `change`, writing nothing.
 fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
-    let path = folder.join("flow.json");
     let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    let raw = std::fs::read_to_string(&path).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
-    let mut data: Value = serde_json::from_str(&raw).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(folder.join(".flow.lock"))
+        .map_err(|e| Error::Bad(format!("cannot lock {}: {e}", folder.display())))?;
+    lock.lock()?;
+    let mut data = read(folder)?;
     change(&mut data)?;
     let tmp = folder.join(format!(".flow.json.{}.tmp", std::process::id()));
     std::fs::write(&tmp, serde_json::to_string_pretty(&data).unwrap_or_default() + "\n")?;
-    std::fs::rename(&tmp, &path)?;
+    std::fs::rename(&tmp, folder.join("flow.json"))?;
     Ok(())
+}
+
+/// Return the parsed `folder`/flow.json; fail with `Bad` when it is missing (saying to run flow-init) or is not JSON.
+fn read(folder: &Path) -> Result<Value> {
+    let raw = std::fs::read_to_string(folder.join("flow.json")).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => Error::Bad(format!("no flow.json in {}; run flow-init first", folder.display())),
+        _ => Error::Bad(format!("cannot read flow.json: {e}")),
+    })?;
+    serde_json::from_str(&raw).map_err(|e| Error::Bad(format!("flow.json is not valid JSON: {e}")))
 }
 
 /// Find version `version_id` (a screen or one of its variants) in the flow `data` and return (screen index, variant index or
@@ -435,4 +446,356 @@ pub fn signature(folder: &Path) -> (u128, usize) {
         Ok(files) => (files.iter().map(|p| mtime_ns(p)).max().unwrap_or(0), files.len()),
         Err(_) => (0, 0),
     }
+}
+
+/// Return the http(s) addresses that the page or stylesheet `text` still loads from the network, in order of appearance:
+/// stylesheet and icon links, the sources of images, media and inputs, CSS `url()` and `@import`.
+pub fn remote(text: &str) -> Vec<String> {
+    let rel = Regex::new(r#"(?i)\brel\s*=\s*["']?[^"'>]*\b(stylesheet|icon)\b"#).unwrap();
+    let href = Regex::new(r#"(?i)\bhref\s*=\s*["']?(https?://[^"'\s>]+)"#).unwrap();
+    let mut out: Vec<String> = Regex::new(r"(?is)<link\b[^>]*>").unwrap().find_iter(text).map(|t| t.as_str()).filter(|t| rel.is_match(t))
+        .flat_map(|t| href.captures_iter(t).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
+    let media = Regex::new(r#"(?i)<(?:img|source|video|image|input)\b[^>]*?\s(?:src|poster|href)\s*=\s*["']?(https?://[^"'\s>]+)|url\(\s*["']?(https?://[^"')\s]+)|@import\s+["'](https?://[^"'\s]+)"#).unwrap();
+    out.extend(media.captures_iter(text).filter_map(|c| c.get(1).or(c.get(2)).or(c.get(3)).map(|m| m.as_str().to_string())));
+    out
+}
+
+/// Fail with `Bad` unless `value` is a valid id of `what` (see ID).
+fn valid(value: &str, what: &str) -> Result<()> {
+    if ID.is_match(value) { Ok(()) } else { Err(Error::Bad(format!("{what} id must match {}: '{value}'", ID.as_str()))) }
+}
+
+/// Return whether `id` names a screen, a variant or a decision of the flow `data`.
+fn taken(data: &Value, id: &str) -> bool {
+    items(data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))).chain(items(data, "decisions"))
+        .any(|v| v.get("id").and_then(Value::as_str) == Some(id))
+}
+
+/// Return the ids of the items of the list at `key` of `v`.
+fn ids<'a>(v: &'a Value, key: &str) -> HashSet<&'a str> {
+    items(v, key).iter().filter_map(|x| x.get("id").and_then(Value::as_str)).collect()
+}
+
+/// Return `id` after checking it is a valid id of `what` that is not in `seen`, or, when `id` is None, "<from>-<to>" followed
+/// by -2, -3… until it is not in `seen`; fail with `Bad` for an invalid or taken `id`.
+fn link_id(id: Option<&str>, seen: &HashSet<&str>, from: &str, to: &str, what: &str) -> Result<String> {
+    if let Some(i) = id {
+        valid(i, what)?;
+        return if seen.contains(i) { Err(Error::Bad(format!("{what} id '{i}' is taken"))) } else { Ok(i.to_string()) };
+    }
+    let base = format!("{from}-{to}");
+    let (mut out, mut n) = (base.clone(), 2);
+    while seen.contains(out.as_str()) {
+        out = format!("{base}-{n}");
+        n += 1;
+    }
+    Ok(out)
+}
+
+/// Append `item` to the list at `key` of the object `v`, creating the list when it is missing.
+fn push(v: &mut Value, key: &str, item: Value) {
+    match v.get_mut(key).and_then(Value::as_array_mut) {
+        Some(a) => a.push(item),
+        None => v[key] = json!([item]),
+    }
+}
+
+/// Return the `backend` section of the flow `data`, creating it and its `nodes`, `wires` and `steps` lists when missing.
+fn back(data: &mut Value) -> &mut Value {
+    if !data.get("backend").is_some_and(Value::is_object) { data["backend"] = json!({}); }
+    let b = &mut data["backend"];
+    for k in ["nodes", "wires", "steps"] {
+        if !b.get(k).is_some_and(Value::is_array) { b[k] = json!([]); }
+    }
+    b
+}
+
+/// Return the path next to `dest` where a new HTML for it is frozen before it replaces `dest`.
+fn staged(dest: &Path) -> PathBuf {
+    dest.with_extension(format!("{}.tmp.html", std::process::id()))
+}
+
+/// Create `folder` (and its parents) with a flow.json holding version 1, `title`, no screens and no edges, and return
+/// {flow: the folder's absolute path, title}; fail with `Bad` when the folder already has a flow.json.
+pub fn init(folder: &Path, title: &str) -> Result<Value> {
+    std::fs::create_dir_all(folder)?;
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(folder.join("flow.json")).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => Error::Bad(format!("{} already has a flow.json", folder.display())),
+        _ => e.into(),
+    })?;
+    let data = json!({"version": 1, "title": title, "screens": [], "edges": []});
+    std::io::Write::write_all(&mut f, (serde_json::to_string_pretty(&data).unwrap_or_default() + "\n").as_bytes())?;
+    Ok(json!({"flow": canon(folder).to_string_lossy(), "title": title}))
+}
+
+/// Return how a version frozen from `url` at `width` px is taken again by `refresh`: {url, width} and each of `before`,
+/// `click`, `state` and `wait` that is given.
+pub fn source(url: &str, width: i64, before: &[String], click: &[String], state: Option<&str>, wait: Option<&str>) -> Value {
+    let mut s = json!({"url": url, "width": width});
+    if !before.is_empty() { s["before"] = json!(before); }
+    if !click.is_empty() { s["click"] = json!(click); }
+    if let Some(v) = state.filter(|v| !v.is_empty()) { s["state"] = json!(v); }
+    if let Some(v) = wait.filter(|v| !v.is_empty()) { s["wait"] = json!(v); }
+    s
+}
+
+/// Freeze each (source, out) of `jobs` (see `source`) with one AnySnap run (see `crate::cli::snapshot_batch`), the stylesheets
+/// of the page head going to `folder`/shared, and return in order None for a page frozen into its out file or the error of a
+/// page that failed, whose out file is removed.
+fn freeze(folder: &Path, jobs: &[(&Value, PathBuf)]) -> Vec<Option<String>> {
+    if jobs.is_empty() { return Vec::new(); }
+    let shared = folder.join("shared");
+    let specs: Vec<Value> = jobs.iter().map(|(s, out)| json!({"url": s["url"], "out": out.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
+        "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "wait": s["wait"], "state": s["state"],
+        "before": s.get("before").cloned().unwrap_or(json!([])), "click": s.get("click").cloned().unwrap_or(json!([]))})).collect();
+    crate::cli::snapshot_batch(&specs).into_iter().zip(jobs).map(|(r, (_, out))| {
+        if r["error"].is_null() && out.is_file() { return None; }
+        let _ = std::fs::remove_file(out);
+        Some(r["message"].as_str().or(r["error"].as_str()).unwrap_or("the page could not be frozen").to_string())
+    }).collect()
+}
+
+pub enum Html<'a> {
+    File(&'a Path),
+    Url(Value),
+}
+
+/// Add a version to the flow in `folder` and return its flow.json entry {id, label, file, width, height, source}: screen `id`
+/// labelled `label` of `size` (width, height) when `screen` is None, else a variant of screen `screen`, without a size (it takes
+/// its screen's). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze. Its HTML goes
+/// to screens/<id>.html or variants/<id>.html, copied from the file or frozen from the page into a staged file (stylesheets
+/// into shared/) that is moved in place under the lock of `edit`; only a frozen version has `source`, for `refresh`. Fail with
+/// `Bad`, leaving flow.json as it was, for an unknown `screen`, an invalid id, an id taken by a screen, variant or decision, a
+/// missing file or a page that could not be frozen.
+pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, size: (i64, i64), html: Html) -> Result<Value> {
+    let what = if screen.is_some() { "variant" } else { "screen" };
+    let fits = |data: &Value| -> Result<()> {
+        if let Some(s) = screen.filter(|s| !ids(data, "screens").contains(s)) { return Err(Error::Bad(format!("no screen '{s}'"))); }
+        valid(id, what)?;
+        if taken(data, id) { Err(Error::Bad(format!("id '{id}' is taken"))) } else { Ok(()) }
+    };
+    fits(&read(folder)?)?;
+    let rel = format!("{what}s/{id}.html");
+    let dest = folder.join(&rel);
+    let mut entry = json!({"id": id, "label": label, "file": rel});
+    if screen.is_none() { entry["width"] = json!(size.0); entry["height"] = json!(size.1); }
+    let staged = match &html {
+        Html::File(f) if !f.is_file() => return Err(Error::Bad(format!("file not found: {}", f.display()))),
+        Html::File(_) => None,
+        Html::Url(src) => {
+            let out = staged(&dest);
+            if let Some(Some(e)) = freeze(folder, &[(src, out.clone())]).pop() { return Err(Error::Bad(e)); }
+            entry["source"] = src.clone();
+            Some(out)
+        }
+    };
+    let done = edit(folder, |data| {
+        fits(data)?;
+        std::fs::create_dir_all(dest.parent().unwrap_or(folder))?;
+        match (&html, &staged) {
+            (_, Some(s)) => std::fs::rename(s, &dest)?,
+            (Html::File(f), None) if canon(f) != canon(&dest) => { std::fs::copy(f, &dest)?; }
+            _ => {}
+        }
+        match screen {
+            None => push(data, "screens", entry.clone()),
+            Some(s) => {
+                let sc = data.get_mut("screens").and_then(Value::as_array_mut)
+                    .and_then(|l| l.iter_mut().find(|x| x.get("id").and_then(Value::as_str) == Some(s)))
+                    .ok_or_else(|| Error::Bad(format!("no screen '{s}'")))?;
+                push(sc, "variants", entry.clone());
+            }
+        }
+        Ok(())
+    });
+    if let (Err(_), Some(s)) = (&done, &staged) { let _ = std::fs::remove_file(s); }
+    done.map(|_| entry)
+}
+
+/// Freeze every page of `pages` ({id, label, url, width?, height?, wait?, click?}) with one AnySnap run, after loading the
+/// saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
+/// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/, 1440 x 900 unless the page gives its
+/// size, and its `source` kept for `refresh`. Return {imported: [screen entries], failed: [{id, error}]}; a page that failed
+/// is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
+/// label and url, or an id is invalid, repeated or taken by a screen, variant or decision.
+pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>) -> Result<Value> {
+    let root = canon(folder);
+    let data = read(&root)?;
+    let list = pages.as_array().filter(|a| a.iter().all(|p| p["id"].is_string() && p["label"].is_string() && p["url"].is_string()))
+        .ok_or_else(|| Error::Bad("--pages must be a JSON list of {id, label, url, width?, height?, wait?, click?}".into()))?;
+    let mut seen = HashSet::new();
+    for id in list.iter().filter_map(|p| p["id"].as_str()) {
+        valid(id, "screen")?;
+        if taken(&data, id) || !seen.insert(id) { return Err(Error::Bad(format!("id '{id}' is taken"))); }
+    }
+    let entries: Vec<Value> = list.iter().map(|p| {
+        let w = p["width"].as_i64().filter(|n| *n > 0).unwrap_or(1440);
+        let click: Vec<String> = p["click"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        json!({"id": p["id"], "label": p["label"], "file": format!("screens/{}.html", p["id"].as_str().unwrap_or("")), "width": w,
+               "height": p["height"].as_i64().filter(|n| *n > 0).unwrap_or(900),
+               "source": source(p["url"].as_str().unwrap_or(""), w, before, &click, state, p["wait"].as_str())})
+    }).collect();
+    let dests: Vec<PathBuf> = entries.iter().map(|e| root.join(e["file"].as_str().unwrap_or(""))).collect();
+    let jobs: Vec<(&Value, PathBuf)> = entries.iter().zip(&dests).map(|(e, d)| (&e["source"], staged(d))).collect();
+    let errors = freeze(&root, &jobs);
+    let (mut imported, mut failed) = (Vec::new(), Vec::new());
+    let done = edit(&root, |data| {
+        for (((e, (_, tmp)), dest), err) in entries.iter().zip(&jobs).zip(&dests).zip(errors) {
+            let id = e["id"].as_str().unwrap_or("");
+            let err = err.or_else(|| taken(data, id).then(|| format!("id '{id}' is taken")))
+                .or_else(|| std::fs::rename(tmp, dest).err().map(|x| x.to_string()));
+            match err {
+                None => { push(data, "screens", e.clone()); imported.push(e.clone()); }
+                Some(m) => { let _ = std::fs::remove_file(tmp); failed.push(json!({"id": id, "error": m})); }
+            }
+        }
+        Ok(())
+    });
+    if done.is_err() { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } }
+    done.map(|_| json!({"imported": imported, "failed": failed}))
+}
+
+/// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
+/// `only` when given), with the options it was first taken with, and return {refreshed: [ids], failed: [{id, error}]} in the
+/// order of flow.json. Each page is frozen into a staged file that replaces the version's file only when it froze, so a
+/// version that fails keeps its old file. Fail with `Bad` when the flow is invalid (see `load`) or `only` names no version
+/// taken from a URL.
+pub fn refresh(folder: &Path, only: Option<&str>) -> Result<Value> {
+    let root = canon(folder);
+    let data = read(&root)?;
+    let fl = load(&root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
+    let todo: Vec<(&str, &Value, &PathBuf)> = items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants")))
+        .filter_map(|v| {
+            let id = v.get("id").and_then(Value::as_str)?;
+            let src = v.get("source").filter(|s| s.is_object() && only.is_none_or(|o| o == id))?;
+            Some((id, src, fl.files.get(id)?))
+        }).collect();
+    if let Some(o) = only.filter(|_| todo.is_empty()) { return Err(Error::Bad(format!("no version '{o}' taken from a URL"))); }
+    let jobs: Vec<(&Value, PathBuf)> = todo.iter().map(|(_, s, f)| (*s, staged(f))).collect();
+    let (mut refreshed, mut failed) = (Vec::new(), Vec::new());
+    for (((id, _, dest), (_, tmp)), err) in todo.iter().zip(&jobs).zip(freeze(&root, &jobs)) {
+        match err.or_else(|| std::fs::rename(tmp, dest).err().map(|x| x.to_string())) {
+            None => refreshed.push(json!(id)),
+            Some(m) => { let _ = std::fs::remove_file(tmp); failed.push(json!({"id": id, "error": m})); }
+        }
+    }
+    Ok(json!({"refreshed": refreshed, "failed": failed}))
+}
+
+/// Add an arrow from screen or decision `from` to screen or decision `to` to the flow in `folder` and return it: id `id`, or
+/// "<from>-<to>" with -2, -3… when that is taken; `label` shown on hover and, when given, the condition `logic`, a fixed
+/// `color` and the element `selector` of the source screen it leaves from (stored as `from_selector`). Fail with `Bad` when an
+/// end is unknown or the id is invalid or taken.
+#[allow(clippy::too_many_arguments)]
+pub fn add_edge(folder: &Path, from: &str, to: &str, label: &str, logic: Option<&str>, selector: Option<&str>, id: Option<&str>, color: Option<&str>) -> Result<Value> {
+    let mut out = Value::Null;
+    edit(folder, |data| {
+        let ends: HashSet<&str> = ids(data, "screens").union(&ids(data, "decisions")).copied().collect();
+        if let Some(e) = [from, to].into_iter().find(|e| !ends.contains(e)) { return Err(Error::Bad(format!("no screen or decision '{e}'"))); }
+        let eid = link_id(id, &ids(data, "edges"), from, to, "edge")?;
+        let mut e = json!({"id": eid, "from": from, "to": to, "label": label});
+        if let Some(v) = logic.filter(|v| !v.is_empty()) { e["logic"] = json!(v); }
+        if let Some(v) = color.filter(|v| !v.is_empty()) { e["color"] = json!(v); }
+        if let Some(v) = selector.filter(|v| !v.is_empty()) { e["from_selector"] = json!(v); }
+        push(data, "edges", e.clone());
+        out = e;
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Add a decision to the flow in `folder` and return it: a diamond where the flow splits, drawn after screen `from` (leaving
+/// from the element `selector` when given) with the question `label` cut to 120 characters. Its id shares the namespace of the
+/// screens; its branches are arrows added with `add_edge` from it. Fail with `Bad` when the screen is unknown or the id is
+/// invalid or taken.
+pub fn add_decision(folder: &Path, id: &str, label: &str, from: &str, selector: Option<&str>) -> Result<Value> {
+    let mut out = Value::Null;
+    edit(folder, |data| {
+        if !ids(data, "screens").contains(from) { return Err(Error::Bad(format!("no screen '{from}'"))); }
+        valid(id, "decision")?;
+        if taken(data, id) { return Err(Error::Bad(format!("id '{id}' is taken"))); }
+        let mut d = json!({"id": id, "label": label.chars().take(120).collect::<String>(), "from": from});
+        if let Some(v) = selector.filter(|v| !v.is_empty()) { d["from_selector"] = json!(v); }
+        push(data, "decisions", d.clone());
+        out = d;
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Add the back-end node `id` of `kind` (one of KINDS) titled `title` to the flow in `folder` and return it: each item of
+/// `rows` is "key=value" and becomes a [key, value] pair, `code` is shown in monospace and `join` says how the node waits for
+/// its incoming wires, "all" of them or "any" one. Fail with `Bad` for an unknown kind, a row without "=", or an invalid or
+/// taken id.
+pub fn add_node(folder: &Path, id: &str, kind: &str, title: &str, rows: &[String], code: Option<&str>, join: Option<&str>) -> Result<Value> {
+    if !KINDS.contains(&kind) { return Err(Error::Bad(format!("kind must be one of {}: '{kind}'", KINDS.join(", ")))); }
+    if rows.iter().any(|r| !r.contains('=')) { return Err(Error::Bad("each --row must be key=value".into())); }
+    let mut out = Value::Null;
+    edit(folder, |data| {
+        let b = back(data);
+        valid(id, "node")?;
+        if ids(b, "nodes").contains(id) { return Err(Error::Bad(format!("node id '{id}' is taken"))); }
+        let pairs: Vec<Value> = rows.iter().map(|r| { let (k, v) = r.split_once('=').unwrap_or((r, "")); json!([k, v]) }).collect();
+        let mut n = json!({"id": id, "kind": kind, "title": title, "rows": pairs});
+        if let Some(v) = code.filter(|v| !v.is_empty()) { n["code"] = json!(v); }
+        if let Some(v) = join.filter(|v| !v.is_empty()) { n["join"] = json!(v); }
+        push(b, "nodes", n.clone());
+        out = n;
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Add a back-end wire from node `from` to node `to` to the flow in `folder` and return it: id `id`, or "<from>-<to>" with -2,
+/// -3… when that is taken, `label` shown on it, `step` the number (from 1) of the step it belongs to and a fixed `color` when
+/// given. Fail with `Bad` when a node is unknown, the step is below 1 or the id is invalid or taken.
+pub fn add_wire(folder: &Path, from: &str, to: &str, label: &str, step: Option<i64>, id: Option<&str>, color: Option<&str>) -> Result<Value> {
+    if step.is_some_and(|s| s < 1) { return Err(Error::Bad("--step must be 1 or more".into())); }
+    let mut out = Value::Null;
+    edit(folder, |data| {
+        let b = back(data);
+        let nodes = ids(b, "nodes");
+        if let Some(n) = [from, to].into_iter().find(|n| !nodes.contains(n)) { return Err(Error::Bad(format!("no node '{n}'"))); }
+        let wid = link_id(id, &ids(b, "wires"), from, to, "wire")?;
+        let mut w = json!({"id": wid, "from": from, "to": to, "label": label});
+        if let Some(s) = step { w["step"] = json!(s); }
+        if let Some(v) = color.filter(|v| !v.is_empty()) { w["color"] = json!(v); }
+        push(b, "wires", w.clone());
+        out = w;
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Append a step titled `title` explaining `text` to the back-end steps of the flow in `folder` and return it with its
+/// `number` (from 1), the value the wires of that step carry in `step`.
+pub fn add_step(folder: &Path, title: &str, text: &str) -> Result<Value> {
+    let mut number = 0;
+    edit(folder, |data| {
+        let b = back(data);
+        push(b, "steps", json!({"title": title, "text": text}));
+        number = items(b, "steps").len();
+        Ok(())
+    })?;
+    Ok(json!({"number": number, "title": title, "text": text}))
+}
+
+/// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, warnings}: the count
+/// of screens and variants, the count of arrows (with the one into each decision), and one "<file>: <url>" for each http(s)
+/// address that a screen's HTML or a stylesheet of the folder still loads (see `remote`), which the screen misses when that
+/// server is off or the folder travels. Fail with `Bad` "invalid flow: <problem>" otherwise.
+pub fn check(folder: &Path) -> Result<Value> {
+    let fl = load(folder).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
+    let root = canon(folder);
+    let css = walk(&root).unwrap_or_default().into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")));
+    let files: std::collections::BTreeSet<PathBuf> = fl.files.values().cloned().chain(css).collect();
+    let mut warnings = Vec::new();
+    for p in files {
+        let rel = p.strip_prefix(&root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+        let mut urls = remote(&std::fs::read_to_string(&p).unwrap_or_default());
+        urls.sort();
+        urls.dedup();
+        warnings.extend(urls.into_iter().map(|u| format!("{rel}: {u}")));
+    }
+    Ok(json!({"ok": true, "screens": fl.data["screens"].as_array().map_or(0, Vec::len), "edges": fl.data["edges"].as_array().map_or(0, Vec::len), "warnings": warnings}))
 }
