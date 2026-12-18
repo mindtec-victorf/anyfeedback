@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import statistics
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -116,11 +117,17 @@ class Rig:
         for _ in range(200):
             try:
                 op.open(self.base + "/api/health", timeout=1).read()
-                return
+                break
             except OSError:
                 time.sleep(0.05)
-        self.close()
-        raise SystemExit("the AnyFeedback server did not start")
+        else:
+            self.close()
+            raise SystemExit("the AnyFeedback server did not start")
+        try:
+            op.open(self.base + "/c/x", timeout=5).read()
+        except OSError as e:
+            self.close()
+            raise SystemExit(f"the server answers no canvas page ({e}); a debug build reads skills/anyfeedback/assets from the path it was compiled in, which must still exist")
 
     def run(self, *args: str, check: bool = True, timeout: int = 300) -> subprocess.CompletedProcess:
         """Run the binary with `args` against the temporary home; raise RuntimeError with its message when `check` and it fails."""
@@ -248,8 +255,8 @@ def frame_color(f: Any) -> str:
         return ""
 
 
-def reload_seconds(page: Any, write: Any) -> tuple[float | None, int]:
-    """Call `write()`, which changes the h1 colour of every screen through shared/, and return the seconds until every live
+def reload_seconds(page: Any, write: Any, color: str = "rgb(1, 2, 3)") -> tuple[float | None, int]:
+    """Call `write()`, which changes the h1 colour of every screen through shared/ to `color`, and return the seconds until every live
     screen frame of the canvas open in `page` shows the new colour (frames the canvas replaces are looked up again each 50 ms)
     and how many live frames there were; the seconds are None when not every screen changed within 60 s (each screen with a
     stylesheet of its own)."""
@@ -258,7 +265,7 @@ def reload_seconds(page: Any, write: Any) -> tuple[float | None, int]:
     write()
     while True:
         now = [f for f in page.frames if "/f/" in f.url]
-        if len(now) >= live and all(frame_color(f) == "rgb(1, 2, 3)" for f in now):
+        if len(now) >= live and all(frame_color(f) == color for f in now):
             return time.time() - t, live
         if time.time() - t > 60:
             return None, live
@@ -415,6 +422,44 @@ def cid(opened: dict) -> str:
     return opened.get("canvas") or opened["id"]
 
 
+def flow_run(rig: Rig, pw: Any, tmp: Path, repeats: int) -> tuple[dict, list[Path]]:
+    """Import the app into `repeats` + 1 flow folders (the first import is a discarded warm-up), open the first as a canvas and
+    return its numbers (bytes of each HTML, of the folder and of the .anyc, the median import seconds, the median seconds until
+    the 10 screens show and until a write in shared/ reloads them, and the second-screen growth when the binary has
+    flow-add-screen) with the list of folders."""
+    flow_t, folders = [], []
+    for i in range(repeats + 1):
+        folders.append(tmp / f"flow-{i}")
+        secs = flow_import(rig, folders[-1])
+        if i:
+            flow_t.append(secs)
+    f0 = folders[0]
+    htmls = {p.stem: p.stat().st_size for p in (f0 / "screens").glob("*.html")}
+    fc = cid(rig.json("open", "--flow", str(f0), "--chat", "bench", "--label", "bench"))
+    css = max((f0 / "shared").rglob("*.css"), key=lambda p: p.stat().st_size, default=None)
+    with view(pw, f"{rig.base}/api/health") as page:
+        names = [x["file"] for x in json.loads((f0 / "flow.json").read_text())["screens"]]
+        urls = [f"{rig.base}/f/{fc}/{n}" for n in names]
+        show_screens(page, urls)
+        shows = statistics.median(show_screens(page, urls) for _ in range(repeats))
+    reloads, live = [], 0
+    with view(pw, f"{rig.base}/c/{fc}") as page:
+        page.wait_for_selector(FRAMES, state="attached", timeout=60000)
+        time.sleep(3)
+        for k in range(repeats if css else 0):
+            r, live = reload_seconds(page, lambda: css.write_text(css.read_text() + f"\nh1{{color:rgb({k + 1},2,3)!important}}\n"), f"rgb({k + 1}, 2, 3)")
+            reloads.append(r)
+    reload_s = None if None in reloads else statistics.median(reloads)
+    flow = {"artboard_html_bytes": htmls, "login_failure_html_bytes": htmls.get("login"), "total_html_bytes": sum(htmls.values()),
+            "folder_bytes": tree_size(f0), "shared_bytes": tree_size(f0 / "shared"), "anyc_bytes": export_bytes(rig, fc),
+            "import_seconds": [round(x, 2) for x in flow_t], "import_seconds_median": round(statistics.median(flow_t), 2),
+            "canvas_shows_screens_seconds": round(shows, 2),
+            "shared_write_to_live_screens_reload_seconds": None if reload_s is None else round(reload_s, 2), "live_frames_on_canvas": live}
+    if rig.has_verb("flow-add-screen"):
+        flow.update(second_screen(rig))
+    return flow, folders
+
+
 def main() -> None:
     """Serve a 10-page app (shared header and menu, a 3 MB app.css, a small stylesheet of each page, 1 MB of fonts, one page
     without a table: the login failure),
@@ -440,46 +485,31 @@ def main() -> None:
     try:
         with sync_playwright() as pw:
             loose_t, loose = [], {}
-            for i in range(a.repeats):
+            for i in range(a.repeats + 1):
                 c, secs = loose_import(rig, f"loose-{i}")
-                loose_t.append(secs)
+                if i:
+                    loose_t.append(secs)
                 if i == 0:
                     boards = db_artboards(tmp / "home", c["id"])
                     sizes = {label: n for _, label, n in boards}
                     with view(pw, f"{rig.base}/api/health") as page:
-                        shows = show_screens(page, [f"{rig.base}/a/{b[0]}" for b in boards])
+                        urls = [f"{rig.base}/a/{b[0]}" for b in boards]
+                        show_screens(page, urls)
+                        shows = statistics.median(show_screens(page, urls) for _ in range(a.repeats))
                     loose = {"artboard_html_bytes": sizes, "login_failure_html_bytes": sizes.get(FAIL_LABEL),
                              "total_html_bytes": sum(sizes.values()), "anyc_bytes": export_bytes(rig, c["id"]),
                              "canvas_shows_screens_seconds": round(shows, 2)}
             loose.update(import_seconds=[round(x, 2) for x in loose_t], import_seconds_median=round(statistics.median(loose_t), 2))
-            flow_t, folders = [], []
-            for i in range(a.repeats):
-                folders.append(tmp / f"flow-{i}")
-                flow_t.append(flow_import(rig, folders[-1]))
-            f0 = folders[0]
-            htmls = {p.stem: p.stat().st_size for p in (f0 / "screens").glob("*.html")}
-            fc = cid(rig.json("open", "--flow", str(f0), "--chat", "bench", "--label", "bench"))
-            css = max((f0 / "shared").rglob("*.css"), key=lambda p: p.stat().st_size, default=None)
-            with view(pw, f"{rig.base}/api/health") as page:
-                names = [x["file"] for x in json.loads((f0 / "flow.json").read_text())["screens"]]
-                shows = show_screens(page, [f"{rig.base}/f/{fc}/{n}" for n in names])
-            reload_s, live = None, 0
-            with view(pw, f"{rig.base}/c/{fc}") as page:
-                page.wait_for_selector(FRAMES, state="attached", timeout=60000)
-                time.sleep(3)
-                if css:
-                    reload_s, live = reload_seconds(page, lambda: css.write_text(css.read_text() + "\nh1{color:rgb(1,2,3)!important}\n"))
-            flow = {"artboard_html_bytes": htmls, "login_failure_html_bytes": htmls.get("login"), "total_html_bytes": sum(htmls.values()),
-                    "folder_bytes": tree_size(f0), "shared_bytes": tree_size(f0 / "shared"), "anyc_bytes": export_bytes(rig, fc),
-                    "import_seconds": [round(x, 2) for x in flow_t], "import_seconds_median": round(statistics.median(flow_t), 2),
-                    "canvas_shows_screens_seconds": round(shows, 2),
-                    "shared_write_to_live_screens_reload_seconds": None if reload_s is None else round(reload_s, 2), "live_frames_on_canvas": live}
-            if rig.has_verb("flow-add-screen"):
-                flow.update(second_screen(rig))
-            result.update(loose=loose, flow=flow)
+            if rig.has_verb("flow-import"):
+                flow, folders = flow_run(rig, pw, tmp, a.repeats)
+                result.update(loose=loose, flow=flow)
+                stress_url = f"{rig.base}/c/{cid(rig.json('open', '--flow', str(folders[-1]), '--chat', 'bench', '--label', 'stress'))}"
+            else:
+                print("warning: this binary has no flow-import; the flow path is skipped and the stress runs on the loose canvas", file=sys.stderr)
+                result.update(loose=loose, flow={"skipped": "the binary has no flow-import"})
+                stress_url = f"{rig.base}/c/{c['id']}"
             if a.stress:
-                fc2 = cid(rig.json("open", "--flow", str(folders[-1]), "--chat", "bench", "--label", "stress"))
-                result["stress"] = stress(rig, a.stress, f"{rig.base}/c/{fc2}", pw)
+                result["stress"] = stress(rig, a.stress, stress_url, pw)
     finally:
         rig.close()
         app.shutdown()
