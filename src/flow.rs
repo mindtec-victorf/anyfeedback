@@ -813,8 +813,9 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// Freeze every page of `pages` ({id, label, url, width?, height?, wait?, click?}; http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
-/// size, and its `source` kept for `refresh`. Return {imported: [screen entries], failed: [{id, error}]}; a page that failed
-/// is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
+/// size, and its `source` kept for `refresh`. Then move the blocks repeated across the screens into parts (see `extract_parts`).
+/// Return {imported: [screen entries], failed: [{id, error}], extracted: the result of `extract_parts` or {error}}; a page that
+/// failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
 /// symbolic link or lies outside the folder.
 pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>) -> Result<Value> {
@@ -861,7 +862,12 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
         Ok(())
     });
     if done.is_err() { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } }
-    done.map(|_| json!({"imported": imported, "failed": failed}))
+    done.map(|_| json!({"imported": imported, "failed": failed, "extracted": extracted(&root)}))
+}
+
+/// Return the result of `extract_parts` on the flow whose canonical folder is `root`, or {error} when it failed.
+fn extracted(root: &Path) -> Value {
+    extract_parts(root).unwrap_or_else(|e| json!({"error": e.to_string()}))
 }
 
 /// Return the `source` `src` read from flow.json of the flow whose canonical folder is `root`, ready to freeze again: with
@@ -883,7 +889,8 @@ fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result
 
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
 /// `only` when given), with the options it was first taken with and the session file `state` when given (see `session`), and
-/// return {refreshed: [ids], failed: [{id, error}]} in the order of flow.json. A version is refused, and listed in `failed`,
+/// return {refreshed: [ids], failed: [{id, error}], extracted} in the order of flow.json, after moving the blocks repeated across
+/// the screens into parts (`extracted` is the result of `extract_parts`, or {error}). A version is refused, and listed in `failed`,
 /// when its url or a before address is not http or https or its session file lies outside the folder. Each page is frozen
 /// into a new staged file that replaces the version's file only when it froze, so a version that fails keeps its old file.
 /// Fail with `Bad` when the flow is invalid (see `load`), shared/ is a symbolic link or lies outside the folder, or `only`
@@ -929,7 +936,7 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             Some(m) => failed.push(json!({"id": id, "error": m})),
         }
     }
-    Ok(json!({"refreshed": refreshed, "failed": failed}))
+    Ok(json!({"refreshed": refreshed, "failed": failed, "extracted": extracted(&root)}))
 }
 
 /// Add an arrow from screen or decision `from` to screen or decision `to` to the flow in `folder` and return it: id `id`, or
@@ -1028,6 +1035,175 @@ pub fn add_step(folder: &Path, title: &str, text: &str) -> Result<Value> {
         Ok(())
     })?;
     Ok(json!({"number": number, "title": title, "text": text}))
+}
+
+static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<!--.*?-->|<[a-zA-Z/!?][^"'>]*(?:(?:"[^"]*"|'[^']*')[^"'>]*)*>"#).unwrap());
+static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^<(/?)(header|nav|aside|footer|dialog)[\s/>]").unwrap());
+static BLOCK_RAW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</?(?:header|nav|aside|footer|dialog)[\s/>]").unwrap());
+pub const MAX_SETS: usize = 8;
+
+/// Return (tag, byte range) of each outermost `<header>`, `<nav>`, `<aside>`, `<footer>` and `<dialog>` block of `html`, in
+/// order, found by counting the openings and closings of those tags among the tags of `html` (quoted attribute values and
+/// comments skipped). Fail with the reason when one of those tags appears inside an attribute, a comment or other text, a
+/// closing tag does not close the last one opened, or a block is never closed.
+fn blocks(html: &str) -> std::result::Result<Vec<(String, std::ops::Range<usize>)>, String> {
+    let tags: Vec<(usize, usize, bool, String)> = TAG.find_iter(html)
+        .filter_map(|m| BLOCK.captures(m.as_str()).map(|c| (m.start(), m.end(), c[1].is_empty(), c[2].to_ascii_lowercase()))).collect();
+    if tags.len() != BLOCK_RAW.find_iter(html).count() {
+        return Err("a <header>, <nav>, <aside>, <footer> or <dialog> appears inside an attribute, a comment or text".into());
+    }
+    let (mut open, mut out) = (Vec::new(), Vec::new());
+    for (start, end, opening, name) in tags {
+        if opening { open.push((name, start)); continue; }
+        match open.pop() {
+            Some((n, s)) if n == name => if open.is_empty() { out.push((name, s..end)) },
+            _ => return Err(format!("</{name}> does not close the tag opened before it")),
+        }
+    }
+    match open.last() {
+        Some((n, _)) => Err(format!("<{n}> is never closed")),
+        None => Ok(out),
+    }
+}
+
+/// Return `block` cut into text and opening tags, alternating and starting and ending with text (possibly empty); closing tags
+/// and comments stay in the text.
+fn tokens(block: &str) -> Vec<&str> {
+    let (mut out, mut at) = (Vec::new(), 0);
+    for m in TAG.find_iter(block).filter(|m| !matches!(m.as_str().as_bytes()[1], b'/' | b'!' | b'?')) {
+        out.push(&block[at..m.start()]);
+        out.push(m.as_str());
+        at = m.end();
+    }
+    out.push(&block[at..]);
+    out
+}
+
+/// Return the `<af-set>` swaps (from, to) that turn the part `base` into `other`, in the order `swap` applies them, when the two
+/// differ in at most MAX_SETS opening tags and in nothing else (no swap when they are equal); None otherwise. Each `from` is the
+/// differing tag of `base` widened over the tokens after it until it appears exactly once in the part as the earlier swaps
+/// left it, and its `to` is the same stretch of `other`.
+fn sets(base: &str, other: &str) -> Option<Vec<(String, String)>> {
+    let (b, o) = (tokens(base), tokens(other));
+    if b.len() != o.len() || (0..b.len()).step_by(2).any(|i| b[i] != o[i]) {
+        return None;
+    }
+    let diff: Vec<usize> = (1..b.len()).step_by(2).filter(|&i| b[i] != o[i]).collect();
+    if diff.len() > MAX_SETS {
+        return None;
+    }
+    let (mut out, mut done) = (Vec::new(), 0);
+    for i in diff {
+        if i < done { continue; }
+        let now: String = o[..i].iter().chain(&b[i..]).copied().collect();
+        let mut j = i + 1;
+        while j < b.len() && now.matches(&b[i..j].concat()).count() != 1 { j += 1; }
+        out.push((b[i..j].concat(), o[i..j].concat()));
+        done = j;
+    }
+    Some(out)
+}
+
+/// Move the blocks repeated across the screens and variants of the flow in `folder` into parts, and return {parts: [{file,
+/// new, screens}], screens: [ids changed], skipped: [{id, reason}]}. Each outermost `<header>`, `<nav>`, `<aside>`, `<footer>`
+/// and `<dialog>` of each version (see `blocks`) is compared, in the order of flow.json, with the first block of the same tag
+/// seen before it: a block equal to it, or differing in at most MAX_SETS opening tags (see `sets`), shares its part, and a
+/// part goes to `parts/<tag>.html` (or `-2`, `-3`… when that name holds other content) only when two or more versions share
+/// it. An existing part with the same content is reused and no existing file is ever overwritten. In each version the block
+/// becomes `<af-part src="parts/…">` with one `<af-set>` per differing stretch, and the version is written (through a staged
+/// file renamed over it) only when `assemble` gives back the same HTML, byte for byte, as before; otherwise, or when its tags
+/// do not balance (see `blocks`), it is left as it was and listed in `skipped`. A new part no version ends up using is removed.
+/// Fail with `Bad` when the flow is invalid (see `load`) or parts/ is a symbolic link or lies outside the folder.
+pub fn extract_parts(folder: &Path) -> Result<Value> {
+    let root = canon(folder);
+    let fl = load(&root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
+    let data = read(&root)?;
+    let mut skipped = Vec::new();
+    let mut screens: Vec<(String, PathBuf, String, Vec<(String, std::ops::Range<usize>)>)> = Vec::new();
+    for v in items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))) {
+        let Some((id, p)) = v["id"].as_str().and_then(|id| fl.files.get(id).map(|p| (id.to_string(), p.clone()))) else { continue };
+        let html = std::fs::read_to_string(&p)?;
+        match blocks(&html) {
+            Ok(b) => screens.push((id, p, html, b)),
+            Err(why) => skipped.push(json!({"id": id, "reason": why})),
+        }
+    }
+    let mut groups: Vec<(String, String, Vec<(usize, std::ops::Range<usize>, Vec<(String, String)>)>)> = Vec::new();
+    for (si, (_, _, html, bl)) in screens.iter().enumerate() {
+        for (tag, r) in bl {
+            let block = &html[r.clone()];
+            match groups.iter().enumerate().find_map(|(gi, g)| if g.0 == *tag { sets(&g.1, block).map(|x| (gi, x)) } else { None }) {
+                Some((gi, x)) => groups[gi].2.push((si, r.clone(), x)),
+                None => groups.push((tag.clone(), block.to_string(), vec![(si, r.clone(), Vec::new())])),
+            }
+        }
+    }
+    groups.retain(|g| g.2.iter().map(|m| m.0).collect::<HashSet<_>>().len() >= 2);
+    if groups.is_empty() {
+        return Ok(json!({"parts": [], "screens": [], "skipped": skipped}));
+    }
+    let dir = root.join("parts");
+    if is_link(&dir) { return Err(Error::Bad("parts/ is a symbolic link".into())); }
+    std::fs::create_dir_all(&dir)?;
+    if canon(&dir) != dir { return Err(Error::Bad("parts/ is outside the flow folder".into())); }
+    let mut have: Vec<(String, String)> = std::fs::read_dir(&dir)?.filter_map(|e| e.ok()).map(|e| e.path())
+        .filter(|p| !is_link(p) && p.is_file() && !scratch(p) && p.extension().is_some_and(|x| x == "html"))
+        .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read_to_string(&p).ok()?))).collect();
+    have.sort();
+    let mut parts: Vec<(String, bool)> = Vec::new();
+    for (tag, base, _) in &groups {
+        if let Some((name, _)) = have.iter().find(|(_, body)| body == base) {
+            parts.push((format!("parts/{name}"), false));
+            continue;
+        }
+        let name = (1..).map(|n| if n == 1 { format!("{tag}.html") } else { format!("{tag}-{n}.html") })
+            .find(|n| !have.iter().any(|(h, _)| h == n) && std::fs::symlink_metadata(dir.join(n)).is_err()).unwrap_or_default();
+        let dest = dir.join(&name);
+        let tmp = staged(&dest)?;
+        if let Err(e) = std::fs::write(&tmp, base).and_then(|_| std::fs::rename(&tmp, &dest)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        have.push((name.clone(), base.clone()));
+        parts.push((format!("parts/{name}"), true));
+    }
+    let mut users: Vec<Vec<String>> = vec![Vec::new(); groups.len()];
+    let mut changed = Vec::new();
+    for (si, (id, p, html, _)) in screens.iter().enumerate() {
+        let mut cuts: Vec<(std::ops::Range<usize>, usize, &Vec<(String, String)>)> = groups.iter().enumerate()
+            .flat_map(|(gi, g)| g.2.iter().filter(|m| m.0 == si).map(move |m| (m.1.clone(), gi, &m.2))).collect();
+        if cuts.is_empty() { continue; }
+        cuts.sort_by_key(|c| c.0.start);
+        let (mut new, mut at) = (String::new(), 0);
+        for (r, gi, x) in &cuts {
+            let swaps: String = x.iter().map(|(f, t)| format!(r#"<af-set from="{}" to="{}"></af-set>"#, escape(f), escape(t))).collect();
+            new.push_str(&html[at..r.start]);
+            new.push_str(&format!(r#"<af-part src="{}">{swaps}</af-part>"#, parts[*gi].0));
+            at = r.end;
+        }
+        new.push_str(&html[at..]);
+        if assemble(&root, &new) != assemble(&root, html) {
+            skipped.push(json!({"id": id, "reason": "with its parts placed it would not give back the same HTML"}));
+            continue;
+        }
+        let tmp = staged(p)?;
+        if let Err(e) = std::fs::write(&tmp, &new).and_then(|_| if is_link(p) { Err(std::io::Error::other("symbolic link")) } else { std::fs::rename(&tmp, p) }) {
+            let _ = std::fs::remove_file(&tmp);
+            skipped.push(json!({"id": id, "reason": format!("cannot be written: {e}")}));
+            continue;
+        }
+        cuts.iter().for_each(|c| if !users[c.1].contains(id) { users[c.1].push(id.clone()) });
+        changed.push(id.clone());
+    }
+    let mut out = Vec::new();
+    for ((file, new), used) in parts.into_iter().zip(users) {
+        if used.is_empty() {
+            if new { let _ = std::fs::remove_file(root.join(&file)); }
+            continue;
+        }
+        out.push(json!({"file": file, "new": new, "screens": used}));
+    }
+    Ok(json!({"parts": out, "screens": changed, "skipped": skipped}))
 }
 
 /// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, warnings}: the count
@@ -1167,6 +1343,31 @@ mod tests {
         assert_eq!(errors.len(), 1, "{:?}", &errors[..errors.len().min(3)]);
         assert!(errors[0].contains("passes 20 MB") && html.contains("data-af-part-error"));
         assert!(html.len() as u64 <= MAX_HTML + 2048, "{}", html.len());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A menu whose items share one tag gets the active item swapped by widened `<af-set>`s, and every screen assembles back to
+    /// its HTML byte for byte; a block found in one screen only stays in it.
+    #[test]
+    fn extracting_a_menu_of_repeated_items_gives_back_every_screen() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-extract-{:016x}", rand::random::<u64>()));
+        init(&root, "Extract").unwrap();
+        let li = |me: usize| (0..3).map(|i| format!("<li class=\"i{}\"><a href=\"/{i}\">{i}</a></li>", if i == me { " on" } else { "" })).collect::<String>();
+        let pages: Vec<String> = (0..3).map(|me| format!("<body>\r\n<nav><ul>{}</ul></nav>{}<main>{me}</main></body>", li(me), if me == 1 { "<footer>only</footer>" } else { "" })).collect();
+        for (i, html) in pages.iter().enumerate() {
+            let f = root.join(format!("{i}.src"));
+            std::fs::write(&f, html).unwrap();
+            add_version(&root, None, &format!("s{i}"), "S", (1440, 900), Html::File(&f)).unwrap();
+        }
+        let out = extract_parts(&root).unwrap();
+        assert_eq!(out["screens"], json!(["s0", "s1", "s2"]), "{out}");
+        assert_eq!(out["parts"].as_array().unwrap().len(), 1, "{out}");
+        for (i, html) in pages.iter().enumerate() {
+            let now = std::fs::read_to_string(root.join(format!("screens/s{i}.html"))).unwrap();
+            assert!(now.contains("<af-part src=\"parts/nav.html\">"), "{now}");
+            assert_eq!(assemble(&root, &now), (html.clone(), vec![]));
+        }
+        assert!(std::fs::read_to_string(root.join("screens/s1.html")).unwrap().contains("<footer>only</footer>"));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

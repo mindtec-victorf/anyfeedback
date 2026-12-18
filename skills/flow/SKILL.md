@@ -49,7 +49,8 @@ A piece shared by several screens (header, menu, modal) lives once in `parts/<na
 
 1. Before editing a screen, search `parts/` for the text you are changing. When it is there, edit the part: every screen that uses it changes on the canvas in about 1 s.
 2. `<af-set>` swaps, for this screen only, one text of the part for another; its `from` must appear exactly once in the part. Write `"`, `<`, `>` and `&` as `&quot;`, `&lt;`, `&gt;` and `&amp;`.
-3. A part never holds `<af-part>`. A missing part, a path outside `parts/` or a bad `from` shows a red banner on the screen and makes `flow-check` fail, naming the screen and the part.
+3. `flow-import` and `flow-refresh` end by moving every `<header>`, `<nav>`, `<aside>`, `<footer>` and `<dialog>` that two or more screens share into `parts/` (the active menu item becomes an `<af-set>`); `extracted` in their output lists the parts. `$RF flow-extract-parts --flow flows/import` does it alone and prints `{parts, screens, skipped}`. It never overwrites a part: after a part was edited by hand, a refresh writes a new one (`header-2.html`) and names it. A screen in `skipped` keeps its blocks.
+4. A part never holds `<af-part>`. A missing part, a path outside `parts/` or a bad `from` shows a red banner on the screen and makes `flow-check` fail, naming the screen and the part.
 
 ## 5. Edges, decisions and versions
 

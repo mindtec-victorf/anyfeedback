@@ -26,7 +26,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    $RF flow-import --flow flows/<name> --pages pages.json   # [{"id","label","url"}], the only step that needs Chrome
    $RF open --flow flows/<name> --chat <chat-id> --label <short-topic>
    ```
-   Then edit a screen's HTML, or the CSS in `shared/`, inside the folder. `flow-refresh` freezes the app again and overwrites those edits: run it only when the person asks. `flow-check` must show no `warnings` before `export`, which writes a `.anyc` with the whole folder.
+   The import moves the header, menu, footer and modal blocks the screens share into `parts/` by itself. Then edit a screen's HTML, a part in `parts/` (every screen that uses it follows), or the CSS in `shared/`, inside the folder. `flow-refresh` freezes the app again and overwrites those edits: run it only when the person asks. `flow-check` must show no `warnings` before `export`, which writes a `.anyc` with the whole folder.
 2. A single loose artboard (a quick sketch with no flow) is the exception: write one self-contained HTML file (inline CSS, images as data URIs or public CDN URLs, never `localhost`), then
    ```bash
    $RF create-canvas --title "Customers · prototype" --chat <chat-id> --label <short-topic>
