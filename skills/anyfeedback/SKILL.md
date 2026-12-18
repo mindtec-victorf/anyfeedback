@@ -20,8 +20,14 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
 
 ## 1. Start a canvas
 
-1. Write each artboard as one self-contained HTML file: inline CSS, images as data URIs or public CDN URLs, never `localhost` URLs.
-2. Create the canvas and publish the artboards:
+1. The default is a flow folder (see the flow skill). Import the screens of the running app once, then edit the files; the canvas follows them live, with no `publish` and no freezing again:
+   ```bash
+   $RF flow-init --flow flows/<name> --title "Customers"
+   $RF flow-import --flow flows/<name> --pages pages.json   # [{"id","label","url"}], the only step that needs Chrome
+   $RF open --flow flows/<name> --chat <chat-id> --label <short-topic>
+   ```
+   Then edit a screen's HTML, or the CSS in `shared/`, inside the folder. `flow-refresh` freezes the app again and overwrites those edits: run it only when the person asks. `flow-check` must show no `warnings` before `export`, which writes a `.anyc` with the whole folder.
+2. A single loose artboard (a quick sketch with no flow) is the exception: write one self-contained HTML file (inline CSS, images as data URIs or public CDN URLs, never `localhost`), then
    ```bash
    $RF create-canvas --title "Customers · prototype" --chat <chat-id> --label <short-topic>
    $RF publish --canvas <canvas> --label "Version A · Table" --file screens/a.html
@@ -33,7 +39,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
    $RF brief --canvas <canvas> --artboard <id> --text "..." # one artboard
    ```
    Read the briefs before you start work on a file: `$RF brief --canvas <canvas> [--artboard <id>]` returns that brief with the briefs that hold it. Every inbox comment carries `briefs` the same way. When a comment changes what the person wants, edit only the sentence of the brief that changed, never rewrite the rest. An older file without briefs keeps none until the person asks for them; then write them from its comments, notes and artboards.
-4. Open the canvas for the user with `$RF open-canvas --canvas <canvas>`: it opens in the AnyFeedback desktop app (smooth zoom, artboards stay live), or in the browser only when the app is not installed (`opened` says which). Tell them to use the app, not the browser; the `url` is only the address to come back to. To review on a phone, they press the phone button on the canvas and scan the QR code with a phone on the same Wi-Fi; `$RF phone --canvas <canvas>` does the same and prints the link with its key and a text QR code. Send that link only to the person: it opens the canvas to anyone on the network who has it. `$RF phone --off` closes it. Tell them how to comment: **C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **T** edits a text of an artboard in place (the change goes to you as a suggestion), **V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
+4. Open the canvas for the user with `$RF open-canvas --canvas <canvas>` (the `canvas` that `open` or `create-canvas` printed): it opens in the AnyFeedback desktop app (smooth zoom, artboards stay live), or in the browser only when the app is not installed (`opened` says which). Tell them to use the app, not the browser; the `url` is only the address to come back to. To review on a phone, they press the phone button on the canvas and scan the QR code with a phone on the same Wi-Fi; `$RF phone --canvas <canvas>` does the same and prints the link with its key and a text QR code. Send that link only to the person: it opens the canvas to anyone on the network who has it. `$RF phone --off` closes it. Tell them how to comment: **C** turns comment mode on, click pins an element, dragging marks an area, right-click lists the layers. **Enter** (or **Esc**) saves the comment for later, **Ctrl+Enter** sends it to you right away, **T** edits a text of an artboard in place (the change goes to you as a suggestion), **V** goes back to moving, and right-click on the canvas or an artboard sends the saved ones (all, or only that artboard). The width presets and the side grip resize an artboard to check responsiveness. Then arm the watcher with the **Monitor** tool. Each new comment prints one line and wakes you:
    ```bash
    <value of $RF> watch --chat <chat-id>
    ```
