@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "anyfeedback"
-version = "2.7.0"
+version = "2.7.1"
 dependencies = [
  "async-stream",
  "axum",
