@@ -786,3 +786,16 @@ def test_watch_outlives_a_killed_server_and_prints_only_the_new_pin(env: dict, a
         assert lines.empty() and p.poll() is None
     finally:
         p.kill()
+
+
+def test_anysnap_runs_with_the_system_ca_unless_the_user_set_it(env, tmp_path):
+    fake = tmp_path / "fake.sh"
+    dump = tmp_path / "env.txt"
+    fake.write_text(f'#!/bin/sh\nprintf "%s" "$NODE_USE_SYSTEM_CA" > {dump}\nexit 1\n')
+    fake.chmod(0o755)
+    env = {**env, "ANYFEEDBACK_ANYSNAP": str(fake)}
+    env.pop("NODE_USE_SYSTEM_CA", None)
+    subprocess.run([*CMD, "snapshot", "--url", "http://127.0.0.1:9/", "--out", str(tmp_path / "o.html")], env=env, capture_output=True, text=True, timeout=20)
+    assert dump.read_text() == "1"
+    subprocess.run([*CMD, "snapshot", "--url", "http://127.0.0.1:9/", "--out", str(tmp_path / "o.html")], env={**env, "NODE_USE_SYSTEM_CA": "0"}, capture_output=True, text=True, timeout=20)
+    assert dump.read_text() == "0"

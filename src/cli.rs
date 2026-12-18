@@ -546,18 +546,55 @@ fn wait(chat: &str, timeout: u64) -> Value {
     }
 }
 
-/// Return the AnySnap command line to run: ANYFEEDBACK_ANYSNAP split on spaces when set, the `anysnap` on PATH, or npx with the
-/// pinned release.
+/// Return the AnySnap command line to run: ANYFEEDBACK_ANYSNAP split on spaces when set, the `anysnap` on PATH when its `--version`
+/// is at least the pinned one (an older global is ignored), or npx with the pinned release. Decided once per process.
 fn snap_command() -> Vec<String> {
-    if let Ok(c) = std::env::var("ANYFEEDBACK_ANYSNAP") { if !c.trim().is_empty() { return c.split_whitespace().map(str::to_string).collect(); } }
+    static CMD: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    CMD.get_or_init(|| choose_snap(std::env::var("ANYFEEDBACK_ANYSNAP").ok().as_deref(), &std::env::var_os("PATH").unwrap_or_default())).clone()
+}
+
+/// Pick the AnySnap command line given the ANYFEEDBACK_ANYSNAP override and the PATH to search.
+fn choose_snap(over: Option<&str>, path: &std::ffi::OsStr) -> Vec<String> {
+    if let Some(c) = over { if !c.trim().is_empty() { return c.split_whitespace().map(str::to_string).collect(); } }
     let exts: Vec<&str> = if cfg!(windows) { vec![".cmd", ".exe", ".bat", ""] } else { vec![""] };
-    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+    for dir in std::env::split_paths(path) {
         for e in &exts {
             let p = dir.join(format!("anysnap{e}"));
-            if p.is_file() { return vec![p.to_string_lossy().into_owned()]; }
+            if p.is_file() {
+                if path_version_ok(&p) { return vec![p.to_string_lossy().into_owned()]; }
+                return npx_pinned();
+            }
         }
     }
+    npx_pinned()
+}
+
+/// Run the AnySnap command line `args` with the system CA store on (Node 22.15+/23.8+), so npx and AnySnap work behind TLS
+/// inspection; a NODE_USE_SYSTEM_CA the user already set is kept.
+fn run_snap(args: &[String]) -> std::io::Result<std::process::Output> {
+    let mut c = std::process::Command::new(&args[0]);
+    c.args(&args[1..]);
+    if std::env::var_os("NODE_USE_SYSTEM_CA").is_none() { c.env("NODE_USE_SYSTEM_CA", "1"); }
+    c.output()
+}
+
+fn npx_pinned() -> Vec<String> {
     vec![if cfg!(windows) { "npx.cmd" } else { "npx" }.into(), "-y".into(), PINNED.into()]
+}
+
+/// Whether the AnySnap at `p` prints a `--version` of at least the pinned one; a failure or no version in the output counts as old.
+fn path_version_ok(p: &Path) -> bool {
+    let want = PINNED.rsplit("#v").next().and_then(parse_semver);
+    let out = std::process::Command::new(p).arg("--version").output();
+    let got = out.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().find_map(|w| parse_semver(w.trim_start_matches('v'))));
+    matches!((got, want), (Some(g), Some(w)) if g >= w)
+}
+
+/// Parse `major.minor.patch` (a suffix after the patch digits is ignored).
+fn parse_semver(s: &str) -> Option<(u64, u64, u64)> {
+    let mut it = s.split('.');
+    let n = |x: Option<&str>| x?.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok();
+    Some((n(it.next())?, n(it.next())?, n(it.next())?))
 }
 
 /// Return the absolute path of the folder holding the file `file`, the base its relative addresses are read from.
@@ -626,7 +663,7 @@ fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &
     if let Some(w) = wait_for { args.extend(["--wait".into(), w.into()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
-    let r = std::process::Command::new(&args[0]).args(&args[1..]).output().unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
+    let r = run_snap(&args).unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
     let stdout = String::from_utf8_lossy(&r.stdout);
     let report: Value = stdout.lines().rfind(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str(l).ok()).unwrap_or_else(|| json!({}));
     if !r.status.success() {
@@ -647,7 +684,7 @@ pub(crate) fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     let mut args = snap_command();
     args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
     let _slot = slot();
-    let r = std::process::Command::new(&args[0]).args(&args[1..]).output();
+    let r = run_snap(&args);
     let _ = std::fs::remove_file(&spec);
     let r = r.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
     let reports: Vec<Value> = String::from_utf8_lossy(&r.stdout).lines().filter(|l| l.trim_start().starts_with('{')).filter_map(|l| serde_json::from_str(l).ok()).collect();
@@ -1160,7 +1197,7 @@ pub fn run(cli: Cli) {
 
 #[cfg(all(test, unix, not(target_os = "macos")))]
 mod tests {
-    use super::wsl_path;
+    use super::{choose_snap, wsl_path, PINNED};
     use std::path::PathBuf;
 
     /// A Windows path maps to its /mnt/<drive> path, and a path without a drive letter maps to nothing.
@@ -1170,5 +1207,36 @@ mod tests {
         assert_eq!(wsl_path(r"D:\a b\app.exe"), Some(PathBuf::from("/mnt/d/a b/app.exe")));
         assert_eq!(wsl_path("/home/x"), None);
         assert_eq!(wsl_path(""), None);
+    }
+
+    /// A fake `anysnap` printing `ver` in a temp dir, as a PATH value.
+    #[cfg(unix)]
+    fn fake_path(ver: &str, tag: &str) -> std::ffi::OsString {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("af-snap-{}-{tag}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("anysnap");
+        std::fs::write(&f, format!("#!/bin/sh\necho {ver}\n")).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir.into_os_string()
+    }
+
+    /// An old global AnySnap is ignored, one at the pinned version or newer is used, and the override beats both.
+    #[cfg(unix)]
+    #[test]
+    fn snap_command_prefers_pinned_unless_path_is_new_enough() {
+        let pinned = PINNED.rsplit("#v").next().unwrap();
+        let (maj, _) = pinned.split_once('.').unwrap();
+        let newer = format!("{}.0.0", maj.parse::<u64>().unwrap() + 1);
+        let old = fake_path("1.3.2", "old");
+        assert_eq!(choose_snap(None, &old), vec!["npx".to_string(), "-y".into(), PINNED.into()]);
+        let same = fake_path(&format!("anysnap {pinned}"), "same");
+        assert_eq!(choose_snap(None, &same), vec![PathBuf::from(&same).join("anysnap").to_string_lossy().into_owned()]);
+        let new = fake_path(&newer, "new");
+        assert_eq!(choose_snap(None, &new), vec![PathBuf::from(&new).join("anysnap").to_string_lossy().into_owned()]);
+        let junk = fake_path("hello", "junk");
+        assert_eq!(choose_snap(None, &junk)[0], "npx");
+        assert_eq!(choose_snap(Some("my snap"), &new), vec!["my".to_string(), "snap".into()]);
+        assert_eq!(choose_snap(Some("my snap"), &old), vec!["my".to_string(), "snap".into()]);
     }
 }
