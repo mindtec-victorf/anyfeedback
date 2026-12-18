@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Warnings with a code:** each warning starts with its code and a colon: `localhost`, `vh`, `network`, `height-cap`,
+  `not-inlined`, and from AnySnap `origin-mismatch` (resources asked at another local host on the same port) and
+  `no-hydration` (a `/_next/` request failed). `flow-add-screen`, `flow-add-variant`, `flow-import` and `flow-refresh`
+  return the warnings of each page they freeze, as `snapshot` does, and `flow-check` gives `network: <file>: <url>`.
+- **`--ignore-warning <code>`:** a global option, repeatable, that leaves that code out of every `warnings` list.
+- **A warning once per round:** `flow-import`, `flow-refresh` and `publish-many` show a warning on the first page that
+  has it and not again on the next pages. Needs AnySnap 1.9.0, now the pinned version.
+
 - **Fill and select steps:** `--fill "<selector>=<text>"` and `--select "<selector>=<value or label>"` join `--click` and
   `--wait` in `snapshot`, `publish`, `finish`, `verify`, `flow-add-screen` and `flow-add-variant`, run in the order of the
   command line, and `steps` takes `{"fill": {"selector", "value"}}` and `{"select": {"selector", "value"}}` in

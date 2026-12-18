@@ -451,7 +451,7 @@ def test_snapshot_warns_about_resources_left_on_the_network(env: dict, tmp_path:
                     '<link rel="icon" href="http://127.0.0.1:9/i.png"></head><body><img src="http://127.0.0.1:9/b.png" alt=""></body></html>', encoding="utf-8")
     out = cli(env, "snapshot", "--url", page.as_uri(), "--out", str(tmp_path / "o.html"))
     net = [w for w in out["warnings"] if "from the network" in w]
-    assert net == ["3 resource(s) still load from the network (http://127.0.0.1:9/a.css): the screen shows without them when that server is off; freeze again with it reachable"]
+    assert net == ["network: 3 resource(s) still load from the network (http://127.0.0.1:9/a.css): the screen shows without them when that server is off; freeze again with it reachable"]
 
 
 def test_each_new_canvas_opens_a_file_of_its_own_unless_file_is_given(env, anyfeedback_home):
@@ -986,3 +986,82 @@ def test_fill_and_select_reach_anysnap_in_order_and_the_artboard_recipe_keeps_th
     bad = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "snapshot", "--url", "http://127.0.0.1:9/x", "--out", str(tmp_path / "b.html"), "--fill", "no-equals"],
                          env=env, capture_output=True, text=True, check=False)
     assert bad.returncode == 2 and "needs <selector>=<value>" in bad.stdout
+
+
+@pytest.fixture
+def site(tmp_path):
+    """A local http server on 127.0.0.1 serving the folder `site/` under tmp_path; an absent path answers 404."""
+    import functools
+    import http.server
+    import threading
+    root = tmp_path / "site"
+    root.mkdir()
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+    handler.log_message = lambda *a: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield root, f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+def _run(env, *args):
+    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def _codes(warnings):
+    return [w.split(":")[0] for w in warnings]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="warning codes are given by the Rust engine")
+def test_ignore_warning_drops_one_code_and_keeps_the_others(env, tmp_path):
+    page = tmp_path / "vh.html"
+    page.write_text('<html><head><style>.hero{min-height:100vh}</style></head><body><img src="http://127.0.0.1:9/b.png" alt=""></body></html>', encoding="utf-8")
+    out = tmp_path / "o.html"
+    assert _codes(_run(env, "snapshot", "--url", page.as_uri(), "--out", str(out))["warnings"]) == ["vh", "network"]
+    assert _codes(_run(env, "snapshot", "--url", page.as_uri(), "--out", str(out), "--ignore-warning", "vh")["warnings"]) == ["network"]
+    assert _run(env, "--ignore-warning", "vh", "--ignore-warning", "network", "snapshot", "--url", page.as_uri(), "--out", str(out))["warnings"] == []
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
+def test_flow_import_names_a_warning_shared_by_its_pages_once(env, tmp_path, site):
+    root, base = site
+    for n in ("a", "b", "c"):
+        (root / f"{n}.html").write_text(f'<html><head><style>.hero{{min-height:100vh}}</style></head><body><h1 class="hero">{n}</h1></body></html>', encoding="utf-8")
+    flow = tmp_path / "flow"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Vh")
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps([{"id": n, "label": n, "url": f"{base}/{n}.html"} for n in ("a", "b", "c")]), encoding="utf-8")
+    out = _run(env, "flow-import", "--flow", str(flow), "--pages", str(spec))
+    assert [e["id"] for e in out["imported"]] == ["a", "b", "c"]
+    vh = [w for e in out["imported"] for w in e["warnings"] if w.startswith("vh:")]
+    assert len(vh) == 1 and out["imported"][0]["warnings"] == vh
+    assert "warnings" not in json.loads((flow / "flow.json").read_text())["screens"][0]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
+def test_flow_add_screen_warns_about_the_network_and_flow_check_gives_the_same_code(env, tmp_path, site):
+    root, base = site
+    (root / "net.html").write_text('<html><body><img src="http://127.0.0.1:9/b.png" alt=""><p>net</p></body></html>', encoding="utf-8")
+    flow = tmp_path / "flow"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Net")
+    added = _run(env, "flow-add-screen", "--flow", str(flow), "--id", "net", "--label", "Net", "--url", f"{base}/net.html")
+    assert _codes(added["warnings"]) == ["network"]
+    assert _run(env, "flow-check", "--flow", str(flow))["warnings"] == ["network: screens/net.html: http://127.0.0.1:9/b.png"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="AnySnap's warnings are joined by the Rust engine")
+def test_flow_import_and_publish_show_the_warnings_of_anysnap(env, tmp_path, site):
+    root, base = site
+    (root / "next.html").write_text('<html><body><p>next</p><script src="/_next/static/chunks/main.js"></script></body></html>', encoding="utf-8")
+    flow = tmp_path / "flow"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Next")
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps([{"id": "next", "label": "Next", "url": f"{base}/next.html"}]), encoding="utf-8")
+    imported = _run(env, "flow-import", "--flow", str(flow), "--pages", str(spec))["imported"][0]
+    assert _codes(imported["warnings"]) == ["no-hydration"]
+    c = cli(env, "create-canvas", "--title", "Next", "--chat", "chat-next")["id"]
+    published = _run(env, "publish", "--canvas", c, "--label", "Next", "--url", f"{base}/next.html")
+    assert "no-hydration" in _codes(published["warnings"])

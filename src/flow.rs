@@ -814,30 +814,36 @@ pub fn steps_of(v: &Value) -> Vec<Value> {
 /// Freeze each (source, out) of `jobs` (see `source`) whose addresses are http or https (see `refused`) with one AnySnap run
 /// (see `crate::cli::snapshot_batch`), each stylesheet of the page head going to its own file in the folder shared/ of the flow
 /// whose canonical folder is `root` and each font and image the page loads to its own file in shared/assets/, linked by
-/// relative path, and return in order None for a page frozen into its out file or why the page was refused or failed, whose
-/// out file is removed. Fail with `Bad`, freezing nothing, when shared/ or shared/assets/ is a symbolic link or resolves
+/// relative path, and return in order the warnings of a page frozen into its out file (see `crate::cli::snap_warnings`, read
+/// from the page and the stylesheets AnySnap wrote for it) or why the page was refused or failed, whose out file is removed. Fail with `Bad`, freezing nothing, when shared/ or shared/assets/ is a symbolic link or resolves
 /// outside `root`.
-fn freeze(root: &Path, jobs: &[(&Value, PathBuf)]) -> Result<Vec<Option<String>>> {
+fn freeze(root: &Path, jobs: &[(&Value, PathBuf)]) -> Result<Vec<std::result::Result<Vec<String>, String>>> {
     let shared = root.join("shared");
     for d in [shared.clone(), shared.join("assets")] {
         if is_link(&d) { return Err(Error::Bad(format!("{} is a symbolic link", d.strip_prefix(root).unwrap_or(&d).display()))); }
         std::fs::create_dir_all(&d)?;
         if !canon(&d).starts_with(root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
     }
-    let mut out: Vec<Option<String>> = jobs.iter().map(|(s, _)| refused(s)).collect();
-    let run: Vec<usize> = (0..jobs.len()).filter(|i| out[*i].is_none()).collect();
+    let mut out: Vec<std::result::Result<Vec<String>, String>> = jobs.iter().map(|(s, _)| refused(s).map_or(Ok(Vec::new()), Err)).collect();
+    let run: Vec<usize> = (0..jobs.len()).filter(|i| out[*i].is_ok()).collect();
     if !run.is_empty() {
         let specs: Vec<Value> = run.iter().map(|&i| { let (s, o) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
             "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "assetDir": shared.join("assets").to_string_lossy(), "state": s["state"],
             "before": s.get("before").cloned().unwrap_or(json!([])), "steps": steps_of(s)}) }).collect();
         for (&i, r) in run.iter().zip(crate::cli::snapshot_batch(&specs)) {
-            if !r["error"].is_null() {
-                out[i] = Some(r["message"].as_str().or(r["error"].as_str()).unwrap_or("the page could not be frozen").to_string());
-            }
+            out[i] = if !r["error"].is_null() {
+                Err(r["message"].as_str().or(r["error"].as_str()).unwrap_or("the page could not be frozen").to_string())
+            } else {
+                let mut text = std::fs::read_to_string(&jobs[i].1).unwrap_or_default();
+                for c in r["css"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    text += &format!("<style>{}</style>", std::fs::read_to_string(c).unwrap_or_default());
+                }
+                Ok(crate::cli::snap_warnings(&r, &text, jobs[i].0["url"].as_str().unwrap_or(""), None))
+            };
         }
     }
     for (o, (_, p)) in out.iter().zip(jobs) {
-        if o.is_some() { let _ = std::fs::remove_file(p); }
+        if o.is_err() { let _ = std::fs::remove_file(p); }
     }
     Ok(out)
 }
@@ -847,7 +853,8 @@ pub enum Html<'a> {
     Url(Value),
 }
 
-/// Add a version to the flow in `folder` and return its flow.json entry {id, label, file, width, height, source}: screen `id`
+/// Add a version to the flow in `folder` and return its flow.json entry {id, label, file, width, height, source}, with the
+/// `warnings` of the frozen page (see `freeze`) for `Html::Url`: screen `id`
 /// labelled `label` of `size` (width, height) when `screen` is None, else a variant of screen `screen`, without a size (it takes
 /// its screen's). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze (http or
 /// https only). Its HTML goes to screens/<id>.html or variants/<id>.html: it is copied or frozen into a new staged file (see
@@ -870,10 +877,11 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     if let Html::File(f) = &html { if !f.is_file() { return Err(Error::Bad(format!("file not found: {}", f.display()))); } }
     let dest = target(&root, &rel)?;
     let tmp = staged(&dest)?;
+    let mut warned = None;
     let filled = match &html {
         Html::File(f) => std::fs::copy(f, &tmp).map(|_| ()).map_err(Error::from),
         Html::Url(src) => match freeze(&root, &[(src, tmp.clone())]) {
-            Ok(r) => match r.into_iter().next().flatten() { Some(e) => Err(Error::Bad(e)), None => { entry["source"] = src.clone(); Ok(()) } },
+            Ok(r) => match r.into_iter().next().unwrap_or(Ok(Vec::new())) { Err(e) => Err(Error::Bad(e)), Ok(w) => { entry["source"] = src.clone(); warned = Some(w); Ok(()) } },
             Err(e) => Err(e),
         },
     };
@@ -893,6 +901,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
         Ok(())
     }));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
+    if let Some(w) = warned { entry["warnings"] = json!(w); }
     done.map(|_| entry)
 }
 
@@ -900,8 +909,8 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
 /// size, and its `source` kept for `refresh`. Then move the blocks repeated across the screens into parts (see `extract_parts`).
-/// Return {imported: [screen entries], failed: [{id, error}], extracted: the result of `extract_parts` or {error}}; a page that
-/// failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
+/// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], extracted: the
+/// result of `extract_parts` or {error}}; a page that failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
 /// symbolic link or lies outside the folder.
 pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>) -> Result<Value> {
@@ -936,11 +945,12 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     let done = edit(&root, |data| {
         for (((e, (_, tmp)), dest), err) in entries.iter().zip(&jobs).zip(&dests).zip(errors) {
             let id = e["id"].as_str().unwrap_or("");
+            let (err, warned) = match err { Ok(w) => (None, w), Err(m) => (Some(m), Vec::new()) };
             let err = err.or_else(|| taken(data, id).then(|| format!("id '{id}' is taken")))
                 .or_else(|| is_link(dest).then(|| format!("{} is a symbolic link", e["file"].as_str().unwrap_or(""))))
                 .or_else(|| std::fs::rename(tmp, dest).err().map(|x| x.to_string()));
             match err {
-                None => { push(data, "screens", e.clone()); imported.push(e.clone()); }
+                None => { push(data, "screens", e.clone()); let mut shown = e.clone(); shown["warnings"] = json!(warned); imported.push(shown); }
                 Some(m) => { let _ = std::fs::remove_file(tmp); failed.push(json!({"id": id, "error": m})); }
             }
         }
@@ -974,7 +984,8 @@ fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result
 
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
 /// `only` when given), with the options it was first taken with and the session file `state` when given (see `session`), and
-/// return {refreshed: [ids], failed: [{id, error}], extracted} in the order of flow.json, after moving the blocks repeated across
+/// return {refreshed: [ids], failed: [{id, error}], warnings: [{id, warnings}] for each refreshed page with warnings (see `freeze`),
+/// extracted} in the order of flow.json, after moving the blocks repeated across
 /// the screens into parts (`extracted` is the result of `extract_parts`, or {error}). A version is refused, and listed in `failed`,
 /// when its url or a before address is not http or https or its session file lies outside the folder. Each page is frozen
 /// into a new staged file that replaces the version's file only when it froze, so a version that fails keeps its old file.
@@ -1005,13 +1016,15 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
         Ok(r) => r.into_iter().zip(jobs.iter().map(|(_, t)| t.clone())),
         Err(x) => { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
     };
-    let (mut refreshed, mut failed) = (Vec::new(), Vec::new());
+    let (mut refreshed, mut failed, mut warned) = (Vec::new(), Vec::new(), Vec::new());
     for (id, s, dest) in &todo {
         let err = match s {
             Err(why) => Some(why.clone()),
             Ok(_) => {
-                let (err, tmp) = results.next().unwrap_or((Some("not frozen".into()), PathBuf::new()));
+                let (got, tmp) = results.next().unwrap_or((Err("not frozen".into()), PathBuf::new()));
+                let (err, w) = match got { Ok(w) => (None, w), Err(e) => (Some(e), Vec::new()) };
                 let err = err.or_else(|| std::fs::rename(&tmp, dest).err().map(|x| x.to_string()));
+                if err.is_none() && !w.is_empty() { warned.push(json!({"id": id, "warnings": w})); }
                 if err.is_some() { let _ = std::fs::remove_file(&tmp); }
                 err
             }
@@ -1021,7 +1034,7 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             Some(m) => failed.push(json!({"id": id, "error": m})),
         }
     }
-    Ok(json!({"refreshed": refreshed, "failed": failed, "extracted": extracted(&root)}))
+    Ok(json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "extracted": extracted(&root)}))
 }
 
 /// Add an arrow from screen or decision `from` to screen or decision `to` to the flow in `folder` and return it: id `id`, or
@@ -1292,7 +1305,7 @@ pub fn extract_parts(folder: &Path) -> Result<Value> {
 }
 
 /// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, warnings}: the count
-/// of screens and variants, the count of arrows (with the one into each decision), and one "<file>: <url>" for each http(s)
+/// of screens and variants, the count of arrows (with the one into each decision), and one "network: <file>: <url>" for each http(s)
 /// address that a screen's HTML (with its parts placed, see `assemble`) or a stylesheet of the folder still loads (see
 /// `remote`), which the screen misses when that server is off or the folder travels. Fail with `Bad` "invalid flow: <problem>"
 /// otherwise, and with `Bad` "invalid flow: screen <id> (<file>): <error>" (joined by "; ") for every part a screen cannot place.
@@ -1319,7 +1332,7 @@ pub fn check(folder: &Path) -> Result<Value> {
         let mut urls = remote(&text);
         urls.sort();
         urls.dedup();
-        warnings.extend(urls.into_iter().map(|u| format!("{rel}: {u}")));
+        warnings.extend(urls.into_iter().map(|u| format!("network: {rel}: {u}")));
     }
     Ok(json!({"ok": true, "screens": fl.data["screens"].as_array().map_or(0, Vec::len), "edges": fl.data["edges"].as_array().map_or(0, Vec::len), "warnings": warnings}))
 }

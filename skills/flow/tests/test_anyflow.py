@@ -360,7 +360,7 @@ def test_check_lists_the_addresses_a_screen_still_loads(env: dict, tmp_path: Pat
     run(env, "add-screen", "--flow", flow, "--id", "home", "--label", "Home", "--file", src)
     (flow / "shared").mkdir()
     (flow / "shared" / "app.css").write_text("body{background:url(https://cdn.test/bg.png)}", encoding="utf-8")
-    assert run(env, "check", "--flow", flow)["warnings"] == ["screens/home.html: http://localhost:3000/x.png", "shared/app.css: https://cdn.test/bg.png"]
+    assert run(env, "check", "--flow", flow)["warnings"] == ["network: screens/home.html: http://localhost:3000/x.png", "network: shared/app.css: https://cdn.test/bg.png"]
 
 
 @needs_bin
