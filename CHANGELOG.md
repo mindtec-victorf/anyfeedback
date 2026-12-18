@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **`outline`, `get-node` and `patch`:** the agent edits one element instead of reading the whole artboard. `outline`
+  lists the blocks of an artboard (a flow screen with its parts placed) with the selectors pins record, in 2 KB at most
+  (`--selector` opens one block, `--budget` sets the size); `get-node` prints the HTML of one element (`--styles` adds
+  its computed style from Chrome); `patch` replaces one element (`--html`, `--html-file`), its text (`--text`) or one
+  attribute (`--attr`), keeps every other byte, and the canvas updates: a published artboard gets a new revision, a
+  flow screen or the part holding the element is written. Built on lol_html 2; the same tools come through `mcp`.
+
 ## 2.7.2
 
 - **Lighter snapshot browser:** pins AnySnap v1.9.1, whose Chrome runs without a GPU process and without zygotes: about

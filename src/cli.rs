@@ -23,7 +23,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again). A comment with `redelivered: true` reached you before and is still open: check its pin and `thread` before acting and do not redo work already done. A claimed comment stays yours while you keep running `wait` or post `status --comment`; after 15 minutes with neither, it goes back to open.
 3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
-   - Edit the files.
+   - Edit the element, not the whole page: `$AF outline --canvas <canvas> --artboard <id>` lists the blocks with their selectors in about 2 KB (`--selector <sel>` opens one block), `$AF get-node --canvas <canvas> --artboard <id> --selector <sel>` prints that element's HTML (`--styles` adds its computed style), and `$AF patch --canvas <canvas> --artboard <id> --selector <sel> --html <new element>` (or `--text`, `--attr name=value`) changes only it, on a published artboard or a flow screen alike, and the canvas updates by itself. Edit the files by hand only for larger changes.
    - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
    - Read `warnings` in every `publish`/`finish`/`snapshot`/`flow-*` result and fix them before showing the artboard. Each starts with its code: `localhost` (use 127.0.0.1); `not-inlined` (files that could not be inlined show missing); `vh` (shown as pixels of a 900 px window: `--viewport-height`, `--keep-vh`); `network` (resources still loaded from a server); `height-cap` (12000 px, the bottom is cut); `origin-mismatch` (the page asked for its CSS at another local host on the same port: fix the app URL, APP_URL); `no-hydration` (a `/_next/` request failed, so the page froze without its JavaScript: on next dev, `allowedDevOrigins`). `--ignore-warning <code>` (repeatable) leaves a code you already know about out; `flow-import`, `flow-refresh` and `publish-many` name a warning on the first page that has it only. With `--file`, pass `--width` and `--height`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
@@ -198,6 +198,16 @@ pub enum Verb {
     FileStatus { #[arg(long)] canvas: String, #[arg(long, value_parser = ["", "doing", "abandoned", "rejected", "approved", "delivered"])] status: String },
     #[command(about = "Show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it, or replace it with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed.")]
     Brief { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String>, #[arg(long)] whole_file: bool, #[arg(long)] text: Option<String> },
+    #[command(about = "Print the outline of an artboard as the canvas shows it (a flow screen with its parts placed), in --budget bytes at most (2048): one line per block, indented by level, with the selector a pin on it records, its tag, [label], first heading or text, Nc for N links, buttons, fields and images inside, and +N when N blocks inside are left out; --selector outlines only what is inside that element. Read it instead of the whole HTML.")]
+    Outline { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: Option<String>, #[arg(long, default_value_t = 2048)] budget: usize },
+    #[command(about = "Print the HTML of the element --selector picks on an artboard (long data: URIs elided) and how many elements it matches (the first counts); --styles adds its computed style as Chrome draws the artboard.")]
+    GetNode { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: String, #[arg(long)] styles: bool },
+    #[command(about = "Change one element of an artboard and keep every other byte: --html replaces the whole element (--html-file reads it from a file), --text sets its text, --attr name=value sets an attribute (a bare name removes it). --selector may pick any element of the artboard, not only the pinned one. A published artboard gets a new revision; on a flow canvas the screen file, or the part that holds the element, is written. The canvas updates by itself.")]
+    Patch {
+        #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: String,
+        #[arg(long, allow_hyphen_values = true)] html: Option<String>, #[arg(long)] html_file: Option<PathBuf>,
+        #[arg(long, allow_hyphen_values = true)] text: Option<String>, #[arg(long, allow_hyphen_values = true)] attr: Option<String>,
+    },
     #[command(about = "Open the canvas with artboards compared, the first the base or parent: --mode side (side by side), curtain, blink (overlay), diff (pixels that differ) or family (parent on top, variants below); pick the mode that shows the change best.")]
     Compare { #[arg(long)] canvas: String, #[arg(long, value_delimiter = ',', required = true)] artboards: Vec<String>,
               #[arg(long, value_parser = ["side", "curtain", "blink", "diff", "family"])] mode: Option<String> },
@@ -1302,6 +1312,18 @@ pub fn run(cli: Cli) {
         Verb::FileStatus { canvas, status } => {
             let file = call("GET", &format!("/api/canvas/{canvas}"), None, 15)["file_id"].as_str().unwrap_or_default().to_string();
             call("POST", &format!("/api/files/{file}/status"), Some(json!({"status": status})), 15)
+        }
+        Verb::Outline { canvas, artboard, selector, budget } => call("GET", &format!("/api/canvas/{}/outline?artboard={}&selector={}&budget={budget}",
+            enc(&canvas), enc(&artboard), enc(selector.as_deref().unwrap_or(""))), None, 30),
+        Verb::GetNode { canvas, artboard, selector, styles } => call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}{}",
+            enc(&canvas), enc(&artboard), enc(&selector), if styles { "&styles=1" } else { "" }), None, 120),
+        Verb::Patch { canvas, artboard, selector, html, html_file, text, attr } => {
+            let html = match (html, html_file) {
+                (Some(_), Some(_)) => die("give --html or --html-file, not both"),
+                (h, None) => h,
+                (None, Some(p)) => Some(read(&p)),
+            };
+            call("POST", &format!("/api/canvas/{}/patch", enc(&canvas)), Some(json!({"artboard": artboard, "selector": selector, "html": html, "text": text, "attr": attr})), 30)
         }
         Verb::Brief { canvas, artboard, whole_file, text } => {
             let path = match (artboard, whole_file) {
