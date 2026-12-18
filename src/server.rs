@@ -344,7 +344,7 @@ impl App {
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
             let body = if mime == "text/css" { fixed_vh(&std::fs::read_to_string(&p)?, VIEW_H).into_bytes() } else { std::fs::read(&p)? };
-            let mut r = reusable(body, &ctype, Some("sandbox allow-scripts"));
+            let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
             if mime.starts_with("font/") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
         }
@@ -545,6 +545,7 @@ impl App {
             }
             "adopt" => (st.adopt(id, &need(b, "chat_id")?, &text(b, "chat_label"))?, "comment"),
             "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
+            "relink" => (st.relink_flow(id, &need(b, "dir")?)?, "artboard"),
             "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
             "trash" => (st.trash_canvas(id)?, "artboard"),
             "restore" => (st.restore_canvas(id)?, "artboard"),

@@ -241,6 +241,20 @@ def test_flow_folder_serves_shared_assets_and_reloads_screens_when_they_change(b
     assert all(b > a for a, b in zip(revs0, revs1))
 
 
+def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
+    """Serve an SVG of shared/assets/ as image/svg+xml under a plain sandbox CSP, and a stylesheet with scripts allowed."""
+    write_flow(flow_dir)
+    (flow_dir / "shared" / "assets").mkdir(parents=True)
+    (flow_dir / "shared" / "assets" / "logo.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+    (flow_dir / "shared" / "app.css").write_text("a{}", encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    import urllib.request
+    with urllib.request.urlopen(f"{base}/f/{c}/shared/assets/logo.svg", timeout=5) as r:
+        assert r.headers["Content-Type"] == "image/svg+xml" and r.headers["Content-Security-Policy"] == "sandbox"
+    with urllib.request.urlopen(f"{base}/f/{c}/shared/app.css", timeout=5) as r:
+        assert r.headers["Content-Security-Policy"] == "sandbox allow-scripts"
+
+
 def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser, base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]

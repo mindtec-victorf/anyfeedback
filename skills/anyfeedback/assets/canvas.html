@@ -3472,6 +3472,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     document.body.classList.toggle("busy-logo", busy);
     const unplaced = S.comments.filter((c) => c.artboard_id && c.state !== "resolved" && c.state !== "answered" && !S.artboards.some((a) => a.id === c.artboard_id)).length;
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
+    $("status-text").title = !busy && S.flow_error ? S.flow_error : "";
     Dither.set($("status-dither"), busy ? "bar" : null);
     if (mode === "backend" && !S.backend) mode = "wire";
     document.body.classList.toggle("be", mode === "backend");
