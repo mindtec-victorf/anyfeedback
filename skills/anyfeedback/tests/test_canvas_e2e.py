@@ -850,6 +850,103 @@ def test_dragging_carries_the_open_composer(setup):
     assert abs((box1["y"] - box0["y"]) - 120) < 3
 
 
+def _board_pixels(page, points):
+    import base64
+    page.evaluate("document.getElementById('world').style.visibility = 'hidden'")
+    png = base64.b64encode(page.screenshot()).decode()
+    page.evaluate("document.getElementById('world').style.visibility = ''")
+    blank = page.context.browser.new_page()
+    try:
+        return blank.evaluate("""async ([d, pts]) => {
+            const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + d)).blob());
+            const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+            g.drawImage(img, 0, 0);
+            return pts.map(([x, y]) => [...g.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3));
+        }""", [png, points])
+    finally:
+        blank.close()
+
+
+def _red(c):
+    return c[0] > 170 and c[1] < 90 and c[2] < 90
+
+
+def _until_red(page, point, timeout=5.0):
+    end = time.time() + timeout
+    c = None
+    while time.time() < end:
+        c = _board_pixels(page, [point])[0]
+        if _red(c):
+            return
+        page.wait_for_timeout(200)
+    raise AssertionError(f"the board never showed the picture at {point}: {c}")
+
+
+def _settled_board(page):
+    page.wait_for_timeout(120)
+    page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(browser, base):
+    import os
+    shots = os.environ.get("ANYFEEDBACK_E2E_SHOTS")
+    c = api(base, "POST", "/api/canvas", {"title": "Board", "chat_id": "chat-board", "chat_label": "p"})["id"]
+    red = '<body style="margin:0;background:#c00"><main data-rf="Red" style="height:700px"></main></body>'
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": red})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=8000)
+    if not page.evaluate("document.getElementById('stage').classList.contains('gl-on')"):
+        page.close()
+        pytest.skip("no WebGL2 in this browser: the board is drawn by the DOM, which moves with the artboard")
+    _settle(page)
+    frame = page.locator(f'.ab[data-id="{a}"] .frame')
+    _settled_board(page)
+
+    def snap(name):
+        if shots:
+            os.makedirs(shots, exist_ok=True)
+            page.screenshot(path=os.path.join(shots, name + ".png"))
+
+    b0 = frame.bounding_box()
+    top = (b0["x"] + b0["width"] / 2, b0["y"] + 15)
+    _until_red(page, top)
+    snap("1-before-drag")
+
+    _drag_artboard(page, a, 220)
+    _settled_board(page)
+    b1 = frame.bounding_box()
+    assert abs(b1["y"] - b0["y"] - 220) < 3
+    old, new = _board_pixels(page, [top, (top[0], b1["y"] + 15)])
+    assert not _red(old), f"the picture stayed where the artboard was: {old}"
+    assert _red(new), f"the picture did not reach where the artboard is: {new}"
+    snap("2-after-drag")
+
+    for w in (1920, 1440, 768, 390):
+        page.locator(f'[data-dev="{w}"]').click()
+        expect(frame).to_have_css("width", f"{w}px")
+        expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=8000)
+        _settled_board(page)
+        b = frame.bounding_box()
+        k = b["width"] / w
+        inside, past = _board_pixels(page, [(b["x"] + b["width"] / 2, b["y"] + 15), (b["x"] + b["width"] + 40 * k + 10, b["y"] + 15)])
+        assert _red(inside), f"width {w}: the picture is not over the artboard: {inside}"
+        assert not _red(past), f"width {w}: the picture reaches past the artboard: {past}"
+        snap(f"3-width-{w}")
+
+    before = frame.bounding_box()
+    page.locator("#t-arrange").click()
+    expect(page.locator(".undo")).to_contain_text("Artboards arranged")
+    _settle(page)
+    _settled_board(page)
+    after = frame.bounding_box()
+    assert abs(after["y"] - before["y"]) > 30 or abs(after["x"] - before["x"]) > 30
+    here = _board_pixels(page, [(after["x"] + after["width"] / 2, after["y"] + 15)])[0]
+    assert _red(here), f"after auto-arrange the picture is not over the artboard: {here}"
+    snap("4-after-arrange")
+    page.close()
+
+
 def _type_width(page, a, text):
     page.hover(f'.ab[data-id="{a}"] .ab-lab b')
     page.click(f'.ab[data-id="{a}"] .cw')

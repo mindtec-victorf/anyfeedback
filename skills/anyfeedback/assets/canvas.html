@@ -874,7 +874,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   new ResizeObserver(() => { STAGE.w = stage.clientWidth; STAGE.h = stage.clientHeight; }).observe(stage);
   const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
-  cv.on("node-drag", (m) => { kick(); if (frames.has(m.id)) askPositions(m.id); });
+  cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
     const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
@@ -1372,7 +1372,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   }
 
   /**
-   * Draw the board on the next frame (see `drawBoard`), once however many times it is asked before then.
+   * Draw the board on the next frame (see `drawBoard`), once however many times it is asked before then. Asked on every camera
+   * move, every step of a node drag and every `render`, so the pictures follow each artboard when it moves, changes width or is arranged.
    * @returns {void}
    */
   const kickBoard = () => { if (gl && !boardFrame) boardFrame = requestAnimationFrame(drawBoard); };
@@ -3453,6 +3454,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
     keepCache = { key: "", ids: new Set() };
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
+    kickBoard();
     drawShapes();
     drawSteps();
     queueClusters();
