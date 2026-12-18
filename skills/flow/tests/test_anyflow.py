@@ -439,7 +439,8 @@ def _menu_pages(tmp_path: Path, app: App, ids: list[str]) -> Path:
     """Serve one page per id at /<id> with the same header and a menu whose link to that page is aria-current, and write the
     --pages list of flow-import for them; return its path."""
     for me in ids:
-        menu = "".join(f'<a href="/{i}"{" aria-current=\"page\"" if i == me else ""}>{i}</a>' for i in ids)
+        cur = ' aria-current="page"'
+        menu = "".join(f'<a href="/{i}"{cur if i == me else ""}>{i}</a>' for i in ids)
         app.pages[f"/{me}"] = f'<html><body><header><b>Acme</b></header><nav>{menu}</nav><main>{me}</main></body></html>'
     p = tmp_path / "pages.json"
     p.write_text(json.dumps([{"id": i, "label": i.upper(), "url": f"{app.url}/{i}"} for i in ids]), encoding="utf-8")
