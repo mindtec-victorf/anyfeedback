@@ -533,6 +533,7 @@ impl App {
             }
             "adopt" => (st.adopt(id, &need(b, "chat_id")?, &text(b, "chat_label"))?, "comment"),
             "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
+            "relink" => (st.relink_flow(id, &need(b, "dir")?)?, "artboard"),
             "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
             "trash" => (st.trash_canvas(id)?, "artboard"),
             "restore" => (st.restore_canvas(id)?, "artboard"),

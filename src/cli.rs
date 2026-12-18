@@ -63,7 +63,7 @@ pub enum Verb {
     Folders,
     #[command(about = "Put a file in a folder of the home page (by id or name, created when missing), or in Drafts when --folder is empty.")]
     MoveFile { #[arg(long, help = "file id")] file: String, #[arg(long, default_value = "", help = "folder id or name; empty for Drafts")] folder: String },
-    #[command(about = "Save a file as .anyc.")]
+    #[command(about = "Save a file as .anyc and print {file, out, bytes, size}: tell the person its size (size, as in 2.3 MB) before they send it.")]
     Export { #[arg(long)] file: String, #[arg(long)] out: PathBuf },
     #[command(about = "Load an .anyc file as a new file.")]
     Import { #[arg(long)] path: PathBuf, #[arg(long, default_value = "")] chat: String, #[arg(long, default_value = "")] title: String },
@@ -182,6 +182,8 @@ pub enum Verb {
     Adopt { #[arg(long)] canvas: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String },
     #[command(about = "Rename a canvas (a flow canvas gets the new title in its flow.json).")]
     RenameCanvas { #[arg(long)] canvas: String, #[arg(long)] title: String },
+    #[command(about = "Bind a flow canvas to a flow folder on this machine: a canvas whose folder is not here (moved, or opened from an older .anyc made on another machine) shows the flow again, its comments on the screens with the same ids; prints {id, flow_dir}.")]
+    RelinkFlow { #[arg(long)] canvas: String, #[arg(long)] flow: PathBuf },
     #[command(about = "Move a canvas to another file and/or to a place in its file's list (1 = first).")]
     MoveCanvas { #[arg(long)] canvas: String, #[arg(long, default_value = "")] file: String, #[arg(long)] position: Option<i64> },
     #[command(about = "Move a canvas to the trash, where it stays 14 days.")]
@@ -227,6 +229,13 @@ pub enum Verb {
     Mcp,
     HookSessionStart,
     HookUserPrompt,
+}
+
+/// Return `bytes` as a size for people: B below 1 KB, else KB, MB or GB (powers of 1024) with one decimal and no ".0".
+pub fn size(bytes: u64) -> String {
+    let (n, unit) = [(1u64 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB")].into_iter().find(|(n, _)| bytes >= *n).unwrap_or((1, "B"));
+    if n == 1 { return format!("{bytes} B"); }
+    format!("{} {unit}", format!("{:.1}", bytes as f64 / n as f64).trim_end_matches(".0"))
 }
 
 /// Return the guide for agents outside Claude Code, with `cli` as the command that runs this CLI.
@@ -1159,7 +1168,7 @@ pub fn run(cli: Cli) {
                 Err(e) => die(e),
             };
             std::fs::write(&out, &data).unwrap_or_else(|e| die(e));
-            json!({"file": file, "out": crate::flow::canon(&out).to_string_lossy(), "bytes": data.len()})
+            json!({"file": file, "out": crate::flow::canon(&out).to_string_lossy(), "bytes": data.len(), "size": size(data.len() as u64)})
         }
         Verb::Import { path, chat, title } => {
             let data = std::fs::read(&path).unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
@@ -1277,6 +1286,7 @@ pub fn run(cli: Cli) {
         }
         Verb::Resolve { comment } => call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({})), 15),
         Verb::Fail { comment, reason } => call("POST", &format!("/api/comments/{comment}/fail"), Some(json!({"reason": reason})), 15),
+        Verb::RelinkFlow { canvas, flow } => call("POST", &format!("/api/canvas/{canvas}/relink"), Some(json!({"dir": crate::flow::canon(&flow).to_string_lossy()})), 15),
         Verb::RenameCanvas { canvas, title } => call("POST", &format!("/api/canvas/{canvas}/rename"), Some(json!({"title": title})), 15),
         Verb::MoveCanvas { canvas, file, position } => call("POST", &format!("/api/canvas/{canvas}/move"), Some(json!({"file": file, "position": position})), 15),
         Verb::DeleteCanvas { canvas } => call("POST", &format!("/api/canvas/{canvas}/trash"), Some(json!({})), 15),
@@ -1338,7 +1348,7 @@ pub fn run(cli: Cli) {
 
 #[cfg(test)]
 mod codes {
-    use super::{sift, warnings};
+    use super::{sift, size, warnings};
     use serde_json::json;
 
     /// Every warning of `warnings` starts with its code, and `sift` drops an ignored code and, with `once`, a repeated warning.
@@ -1356,6 +1366,12 @@ mod codes {
         let mut again = json!([{"warnings": got.clone()}, {"warnings": got}]);
         sift(&mut again, &[], false, &mut Default::default());
         assert_eq!(again[1]["warnings"].as_array().unwrap().len(), 4);
+    }
+
+    /// Sizes read as people say them: bytes below 1 KB, then KB, MB and GB with at most one decimal.
+    #[test]
+    fn size_reads_like_people_say_it() {
+        assert_eq!([size(512), size(2048), size(2_433_024), size(3 << 30)], ["512 B", "2 KB", "2.3 MB", "3 GB"]);
     }
 }
 
