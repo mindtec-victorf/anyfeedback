@@ -127,8 +127,13 @@ pub enum Verb {
         #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Vec<String>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] css_dir: Option<PathBuf>,
     },
-    #[command(about = "Take a PNG picture of a page (URL) with the Chrome or Edge installed here, in a --width x --height window.")]
-    Shot { #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1280)] width: u32, #[arg(long, default_value_t = 800)] height: u32 },
+    #[command(about = "Take a PNG picture with the Chrome or Edge installed here: of a page (--url) in a --width x --height viewport of any width, or of an artboard (--canvas --artboard) as the canvas shows it, a flow screen with its parts, at the artboard's own size. --state <storageState file> loads its cookies, each only for the domain the file names, before opening --url and deletes them afterwards; its localStorage is not loaded.")]
+    Shot {
+        #[arg(long, required_unless_present = "artboard", conflicts_with = "artboard")] url: Option<String>,
+        #[arg(long, requires = "artboard")] canvas: Option<String>, #[arg(long, requires = "canvas")] artboard: Option<String>,
+        #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1280)] width: u32, #[arg(long, default_value_t = 800)] height: u32,
+        #[arg(long, requires = "url")] state: Option<String>,
+    },
     #[command(about = "Place an artboard at a world position (written into flow.json for a flow canvas).")]
     Move { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] x: f64, #[arg(long, allow_hyphen_values = true)] y: f64 },
     #[command(about = "Post a question for the people on the canvas: on an element of an artboard, an arrow, a back-end node or wire, or the canvas as a whole; their answer comes back like a comment.")]
@@ -961,7 +966,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
     let base = ensure();
-    crate::shot::shot(&home(), &format!("{base}/a/{artboard}?r={}", r["rev"]), w as u32, h as u32, 1.0, &out.join("approved.png"), false).unwrap_or_else(|e| die(e));
+    crate::shot::shot(&home(), &format!("{base}/a/{artboard}?r={}", r["rev"]), w as u32, h as u32, 1.0, &out.join("approved.png"), false, &[]).unwrap_or_else(|e| die(e));
     let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": read(Path::new(snap["file"].as_str().unwrap_or(""))),
                           "artboard_id": did, "width": w, "height": h, "base": url});
     if created {
@@ -969,7 +974,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     }
     let publ = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(body), 60);
     let did = publ["id"].as_str().unwrap_or("").to_string();
-    if let Err(e) = crate::shot::shot(&home(), &format!("{base}/a/{did}?r={}", publ["rev"]), w as u32, h as u32, 1.0, &out.join("delivered.png"), false) {
+    if let Err(e) = crate::shot::shot(&home(), &format!("{base}/a/{did}?r={}", publ["rev"]), w as u32, h as u32, 1.0, &out.join("delivered.png"), false, &[]) {
         if created { let _ = try_call("POST", &format!("/api/artboards/{did}/delete"), None, 15); }
         die(e);
     }
@@ -1150,9 +1155,27 @@ pub fn run(cli: Cli) {
             out["url"] = json!(format!("{}/", ensure()));
             out
         }
-        Verb::Shot { url, out, width, height } => {
-            crate::shot::shot(&home(), &url, width, height, 1.0, &out, false).unwrap_or_else(|e| die(e));
-            json!({"file": out.display().to_string()})
+        Verb::Shot { url, canvas, artboard, out, width, height, state } => {
+            if let (Some(c), Some(a)) = (canvas, artboard) {
+                let cv = call("GET", &format!("/api/canvas/{}", enc(&c)), None, 15);
+                let art = cv["artboards"].as_array().and_then(|l| l.iter().find(|x| x["id"] == a.as_str()).cloned())
+                    .unwrap_or_else(|| fail("not_found", format!("artboard {a} is not on canvas {c}")));
+                let (w, h) = (art["width"].as_u64().unwrap_or(1100), art["height"].as_u64().filter(|h| *h > 0).unwrap_or(900));
+                let rev = art["rev"].as_str().map(String::from).unwrap_or_else(|| art["rev"].to_string());
+                let url = format!("{}/api/shot?src={}&r={}&w={w}&h={h}", ensure(), enc(art["src"].as_str().unwrap_or("")), enc(&rev));
+                let data = match agent(120).get(&url).call() {
+                    Ok(r) => { let mut b = Vec::new(); r.into_reader().read_to_end(&mut b).unwrap_or_else(|e| die(e)); b }
+                    Err(ureq::Error::Status(code, r)) => fail(&format!("http_{code}"), format!("{code} {}", r.into_string().unwrap_or_default())),
+                    Err(e) => die(e),
+                };
+                if let Some(d) = out.parent() { std::fs::create_dir_all(d).unwrap_or_else(|e| die(e)); }
+                std::fs::write(&out, &data).unwrap_or_else(|e| die(e));
+                json!({"file": out.display().to_string(), "width": w, "height": h})
+            } else {
+                let cookies = state.map(|s| std::fs::read_to_string(&s).map_err(|e| crate::Error::Bad(format!("{s}: {e}"))).and_then(|t| crate::shot::cookies(&t)).unwrap_or_else(|e| die(e))).unwrap_or_default();
+                crate::shot::shot(&home(), url.as_deref().unwrap_or(""), width, height, 1.0, &out, true, &cookies).unwrap_or_else(|e| die(e));
+                json!({"file": out.display().to_string()})
+            }
         }
         Verb::Snapshot { url, out, width, before, state, clip, clip_seconds, css_dir, .. } => {
             let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref());

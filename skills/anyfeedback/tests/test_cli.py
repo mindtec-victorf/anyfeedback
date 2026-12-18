@@ -443,6 +443,134 @@ def test_shot_takes_a_png_of_a_url_with_the_installed_browser(env: dict, tmp_pat
     assert r.returncode == 1
 
 
+def _png(path: Path) -> tuple:
+    """Return the width, height and a pixel(x, y) -> (r, g, b) reader of the 8-bit RGB or RGBA PNG at `path`."""
+    import struct
+    import zlib
+    data, pos, idat = path.read_bytes(), 8, b""
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if kind == b"IHDR":
+            w, h, _, color = struct.unpack(">IIBB", data[pos + 8:pos + 18])
+        if kind == b"IDAT":
+            idat += data[pos + 8:pos + 8 + n]
+        pos += n + 12
+    ch = 4 if color == 6 else 3
+    raw, stride, rows, prev = zlib.decompress(idat), w * ch, [], bytearray(w * ch)
+    for y in range(h):
+        f, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a, b, c = row[i - ch] if i >= ch else 0, prev[i], prev[i - ch] if i >= ch else 0
+            p = a + b - c
+            row[i] = (row[i] + [0, a, b, (a + b) // 2, a if abs(p - a) <= abs(p - b) and abs(p - a) <= abs(p - c) else b if abs(p - b) <= abs(p - c) else c][f]) & 255
+        rows.append(row)
+        prev = row
+    return w, h, lambda x, y: tuple(rows[y][x * ch:x * ch + 3])
+
+
+needs_rust_and_chrome = pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN") or __import__("shot").browser() is None,
+                                           reason="the shot verb with --canvas, --artboard and --state is the Rust engine's, and needs Chrome or Edge")
+
+
+@needs_rust_and_chrome
+def test_shot_of_an_artboard_is_the_picture_the_canvas_shows_at_its_own_size(env, anyfeedback_home, tmp_path):
+    """A 390 px flow screen comes out 390 px wide and as tall as the screen, its part drawn in; a loose artboard still works."""
+    from test_flow import write_flow
+    flow_dir = tmp_path / "flow"
+    data = {"version": 1, "title": "Phone", "screens": [{"id": "s1", "label": "S1", "file": "screens/s1.html", "width": 390, "height": 700}], "edges": []}
+    write_flow(flow_dir, data, {"screens/s1.html": '<body style="margin:0;background:#fff"><af-part src="parts/top.html"></af-part></body>'})
+    (flow_dir / "parts").mkdir()
+    (flow_dir / "parts" / "top.html").write_text('<div style="height:200px;background:#0a0"></div>', encoding="utf-8")
+    canvas = cli(env, "open", "--flow", str(flow_dir), "--chat", "chat-x")["id"]
+    out = tmp_path / "flow.png"
+    assert cli(env, "shot", "--canvas", canvas, "--artboard", "s1", "--out", str(out)) == {"file": str(out), "width": 390, "height": 700}
+    w, h, px = _png(out)
+    assert (w, h) == (390, 700) and px(195, 100) == (0, 170, 0) and px(195, 600) == (255, 255, 255)
+
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+    page = tmp_path / "loose.html"
+    page.write_text('<body style="margin:0;background:#00f"></body>', encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "L", "--file", str(page), "--width", "800", "--height", "300")
+    out = tmp_path / "loose.png"
+    cli(env, "shot", "--canvas", c, "--artboard", a["id"], "--out", str(out))
+    w, h, px = _png(out)
+    assert (w, h, px(10, 10)) == (800, 300, (0, 0, 255))
+
+
+@needs_rust_and_chrome
+def test_shot_of_a_url_keeps_a_width_below_500_px_with_its_phone_layout(env, tmp_path):
+    """`shot --url --width 390` is 390 px wide and the page's @media rule for narrow screens applies."""
+    page = tmp_path / "p.html"
+    page.write_text("<style>body{margin:0;background:#00f}@media (max-width:500px){body{background:#0a0}}</style>", encoding="utf-8")
+    out = tmp_path / "p.png"
+    cli(env, "shot", "--url", page.as_uri(), "--out", str(out), "--width", "390", "--height", "600")
+    w, h, px = _png(out)
+    assert (w, h, px(10, 10)) == (390, 600, (0, 170, 0))
+
+
+@needs_rust_and_chrome
+def test_shot_with_state_sees_the_logged_page_and_leaves_no_cookie_behind(env, anyfeedback_home, tmp_path):
+    """`--state` loads the file's cookies for the shot only: the page is logged in, no cookie of another domain is sent,
+    the cookie is never printed, and the next shot without `--state` (in the same kept browser), and one after a shot that
+    failed, show the login page."""
+    import http.server
+    import threading
+    seen = []
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Cookie") or ""))
+            if self.path.startswith("/hang"):
+                time.sleep(40)
+            logged = "sid=s3cr3t" in (self.headers.get("Cookie") or "")
+            body = f"<body style='margin:0;background:{'#0a0' if logged else '#a00'}'>{'home' if logged else 'login'}</body>".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    site.daemon_threads = True
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{site.server_address[1]}/"
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"cookies": [
+        {"name": "sid", "value": "s3cr3t", "domain": "127.0.0.1", "path": "/", "expires": -1, "httpOnly": True, "secure": False, "sameSite": "Lax"},
+        {"name": "other", "value": "elsewhere", "domain": "example.com", "path": "/", "expires": -1, "httpOnly": False, "secure": False, "sameSite": "Lax"},
+    ], "origins": []}), encoding="utf-8")
+    try:
+        c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+        page = tmp_path / "a.html"
+        page.write_text("<p>a</p>", encoding="utf-8")
+        a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))
+        cli(env, "shot", "--canvas", c, "--artboard", a["id"], "--out", str(tmp_path / "a.png"))
+        kept = (anyfeedback_home / "chrome-warm" / "DevToolsActivePort").read_text()
+
+        def shot(*extra, ok=True):
+            r = subprocess.run([*CMD, "shot", "--url", url + extra[0], "--out", str(tmp_path / "s.png"), "--width", "390", "--height", "300", *extra[1:]],
+                               env=env, capture_output=True, text=True, timeout=60)
+            assert "s3cr3t" not in r.stdout + r.stderr and (r.returncode == 0) == ok, r.stderr
+            return _png(tmp_path / "s.png")[2](200, 200) if ok else json.loads(r.stdout)
+
+        assert shot("me", "--state", str(state)) == (0, 170, 0)
+        assert shot("me") == (170, 0, 0)
+        assert shot("hang", "--state", str(state), ok=False)["error"] == "failed"
+        assert shot("me") == (170, 0, 0)
+        assert (anyfeedback_home / "chrome-warm" / "DevToolsActivePort").read_text() == kept
+        port = kept.split()[0]
+        assert not [t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if "/hang" in t["url"] or "/me" in t["url"]]
+        cookies = [ck for p, ck in seen if p == "/me"]
+        assert cookies == ["sid=s3cr3t", "", ""] and all("elsewhere" not in ck for _, ck in seen)
+        bad = tmp_path / "bad.json"
+        bad.write_text("sid=s3cr3t", encoding="utf-8")
+        assert shot("me", "--state", str(bad), ok=False)["error"] == "failed"
+    finally:
+        site.shutdown()
+
+
 def test_snapshot_warns_about_resources_left_on_the_network(env: dict, tmp_path: Path) -> None:
     """A frozen page whose stylesheet, icon or image still points at an http(s) address gets one warning naming the first;
     canonical and alternate links do not count."""
