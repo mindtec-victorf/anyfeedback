@@ -38,7 +38,6 @@ pub struct App {
     chat: Notify,
     presence: Mutex<HashMap<String, HashMap<String, Value>>>,
     lan: Mutex<Option<Lan>>,
-    heard: Mutex<HashMap<String, f64>>,
     views: Mutex<HashMap<String, usize>>,
 }
 
@@ -65,8 +64,6 @@ struct Lan {
     allowed: HashSet<IpAddr>,
     task: tokio::task::JoinHandle<()>,
 }
-
-const LISTEN_TTL: f64 = 40.0;
 
 type Resp = Response<Body>;
 
@@ -259,16 +256,11 @@ impl App {
         Value::Array(list)
     }
 
-    /// Record that the chat `chat` is waiting for comments now (a long-poll of the inbox with a wait); ignored for an empty chat.
-    fn hear(&self, chat: &str) {
-        if !chat.is_empty() { self.heard.lock().unwrap_or_else(|e| e.into_inner()).insert(chat.to_string(), now()); }
-    }
+    /// Record that the known chat `chat` is waiting for comments now; see `Store::hear`.
+    fn hear(&self, chat: &str) { self.store.hear(chat) }
 
-    /// Return true when the chat `chat` long-polled the inbox in the last LISTEN_TTL (40) seconds, that is, an agent of that chat
-    /// runs `watch` (or `wait`) now; false for a chat never heard or heard longer ago.
-    fn listening(&self, chat: &str) -> bool {
-        self.heard.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| now() - t <= LISTEN_TTL)
-    }
+    /// Return true when the chat `chat` runs `watch` (or `wait`) now; see `Store::listening`.
+    fn listening(&self, chat: &str) -> bool { self.store.listening(chat) }
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
     /// files (framable by this server's own pages), the desktop app's frame page (`/app`, which shows in a full-window frame the
@@ -680,7 +672,7 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
     let mark = param(q, "mark") == "1";
-    if wait > 0.0 { app.hear(&chat); }
+    if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || a.hear(&c)).await; }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
         let notified = app.chat.notified();
@@ -976,7 +968,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), heard: Mutex::new(HashMap::new()), views: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()) });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
