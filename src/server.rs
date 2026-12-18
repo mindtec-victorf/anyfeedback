@@ -273,7 +273,7 @@ impl App {
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
     /// files (framable by this server's own pages), the desktop app's frame page (`/app`, which shows in a full-window frame the
     /// local path held in its address fragment), the canvas page, the bridge, canvas and agent rail scripts, the script of this machine (`/local.js`, the file
-    /// `local.js` of the state directory, empty when there is none, which the home and canvas pages run last), artboard HTML, files of a flow folder (screens get the bridge),
+    /// `local.js` of the state directory, empty when there is none, which the home and canvas pages run last), artboard HTML, files of a flow folder (screens get the bridge; fonts are readable from the sandboxed screens, as blobs are),
     /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config, `/api/shot` (a picture of a page of this server taken with the installed Chrome or Edge, scaled by `s` when given, PNG, WebP or JPEG as its content type says, see `crate::shot::cached`; with `only=1` only a picture already cached, 404 when none is) and
     /// `/api/render` (the page `src` as Chrome draws it now in a `w`×`h` viewport, the part `x`, `y`, `cw`, `ch` at `scale` when
     /// given, JPEG for `fmt=jpeg` and PNG otherwise, with the header `x-animated` set to 1 while it runs animations, see
@@ -340,7 +340,9 @@ impl App {
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
             let body = if mime == "text/css" { fixed_vh(&std::fs::read_to_string(&p)?, VIEW_H).into_bytes() } else { std::fs::read(&p)? };
-            return Ok(reusable(body, &ctype, Some("sandbox allow-scripts")));
+            let mut r = reusable(body, &ctype, Some("sandbox allow-scripts"));
+            if mime.starts_with("font/") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
+            return Ok(r);
         }
         if let Some(m) = route("canvas", path) {
             let mut c = self.store.get_canvas(m[0])?;

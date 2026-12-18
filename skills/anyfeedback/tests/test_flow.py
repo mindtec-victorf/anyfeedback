@@ -507,6 +507,7 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
     (flow_dir / "shared").mkdir()
     (flow_dir / "shared" / "app.css").write_text(".go{color:rgb(255, 0, 0)}", encoding="utf-8")
     (flow_dir / "shared" / "assets").mkdir()
+    (flow_dir / "shared" / "assets" / "f.woff2").write_bytes(b"wOF2")
     (flow_dir / "shared" / "assets" / "dot.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})
     api(base, "POST", f"/api/canvas/{c['id']}/comments", {"artboard_id": "s1", "anchor": {"selector": "a.go"}, "text": "bigger", "author": "v"})
@@ -530,6 +531,10 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
         folder = Path(fl["flow_dir"])
         assert folder.parent == (home2 / "flows").resolve() and (folder / "shared" / "app.css").exists() and (folder / "shared" / "assets" / "dot.png").exists()
         canvas = api(base2, "GET", f"/api/canvas/{fl['canvas']}")
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{base2}/f/{fl['canvas']}/shared/assets/f.woff2", timeout=10) as r:
+            assert r.headers["Access-Control-Allow-Origin"] == "*"
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{base2}/f/{fl['canvas']}/shared/assets/dot.png", timeout=10) as r:
+            assert r.headers["Access-Control-Allow-Origin"] is None
         assert [x["text"] for x in canvas["comments"]] == ["bigger"]
         assert [a["id"] for a in canvas["artboards"]] == ids
         view = browser.new_page(viewport={"width": 1600, "height": 900})

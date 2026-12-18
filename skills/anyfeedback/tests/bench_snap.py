@@ -248,10 +248,11 @@ def frame_color(f: Any) -> str:
         return ""
 
 
-def reload_seconds(page: Any, write: Any) -> tuple[float, int]:
+def reload_seconds(page: Any, write: Any) -> tuple[float | None, int]:
     """Call `write()`, which changes the h1 colour of every screen through shared/, and return the seconds until every live
     screen frame of the canvas open in `page` shows the new colour (frames the canvas replaces are looked up again each 50 ms)
-    and how many live frames there were; raise after 120 s."""
+    and how many live frames there were; the seconds are None when not every screen changed within 60 s (each screen with a
+    stylesheet of its own)."""
     live = len([f for f in page.frames if "/f/" in f.url])
     t = time.time()
     write()
@@ -259,8 +260,8 @@ def reload_seconds(page: Any, write: Any) -> tuple[float, int]:
         now = [f for f in page.frames if "/f/" in f.url]
         if len(now) >= live and all(frame_color(f) == "rgb(1, 2, 3)" for f in now):
             return time.time() - t, live
-        if time.time() - t > 120:
-            raise TimeoutError("the screens did not reload")
+        if time.time() - t > 60:
+            return None, live
         time.sleep(0.05)
 
 
