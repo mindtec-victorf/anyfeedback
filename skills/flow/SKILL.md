@@ -31,13 +31,27 @@ Give the user the app, not the `url`. From here comments, questions and choices 
 
 ## 3. Edit a screen
 
-1. Edit the screen's HTML in the folder, or the CSS in `shared/` (one edit restyles every screen that uses it).
+1. Edit the screen's HTML in the folder, the part in `parts/` (see 4) or the CSS in `shared/` (one edit restyles every screen that uses it).
 2. The canvas reloads the changed file by itself in about 1 s (the stylesheet's name in `shared/` is a hash: list the folder; to check a change, fetch `<server>/f/<canvas>/screens/<id>.html`). Do not run `publish` and do not freeze again.
 3. Reply on the comment with `finish` and no `--publish`.
 
 A comment on an arrow says `edge=<from>→<to>`: change that arrow in flow.json or the screens it joins.
 
-## 4. Edges, decisions and versions
+## 4. Edit a part
+
+A piece shared by several screens (header, menu, modal) lives once in `parts/<name>.html`. A screen places it with a marker; the server swaps the marker for the file's content, with no element around it, so pins on it keep their place:
+
+```html
+<af-part src="parts/header.html">
+  <af-set from="&lt;h1&gt;Imports" to="&lt;h1&gt;New import"></af-set>
+</af-part>
+```
+
+1. Before editing a screen, search `parts/` for the text you are changing. When it is there, edit the part: every screen that uses it changes on the canvas in about 1 s.
+2. `<af-set>` swaps, for this screen only, one text of the part for another; its `from` must appear exactly once in the part. Write `"`, `<`, `>` and `&` as `&quot;`, `&lt;`, `&gt;` and `&amp;`.
+3. A part never holds `<af-part>`. A missing part, a path outside `parts/` or a bad `from` shows a red banner on the screen and makes `flow-check` fail, naming the screen and the part.
+
+## 5. Edges, decisions and versions
 
 ```bash
 $RF flow-add-edge --flow flows/import --from list --to new --label "Clicked New import" --logic "managers only" --selector "a[href$='/new']"
@@ -47,11 +61,11 @@ $RF flow-add-variant --flow flows/import --screen new --id new-upload --label "U
 
 `--selector` is the element the arrow leaves from; `--logic` is the condition, shown on hover. Add a decision only where the flow really branches, then one `flow-add-edge` per branch from it. People choose a variant on the canvas (it writes `chosen` into flow.json).
 
-## 5. Back end (optional)
+## 6. Back end (optional)
 
 `flow-add-node --id api --kind server --title "imports-api" [--row k=v] [--code ...] [--join all|any]`, `flow-add-step --title ... --text ...` (prints `number`), `flow-add-wire --from req --to api --label HTTPS --step 1`. Kinds: request, server, service, queue, worker, db, external. The canvas gets a Wireframes | Back-end switch.
 
-## 6. Refresh and share
+## 7. Refresh and share
 
 - `$RF flow-refresh --flow flows/import [--id <screen>]` freezes the imported screens again from their URLs and **overwrites every edit made to them**. Run it only when the user asks, never on your own.
 - `$RF flow-check --flow flows/import` validates the folder. It must print no `warnings` (no `localhost` or app URL left) before exporting.

@@ -272,16 +272,16 @@ impl Store {
         Ok(self.all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL", [])?.iter().map(|r| (s(r, "id"), s(r, "flow_dir"))).collect())
     }
 
-    /// Return (path, screen id) for the file `rel` inside the folder of the flow canvas `canvas_id`: the screen or variant id
-    /// when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an image); fail
-    /// with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
-    pub fn flow_file(&self, canvas_id: &str, rel: &str) -> Result<(PathBuf, Option<String>)> {
+    /// Return (path, screen id, folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the screen or
+    /// variant id when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
+    /// image), and the flow folder itself; fail with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
+    pub fn flow_file(&self, canvas_id: &str, rel: &str) -> Result<(PathBuf, Option<String>, PathBuf)> {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let dir = c.get("flow_dir").and_then(Value::as_str).ok_or_else(|| Error::NotFound(canvas_id.into()))?.to_string();
         let path = flow::resolve(Path::new(&dir), rel)?;
         let (fl, _) = self.flow_of(canvas_id, &dir);
         let screen = fl.and_then(|f| f.files.iter().find(|(_, p)| **p == path).map(|(k, _)| k.clone()));
-        Ok((path, screen))
+        Ok((path, screen, PathBuf::from(dir)))
     }
 
     /// Return the artboard `aid` without its HTML; fail with `NotFound` when missing.

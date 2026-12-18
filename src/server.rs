@@ -332,9 +332,9 @@ impl App {
         }
         if let Some(m) = route("flowfile", path) {
             let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();
-            let (p, screen) = self.store.flow_file(m[0], &rel)?;
+            let (p, screen, dir) = self.store.flow_file(m[0], &rel)?;
             if let Some(sid) = screen {
-                let html = std::fs::read_to_string(&p)?;
+                let (html, _) = flow::assemble(&dir, &std::fs::read_to_string(&p)?);
                 return Ok(by_revision(send(200, inject(&html, &sid, VIEW_H), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
             }
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();

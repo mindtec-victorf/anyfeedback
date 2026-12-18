@@ -499,13 +499,15 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
     import subprocess
     import urllib.request
     from conftest import free_port
-    page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><a class="go">Next</a><img id="pic" src="../shared/assets/dot.png"></body></html>'
+    page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><af-part src="parts/nav.html"></af-part><a class="go">Next</a><img id="pic" src="../shared/assets/dot.png"></body></html>'
     ids = [f"s{i}" for i in range(5)]
     data = {"version": 1, "title": "Five", "screens": [{"id": i, "label": i, "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids],
             "edges": [{"id": f"e{n}", "from": a, "to": b, "label": "Next"} for n, (a, b) in enumerate(zip(ids, ids[1:]))]}
     write_flow(flow_dir, data, {f"screens/{i}.html": page for i in ids})
     (flow_dir / "shared").mkdir()
     (flow_dir / "shared" / "app.css").write_text(".go{color:rgb(255, 0, 0)}", encoding="utf-8")
+    (flow_dir / "parts").mkdir()
+    (flow_dir / "parts" / "nav.html").write_text('<nav id="nav">Menu</nav>', encoding="utf-8")
     (flow_dir / "shared" / "assets").mkdir()
     (flow_dir / "shared" / "assets" / "f.woff2").write_bytes(b"wOF2")
     (flow_dir / "shared" / "assets" / "dot.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
@@ -542,6 +544,7 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
             view.goto(base2 + a["src"])
             assert view.locator("a.go").evaluate("e => getComputedStyle(e).color") == "rgb(255, 0, 0)"
             assert view.locator("#pic").evaluate("e => e.complete && e.naturalWidth") == 1
+            assert view.locator("#nav").text_content() == "Menu" and "<af-part" not in view.content()
         view.goto(f"{base2}/c/{fl['canvas']}")
         view.frame_locator('iframe[data-artboard="s0"]').locator("a.go").wait_for(timeout=10000)
         time.sleep(0.05)
@@ -551,3 +554,90 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
     finally:
         server.kill()
         server.wait()
+
+
+NEEDS_BIN = pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="parts are placed by the Rust engine")
+HEADER = '<header style="height:60px"><b id="brand">Acme v1</b> <a class="menu" href="#" style="margin-left:40px">Menu</a></header>'
+
+
+def _part_flow(root, n=10):
+    ids = [f"s{i}" for i in range(n)]
+    data = {"version": 1, "title": "Parts", "screens": [{"id": i, "label": i, "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids], "edges": []}
+    write_flow(root, data, {f"screens/{i}.html": f'<body style="margin:0"><af-part src="parts/header.html"></af-part><main id="m">{i}</main></body>' for i in ids})
+    (root / "parts").mkdir()
+    (root / "parts" / "header.html").write_text(HEADER, encoding="utf-8")
+    return ids
+
+
+@NEEDS_BIN
+def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pins(browser, base, flow_dir):
+    import urllib.request
+    ids = _part_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    seen = []
+    page.on("response", lambda r: seen.append(r) if r.url.endswith(f"/api/canvas/{c}") and r.status == 200 else None)
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator('iframe[data-artboard="s3"]').locator("#brand").wait_for(timeout=15000)
+    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
+    live = page.evaluate("[...document.querySelectorAll('iframe[data-artboard]')].map(f => f.dataset.artboard)")
+    for i in live:
+        expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator("#brand")).to_have_text("Acme v1")
+    page.keyboard.press("KeyC")
+    page.frame_locator('iframe[data-artboard="s3"]').locator("a.menu").click()
+    page.locator(".composer textarea").fill("rename")
+    page.locator(".composer textarea").press("Control+Enter")
+    sel = None
+    for _ in range(50):
+        got = api(base, "GET", f"/api/canvas/{c}")["comments"]
+        if got:
+            sel = got[0]["anchor"]["selector"]
+            break
+        time.sleep(0.1)
+    assert sel
+    rev0 = {a["id"]: a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]}
+    time.sleep(0.05)
+    seen.clear()
+    t0 = time.monotonic()
+    (flow_dir / "parts" / "header.html").write_text(HEADER.replace("Acme v1", "Acme v2"), encoding="utf-8")
+    shown = {}
+    while time.monotonic() - t0 < 10 and not (shown and all(shown[i] > rev0[i] for i in ids)):
+        page.wait_for_timeout(50)
+        for r in list(seen):
+            try:
+                shown = {a["id"]: a["rev"] for a in r.json()["artboards"]}
+            except Exception:
+                pass
+    for i in live:
+        expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator("#brand")).to_have_text("Acme v2", timeout=10000)
+    took = time.monotonic() - t0
+    print(f"part edit -> canvas holds the new revision of {len(ids)} screens, live {live} repainted, in {took:.2f} s")
+    assert sorted(shown) == ids and all(shown[i] > rev0[i] for i in ids) and took < 3
+    for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]:
+        with urllib.request.urlopen(f"{base}{a['src']}?r={a['rev']}", timeout=5) as r:
+            assert "Acme v2" in r.read().decode()
+    assert page.frame_locator('iframe[data-artboard="s3"]').locator(sel).evaluate("e => e.textContent") == "Menu"
+    page.close()
+
+
+@NEEDS_BIN
+def test_a_missing_part_shows_a_banner_on_its_screen_only_and_fails_flow_check(browser, base, flow_dir):
+    import os
+    import subprocess
+    import urllib.request
+    _part_flow(flow_dir, 3)
+    (flow_dir / "screens" / "s1.html").write_text('<body><af-part src="parts/gone.html"></af-part><main id="m">s1</main></body>', encoding="utf-8")
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    view = browser.new_page()
+    view.goto(f"{base}/f/{c}/screens/s1.html")
+    expect(view.locator("[data-af-part-error]")).to_contain_text("parts/gone.html")
+    assert view.locator("#m").text_content() == "s1"
+    for i in ("s0", "s2"):
+        view.goto(f"{base}/f/{c}/screens/{i}.html")
+        assert view.locator("[data-af-part-error]").count() == 0 and view.locator("#brand").text_content() == "Acme v1"
+    view.close()
+    with urllib.request.urlopen(f"{base}/f/{c}/screens/s0.html", timeout=5) as r:
+        assert "<af-part" not in r.read().decode()
+    r = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "flow-check", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0
+    assert "screen s1 (screens/s1.html)" in r.stdout + r.stderr and "parts/gone.html" in r.stdout + r.stderr
