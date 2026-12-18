@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.2
+
+- **Lighter snapshot browser:** pins AnySnap v1.9.1, whose Chrome runs without a GPU process and without zygotes: about
+  100 MB less per browser; a 20-publish stress peaks at 1.43 GiB with one freeze slot (2.15 GiB with two).
+- **bench_snap.py:** runs on a binary without `flow-import` (the flow path is skipped with a warning), discards a
+  warm-up import and takes medians, and stops at once when the server serves no canvas page.
+
 ## 2.7.1
 
 - **https assets are inlined when publishing with a base:** the server fetches https stylesheets, fonts and images
