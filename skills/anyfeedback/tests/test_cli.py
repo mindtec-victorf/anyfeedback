@@ -753,3 +753,36 @@ def test_unrecorded_server_of_another_version_is_left_running(env, anyfeedback_h
         assert json.loads((anyfeedback_home / "server.json").read_text())["port"] != port
     finally:
         old.kill()
+
+
+@rust_only
+def test_watch_outlives_a_killed_server_and_prints_only_the_new_pin(env: dict, anyfeedback_home: Path) -> None:
+    """Kill the server under a running watch and keep a new one from starting for 20 s (the database path is a folder): the
+    watch stays alive through the failed starts, prints the pin made once a server runs again and never repeats the one it
+    already printed."""
+    import queue
+    import threading
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    lines: queue.Queue = queue.Queue()
+    threading.Thread(target=lambda: [lines.put(x) for x in p.stdout], daemon=True).start()
+    db = anyfeedback_home / "anyfeedback.db"
+    try:
+        time.sleep(0.5)
+        _post_comment(env, anyfeedback_home, c, "before the kill")
+        assert "before the kill" in lines.get(timeout=10)
+        pid = json.loads((anyfeedback_home / "server.json").read_text())["pid"]
+        os.kill(pid, signal.SIGKILL)
+        db.rename(db.with_suffix(".kept"))
+        db.mkdir()
+        time.sleep(20)
+        assert p.poll() is None
+        db.rmdir()
+        db.with_suffix(".kept").rename(db)
+        cli(env, "inbox", "--chat", "someone-else")
+        _post_comment(env, anyfeedback_home, c, "after the restart")
+        assert "after the restart" in lines.get(timeout=60)
+        time.sleep(3)
+        assert lines.empty() and p.poll() is None
+    finally:
+        p.kill()

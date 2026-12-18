@@ -134,7 +134,11 @@ class Rig:
         return any(l.split()[:1] == [verb] for l in self.run("--help").stdout.splitlines())
 
     def close(self) -> None:
-        """End the server this rig started."""
+        """End the server this rig started and any other server recorded in the rig's server.json."""
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            pid = json.loads((self.tmp / "home" / "server.json").read_text())["pid"]
+            if pid != self.server.pid:
+                os.kill(pid, 15)
         self.server.terminate()
         try:
             self.server.wait(10)
@@ -240,9 +244,57 @@ def reload_seconds(page: Any, write: Any) -> tuple[float, int]:
         time.sleep(0.05)
 
 
+def is_anysnap(pid: int) -> bool:
+    """Return whether the process `pid` runs AnySnap (its command line names anysnap)."""
+    try:
+        return b"anysnap" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+
+
+def proportional(pid: int) -> int:
+    """Return the proportional set size of the process `pid` in bytes (its own pages plus its share of the pages it shares),
+    or 0 when it cannot be read."""
+    try:
+        for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
+            if line.startswith("Pss:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def server_sampler(rig: Rig, stop: threading.Event, out: dict) -> None:
+    """Until `stop` is set, every 200 ms read server.json of the rig's home and ask /api/health of the port it names; keep in
+    `out` the distinct {pid, port} pairs seen (servers), the slowest health answer in seconds (max_health_seconds), how many
+    answers took over 1 s (slow_health) and how many got none within 30 s (failed_health)."""
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    seen: list = []
+    out.update(servers=seen, max_health_seconds=0.0, slow_health=0, failed_health=0)
+    while not stop.is_set():
+        try:
+            r = json.loads((rig.tmp / "home" / "server.json").read_text())
+        except (OSError, ValueError):
+            r = {}
+        pair = {"pid": r.get("pid"), "port": r.get("port")}
+        if pair not in seen:
+            seen.append(pair)
+        t = time.time()
+        try:
+            op.open(f"http://127.0.0.1:{pair['port']}/api/health", timeout=30).read()
+            took = time.time() - t
+            out["max_health_seconds"] = round(max(out["max_health_seconds"], took), 2)
+            out["slow_health"] += took > 1
+        except OSError:
+            out["failed_health"] += 1
+        time.sleep(0.2)
+
+
 def process_sampler(root_pid: int, stop: threading.Event, out: dict) -> None:
     """Until `stop` is set, sample every 50 ms the processes below `root_pid` and keep in `out` the peak summed RSS of the
-    anyfeedback, node and chrome ones (peak_rss_bytes) and the peak count of node ones (max_node_processes)."""
+    anyfeedback, node and chrome ones (peak_rss_bytes) with its split by process name at that moment (peak_rss_by_kind, AnySnap's
+    node and every process below it counted as anysnap), the peak summed proportional set size of the same processes
+    (peak_pss_bytes, shared pages counted once) and the peak count of node processes running AnySnap (max_node_processes)."""
     page = os.sysconf("SC_PAGE_SIZE")
     while not stop.is_set():
         procs = {}
@@ -262,21 +314,37 @@ def process_sampler(root_pid: int, stop: threading.Event, out: dict) -> None:
                 if ppid in mine and pid not in mine:
                     mine.add(pid)
                     grew = True
-        rss = nodes = 0
+        snaps = {pid for pid in mine if procs[pid][0] == "node" and is_anysnap(pid)}
+        under = set(snaps)
+        grew = True
+        while grew:
+            grew = False
+            for pid in mine:
+                if procs[pid][1] in under and pid not in under:
+                    under.add(pid)
+                    grew = True
+        rss = pss = 0
+        nodes = len(snaps)
+        kinds: dict = {}
         for pid in mine:
             comm, _, r = procs.get(pid, ("", 0, 0))
             if comm.startswith(("anyfeedback", "node", "chrome", "headless_shell")):
                 rss += r
-            if comm == "node":
-                nodes += 1
+                pss += proportional(pid)
+                kind = "anysnap" if pid in under else comm.split("-")[0]
+                kinds[kind] = kinds.get(kind, 0) + r
+        if rss > out.get("peak_rss_bytes", 0):
+            out["peak_rss_by_kind"] = kinds
         out["peak_rss_bytes"] = max(out.get("peak_rss_bytes", 0), rss)
+        out["peak_pss_bytes"] = max(out.get("peak_pss_bytes", 0), pss)
         out["max_node_processes"] = max(out.get("max_node_processes", 0), nodes)
         time.sleep(0.05)
 
 
 def stress(rig: Rig, n: int, flow_url: str, pw: Any) -> dict:
     """Open `flow_url` in the browser, fire `n` simultaneous `publish --url` into a new canvas and return the number and messages
-    of the failures, the seconds taken, the peak summed RSS and the most node processes alive at once."""
+    of the failures, the seconds taken, the peak summed RSS, the most AnySnap node processes alive at once, the servers seen in
+    server.json and the health answer times (see `server_sampler`)."""
     c = rig.json("create-canvas", "--title", "stress", "--chat", "bench")
     with view(pw, flow_url):
         return _stress(rig, n, c["id"])
@@ -286,8 +354,11 @@ def _stress(rig: Rig, n: int, canvas: str) -> dict:
     """Fire `n` simultaneous `publish --url` into `canvas` while sampling the processes; return the numbers `stress` reports."""
     stop = threading.Event()
     peaks: dict = {}
+    health: dict = {}
     th = threading.Thread(target=process_sampler, args=(os.getpid(), stop, peaks))
+    hs = threading.Thread(target=server_sampler, args=(rig, stop, health))
     th.start()
+    hs.start()
     t = time.time()
 
     def one(i: int) -> tuple[int, str]:
@@ -300,9 +371,10 @@ def _stress(rig: Rig, n: int, canvas: str) -> dict:
     seconds = time.time() - t
     stop.set()
     th.join()
+    hs.join()
     fails = [e for rc, e in res if rc]
     return {"n": n, "failures": len(fails), "failure_messages": sorted(set(fails)), "seconds": round(seconds, 2),
-            "peak_rss_bytes": peaks.get("peak_rss_bytes", 0), "max_node_processes": peaks.get("max_node_processes", 0)}
+            "peak_rss_bytes": peaks.get("peak_rss_bytes", 0), "peak_rss_by_kind": peaks.get("peak_rss_by_kind", {}), "peak_pss_bytes": peaks.get("peak_pss_bytes", 0), "max_node_processes": peaks.get("max_node_processes", 0), **health}
 
 
 @contextlib.contextmanager

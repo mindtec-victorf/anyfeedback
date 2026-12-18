@@ -892,6 +892,28 @@ pub fn probe(port: u16) -> Option<Value> {
     (v["ok"] == true).then_some(v)
 }
 
+/// Return the `/api/health` answer of the server on 127.0.0.1:`port` like `probe`, but wait for a busy one: while the port
+/// accepts connections and the answer is late, ask again, each try allowed twice the time of the last (1 s up to 15 s). None as
+/// soon as nothing accepts connections on the port or what answers is not an AnyFeedback server. Fails with `Conflict` when the
+/// port keeps accepting connections without an answer for 300 s.
+pub fn answer(port: u16) -> Result<Option<Value>> {
+    let t0 = std::time::Instant::now();
+    let mut secs = 1;
+    loop {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(secs)).try_proxy_from_env(false).build();
+        match agent.get(&format!("http://127.0.0.1:{port}/api/health")).call() {
+            Ok(r) => return Ok(r.into_json::<Value>().ok().filter(|v| v["ok"] == true)),
+            Err(ureq::Error::Status(..)) => return Ok(None),
+            Err(_) => {}
+        }
+        if std::net::TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(1)).is_err() { return Ok(None); }
+        if t0.elapsed() > Duration::from_secs(300) {
+            return Err(Error::Conflict(format!("the server on port {port} accepts connections but has not answered /api/health for 300 s")));
+        }
+        secs = (secs * 2).min(15);
+    }
+}
+
 /// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port` with this program's `VERSION`, or None when
 /// none answers within 1 s or the one answering reports another version or none.
 pub fn health(port: u16) -> Option<u64> {
@@ -933,7 +955,8 @@ pub fn retire(dir: &Path) -> Result<()> {
 
 /// Serve AnyFeedback on 127.0.0.1 until the process ends, on `port` (or ANYFEEDBACK_PORT, or 4780) or the first free port of the
 /// next 20, backed by the database in the state directory, and record {port, pid} in server.json; when an AnyFeedback server
-/// of this version already answers on the first port, record it and return its port without starting another. The server
+/// of this version already answers on the first port, record it and return its port without starting another. When server.json
+/// records the first port, the server there is waited for while busy (see `answer`), so a slow server is never doubled. The server
 /// recorded in server.json is stopped first when it is of another version (see `retire`), and this fails when it does not
 /// stop; a server of another version that is not the recorded one is neither reused nor stopped, so this one takes the next
 /// free port. `ready` is called with the port once the server listens.
@@ -942,7 +965,9 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let dir = home();
     let d = dir.clone();
     tokio::task::spawn_blocking(move || retire(&d)).await.map_err(|e| Error::Internal(e.to_string()))??;
-    if let Some(pid) = tokio::task::spawn_blocking(move || health(start)).await.ok().flatten() {
+    let mine = std::fs::read_to_string(dir.join("server.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|r| r["port"] == start);
+    let found = tokio::task::spawn_blocking(move || if mine { answer(start) } else { Ok(probe(start)) }).await.map_err(|e| Error::Internal(e.to_string()))??;
+    if let Some(pid) = found.filter(|v| v["version"] == VERSION).and_then(|v| v["pid"].as_u64()) {
         std::fs::write(dir.join("server.json"), json!({"port": start, "pid": pid}).to_string())?;
         return Ok(start);
     }

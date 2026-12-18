@@ -315,49 +315,65 @@ fn through_windows_app(exe: &str, state: &Path) -> Option<String> {
     None
 }
 
+/// Return the port of the server recorded in server.json once it answers with the recorded pid, waiting for it while it is busy
+/// (see `server::answer`), so a slow server is never taken for a dead one; None when nothing listens on the recorded port or
+/// another pid or version answers there; Err when the recorded port accepts connections without an answer for 300 s.
+fn settle() -> std::result::Result<Option<u16>, String> {
+    let r = recorded();
+    let Some(port) = r["port"].as_u64().map(|p| p as u16) else { return Ok(None) };
+    let v = server::answer(port).map_err(|e| e.to_string())?;
+    Ok(v.filter(|v| v["pid"] == r["pid"] && v["version"] == server::VERSION).map(|_| port))
+}
+
+/// Return the base URL of the running AnyFeedback server, ending the process with the message of `reach` when there is none.
+pub fn ensure() -> String {
+    reach().unwrap_or_else(|e| die(e))
+}
+
 /// Return the base URL of the running AnyFeedback server. Inside WSL with the Windows desktop app installed and no
 /// ANYFEEDBACK_HOME set, that is always the app's server (see `through_windows_app`), so every command uses the one Windows
-/// database: a server of this program recorded in server.json is ignored, and the process ends with a message when the app
-/// does not answer within 60 s. Otherwise it is the server recorded in server.json when it answers, else this program's own
-/// server started in the background (logging to server.log), waiting up to 15 s for it; the process ends when it does not start.
-pub fn ensure() -> String {
+/// database: a server of this program recorded in server.json is ignored, and this fails when the app does not answer within
+/// 60 s. Otherwise it is the server recorded in server.json, waited for while it is alive but busy (see `settle`), so a second
+/// server is never started next to it; else this program's own server started in the background (logging to server.log) under
+/// the lock server.lock, waiting up to 15 s for it to listen and then for its answer. Fails with a message when no server can
+/// be reached.
+fn reach() -> std::result::Result<String, String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     if std::env::var_os("ANYFEEDBACK_HOME").filter(|v| !v.is_empty()).is_none() {
         if recorded()["app"] == json!(true) {
-            if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
+            if let Some(p) = live() { return Ok(format!("http://127.0.0.1:{p}")); }
         }
         if let Some((exe, state)) = windows_app() {
             return through_windows_app(&exe, &state)
-                .unwrap_or_else(|| die("the AnyFeedback app of Windows did not answer within 60 s; open it from the Start menu and run the command again"));
+                .ok_or_else(|| "the AnyFeedback app of Windows did not answer within 60 s; open it from the Start menu and run the command again".to_string());
         }
     }
-    if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
+    if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
     let dir = home();
     let _ = std::fs::create_dir_all(&dir);
-    let lock = std::fs::File::create(dir.join("server.lock")).unwrap_or_else(|e| die(e));
-    lock.lock().unwrap_or_else(|e| die(e));
-    if let Some(p) = live() { return format!("http://127.0.0.1:{p}"); }
+    let lock = std::fs::File::create(dir.join("server.lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
     let old = recorded()["pid"].as_u64();
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("server.log")).unwrap_or_else(|e| die(e));
-    let exe = std::env::current_exe().unwrap_or_else(|e| die(e));
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("server.log")).map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(exe);
-    cmd.arg("serve").stdin(std::process::Stdio::null()).stdout(log.try_clone().unwrap_or_else(|e| die(e))).stderr(log);
+    cmd.arg("serve").stdin(std::process::Stdio::null()).stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         keep_std_handles();
         cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
     }
-    cmd.spawn().unwrap_or_else(|e| die(e));
+    cmd.spawn().map_err(|e| e.to_string())?;
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(15) {
-        let r = recorded();
-        if let (Some(port), Some(pid)) = (r["port"].as_u64(), r["pid"].as_u64()) {
-            if Some(pid) != old && server::health(port as u16) == Some(pid) { return format!("http://127.0.0.1:{port}"); }
+        if recorded()["pid"].as_u64().is_some_and(|p| Some(p) != old) {
+            if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    die(format!("server did not start; see {}", dir.join("server.log").display()))
+    Err(format!("server did not start; see {}", dir.join("server.log").display()))
 }
 
 /// Send one JSON request to the server (starting it if needed) and return the decoded JSON answer, waiting up to `secs` seconds;
@@ -445,18 +461,30 @@ pub fn line(item: &Value) -> String {
 }
 
 /// Print one line per comment that becomes open for `chat` (new, expired claim or adopted) forever, starting the server again
-/// whenever it stops answering.
+/// whenever it stops answering. A failed request or a server that cannot be reached never ends the watch: the reason goes to
+/// stderr and it tries again after a pause that doubles each time (1 s up to 30 s, back to 1 s after an answer), keeping the
+/// last sequence number printed so no comment is printed twice.
 fn watch(chat: &str) -> ! {
     let mut since = 0i64;
+    let mut pause = 1;
     loop {
-        let url = format!("{}/api/inbox?chat={}&since={since}&wait=25&mark=1", ensure(), enc(chat));
-        let items: Option<Vec<Value>> = agent(40).get(&url).call().ok().and_then(|r| r.into_json().ok());
+        let items = reach().and_then(|base| {
+            let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&mark=1", enc(chat));
+            agent(40).get(&url).call().map_err(|e| e.to_string())?.into_json::<Vec<Value>>().map_err(|e| e.to_string())
+        });
         match items {
-            Some(items) => for it in items {
-                println!("{}", line(&it));
-                since = since.max(it["seq"].as_i64().unwrap_or(0));
-            },
-            None => std::thread::sleep(Duration::from_secs(1)),
+            Ok(items) => {
+                pause = 1;
+                for it in items {
+                    println!("{}", line(&it));
+                    since = since.max(it["seq"].as_i64().unwrap_or(0));
+                }
+            }
+            Err(e) => {
+                eprintln!("anyfeedback: {e}; trying again in {pause} s");
+                std::thread::sleep(Duration::from_secs(pause));
+                pause = (pause * 2).min(30);
+            }
         }
     }
 }
@@ -529,6 +557,21 @@ pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<
     out
 }
 
+/// Take one of the ANYFEEDBACK_MAX_SNAPSHOTS freezing slots (2 when unset or not a number, at least 1) shared by every process
+/// of this state directory, waiting while all are taken and trying again every 200 ms. A slot is the file snapshot-<n>.lock in
+/// `home()`, held by an exclusive lock on the returned file until it is dropped; the system frees the lock when its process
+/// ends, killed or not, so a killed freeze never keeps its slot.
+fn slot() -> std::fs::File {
+    let n = std::env::var("ANYFEEDBACK_MAX_SNAPSHOTS").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(2).max(1);
+    loop {
+        for i in 0..n {
+            let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(home().join(format!("snapshot-{i}.lock"))).unwrap_or_else(|e| die(e));
+            if f.try_lock().is_ok() { return f; }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 /// Freeze `url` into an HTML file at `out` with AnySnap at a viewport `width` px wide, after loading the saved session `state`,
 /// visiting each `before` URL and clicking each `click` target in order, then waiting for the `wait_for` selector; each canvas
 /// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` the head CSS goes to
@@ -546,6 +589,7 @@ fn snapshot(url: &str, out: &Path, width: i64, wait_for: Option<&str>, before: &
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
     if let Some(w) = wait_for { args.extend(["--wait".into(), w.into()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
+    let _slot = slot();
     let r = std::process::Command::new(&args[0]).args(&args[1..]).output().unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
     let stdout = String::from_utf8_lossy(&r.stdout);
     let report: Value = stdout.lines().rfind(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str(l).ok()).unwrap_or_else(|| json!({}));
@@ -566,6 +610,7 @@ fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
     let mut args = snap_command();
     args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
+    let _slot = slot();
     let r = std::process::Command::new(&args[0]).args(&args[1..]).output();
     let _ = std::fs::remove_file(&spec);
     let r = r.unwrap_or_else(|_| die(format!("publish-many needs AnySnap: npm i -g {PINNED}")));
