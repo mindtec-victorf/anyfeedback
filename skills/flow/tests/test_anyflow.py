@@ -189,22 +189,20 @@ def test_a_second_chat_joins_the_same_file_and_takes_over_a_page(env: dict, tmp_
     assert (again["id"], again["file_id"], again["chat_id"]) == (first["id"], first["file_id"], "chat-module")
 
 
-def test_refresh_freezes_again_the_screens_taken_from_a_url(env: dict, tmp_path: Path) -> None:
-    page = tmp_path / "live.html"
-    page.write_text("<p>Old text</p>", encoding="utf-8")
+def test_refresh_freezes_again_the_screens_taken_from_a_url(env: dict, tmp_path: Path, app: "App") -> None:
+    app.pages["/live"] = "<p>Old text</p>"
     flow = tmp_path / "flow"
     run(env, "init", "--flow", flow, "--title", "Live")
-    screen = run(env, "add-screen", "--flow", flow, "--id", "home", "--label", "Home", "--url", page.as_uri(), "--width", 800)
-    assert screen["source"] == {"url": page.as_uri(), "width": 800}
-    page.write_text("<p>New text</p>", encoding="utf-8")
+    screen = run(env, "add-screen", "--flow", flow, "--id", "home", "--label", "Home", "--url", f"{app.url}/live", "--width", 800)
+    assert screen["source"] == {"url": f"{app.url}/live", "width": 800}
+    app.pages["/live"] = "<p>New text</p>"
     out = run(env, "refresh", "--flow", flow)
     assert out == {"refreshed": ["home"], "failed": []}
     html = (flow / "screens" / "home.html").read_text(encoding="utf-8")
     assert "New text" in html and "Old text" not in html
-    assert not list((flow / "screens").glob("*.refresh.html"))
+    assert not list((flow / "screens").glob("*.refresh.html")) and not list((flow / "screens").glob("*.tmp.html"))
     run(env, "check", "--flow", flow)
     assert "taken from a URL" in run(env, "refresh", "--flow", flow, "--id", "nope", ok=False)["error"]
-
 
 needs_bin = pytest.mark.skipif(not BIN, reason="needs ANYFEEDBACK_BIN")
 
@@ -367,3 +365,61 @@ def test_mcp_lists_the_flow_verbs() -> None:
     names = {t["name"] for t in json.loads(r.stdout.splitlines()[0])["result"]["tools"]}
     assert {"flow_init", "flow_import", "flow_add_screen", "flow_add_variant", "flow_add_edge", "flow_add_decision", "flow_add_node",
             "flow_add_wire", "flow_add_step", "flow_refresh", "flow_check"} <= names
+
+
+@needs_bin
+def test_pages_that_are_not_http_are_never_frozen(snap: tuple[dict, Path], tmp_path: Path, app: App, pages: Path) -> None:
+    env, calls = snap
+    secret = tmp_path / "secret.txt"
+    secret.write_text("secret", encoding="utf-8")
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Untrusted")
+    assert "http and https" in run(env, "add-screen", "--flow", flow, "--id", "x", "--label", "X", "--url", secret.as_uri(), ok=False)["error"]
+    run(env, "import", "--flow", flow, "--pages", _pages(tmp_path, app, ["a", "b", "c"]))
+    data = json.loads((flow / "flow.json").read_text(encoding="utf-8"))
+    data["screens"][0]["source"]["url"] = secret.as_uri()
+    data["screens"][1]["source"]["before"] = ["file:///etc/passwd"]
+    data["screens"][2]["source"]["state"] = str(secret)
+    (flow / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    out = run(env, "refresh", "--flow", flow)
+    assert out["refreshed"] == [] and [f["id"] for f in out["failed"]] == ["a", "b", "c"]
+    assert "--state" in out["failed"][2]["error"] and "a v1" in (flow / "screens" / "a.html").read_text(encoding="utf-8")
+    assert len(calls.read_text().splitlines()) == 1
+
+
+def _link(link: Path, to: Path) -> None:
+    """Make `link` a symbolic link to `to`, skipping the test where links cannot be made."""
+    try:
+        link.symlink_to(to, target_is_directory=to.is_dir())
+    except OSError as e:
+        pytest.skip(f"no symbolic links here: {e}")
+
+
+@needs_bin
+def test_a_screen_file_that_is_a_symbolic_link_is_never_written_through(env: dict, tmp_path: Path, pages: Path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Links")
+    (flow / "screens").mkdir()
+    _link(flow / "screens" / "evil.html", outside)
+    assert "symbolic link" in run(env, "add-screen", "--flow", flow, "--id", "evil", "--label", "E", "--file", pages / "list.html", ok=False)["error"]
+    assert outside.read_text(encoding="utf-8") == "keep"
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    _link(flow / "variants", other)
+    run(env, "add-screen", "--flow", flow, "--id", "ok", "--label", "Ok", "--file", pages / "list.html")
+    assert "outside the flow folder" in run(env, "add-variant", "--flow", flow, "--screen", "ok", "--id", "v", "--label", "V", "--file", pages / "new.html", ok=False)["error"]
+    assert list(other.iterdir()) == []
+
+
+@needs_bin
+def test_a_shared_folder_that_is_a_symbolic_link_is_refused(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
+    env, calls = snap
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Links")
+    _link(flow / "shared", other)
+    assert "symbolic link" in run(env, "import", "--flow", flow, "--pages", _pages(tmp_path, app, ["a"]), ok=False)["error"]
+    assert not calls.exists() and list(other.iterdir()) == [] and not list((flow / "screens").iterdir())

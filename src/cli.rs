@@ -107,7 +107,8 @@ pub enum Verb {
     #[command(about = "Append a step to the back-end step-by-step of a flow folder and print its number.")]
     FlowAddStep { #[arg(long)] flow: PathBuf, #[arg(long)] title: String, #[arg(long, default_value = "")] text: String },
     #[command(about = "Freeze again, in one browser, the screens and variants of a flow folder taken from a URL (--id for one); one that fails keeps its file and is listed in failed.")]
-    FlowRefresh { #[arg(long)] flow: PathBuf, #[arg(long, help = "only this screen or variant")] id: Option<String> },
+    FlowRefresh { #[arg(long)] flow: PathBuf, #[arg(long, help = "only this screen or variant")] id: Option<String>,
+                  #[arg(long, help = "session file (storageState) to freeze with; needed when the flow's own lies outside its folder")] state: Option<String> },
     #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load.")]
     FlowCheck { #[arg(long)] flow: PathBuf },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, wait?, click?}; prints one result per page in order and exits 1 when any page failed.")]
@@ -980,7 +981,7 @@ pub fn run(cli: Cli) {
         Verb::FlowAddWire { flow: f, from, to, label, step, id, color } =>
             crate::flow::add_wire(&f, &from, &to, &label, step, id.as_deref(), color.as_deref()).unwrap_or_else(|e| die(e)),
         Verb::FlowAddStep { flow: f, title, text } => crate::flow::add_step(&f, &title, &text).unwrap_or_else(|e| die(e)),
-        Verb::FlowRefresh { flow: f, id } => crate::flow::refresh(&f, id.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::FlowRefresh { flow: f, id, state } => crate::flow::refresh(&f, id.as_deref(), state.as_deref()).unwrap_or_else(|e| die(e)),
         Verb::FlowCheck { flow: f } => crate::flow::check(&f).unwrap_or_else(|e| die(e)),
         Verb::Files { q } => call("GET", &format!("/api/files?q={}", enc(&q)), None, 15),
         Verb::Folders => call("GET", "/api/folders", None, 15),

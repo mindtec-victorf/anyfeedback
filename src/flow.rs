@@ -303,20 +303,37 @@ pub fn load(folder: &Path) -> Result<Flow> {
 }
 
 /// Apply `change` to the parsed `folder`/flow.json and write it back with every other field kept, through a temporary file
-/// renamed over flow.json, holding a process-wide lock and an exclusive lock on `folder`/.flow.lock, so the server and any
-/// number of CLI processes editing the same flow never lose each other's changes; fail with `Bad` when flow.json is missing
-/// or is not JSON, and pass on the error of `change`, writing nothing.
+/// renamed over flow.json, holding a process-wide lock and an exclusive lock on `folder`/.flow.lock (opened without following
+/// a symbolic link), so the server and any number of CLI processes editing the same flow never lose each other's changes; the
+/// temporary file gets a new random name (see `fresh`). Fail with `Bad` when flow.json is missing or is not JSON or
+/// .flow.lock is a symbolic link, and pass on the error of `change`, writing nothing.
 fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
     let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(folder.join(".flow.lock"))
-        .map_err(|e| Error::Bad(format!("cannot lock {}: {e}", folder.display())))?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, libc::O_NOFOLLOW);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut opts, 0x0020_0000);
+    let lock = opts.open(folder.join(".flow.lock")).map_err(|e| Error::Bad(format!("cannot lock {}: {e}", folder.display())))?;
+    if is_link(&folder.join(".flow.lock")) {
+        return Err(Error::Bad(format!("{} has a .flow.lock that is a symbolic link", folder.display())));
+    }
     lock.lock()?;
     let mut data = read(folder)?;
     change(&mut data)?;
-    let tmp = folder.join(format!(".flow.json.{}.tmp", std::process::id()));
+    let tmp = fresh(&folder.join(".flow.json"), "tmp")?;
     std::fs::write(&tmp, serde_json::to_string_pretty(&data).unwrap_or_default() + "\n")?;
     std::fs::rename(&tmp, folder.join("flow.json"))?;
     Ok(())
+}
+
+/// Create a new empty file next to `path`, named like it with a random part and the extension `ext` added
+/// (`<name>.<random>.<ext>`), failing when that name already exists (a symbolic link included), and return its path.
+fn fresh(path: &Path, ext: &str) -> Result<PathBuf> {
+    let p = path.with_extension(format!("{:016x}.{ext}", rand::random::<u64>()));
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?;
+    Ok(p)
 }
 
 /// Return the parsed `folder`/flow.json; fail with `Bad` when it is missing (saying to run flow-init) or is not JSON.
@@ -510,9 +527,41 @@ fn back(data: &mut Value) -> &mut Value {
     b
 }
 
-/// Return the path next to `dest` where a new HTML for it is frozen before it replaces `dest`.
-fn staged(dest: &Path) -> PathBuf {
-    dest.with_extension(format!("{}.tmp.html", std::process::id()))
+/// Create the new empty file next to `dest` where a new HTML for it is written before it replaces `dest`
+/// (`<name>.<random>.tmp.html`, see `fresh`) and return its path.
+fn staged(dest: &Path) -> Result<PathBuf> {
+    fresh(dest, "tmp.html")
+}
+
+/// Return whether `p` is a symbolic link itself.
+fn is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Return the path where the file `rel` of the flow whose canonical folder is `root` is written, creating its folder: fail with
+/// `Bad` when that path is a symbolic link or its folder resolves outside `root`.
+fn target(root: &Path, rel: &str) -> Result<PathBuf> {
+    let dest = root.join(rel);
+    if is_link(&dest) { return Err(Error::Bad(format!("{rel} is a symbolic link"))); }
+    let parent = dest.parent().unwrap_or(root);
+    std::fs::create_dir_all(parent)?;
+    if !canon(parent).starts_with(root) { return Err(Error::Bad(format!("{rel} is outside the flow folder"))); }
+    Ok(dest)
+}
+
+/// Return whether `u` is an http or https address.
+fn web(u: &str) -> bool {
+    let l = u.to_ascii_lowercase();
+    l.starts_with("http://") || l.starts_with("https://")
+}
+
+/// Return why the page of `src` (see `source`) is not frozen: its `url` or one of its `before` addresses is not http or https;
+/// None when it may be frozen.
+fn refused(src: &Value) -> Option<String> {
+    let url = src["url"].as_str().unwrap_or("");
+    if !web(url) { return Some(format!("only http and https pages are frozen: {url}")); }
+    items(src, "before").iter().map(|b| b.as_str().unwrap_or("")).find(|b| !web(b))
+        .map(|b| format!("only http and https pages are visited before freezing: {b}"))
 }
 
 /// Create `folder` (and its parents) with a flow.json holding version 1, `title`, no screens and no edges, and return
@@ -539,20 +588,31 @@ pub fn source(url: &str, width: i64, before: &[String], click: &[String], state:
     s
 }
 
-/// Freeze each (source, out) of `jobs` (see `source`) with one AnySnap run (see `crate::cli::snapshot_batch`), the stylesheets
-/// of the page head going to `folder`/shared, and return in order None for a page frozen into its out file or the error of a
-/// page that failed, whose out file is removed.
-fn freeze(folder: &Path, jobs: &[(&Value, PathBuf)]) -> Vec<Option<String>> {
-    if jobs.is_empty() { return Vec::new(); }
-    let shared = folder.join("shared");
-    let specs: Vec<Value> = jobs.iter().map(|(s, out)| json!({"url": s["url"], "out": out.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
-        "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "wait": s["wait"], "state": s["state"],
-        "before": s.get("before").cloned().unwrap_or(json!([])), "click": s.get("click").cloned().unwrap_or(json!([]))})).collect();
-    crate::cli::snapshot_batch(&specs).into_iter().zip(jobs).map(|(r, (_, out))| {
-        if r["error"].is_null() && out.is_file() { return None; }
-        let _ = std::fs::remove_file(out);
-        Some(r["message"].as_str().or(r["error"].as_str()).unwrap_or("the page could not be frozen").to_string())
-    }).collect()
+/// Freeze each (source, out) of `jobs` (see `source`) whose addresses are http or https (see `refused`) with one AnySnap run
+/// (see `crate::cli::snapshot_batch`), the stylesheets of the page head going to the folder shared/ of the flow whose canonical
+/// folder is `root`, and return in order None for a page frozen into its out file or why the page was refused or failed, whose
+/// out file is removed. Fail with `Bad`, freezing nothing, when shared/ is a symbolic link or resolves outside `root`.
+fn freeze(root: &Path, jobs: &[(&Value, PathBuf)]) -> Result<Vec<Option<String>>> {
+    let shared = root.join("shared");
+    if is_link(&shared) { return Err(Error::Bad("shared/ is a symbolic link".into())); }
+    std::fs::create_dir_all(&shared)?;
+    if !canon(&shared).starts_with(root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
+    let mut out: Vec<Option<String>> = jobs.iter().map(|(s, _)| refused(s)).collect();
+    let run: Vec<usize> = (0..jobs.len()).filter(|i| out[*i].is_none()).collect();
+    if !run.is_empty() {
+        let specs: Vec<Value> = run.iter().map(|&i| { let (s, o) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
+            "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "wait": s["wait"], "state": s["state"],
+            "before": s.get("before").cloned().unwrap_or(json!([])), "click": s.get("click").cloned().unwrap_or(json!([]))}) }).collect();
+        for (&i, r) in run.iter().zip(crate::cli::snapshot_batch(&specs)) {
+            if !r["error"].is_null() {
+                out[i] = Some(r["message"].as_str().or(r["error"].as_str()).unwrap_or("the page could not be frozen").to_string());
+            }
+        }
+    }
+    for (o, (_, p)) in out.iter().zip(jobs) {
+        if o.is_some() { let _ = std::fs::remove_file(p); }
+    }
+    Ok(out)
 }
 
 pub enum Html<'a> {
@@ -562,41 +622,38 @@ pub enum Html<'a> {
 
 /// Add a version to the flow in `folder` and return its flow.json entry {id, label, file, width, height, source}: screen `id`
 /// labelled `label` of `size` (width, height) when `screen` is None, else a variant of screen `screen`, without a size (it takes
-/// its screen's). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze. Its HTML goes
-/// to screens/<id>.html or variants/<id>.html, copied from the file or frozen from the page into a staged file (stylesheets
-/// into shared/) that is moved in place under the lock of `edit`; only a frozen version has `source`, for `refresh`. Fail with
-/// `Bad`, leaving flow.json as it was, for an unknown `screen`, an invalid id, an id taken by a screen, variant or decision, a
-/// missing file or a page that could not be frozen.
+/// its screen's). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze (http or
+/// https only). Its HTML goes to screens/<id>.html or variants/<id>.html: it is copied or frozen into a new staged file (see
+/// `staged`; stylesheets into shared/) that is renamed over it under the lock of `edit`; only a frozen version has `source`, for
+/// `refresh`. Fail with `Bad`, leaving flow.json as it was, for an unknown `screen`, an invalid id, an id taken by a screen,
+/// variant or decision, a missing file, a page that is refused or could not be frozen, or a destination that is a symbolic
+/// link or lies outside the folder (see `target`).
 pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, size: (i64, i64), html: Html) -> Result<Value> {
+    let root = canon(folder);
     let what = if screen.is_some() { "variant" } else { "screen" };
     let fits = |data: &Value| -> Result<()> {
         if let Some(s) = screen.filter(|s| !ids(data, "screens").contains(s)) { return Err(Error::Bad(format!("no screen '{s}'"))); }
         valid(id, what)?;
         if taken(data, id) { Err(Error::Bad(format!("id '{id}' is taken"))) } else { Ok(()) }
     };
-    fits(&read(folder)?)?;
+    fits(&read(&root)?)?;
     let rel = format!("{what}s/{id}.html");
-    let dest = folder.join(&rel);
     let mut entry = json!({"id": id, "label": label, "file": rel});
     if screen.is_none() { entry["width"] = json!(size.0); entry["height"] = json!(size.1); }
-    let staged = match &html {
-        Html::File(f) if !f.is_file() => return Err(Error::Bad(format!("file not found: {}", f.display()))),
-        Html::File(_) => None,
-        Html::Url(src) => {
-            let out = staged(&dest);
-            if let Some(Some(e)) = freeze(folder, &[(src, out.clone())]).pop() { return Err(Error::Bad(e)); }
-            entry["source"] = src.clone();
-            Some(out)
-        }
+    if let Html::File(f) = &html { if !f.is_file() { return Err(Error::Bad(format!("file not found: {}", f.display()))); } }
+    let dest = target(&root, &rel)?;
+    let tmp = staged(&dest)?;
+    let filled = match &html {
+        Html::File(f) => std::fs::copy(f, &tmp).map(|_| ()).map_err(Error::from),
+        Html::Url(src) => match freeze(&root, &[(src, tmp.clone())]) {
+            Ok(r) => match r.into_iter().next().flatten() { Some(e) => Err(Error::Bad(e)), None => { entry["source"] = src.clone(); Ok(()) } },
+            Err(e) => Err(e),
+        },
     };
-    let done = edit(folder, |data| {
+    let done = filled.and_then(|_| edit(&root, |data| {
         fits(data)?;
-        std::fs::create_dir_all(dest.parent().unwrap_or(folder))?;
-        match (&html, &staged) {
-            (_, Some(s)) => std::fs::rename(s, &dest)?,
-            (Html::File(f), None) if canon(f) != canon(&dest) => { std::fs::copy(f, &dest)?; }
-            _ => {}
-        }
+        if is_link(&dest) { return Err(Error::Bad(format!("{rel} is a symbolic link"))); }
+        std::fs::rename(&tmp, &dest)?;
         match screen {
             None => push(data, "screens", entry.clone()),
             Some(s) => {
@@ -607,17 +664,18 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
             }
         }
         Ok(())
-    });
-    if let (Err(_), Some(s)) = (&done, &staged) { let _ = std::fs::remove_file(s); }
+    }));
+    if done.is_err() { let _ = std::fs::remove_file(&tmp); }
     done.map(|_| entry)
 }
 
-/// Freeze every page of `pages` ({id, label, url, width?, height?, wait?, click?}) with one AnySnap run, after loading the
-/// saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
+/// Freeze every page of `pages` ({id, label, url, width?, height?, wait?, click?}; http or https only) with one AnySnap run,
+/// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/, 1440 x 900 unless the page gives its
 /// size, and its `source` kept for `refresh`. Return {imported: [screen entries], failed: [{id, error}]}; a page that failed
 /// is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
-/// label and url, or an id is invalid, repeated or taken by a screen, variant or decision.
+/// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
+/// symbolic link or lies outside the folder.
 pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>) -> Result<Value> {
     let root = canon(folder);
     let data = read(&root)?;
@@ -635,14 +693,24 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
                "height": p["height"].as_i64().filter(|n| *n > 0).unwrap_or(900),
                "source": source(p["url"].as_str().unwrap_or(""), w, before, &click, state, p["wait"].as_str())})
     }).collect();
-    let dests: Vec<PathBuf> = entries.iter().map(|e| root.join(e["file"].as_str().unwrap_or(""))).collect();
-    let jobs: Vec<(&Value, PathBuf)> = entries.iter().zip(&dests).map(|(e, d)| (&e["source"], staged(d))).collect();
-    let errors = freeze(&root, &jobs);
+    let dests: Vec<PathBuf> = entries.iter().map(|e| target(&root, e["file"].as_str().unwrap_or(""))).collect::<Result<_>>()?;
+    let mut jobs: Vec<(&Value, PathBuf)> = Vec::new();
+    for (e, d) in entries.iter().zip(&dests) {
+        match staged(d) {
+            Ok(t) => jobs.push((&e["source"], t)),
+            Err(x) => { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
+        }
+    }
+    let errors = match freeze(&root, &jobs) {
+        Ok(r) => r,
+        Err(x) => { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
+    };
     let (mut imported, mut failed) = (Vec::new(), Vec::new());
     let done = edit(&root, |data| {
         for (((e, (_, tmp)), dest), err) in entries.iter().zip(&jobs).zip(&dests).zip(errors) {
             let id = e["id"].as_str().unwrap_or("");
             let err = err.or_else(|| taken(data, id).then(|| format!("id '{id}' is taken")))
+                .or_else(|| is_link(dest).then(|| format!("{} is a symbolic link", e["file"].as_str().unwrap_or(""))))
                 .or_else(|| std::fs::rename(tmp, dest).err().map(|x| x.to_string()));
             match err {
                 None => { push(data, "screens", e.clone()); imported.push(e.clone()); }
@@ -655,28 +723,69 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     done.map(|_| json!({"imported": imported, "failed": failed}))
 }
 
+/// Return the `source` `src` read from flow.json of the flow whose canonical folder is `root`, ready to freeze again: with
+/// `state` as its session file when given, else with its own session file made canonical when it lies inside `root`, else the
+/// reason it is refused (flow.json is not trusted to name a file outside its folder).
+fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result<Value, String> {
+    let mut s = src.clone();
+    match (state, src["state"].as_str()) {
+        (Some(c), _) => s["state"] = json!(c),
+        (None, Some(own)) => {
+            let p = canon(&root.join(own));
+            if !p.starts_with(root) || !p.is_file() { return Err(format!("its session file is outside the flow folder ({own}): pass --state")); }
+            s["state"] = json!(p.to_string_lossy());
+        }
+        _ => {}
+    }
+    Ok(s)
+}
+
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
-/// `only` when given), with the options it was first taken with, and return {refreshed: [ids], failed: [{id, error}]} in the
-/// order of flow.json. Each page is frozen into a staged file that replaces the version's file only when it froze, so a
-/// version that fails keeps its old file. Fail with `Bad` when the flow is invalid (see `load`) or `only` names no version
-/// taken from a URL.
-pub fn refresh(folder: &Path, only: Option<&str>) -> Result<Value> {
+/// `only` when given), with the options it was first taken with and the session file `state` when given (see `session`), and
+/// return {refreshed: [ids], failed: [{id, error}]} in the order of flow.json. A version is refused, and listed in `failed`,
+/// when its url or a before address is not http or https or its session file lies outside the folder. Each page is frozen
+/// into a new staged file that replaces the version's file only when it froze, so a version that fails keeps its old file.
+/// Fail with `Bad` when the flow is invalid (see `load`), shared/ is a symbolic link or lies outside the folder, or `only`
+/// names no version taken from a URL.
+pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result<Value> {
     let root = canon(folder);
     let data = read(&root)?;
     let fl = load(&root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
-    let todo: Vec<(&str, &Value, &PathBuf)> = items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants")))
+    let todo: Vec<(&str, std::result::Result<Value, String>, &PathBuf)> = items(&data, "screens").iter()
+        .flat_map(|s| std::iter::once(s).chain(items(s, "variants")))
         .filter_map(|v| {
             let id = v.get("id").and_then(Value::as_str)?;
             let src = v.get("source").filter(|s| s.is_object() && only.is_none_or(|o| o == id))?;
-            Some((id, src, fl.files.get(id)?))
+            Some((id, session(&root, src, state), fl.files.get(id)?))
         }).collect();
     if let Some(o) = only.filter(|_| todo.is_empty()) { return Err(Error::Bad(format!("no version '{o}' taken from a URL"))); }
-    let jobs: Vec<(&Value, PathBuf)> = todo.iter().map(|(_, s, f)| (*s, staged(f))).collect();
+    let mut jobs: Vec<(&Value, PathBuf)> = Vec::new();
+    for (_, s, dest) in &todo {
+        if let Ok(s) = s {
+            match staged(dest) {
+                Ok(t) => jobs.push((s, t)),
+                Err(x) => { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
+            }
+        }
+    }
+    let mut results = match freeze(&root, &jobs) {
+        Ok(r) => r.into_iter().zip(jobs.iter().map(|(_, t)| t.clone())),
+        Err(x) => { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
+    };
     let (mut refreshed, mut failed) = (Vec::new(), Vec::new());
-    for (((id, _, dest), (_, tmp)), err) in todo.iter().zip(&jobs).zip(freeze(&root, &jobs)) {
-        match err.or_else(|| std::fs::rename(tmp, dest).err().map(|x| x.to_string())) {
+    for (id, s, dest) in &todo {
+        let err = match s {
+            Err(why) => Some(why.clone()),
+            Ok(_) => {
+                let (err, tmp) = results.next().unwrap_or((Some("not frozen".into()), PathBuf::new()));
+                let err = err.or_else(|| std::fs::rename(&tmp, dest).err().map(|x| x.to_string()));
+                if err.is_some() { let _ = std::fs::remove_file(&tmp); }
+                err
+            }
+        };
+        match err {
             None => refreshed.push(json!(id)),
-            Some(m) => { let _ = std::fs::remove_file(tmp); failed.push(json!({"id": id, "error": m})); }
+            Some(m) => failed.push(json!({"id": id, "error": m})),
         }
     }
     Ok(json!({"refreshed": refreshed, "failed": failed}))
