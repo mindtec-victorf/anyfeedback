@@ -933,3 +933,37 @@ def test_a_claim_lives_while_status_is_posted_and_expires_when_the_agent_goes_si
     assert cli(e, "inbox", "--chat", "chat-y") == []
     time.sleep(3)
     assert [i["id"] for i in cli(e, "inbox", "--chat", "chat-y")] == [a["id"]]
+
+
+FAKE_SNAP_ARGS = r'''
+import json, sys
+from pathlib import Path
+a = sys.argv[1:]
+with open(sys.argv[0] + ".args", "a") as f:
+    f.write(json.dumps(a) + "\n")
+out = a[a.index("--out") + 1]
+Path(out).write_text("<html><body><p>frozen</p></body></html>", encoding="utf-8")
+print(json.dumps({"file": out, "url": a[0], "width": 1100, "height": 900, "bytes": 40, "replaced": {}}))
+'''
+
+
+def _steps_seen(fake: Path) -> list[list[tuple[str, str]]]:
+    """Return the --click and --wait pairs of each run of the fake AnySnap `fake`, in the order of its arguments."""
+    runs = [json.loads(l) for l in Path(f"{fake}.args").read_text().splitlines()]
+    return [[(a[i], a[i + 1]) for i in range(len(a) - 1) if a[i] in ("--click", "--wait")] for a in runs]
+
+
+@rust_only
+def test_click_and_wait_reach_anysnap_in_order_and_the_artboard_recipe_keeps_them(env, anyfeedback_home, tmp_path):
+    fake = tmp_path / "fakesnap.py"
+    fake.write_text(FAKE_SNAP_ARGS, encoding="utf-8")
+    env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}"}
+    order = [("--click", "A"), ("--wait", "B"), ("--click", "C")]
+    cli(env, "snapshot", "--url", "http://127.0.0.1:9/x", "--out", str(tmp_path / "s.html"), "--click", "A", "--wait", "B", "--click", "C")
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    art = cli(env, "publish", "--canvas", c, "--label", "Edit", "--url", "http://127.0.0.1:9/x", "--click", "A", "--wait", "B", "--click", "C")["id"]
+    assert _api(anyfeedback_home, "GET", f"/api/artboards/{art}/source", None)["source"]["steps"] == [{"click": "A"}, {"wait": "B"}, {"click": "C"}]
+    cli(env, "publish", "--canvas", c, "--artboard", art)
+    _api(anyfeedback_home, "POST", f"/api/artboards/{art}/source", {"label": "Edit", "url": "http://127.0.0.1:9/x", "width": 1100, "click": ["A", "C"], "wait": "B"})
+    cli(env, "publish", "--canvas", c, "--artboard", art)
+    assert _steps_seen(fake) == [order, order, order, [("--click", "A"), ("--click", "C"), ("--wait", "B")]]

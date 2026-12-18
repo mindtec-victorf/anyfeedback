@@ -480,3 +480,43 @@ def test_a_screen_whose_tags_do_not_balance_is_skipped_and_left_as_it_was(env: d
     assert out["screens"] == ["a", "b"] and sorted(s["id"] for s in out["skipped"]) == sorted(bad)
     for i, html in bad.items():
         assert (flow / "screens" / f"{i}.html").read_text(encoding="utf-8") == html
+
+
+@needs_bin
+def test_click_and_wait_reach_anysnap_in_the_order_given_and_refresh_repeats_them(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
+    env, calls = snap
+    app.pages["/live"] = "<p>Live</p>"
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Steps")
+    order = [{"click": "A"}, {"wait": "B"}, {"click": "C"}]
+    screen = run(env, "add-screen", "--flow", flow, "--id", "home", "--label", "Home", "--url", f"{app.url}/live",
+                 "--click", "A", "--wait", "B", "--click", "C")
+    assert json.loads(Path(f"{calls}.jobs").read_text())[0]["steps"] == order
+    assert screen["source"]["steps"] == order and "click" not in screen["source"] and "wait" not in screen["source"]
+    assert json.loads((flow / "flow.json").read_text(encoding="utf-8"))["screens"][0]["source"]["steps"] == order
+    run(env, "add-variant", "--flow", flow, "--screen", "home", "--id", "home-b", "--label", "B", "--url", f"{app.url}/live",
+        "--wait", "X", "--click", "Y")
+    assert json.loads(Path(f"{calls}.jobs").read_text())[0]["steps"] == [{"wait": "X"}, {"click": "Y"}]
+    Path(f"{calls}.jobs").unlink()
+    assert run(env, "refresh", "--flow", flow)["refreshed"] == ["home", "home-b"]
+    assert [j["steps"] for j in json.loads(Path(f"{calls}.jobs").read_text())] == [order, [{"wait": "X"}, {"click": "Y"}]]
+
+
+@needs_bin
+def test_an_older_source_with_click_and_wait_still_refreshes_and_import_takes_steps_per_page(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
+    env, calls = snap
+    app.pages["/a"] = app.pages["/b"] = "<p>Page</p>"
+    flow = tmp_path / "f"
+    run(env, "init", "--flow", flow, "--title", "Old")
+    pages = tmp_path / "pages.json"
+    pages.write_text(json.dumps([{"id": "a", "label": "A", "url": f"{app.url}/a", "steps": [{"wait": "W"}, {"click": "K"}]},
+                                 {"id": "b", "label": "B", "url": f"{app.url}/b", "click": ["K1", "K2"], "wait": "W"}]), encoding="utf-8")
+    assert [s["id"] for s in run(env, "import", "--flow", flow, "--pages", pages)["imported"]] == ["a", "b"]
+    older = [{"click": "K1"}, {"click": "K2"}, {"wait": "W"}]
+    assert [j["steps"] for j in json.loads(Path(f"{calls}.jobs").read_text())] == [[{"wait": "W"}, {"click": "K"}], older]
+    data = json.loads((flow / "flow.json").read_text(encoding="utf-8"))
+    assert [s["source"]["steps"] for s in data["screens"]] == [[{"wait": "W"}, {"click": "K"}], older]
+    data["screens"][0]["source"] = {"url": f"{app.url}/a", "width": 1440, "click": ["K1", "K2"], "wait": "W"}
+    (flow / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    assert run(env, "refresh", "--flow", flow, "--id", "a")["refreshed"] == ["a"]
+    assert json.loads(Path(f"{calls}.jobs").read_text())[0]["steps"] == older
