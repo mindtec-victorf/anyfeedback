@@ -228,16 +228,34 @@ pub fn settle() -> &'static str {
 }
 
 /// Take a picture of `url` at `w`×`h` px in a new tab of the browser kept running for pictures, waiting for the page to load
-/// (30 s at most) and its entrance effects to end (see `settle`), and close the tab: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`. Fails with
-/// Internal on any DevTools error.
-fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64) -> Result<Vec<u8>> {
-    let (port, _) = warm(exe, home)?;
+/// (30 s at most) and its entrance effects to end (see `settle`), and close the tab: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`.
+/// With `cookies` (DevTools cookie parameters, see `cookies`) the tab opens in a browser context of its own that holds only
+/// those cookies, which is disposed of with every cookie when the picture is taken or fails, and by the browser itself when
+/// this process ends first; without them it opens in the browser's default context. Fails with Bad when the browser refuses
+/// the cookies (without naming them) and with Internal on any other DevTools error.
+fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, cookies: &[Value]) -> Result<Vec<u8>> {
+    let (port, path) = warm(exe, home)?;
     let base = format!("http://127.0.0.1:{port}");
-    let tab: Value = ureq::put(&format!("{base}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
-        .map_err(|e| Error::Internal(e.to_string()))?.into_json()?;
-    let id = tab["id"].as_str().unwrap_or("").to_string();
+    let mut seen = false;
+    let mut session = if cookies.is_empty() { None } else {
+        let mut b = Ws::connect(&format!("ws://127.0.0.1:{port}{path}"))?;
+        let ctx = b.call(1, "Target.createBrowserContext", json!({"disposeOnDetach": true}), "", &mut seen)?["browserContextId"].as_str().unwrap_or("").to_string();
+        Some((b, ctx))
+    };
+    let id = match session.as_mut() {
+        None => {
+            let tab: Value = ureq::put(&format!("{base}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
+                .map_err(|e| Error::Internal(e.to_string()))?.into_json()?;
+            tab["id"].as_str().unwrap_or("").to_string()
+        }
+        Some((b, ctx)) => {
+            b.call(2, "Storage.setCookies", json!({"cookies": cookies, "browserContextId": ctx}), "", &mut seen)
+                .map_err(|_| Error::Bad("the browser refused the cookies of the session file".into()))?;
+            b.call(3, "Target.createTarget", json!({"url": "about:blank", "browserContextId": ctx}), "", &mut seen)?["targetId"].as_str().unwrap_or("").to_string()
+        }
+    };
     let run = || -> Result<Vec<u8>> {
-        let mut ws = Ws::connect(tab["webSocketDebuggerUrl"].as_str().unwrap_or(""))?;
+        let mut ws = Ws::connect(&format!("ws://127.0.0.1:{port}/devtools/page/{id}"))?;
         let mut loaded = false;
         ws.call(1, "Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}), "", &mut loaded)?;
         ws.call(2, "Page.enable", json!({}), "", &mut loaded)?;
@@ -253,8 +271,27 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64) -> 
         base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))
     };
     let out = run();
-    let _ = ureq::get(&format!("{base}/json/close/{id}")).timeout(Duration::from_secs(5)).call();
+    match session.as_mut() {
+        Some((b, ctx)) => { b.call(4, "Target.disposeBrowserContext", json!({"browserContextId": ctx}), "", &mut seen)?; }
+        None => { let _ = ureq::get(&format!("{base}/json/close/{id}")).timeout(Duration::from_secs(5)).call(); }
+    }
     out
+}
+
+/// Read the cookies of `state`, the text of a Playwright storageState file, as DevTools cookie parameters: each keeps its
+/// name, value, domain, path, secure, httpOnly and sameSite, and its expiry unless it is a session cookie, so it is sent
+/// only to the domain the file names; a cookie with no domain is left out, and so is the file's localStorage. Fails with Bad,
+/// without quoting the file, when it is not such a file.
+pub fn cookies(state: &str) -> Result<Vec<Value>> {
+    let v: Value = serde_json::from_str(state).map_err(|_| Error::Bad("the session file is not a storageState JSON".into()))?;
+    let list = v["cookies"].as_array().ok_or_else(|| Error::Bad("the session file has no cookies list".into()))?;
+    Ok(list.iter().filter(|c| c["domain"].as_str().is_some_and(|d| !d.is_empty()) && c["name"].is_string()).map(|c| {
+        let mut p = json!({"name": c["name"], "value": c["value"].as_str().unwrap_or(""), "domain": c["domain"], "path": c["path"].as_str().unwrap_or("/"),
+                           "secure": c["secure"].as_bool().unwrap_or(false), "httpOnly": c["httpOnly"].as_bool().unwrap_or(false)});
+        if let Some(s) = c["sameSite"].as_str().filter(|s| ["Strict", "Lax", "None"].contains(s)) { p["sameSite"] = json!(s); }
+        if let Some(e) = c["expires"].as_f64().filter(|e| *e > 0.0) { p["expires"] = json!(e); }
+        p
+    }).collect())
 }
 
 /// Return the browser to run: the ANYFEEDBACK_CHROME path when set, otherwise the first Chrome, Chromium or Edge found in the
@@ -285,18 +322,26 @@ pub fn browser() -> Option<PathBuf> {
 /// load; one picture at a time, each giving up after 30 s. When `keep` is true the picture comes from a tab of the browser
 /// kept running for pictures (see `warm`), as a PNG at `scale` 1 and a WebP scaled by `scale` below 1; otherwise, or when that
 /// fails, it is a PNG at full size from a browser started for it alone with its profile in `home/chrome`; both profiles stay
-/// apart from the person's own. Fails with NotFound when no browser is installed and with Internal when the browser makes no picture.
-pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep: bool) -> Result<()> {
+/// apart from the person's own. `cookies` (see `cookies`) are loaded for this picture only, in a browser context of its own
+/// (see `warm_shot`); with any, the picture always comes from the kept browser and its failure is returned. Fails with NotFound
+/// when no browser is installed and with Internal when the browser makes no picture.
+pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep: bool, cookies: &[Value]) -> Result<()> {
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let (w, h) = (w.clamp(100, 4000), h.clamp(100, 4000));
     if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
     let part = out.with_extension("part.png");
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let _ = std::fs::remove_file(&part);
-    if let Some(Ok(png)) = keep.then(|| warm_shot(&exe, home, url, w, h, scale)) {
-        std::fs::write(&part, png)?;
-        std::fs::rename(&part, out)?;
-        return Ok(());
+    if keep || !cookies.is_empty() {
+        match warm_shot(&exe, home, url, w, h, scale, cookies) {
+            Ok(png) => {
+                std::fs::write(&part, png)?;
+                std::fs::rename(&part, out)?;
+                return Ok(());
+            }
+            Err(e) if !cookies.is_empty() => return Err(e),
+            Err(_) => {}
+        }
     }
     let mut child = Command::new(exe)
         .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio"])
@@ -334,7 +379,7 @@ fn shot_file(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> R
 /// `home/shots` yet. Fails with Bad for any other `src`.
 pub fn cached(home: &Path, port: u16, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
     let out = shot_file(home, src, rev, w, h, scale)?;
-    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true)?; }
+    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true, &[])?; }
     Ok(out)
 }
 

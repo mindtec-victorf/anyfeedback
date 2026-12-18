@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`shot` as the canvas shows it:** `shot --canvas <id> --artboard <id>` writes the picture the canvas shows of that
+  artboard, at its own width and height; a flow screen comes with its parts. `shot --url` keeps any width, 390 included
+  (it drew at 500 px and cut before). `shot --url --state <storageState file>` loads the file's cookies, each only for
+  its own domain, in a browser context used for that picture alone and disposed of afterwards, also when the picture
+  fails; cookies are never printed, and the file's localStorage is not loaded.
+
 - **Warnings with a code:** each warning starts with its code and a colon: `localhost`, `vh`, `network`, `height-cap`,
   `not-inlined`, and from AnySnap `origin-mismatch` (resources asked at another local host on the same port) and
   `no-hydration` (a `/_next/` request failed). `flow-add-screen`, `flow-add-variant`, `flow-import` and `flow-refresh`
