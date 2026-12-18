@@ -89,13 +89,25 @@ fn walk(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// Return the newest modification time in ns of the files under `root` that are neither HTML, flow.json nor the .flow.* lock and
-/// temporary files (so stylesheets, images and fonts shared by the screens), or 0 when there are none.
+/// Return whether `p` is one of the files the flow verbs keep beside the flow while they work: the .flow.lock lock, a
+/// temporary flow.json (`.flow.*`) or a staged screen (`*.tmp.html`).
+fn scratch(p: &Path) -> bool {
+    let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    name.starts_with(".flow.") || name.ends_with(".tmp.html")
+}
+
+/// Return every file under `root` (see `walk`) except the working files of `scratch`.
+fn content(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    walk(root).map(|files| files.into_iter().filter(|p| !scratch(p)).collect())
+}
+
+/// Return the newest modification time in ns of the files under `root` (see `content`) that are neither HTML nor flow.json
+/// (so stylesheets, images and fonts shared by the screens), or 0 when there are none.
 fn assets_mtime(root: &Path) -> u128 {
-    walk(root).unwrap_or_default().iter().filter(|p| {
+    content(root).unwrap_or_default().iter().filter(|p| {
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        ext != "html" && ext != "htm" && !name.starts_with(".flow.") && !name.starts_with("flow.json")
+        ext != "html" && ext != "htm" && !name.starts_with("flow.json")
     }).map(|p| mtime_ns(p)).max().unwrap_or(0)
 }
 
@@ -456,10 +468,11 @@ pub fn choose(folder: &Path, version_id: &str) -> Result<()> {
     })
 }
 
-/// Return (newest modification time in ns, file count) over every file under `folder`, so any change to the flow, its screens
-/// or their shared assets shows as a different value; (0, 0) when the folder cannot be read.
+/// Return (newest modification time in ns, file count) over the files under `folder` without the working files of `scratch`,
+/// so any change to the flow, its screens or their shared assets shows as a different value and the lock or a staged file
+/// does not; (0, 0) when the folder cannot be read.
 pub fn signature(folder: &Path) -> (u128, usize) {
-    match walk(folder) {
+    match content(folder) {
         Ok(files) => (files.iter().map(|p| mtime_ns(p)).max().unwrap_or(0), files.len()),
         Err(_) => (0, 0),
     }
@@ -907,4 +920,28 @@ pub fn check(folder: &Path) -> Result<Value> {
         warnings.extend(urls.into_iter().map(|u| format!("{rel}: {u}")));
     }
     Ok(json!({"ok": true, "screens": fl.data["screens"].as_array().map_or(0, Vec::len), "edges": fl.data["edges"].as_array().map_or(0, Vec::len), "warnings": warnings}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Adding a screen changes the signature only by the screen's file: the .flow.lock lock and the staged and temporary files
+    /// of the flow verbs never count.
+    #[test]
+    fn signature_ignores_the_lock_and_the_staged_files() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-sig-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&root).unwrap();
+        init(&root, "Sig").unwrap();
+        let page = root.join("page.html");
+        std::fs::write(&page, "<p>x</p>").unwrap();
+        let before = signature(&root);
+        std::fs::write(root.join("screens.1234.tmp.html"), "x").unwrap();
+        std::fs::write(root.join(".flow.json.abcd.tmp"), "x").unwrap();
+        assert_eq!(signature(&root).1, before.1);
+        add_version(&root, None, "a", "A", (1440, 900), Html::File(&page)).unwrap();
+        assert!(root.join(".flow.lock").is_file());
+        assert_eq!(signature(&root).1, before.1 + 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
