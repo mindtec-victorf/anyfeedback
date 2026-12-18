@@ -53,7 +53,7 @@ Your chat id is in the session context as `AnyFeedback chat id: <id>`. Use it as
 A watcher line looks like:
 
 ```
-ANYFEEDBACK comment=<id> canvas=<canvas> n=<n> artboard="<label>" kind=<point|area|release> [via=<click|area|context-menu|release>] [layer=<tag.class>] [answer=yes] [images=<path,path>] :: <latest human message>
+ANYFEEDBACK comment=<id> canvas=<canvas> n=<n> artboard="<label>" kind=<point|area|release> [via=<click|area|context-menu|release>] [layer=<tag.class>] [answer=yes] [redelivered=1] [images=<path,path>] :: <latest human message>
 ```
 
 How to read the fields:
@@ -62,6 +62,7 @@ How to read the fields:
 - **`via=context-menu`:** the person opened the layer menu and chose that exact layer (`layer=` says which one). The choice was intentional: change that element as a whole, not a child or a neighbour.
 - **`answer=yes`:** the person replied in the thread of an older comment. Read the whole `thread` before acting: your earlier replies and their answers.
 - **`kind=release`:** the person pressed **Release for development** on the canvas: the artboards in `anchor.artboards` (named with their ids in the text) are approved. First record what was approved and released: `$RF note --canvas <canvas> --text "Approved and released: <artboard ids and labels>"`, and `$RF file-status --canvas <canvas> --status approved` when the release covers the whole file. Then reply on the release pin with `state --state doing` and suggest that a strong model (Opus in Claude Code) write the implementation plan from the approved artboards and their briefs, with the work already split among subagents: which parts are independent and run in parallel, which wait for another, and which model each one needs. With the person's yes, plan that way and build from the plan. Build them in the real project, not in the canvas. Run `start` on it while you build: the button reads "In development" and each released artboard gets a blue border running around it. When it is built, freeze each released artboard from the running app over its artboard (`$RF publish --canvas <canvas> --artboard <id> --url <page of the running app>`), so the canvas shows what was really built, then `finish` it with a summary, without `--publish`. The borders turn green; a new comment on an artboard takes its border off. If the project or the scope is unclear, reply on it and ask before building.
+- **`redelivered=1`:** the comment reached an agent before and is still open: a new watcher lists every open comment again. Check the pin and its `thread` before acting: if you already answered it or are working on it, do not start over. A claimed comment stays yours while your watcher runs or while you post `status --comment`; after 15 minutes with neither, it goes back to open.
 - **`images=`:** the person attached images (screenshots, references) to that message. Open each file to see them; the JSON lists them in `images` (`path`, `mime`, `url`) on the comment and on each `thread` entry. To show a picture back, `$RF reply --comment <id> --text "..." --image <file>` (up to 5).
 - **Several lines at once:** the person batched comments and sent them together. Handle them in order.
 

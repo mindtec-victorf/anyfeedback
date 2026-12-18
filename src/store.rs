@@ -12,7 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const CLAIM_TTL: f64 = 900.0;
+/// Seconds a claim lasts after the last sign of life of its agent (claim, `set_step`, or its chat long-polling the inbox): the
+/// value of ANYFEEDBACK_CLAIM_TTL when it is a positive number, 900 otherwise.
+pub fn claim_ttl() -> f64 {
+    std::env::var("ANYFEEDBACK_CLAIM_TTL").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(900.0)
+}
+/// Seconds a chat counts as listening after it last long-polled the inbox (see `Store::hear`).
+pub const LISTEN_TTL: f64 = 40.0;
 pub const MAX_FLOW_FILES: usize = 5000;
 pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
 pub const TRASH_TTL: f64 = 14.0 * 86400.0;
@@ -49,6 +55,7 @@ pub struct Store {
     flows: Mutex<HashMap<String, Flow>>,
     reader: Mutex<Option<Connection>>,
     files: Mutex<Option<(i64, String, bool, Value)>>,
+    heard: Mutex<HashMap<String, f64>>,
 }
 
 /// Return the current time in seconds since the epoch.
@@ -90,7 +97,7 @@ impl Store {
     /// columns of newer versions to an older database and group the canvases that have no file into one file per chat.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        let st = Store { path: path.to_path_buf(), flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None) };
+        let st = Store { path: path.to_path_buf(), flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()) };
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
         let cols = |t: &str| -> Result<Vec<String>> {
@@ -191,9 +198,29 @@ impl Store {
         Ok(out)
     }
 
-    /// Turn claimed comments older than CLAIM_TTL seconds back into open ones and return the ids of the canvases that changed.
+    /// Record that the chat `chat` is waiting for comments now (a long-poll of the inbox with a wait); ignored for an empty chat.
+    pub fn hear(&self, chat: &str) {
+        if !chat.is_empty() { self.heard.lock().unwrap_or_else(|e| e.into_inner()).insert(chat.to_string(), now()); }
+    }
+
+    /// Return true when the chat `chat` long-polled the inbox in the last LISTEN_TTL (40) seconds, that is, an agent of that chat
+    /// runs `watch` (or `wait`) now; false for a chat never heard or heard longer ago.
+    pub fn listening(&self, chat: &str) -> bool {
+        self.heard.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| now() - t <= LISTEN_TTL)
+    }
+
+    /// Turn claimed comments back into open ones once their agent gave no sign of life for `claim_ttl()` seconds and return the
+    /// ids of the canvases that changed. A sign of life is the claim, the latest `set_step` on the comment, or a long-poll of the
+    /// inbox by the claiming chat: a chat still listening (see `listening`) keeps its claims, and once it stops they last
+    /// `claim_ttl()` seconds more counted from its last long-poll.
     pub fn expire_claims(&self) -> Result<Vec<String>> {
-        self.reopen("state='claimed' AND claimed_at < ?", vec![Sql::Real(now() - CLAIM_TTL)])
+        let (t, ttl) = (now(), claim_ttl());
+        let alive: Vec<Sql> = self.heard.lock().unwrap_or_else(|e| e.into_inner()).iter()
+            .filter(|(_, h)| t - **h <= LISTEN_TTL.max(ttl)).map(|(c, _)| Sql::Text(c.clone())).collect();
+        let mut args = vec![Sql::Real(t - ttl)];
+        let spare = if alive.is_empty() { String::new() } else { format!(" AND claimed_by NOT IN ({})", vec!["?"; alive.len()].join(",")) };
+        args.extend(alive);
+        self.reopen(&format!("state='claimed' AND MAX(claimed_at, COALESCE(step_at, 0)) < ?{spare}"), args)
     }
 
     /// Return the id of the file a new canvas of `chat_id` goes into, never one in the trash: with `name`, the file whose id is
@@ -858,8 +885,9 @@ impl Store {
     }
 
     /// Return the open top-level comments whose inbox sequence is above `since` from every canvas bound to `chat_id`, in sequence
-    /// order, each with its artboard label, its `thread` and its `briefs` (see `briefs`: of its artboard, or of its page when it is
-    /// on no stored artboard).
+    /// order, each with its artboard label, its `thread`, its `briefs` (see `briefs`: of its artboard, or of its page when it is
+    /// on no stored artboard) and `redelivered`, true when it already reached the agent once (`delivered_at` set) and was not
+    /// reopened since.
     pub fn inbox(&self, chat_id: &str, since: i64) -> Result<Vec<Value>> {
         self.expire_claims()?;
         let rows = self.all("SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id \
@@ -867,6 +895,7 @@ impl Store {
                              WHERE v.chat_id=? AND c.parent_id IS NULL AND c.state='open' AND c.seq>? ORDER BY c.seq", params![chat_id, since])?;
         rows.into_iter().map(|r| {
             let mut it = self.comment_of(r);
+            it["redelivered"] = json!(!it["delivered_at"].is_null());
             it["thread"] = self.thread(it["id"].as_i64().unwrap_or(0))?;
             it["briefs"] = match self.briefs("artboard", it["artboard_id"].as_str().unwrap_or("")) {
                 Err(Error::NotFound(_)) => self.briefs("page", it["canvas_id"].as_str().unwrap_or(""))?,

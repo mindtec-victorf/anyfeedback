@@ -882,3 +882,54 @@ def test_launcher_hands_wsl_paths_to_the_exe_as_windows_paths(tmp_path):
     assert args[2].startswith("\\\\wsl") and args[2].endswith("\\home\\u\\flows\\a")
     assert args[3].startswith("--state=\\\\wsl") and args[3].endswith("\\home\\u\\s.json")
     assert args[4:] == ["--pages", "[]"]
+
+
+def _lines(p, seconds):
+    import select
+    out, end = [], time.time() + seconds
+    while (left := end - time.time()) > 0 and select.select([p.stdout], [], [], left)[0]:
+        out.append(p.stdout.readline())
+    return out
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="claims are kept alive by the Rust engine")
+def test_a_watched_claim_never_expires_and_a_new_watch_marks_what_it_already_got(env, anyfeedback_home):
+    e = {**env, "ANYFEEDBACK_CLAIM_TTL": "2"}
+    c = cli(e, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=e, stdout=subprocess.PIPE, text=True)
+    try:
+        time.sleep(0.5)
+        a = _post_comment(e, anyfeedback_home, c, "first")
+        got = _lines(p, 2)
+        assert len(got) == 1 and f"comment={a['id']} " in got[0] and "redelivered" not in got[0]
+        cli(e, "start", "--comment", str(a["id"]), "--chat", "chat-x", "--text", "Working")
+        assert _lines(p, 6) == []
+        b = _post_comment(e, anyfeedback_home, c, "second")
+        got = _lines(p, 2)
+        assert len(got) == 1 and f"comment={b['id']} " in got[0] and "redelivered" not in got[0]
+    finally:
+        p.kill()
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x"], env=e, stdout=subprocess.PIPE, text=True)
+    try:
+        got = _lines(p, 2)
+        assert len(got) == 1 and f"comment={b['id']} " in got[0] and "redelivered=1" in got[0]
+        cli(e, "state", "--comment", str(a["id"]), "--state", "doing")
+        _api(anyfeedback_home, "POST", f"/api/comments/{a['id']}/answer", {"text": "also blue", "author": "Ana"})
+        got = _lines(p, 2)
+        assert len(got) == 1 and f"comment={a['id']} " in got[0] and "answer=yes" in got[0] and "redelivered" not in got[0]
+    finally:
+        p.kill()
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="claims are kept alive by the Rust engine")
+def test_a_claim_lives_while_status_is_posted_and_expires_when_the_agent_goes_silent(env, anyfeedback_home):
+    e = {**env, "ANYFEEDBACK_CLAIM_TTL": "2"}
+    c = cli(e, "create-canvas", "--title", "T", "--chat", "chat-y", "--label", "l")["id"]
+    a = _post_comment(e, anyfeedback_home, c, "first")
+    cli(e, "start", "--comment", str(a["id"]), "--chat", "chat-y", "--text", "Working")
+    for _ in range(5):
+        time.sleep(1)
+        cli(e, "status", "--comment", str(a["id"]), "--text", "Still working")
+    assert cli(e, "inbox", "--chat", "chat-y") == []
+    time.sleep(3)
+    assert [i["id"] for i in cli(e, "inbox", "--chat", "chat-y")] == [a["id"]]

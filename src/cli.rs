@@ -20,7 +20,7 @@ Every verb prints one JSON line; a failure prints `{\"error\":\"<code>\",\"messa
 Pick a stable chat id for this conversation, for example `codex-<topic>` or `cursor-<topic>`, and use it as `--chat`.
 
 1. Start: a flow folder is the default. `$AF flow-init --flow <dir> --title \"<title>\"`, then `$AF flow-import --flow <dir> --pages pages.json` (a JSON list of `{id, label, url}` of a running app; add `--before <test-login url>` or `--state <storageState.json>` when it needs a session), then `$AF open --flow <dir> --chat <chat-id>`. Edit the screen HTML or the CSS in `<dir>/shared/` and the canvas follows by itself in about a second: no `publish`, no freezing again. A piece shared by several screens (header, menu, modal) lives once in `<dir>/parts/<name>.html` and a screen places it with `<af-part src=\"parts/<name>.html\"></af-part>` (inside it, `<af-set from=\"...\" to=\"...\"></af-set>` swaps one exact text of the part for that screen); `flow-import` and `flow-refresh` move the header, menu, footer and modal blocks the screens share into parts by themselves (`extracted` in their output; `flow-extract-parts --flow <dir>` runs it alone); before editing a screen, search `<dir>/parts/` for the text: when it is there, edit the part and every screen that uses it follows. `flow-refresh` overwrites those edits, so run it only when asked; `flow-check` must show no `warnings` before `export`. For one loose artboard, `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`. Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
-2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
+2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again). A comment with `redelivered: true` reached you before and is still open: check its pin and `thread` before acting and do not redo work already done. A claimed comment stays yours while you keep running `wait` or post `status --comment`; after 15 minutes with neither, it goes back to open.
 3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
@@ -498,7 +498,7 @@ fn csv(v: &str) -> Vec<String> {
 
 /// Format one inbox item as the single watcher line read by the agent: ids, kind, the arrow (edge=from→to) of a comment on an
 /// edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, number of targets, chosen layer),
-/// whether it is a new answer from a person, the files of the images attached to that message (images=path,path), the briefs
+/// whether it is a new answer from a person, whether it reached an agent before (redelivered=1), the files of the images attached to that message (images=path,path), the briefs
 /// still empty (brief=missing:artboard,page,file), then the latest human message on one line, cut to 300 characters.
 pub fn line(item: &Value) -> String {
     let thread = item["thread"].as_array().cloned().unwrap_or_default();
@@ -518,6 +518,7 @@ pub fn line(item: &Value) -> String {
     if let Some(t) = meta["targets"].as_array() { extra += &format!(" targets={}", t.len()); }
     if let Some(l) = meta["layer"].as_str().filter(|v| !v.is_empty()) { extra += &format!(" layer={l}"); }
     if answer { extra += " answer=yes"; }
+    if item["redelivered"] == true { extra += " redelivered=1"; }
     let imgs: Vec<String> = (if answer { &last.unwrap()["images"] } else { &item["images"] }).as_array().map(|l| l.iter().filter_map(|i| i["path"].as_str().map(str::to_string)).collect()).unwrap_or_default();
     if !imgs.is_empty() { extra += &format!(" images={}", imgs.join(",")); }
     let missing: Vec<&str> = item["briefs"].as_object().map(|m| m.iter().filter(|(_, v)| v.as_str().unwrap_or("").is_empty()).map(|(k, _)| k.as_str()).collect()).unwrap_or_default();
