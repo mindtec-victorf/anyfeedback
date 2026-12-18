@@ -101,6 +101,32 @@ fn content(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     walk(root).map(|files| files.into_iter().filter(|p| !scratch(p)).collect())
 }
 
+/// Return (path, file) for every file under the flow folder `root` that an .anyc carries, sorted by path: `path` is relative to
+/// `root` with / separators, and files or folders whose name starts with a dot (the flow verbs' working files among them) and
+/// staged `*.tmp.html` screens are left out. Symlinks are not followed. Fail with the first folder that cannot be read.
+pub fn files(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
+    let mut out: Vec<(String, PathBuf)> = content(root)?.into_iter().filter_map(|p| {
+        let parts: Vec<String> = p.strip_prefix(root).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        (!parts.iter().any(|c| c.starts_with('.'))).then(|| (parts.join("/"), p))
+    }).collect();
+    out.sort();
+    Ok(out)
+}
+
+/// Accept `rel` as the path of a file to create inside a flow folder from an untrusted source: one or more names joined by /,
+/// none of which is empty, starts with a dot, ends with a dot or a space, holds a control character or one of
+/// `\ : * ? " < > |`, or names a Windows device (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension). Fail with
+/// `Bad` otherwise, so an absolute path or one with `..` is refused.
+pub fn check_rel(rel: &str) -> Result<()> {
+    static DEVICE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$").unwrap());
+    let bad = |n: &str| n.is_empty() || n.starts_with('.') || n.ends_with(['.', ' ']) || DEVICE.is_match(n)
+        || n.chars().any(|c| c.is_control() || "\\:*?\"<>|".contains(c));
+    if rel.split('/').any(bad) {
+        return Err(Error::Bad(format!("flow file path must be relative and stay inside the folder: {rel:?}")));
+    }
+    Ok(())
+}
+
 /// Return the newest modification time in ns of the files under `root` (see `content`) that are neither HTML nor flow.json
 /// (so stylesheets, images and fonts shared by the screens), or 0 when there are none.
 fn assets_mtime(root: &Path) -> u128 {

@@ -225,7 +225,9 @@ canvases, artboards and comments. The left menu of a canvas lists only the canva
   (an empty `--folder` puts it back in Drafts).
 - `$RF files [--q <text>]` lists the files; `$RF export --file <file id> --out <name>.anyc` saves one as `.anyc`;
   `$RF import --path <name>.anyc [--chat <chat-id>]` loads one as a new file. People do the same from the home page
-  (download button on each file, Import .anyc or drop the file on the page).
+  (download button on each file, Import .anyc or drop the file on the page). A flow canvas travels with its whole folder
+  (files whose name starts with a dot stay out); the import writes it to a new folder under the AnyFeedback home and its
+  `flows: [{canvas, flow_dir}]` says where: edit the flow there.
 - Canvases of a file are listed by title, numbers in order ("Artboard 2" before "Artboard 10"), until someone drags one in the
   left menu; from then on that order holds. `$RF rename-canvas --canvas <id> --title "<title>"` renames one (a flow canvas
   also renames its flow.json); `$RF move-canvas --canvas <id> [--file <file id>] [--position <n>]` moves it to another file
