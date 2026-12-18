@@ -602,17 +602,26 @@ pub fn line(item: &Value) -> String {
     format!("ANYFEEDBACK comment={} canvas={} n={} artboard=\"{label}\"{extra} :: {text}", item["id"], s(&item["canvas_id"]), item["number"])
 }
 
-/// Print one line per comment that becomes open for `chat` (new, expired claim or adopted) forever, starting the server again
-/// whenever it stops answering. A failed request or a server that cannot be reached never ends the watch: the reason goes to
-/// stderr and it tries again after a pause that doubles each time (1 s up to 30 s, back to 1 s after an answer), keeping the
-/// last sequence number printed so no comment is printed twice.
+/// Print one line per comment that becomes open for `chat` (new, expired claim or adopted), starting the server again
+/// whenever it stops answering, until a newer watch of the same chat starts: each poll carries this process's watcher token
+/// (start time in nanoseconds and process id), and when the server answers that a newer watch took over, this one prints
+/// "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and exits with code 0. A failed request or a server
+/// that cannot be reached never ends the watch: the reason goes to stderr and it tries again after a pause that doubles each
+/// time (1 s up to 30 s, back to 1 s after an answer), keeping the last sequence number printed so no comment is printed twice.
 fn watch(chat: &str) -> ! {
+    let me = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
     let mut since = 0i64;
     let mut pause = 1;
     loop {
         let items = reach().and_then(|base| {
-            let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&mark=1", enc(chat));
-            agent(40).get(&url).call().map_err(|e| e.to_string())?.into_json::<Vec<Value>>().map_err(|e| e.to_string())
+            let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&mark=1&watcher={me}", enc(chat));
+            match agent(40).get(&url).call() {
+                Err(ureq::Error::Status(410, _)) => {
+                    println!("anyfeedback: a newer watch of chat {chat} took over; this watch ends");
+                    std::process::exit(0);
+                }
+                r => r.map_err(|e| e.to_string())?.into_json::<Vec<Value>>().map_err(|e| e.to_string()),
+            }
         });
         match items {
             Ok(items) => {
@@ -947,7 +956,7 @@ fn hook_user_prompt() -> Option<Value> {
 }
 
 /// Run one AnyFeedback verb and print its JSON result on one line; `serve` runs the server until the process ends and `watch`
-/// prints one line per comment forever.
+/// prints one line per comment until a newer watch of its chat starts.
 /// Return the UTC time `secs` seconds after the Unix epoch as ISO 8601 text, to the second (2026-12-09T20:00:00+00:00).
 fn iso(secs: u64) -> String {
     let (days, rest) = ((secs / 86400) as i64, secs % 86400);
