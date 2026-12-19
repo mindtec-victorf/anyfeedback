@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api, open_canvas
+from conftest import api, live, open_canvas
 import flow
+import shot
+from test_canvas_e2e import _board_pixels
 
 PAGE = '<body style="margin:0"><a class="go" href="#" style="display:block;margin:40px;width:120px">Next</a></body>'
 
@@ -255,6 +257,24 @@ def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
         assert r.headers["Content-Security-Policy"] == "sandbox allow-scripts"
 
 
+def _picture_of(page, a):
+    """Wait until artboard `a` shows its still with no page loaded and return the board pixels along the row of its link.
+
+    Args:
+        page: Playwright page showing the canvas.
+        a: artboard id.
+
+    Returns:
+        list[list[int]]: RGB of 13 points from x 40 to 160 page px at y 50 page px, scaled into the frame on screen.
+    """
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=30000)
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0, timeout=8000)
+    page.wait_for_timeout(300)
+    box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    k = box["width"] / 1440
+    return _board_pixels(page, [(box["x"] + x * k, box["y"] + 50 * k) for x in range(40, 170, 10)], world=True)
+
+
 def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser, base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
@@ -262,6 +282,12 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     open_canvas(page, f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
+    pictures = bool(shot.browser())
+    if pictures:
+        page.mouse.move(1590, 890)
+        page.reload()
+        page.locator('.ab[data-id="new"]').wait_for()
+    before = _picture_of(page, "new") if pictures else None
     page.click("#t-arch")
     page.locator('.ab[data-id="new"]').wait_for(state="detached")
     assert page.locator('.ab[data-id="new-b"]').count() == 1 and page.locator(".ac-edge-dot").count() == 1
@@ -270,6 +296,11 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     assert page.locator('.ab[data-id="new"]').count() == 0 and page.get_attribute("#t-arch", "aria-pressed") == "true"
     page.click("#t-arch")
     page.locator('.ab[data-id="new"]').wait_for()
+    if pictures:
+        after = _picture_of(page, "new")
+        assert any(p[2] - p[0] > 20 for p in before), f"the still of the archived screen shows no link: {before}"
+        assert max(abs(u - v) for p, q in zip(before, after) for u, v in zip(p, q)) < 40, f"{before} != {after}"
+    live(page, "new")
     page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for(timeout=8000)
     page.close()
 
@@ -332,6 +363,7 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, flow
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     open_canvas(page, f"{base}/c/{c}")
+    live(page, "list")
     page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
     page.keyboard.press("KeyC")
@@ -592,10 +624,11 @@ def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pi
     seen = []
     page.on("response", lambda r: seen.append(r) if r.url.endswith(f"/api/canvas/{c}") and r.status == 200 else None)
     page.goto(f"{base}/c/{c}")
-    page.frame_locator('iframe[data-artboard="s3"]').locator("#brand").wait_for(timeout=15000)
     expect(page.locator("#loader")).to_be_hidden(timeout=20000)
-    live = page.evaluate("[...document.querySelectorAll('iframe[data-artboard]')].map(f => f.dataset.artboard)")
-    for i in live:
+    live(page, "s3")
+    page.frame_locator('iframe[data-artboard="s3"]').locator("#brand").wait_for(timeout=15000)
+    live_ids = ["s3"]
+    for i in live_ids:
         expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator("#brand")).to_have_text("Acme v1")
     page.keyboard.press("KeyC")
     page.frame_locator('iframe[data-artboard="s3"]').locator("a.menu").click()
@@ -622,10 +655,10 @@ def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pi
                 shown = {a["id"]: a["rev"] for a in r.json()["artboards"]}
             except Exception:
                 pass
-    for i in live:
+    for i in live_ids:
         expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator("#brand")).to_have_text("Acme v2", timeout=10000)
     took = time.monotonic() - t0
-    print(f"part edit -> canvas holds the new revision of {len(ids)} screens, live {live} repainted, in {took:.2f} s")
+    print(f"part edit -> canvas holds the new revision of {len(ids)} screens, live {live_ids} repainted, in {took:.2f} s")
     assert sorted(shown) == ids and all(shown[i] > rev0[i] for i in ids) and took < 3
     for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]:
         with urllib.request.urlopen(f"{base}{a['src']}?r={a['rev']}", timeout=5) as r:
@@ -703,10 +736,8 @@ def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_i
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     expect(page.locator("#loader")).to_be_hidden(timeout=20000)
-    page.wait_for_function("document.querySelectorAll('iframe[data-artboard]').length > 0", timeout=15000)
-    live = page.evaluate("[...document.querySelectorAll('iframe[data-artboard]')].map(f => f.dataset.artboard)")
-    assert live
-    for i in live:
+    live(page, ids[0])
+    for i in ids[:1]:
         expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator('nav a[aria-current="page"]')).to_have_text(i.upper())
     for i in ids:
         page.goto(f"{base}/f/{c}/screens/{i}.html")
