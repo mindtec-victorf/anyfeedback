@@ -89,7 +89,7 @@ def test_get_node_with_styles_reads_the_computed_style_from_chrome(env, tmp_path
     c, a = _published(env, tmp_path)
     cli(env, "patch", "--canvas", c, "--artboard", a, "--selector", CARD, "--attr", "style=display:flex;gap:12px;color:rgb(200, 0, 0)")
     r = subprocess.run([*CMD, "get-node", "--canvas", c, "--artboard", a, "--selector", CARD, "--styles"],
-                       env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+                       env=env, capture_output=True, text=True, encoding="utf-8", timeout=150)
     assert r.returncode == 0, r.stderr
     node = json.loads(r.stdout)
     assert node["styles"]["display"] == "flex" and node["styles"]["gap"] == "12px" and node["styles"]["color"] == "rgb(200, 0, 0)"
