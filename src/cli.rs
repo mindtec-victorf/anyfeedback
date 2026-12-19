@@ -21,7 +21,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
 
 1. Start: a flow folder is the default. `$AF flow-init --flow <dir> --title \"<title>\"`, then `$AF flow-import --flow <dir> --pages pages.json` (a JSON list of `{id, label, url}` of a running app; add `--before <test-login url>` or `--state <storageState.json>` when it needs a session), then `$AF open --flow <dir> --chat <chat-id>`. Edit the screen HTML or the CSS in `<dir>/shared/` and the canvas follows by itself in about a second: no `publish`, no freezing again. A piece shared by several screens (header, menu, modal) lives once in `<dir>/parts/<name>.html` and a screen places it with `<af-part src=\"parts/<name>.html\"></af-part>` (inside it, `<af-set from=\"...\" to=\"...\"></af-set>` swaps one exact text of the part for that screen); `flow-import` and `flow-refresh` move the header, menu, footer and modal blocks the screens share into parts by themselves (`extracted` in their output; `flow-extract-parts --flow <dir>` runs it alone), and before that move each image repeated inline (`data:`) across the screens to one file in `<dir>/shared/assets/` (`images`; `flow-extract-images --flow <dir>` runs it alone); before editing a screen, search `<dir>/parts/` for the text: when it is there, edit the part and every screen that uses it follows. `flow-refresh` overwrites those edits, so run it only when asked; `flow-check` must show no `warnings` before `export`. For one loose artboard, `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`. Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again). A comment with `redelivered: true` reached you before and is still open: check its pin and `thread` before acting and do not redo work already done. A claimed comment stays yours while you keep running `wait` or post `status --comment`; after 15 minutes with neither, it goes back to open.
-3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
+3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters); add `--link <http(s) url> [--link-label <text>]` for the repository and branch, the card or the code behind it (`brief` without `--text` lists the text and links). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
    - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
@@ -202,8 +202,9 @@ pub enum Verb {
     OpenCanvas { #[arg(long)] canvas: String },
     #[command(about = "Set the situation shown on the card of the canvas's file on the home: doing, abandoned, rejected, approved or delivered; --status \"\" clears it.")]
     FileStatus { #[arg(long)] canvas: String, #[arg(long, value_parser = ["", "doing", "abandoned", "rejected", "approved", "delivered"])] status: String },
-    #[command(about = "Show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it, or replace it with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed.")]
-    Brief { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String>, #[arg(long)] whole_file: bool, #[arg(long)] text: Option<String> },
+    #[command(about = "Show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it and their links, or replace its text with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed. --link <http(s) url> [--link-label <text>] adds a link (or renames the one with that address), --unlink <url> removes one: the repository and branch, the card, the code behind the screen.")]
+    Brief { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String>, #[arg(long)] whole_file: bool, #[arg(long)] text: Option<String>,
+            #[arg(long)] link: Option<String>, #[arg(long, requires = "link")] link_label: Option<String>, #[arg(long)] unlink: Option<String> },
     #[command(about = "Open the canvas with artboards compared, the first the base or parent: --mode side (side by side), curtain, blink (overlay), diff (pixels that differ) or family (parent on top, variants below); pick the mode that shows the change best.")]
     Compare { #[arg(long)] canvas: String, #[arg(long, value_delimiter = ',', required = true)] artboards: Vec<String>,
               #[arg(long, value_parser = ["side", "curtain", "blink", "diff", "family"])] mode: Option<String> },
@@ -1010,7 +1011,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
         .filter(|x| x["meta"]["kind"] == "divergence" && (x["artboard_id"] == artboard || x["artboard_id"] == did.as_str()))
         .map(|x| json!({"id": x["id"], "text": x["text"], "state": verdict_of(&x)})).collect();
     let label = esc(r["label"].as_str().unwrap_or(""));
-    let rows: String = brief.as_object().map(|m| m.iter().map(|(k, v)| format!("<li><b>{k}</b>: {}</li>", esc(v.as_str().unwrap_or("")))).collect()).unwrap_or_default();
+    let rows: String = brief.as_object().map(|m| m.iter().filter_map(|(k, v)| Some(format!("<li><b>{k}</b>: {}</li>", esc(v.as_str()?)))).collect()).unwrap_or_default();
     let report = format!("<!doctype html><meta charset=utf-8><title>Verify {label}</title><body style='font:14px system-ui;margin:24px'>\
         <h1>{}: {label}</h1><p>{:.2}% of the pixels differ (max {:.2}%); reference {}, version {}; {at}</p><ul>{rows}</ul>\
         <p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p></body>",
@@ -1334,15 +1335,15 @@ pub fn run(cli: Cli) {
             let file = call("GET", &format!("/api/canvas/{canvas}"), None, 15)["file_id"].as_str().unwrap_or_default().to_string();
             call("POST", &format!("/api/files/{file}/status"), Some(json!({"status": status})), 15)
         }
-        Verb::Brief { canvas, artboard, whole_file, text } => {
+        Verb::Brief { canvas, artboard, whole_file, text, link, link_label, unlink } => {
             let path = match (artboard, whole_file) {
-                (Some(a), _) => format!("/api/artboards/{a}/brief"),
+                (Some(a), _) => format!("/api/canvas/{canvas}/artboards/{a}/brief"),
                 (None, true) => format!("/api/files/{}/brief", call("GET", &format!("/api/canvas/{canvas}"), None, 15)["file_id"].as_str().unwrap_or_default()),
                 (None, false) => format!("/api/canvas/{canvas}/brief"),
             };
-            match text {
-                Some(t) => call("POST", &path, Some(json!({"brief": t})), 15),
-                None => call("GET", &path, None, 15),
+            if text.is_none() && link.is_none() && unlink.is_none() { call("GET", &path, None, 15) } else {
+                let link = link.map(|u| json!({"url": u, "label": link_label.unwrap_or_default()}));
+                call("POST", &path, Some(json!({"brief": text, "link": link, "unlink": unlink})), 15)
             }
         }
         Verb::OpenCanvas { canvas } => {

@@ -84,6 +84,79 @@ fn s(m: &Map<String, Value>, key: &str) -> String {
     m.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
+/// Return the query that reads column `col` (brief or links) of the `kind` item (artboard, page or file) bound to `?` and of
+/// each item that holds it, named artboard, page and file; fail with `Bad` for another kind.
+fn chain_sql(kind: &str, col: &str) -> Result<String> {
+    Ok(match kind {
+        "artboard" => format!("SELECT a.{col} artboard, c.{col} page, f.{col} file FROM artboards a LEFT JOIN canvases c ON c.id=a.canvas_id \
+                               LEFT JOIN files f ON f.id=c.file_id WHERE a.id=?"),
+        "page" => format!("SELECT c.{col} page, f.{col} file FROM canvases c LEFT JOIN files f ON f.id=c.file_id WHERE c.id=?"),
+        "file" => format!("SELECT {col} file FROM files WHERE id=?"),
+        _ => return Err(Error::Bad("kind must be file, page or artboard".into())),
+    })
+}
+
+/// Return the brief `b` (see `Store::brief_of`) without its `links` when every list in it is empty.
+fn lean(mut b: Value) -> Value {
+    let empty = b["links"].as_object().is_some_and(|m| m.values().all(|l| l.as_array().is_none_or(Vec::is_empty)));
+    if empty { if let Some(o) = b.as_object_mut() { o.remove("links"); } }
+    b
+}
+
+/// Return the new text of a brief asked by the request body `b`: its `brief` text, or None when `b` has no `brief` or it is
+/// null (the text stays); fail with `Bad` when `brief` is neither text nor null.
+fn brief_text(b: &Value) -> Result<Option<String>> {
+    match b.get("brief") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(t)) => Ok(Some(t.clone())),
+        Some(_) => Err(Error::Bad("brief must be text".into())),
+    }
+}
+
+/// Return the link {url, label} of the address `url` (trimmed) shown as `label` (trimmed, at most 120 characters, "" for
+/// none); fail with `Bad` unless `url` is an http or https address with a host, at most 2048 characters and free of spaces,
+/// control characters and the characters < > " and `.
+pub fn web_link(url: &str, label: &str) -> Result<Value> {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")).unwrap_or("");
+    let clean = !url.chars().any(|c| c.is_whitespace() || c.is_control() || "<>\"`".contains(c));
+    if rest.is_empty() || rest.starts_with('/') || url.len() > 2048 || !clean {
+        return Err(Error::Bad(format!("a link must be an http or https address: {url}")));
+    }
+    Ok(json!({"url": url, "label": label.trim().chars().take(120).collect::<String>()}))
+}
+
+/// Return the link list `links` ([{url, label}]) changed as the request body `b` asks, in this order: `links`, a list of
+/// {url, label?} or address texts, replaces it; `link`, one {url, label?} or address text, replaces the link with the same
+/// address or is added at the end; `unlink`, an address, removes the link with that address. A body without these keys
+/// leaves it as it is. Fail with `Bad` for a link refused by `web_link`, a malformed key or more than 50 links.
+pub fn edit_links(links: &Value, b: &Value) -> Result<Value> {
+    let one = |v: &Value| -> Result<Value> {
+        match v {
+            Value::String(u) => web_link(u, ""),
+            Value::Object(o) => web_link(o.get("url").and_then(Value::as_str).unwrap_or(""), o.get("label").and_then(Value::as_str).unwrap_or("")),
+            _ => Err(Error::Bad("a link must be {url, label} or an address".into())),
+        }
+    };
+    let mut out: Vec<Value> = links.as_array().cloned().unwrap_or_default();
+    match b.get("links") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(a)) => out = a.iter().map(one).collect::<Result<_>>()?,
+        Some(_) => return Err(Error::Bad("links must be a list".into())),
+    }
+    if let Some(v) = b.get("link").filter(|v| !v.is_null()) {
+        let l = one(v)?;
+        match out.iter_mut().find(|x| x["url"] == l["url"]) { Some(x) => *x = l, None => out.push(l) }
+    }
+    if let Some(v) = b.get("unlink").filter(|v| !v.is_null()) {
+        let u = v.as_str().ok_or_else(|| Error::Bad("unlink must be an address".into()))?.trim();
+        out.retain(|x| x["url"].as_str() != Some(u));
+    }
+    if out.len() > 50 { return Err(Error::Bad("a brief holds at most 50 links".into())); }
+    Ok(Value::Array(out))
+}
+
 /// Return the JSON decoded from the text at `key` of the row `m`, or `fallback` when it is missing or not valid JSON.
 fn decoded(m: &Map<String, Value>, key: &str, fallback: Value) -> Value {
     m.get(key).and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or(fallback)
@@ -124,6 +197,7 @@ impl Store {
         if !cols("files")?.contains(&"status".into()) { db.execute("ALTER TABLE files ADD COLUMN status TEXT DEFAULT ''", [])?; }
         for t in ["files", "canvases", "artboards"] {
             if !cols(t)?.contains(&"brief".into()) { db.execute(&format!("ALTER TABLE {t} ADD COLUMN brief TEXT DEFAULT ''"), [])?; }
+            if !cols(t)?.contains(&"links".into()) { db.execute(&format!("ALTER TABLE {t} ADD COLUMN links TEXT DEFAULT '[]'"), [])?; }
         }
         if !cols("canvases")?.contains(&"deleted_at".into()) {
             db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL", [])?;
@@ -419,8 +493,15 @@ impl Store {
                 None => Vec::new(),
             }
         } else {
-            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y FROM artboards WHERE canvas_id=? ORDER BY pos", params![canvas_id])?
-                .into_iter().map(|mut r| { let src = format!("/a/{}", s(&r, "id")); r.insert("src".into(), json!(src)); Value::Object(r) }).collect()
+            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, (COALESCE(brief, '')<>'' OR COALESCE(links, '[]') NOT IN ('', '[]')) noted \
+                      FROM artboards WHERE canvas_id=? ORDER BY pos", params![canvas_id])?
+                .into_iter().map(|mut r| {
+                    let src = format!("/a/{}", s(&r, "id"));
+                    r.insert("src".into(), json!(src));
+                    let noted = r.get("noted").and_then(Value::as_i64) == Some(1);
+                    r.insert("noted".into(), json!(noted));
+                    Value::Object(r)
+                }).collect()
         };
         let mut links = Map::new();
         for r in self.all("SELECT key, artboard_id, selector FROM links WHERE canvas_id=? ORDER BY rowid", params![canvas_id])? {
@@ -939,8 +1020,12 @@ impl Store {
             let mut it = self.comment_of(r);
             it["redelivered"] = json!(!it["delivered_at"].is_null());
             it["thread"] = self.thread(it["id"].as_i64().unwrap_or(0))?;
-            it["briefs"] = match self.briefs("artboard", it["artboard_id"].as_str().unwrap_or("")) {
-                Err(Error::NotFound(_)) => self.briefs("page", it["canvas_id"].as_str().unwrap_or(""))?,
+            let (cid, aid) = (it["canvas_id"].as_str().unwrap_or("").to_string(), it["artboard_id"].as_str().unwrap_or("").to_string());
+            it["briefs"] = match self.briefs("artboard", &aid) {
+                Err(Error::NotFound(_)) => match self.screen_brief(&cid, &aid) {
+                    Ok(mut b) => { if let Some(o) = b.as_object_mut() { o.remove("links"); } b }
+                    Err(_) => self.briefs("page", &cid)?,
+                },
                 r => r?,
             };
             Ok(it)
@@ -1621,15 +1706,82 @@ impl Store {
     /// {page, file} for a page (canvas), {file} for a file; a missing brief is "". Fails with `Bad` for another kind and
     /// `NotFound` for an unknown item.
     pub fn briefs(&self, kind: &str, item_id: &str) -> Result<Value> {
-        let sql = match kind {
-            "artboard" => "SELECT a.brief artboard, c.brief page, f.brief file FROM artboards a LEFT JOIN canvases c ON c.id=a.canvas_id \
-                           LEFT JOIN files f ON f.id=c.file_id WHERE a.id=?",
-            "page" => "SELECT c.brief page, f.brief file FROM canvases c LEFT JOIN files f ON f.id=c.file_id WHERE c.id=?",
-            "file" => "SELECT brief file FROM files WHERE id=?",
-            _ => return Err(Error::Bad("kind must be file, page or artboard".into())),
-        };
-        let r = self.one(sql, params![item_id], item_id)?;
+        let r = self.one(&chain_sql(kind, "brief")?, params![item_id], item_id)?;
         Ok(Value::Object(r.into_iter().map(|(k, v)| (k, if v.is_null() { json!("") } else { v })).collect()))
+    }
+
+    /// Return the ids of the canvases that show the brief of the `kind` item `item_id`: every canvas of a file, the page itself,
+    /// or the canvas of a stored artboard; none for an unknown item or kind.
+    pub fn brief_canvases(&self, kind: &str, item_id: &str) -> Result<Vec<String>> {
+        let sql = match kind {
+            "file" => "SELECT id FROM canvases WHERE file_id=?",
+            "page" => "SELECT id FROM canvases WHERE id=?",
+            "artboard" => "SELECT canvas_id id FROM artboards WHERE id=?",
+            _ => return Ok(Vec::new()),
+        };
+        Ok(self.all(sql, params![item_id])?.iter().map(|r| s(r, "id")).collect())
+    }
+
+    /// Return the briefs of the `kind` item `item_id` as `briefs` does, with `links`: the link list ({url, label}) of the item
+    /// and of each item that holds it, under the same keys ({artboard, page, file} for an artboard); a missing list is [], and
+    /// `links` is left out when every list is empty. Fails as `briefs` does.
+    pub fn brief_of(&self, kind: &str, item_id: &str) -> Result<Value> {
+        let mut out = self.briefs(kind, item_id)?;
+        let r = self.one(&chain_sql(kind, "links")?, params![item_id], item_id)?;
+        out["links"] = Value::Object(r.iter().map(|(k, _)| (k.clone(), decoded(&r, k, json!([])))).map(|(k, v)| (k, if v.is_array() { v } else { json!([]) })).collect());
+        Ok(lean(out))
+    }
+
+    /// Change the brief of the `kind` item `item_id` (file, page or artboard) as the request body `b` asks: `brief` (text)
+    /// replaces its text when present, and its links change as `edit_links` describes; return it as `brief_of` does, with
+    /// `warning` when its text is longer than 800 characters (it is kept all the same). Fails with `Bad` for another kind or a
+    /// refused link, writing nothing then, and `NotFound` for an unknown item.
+    pub fn annotate(&self, kind: &str, item_id: &str, b: &Value) -> Result<Value> {
+        let table = match kind { "file" => "files", "page" => "canvases", "artboard" => "artboards", _ => return Err(Error::Bad("kind must be file, page or artboard".into())) };
+        let links = edit_links(self.brief_of(kind, item_id)?.get("links").and_then(|l| l.get(kind)).unwrap_or(&json!([])), b)?;
+        let text = brief_text(b)?;
+        if self.write(&format!("UPDATE {table} SET brief=COALESCE(?, brief), links=? WHERE id=?"), params![text, links.to_string(), item_id])?.0 != 1 {
+            return Err(Error::NotFound(item_id.into()));
+        }
+        let mut out = self.brief_of(kind, item_id)?;
+        if out[kind].as_str().unwrap_or("").chars().count() > 800 { out["warning"] = json!("brief is over 800 characters; keep it about 800"); }
+        Ok(out)
+    }
+
+    /// Return the brief of artboard `artboard_id` of canvas `canvas_id` as `brief_of` returns an artboard's: for a flow canvas the
+    /// screen or variant's own brief and links come from flow.json (see `flow::annotation`), otherwise from the stored artboard.
+    /// Fails with `NotFound` for an unknown canvas or when the canvas has no such artboard.
+    pub fn screen_brief(&self, canvas_id: &str, artboard_id: &str) -> Result<Value> {
+        let Some(d) = self.flow_dir(canvas_id)? else {
+            self.one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", params![artboard_id, canvas_id], artboard_id)?;
+            return self.brief_of("artboard", artboard_id);
+        };
+        let own = flow::annotation(Path::new(&d), artboard_id)?;
+        let page = self.brief_of("page", canvas_id)?;
+        let none = json!([]);
+        let up = |k: &str| page.get("links").and_then(|l| l.get(k)).cloned().unwrap_or_else(|| none.clone());
+        Ok(lean(json!({"artboard": own["brief"], "page": page["page"], "file": page["file"],
+                       "links": {"artboard": own["links"], "page": up("page"), "file": up("file")}})))
+    }
+
+    /// Change the brief of artboard `artboard_id` of canvas `canvas_id` as `annotate` does, written into flow.json for a flow
+    /// canvas (see `flow::annotate`) and kept in the database otherwise, and return it as `screen_brief` does, with `warning`
+    /// when its text is longer than 800 characters. Fails with `Bad` for a refused link, writing nothing then, and `NotFound` for
+    /// an unknown canvas or when the canvas has no such artboard.
+    pub fn annotate_screen(&self, canvas_id: &str, artboard_id: &str, b: &Value) -> Result<Value> {
+        let Some(d) = self.flow_dir(canvas_id)? else {
+            self.one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", params![artboard_id, canvas_id], artboard_id)?;
+            return self.annotate("artboard", artboard_id, b);
+        };
+        let text = brief_text(b)?;
+        flow::annotate(Path::new(&d), artboard_id, |a| {
+            a["links"] = edit_links(&a["links"], b)?;
+            if let Some(t) = text { a["brief"] = json!(t); }
+            Ok(())
+        })?;
+        let mut out = self.screen_brief(canvas_id, artboard_id)?;
+        if out["artboard"].as_str().unwrap_or("").chars().count() > 800 { out["warning"] = json!("brief is over 800 characters; keep it about 800"); }
+        Ok(out)
     }
 
     /// Replace the brief of the `kind` item `item_id` (file, page or artboard) with `text`, the goal, the person's tastes and
@@ -1736,6 +1888,8 @@ impl Store {
         meta.insert("exported_at".into(), json!(now().to_string()));
         meta.insert("app".into(), json!("anyfeedback"));
         if !images.is_empty() { meta.insert("comment_images".into(), Value::Object(images)); }
+        let notes = self.notes_of(file_id, &ids, &q)?;
+        if !notes.is_empty() { meta.insert("briefs".into(), Value::Object(notes)); }
         Ok((title.clone(), anyc::pack(&meta, &canvases, &artboards, &links, &comments, &assets, &flow_files)?))
     }
 
@@ -1831,10 +1985,51 @@ impl Store {
                 .map(|b| Blob { sha: b.sha.clone(), mime: b.mime.clone(), data: b.data.clone() }).collect();
             self.attach(*new, &blobs)?;
         }
+        let notes: Map<String, Value> = d.meta.get("briefs").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+        self.restore_notes(&fid, &notes, &cmap, &amap)?;
         let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; dirs.get(cid).map(|dir| json!({"canvas": cid, "flow_dir": dir})) }).collect();
         let warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
             .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {} --flow <folder>", cmap[&s(c, "id")], cmap[&s(c, "id")])).collect();
         Ok(json!({"id": fid, "title": title, "canvases": cmap.len(), "flows": flows, "warnings": warnings}))
+    }
+
+    /// Return the briefs of file `file_id`, of its canvases (`ids`, bound to the placeholders `q`) and of their stored artboards
+    /// that have a text or links, as {file: {brief, links}, canvases: {id: {brief, links}}, artboards: {id: {brief, links}}},
+    /// leaving out each part that is empty; the briefs of flow screens travel in their flow.json.
+    fn notes_of(&self, file_id: &str, ids: &[Sql], q: &str) -> Result<Map<String, Value>> {
+        let note = |r: &Map<String, Value>| -> Option<Value> {
+            let links = decoded(r, "links", json!([]));
+            let links = if links.is_array() { links } else { json!([]) };
+            (!s(r, "brief").is_empty() || links.as_array().is_some_and(|l| !l.is_empty())).then(|| json!({"brief": s(r, "brief"), "links": links}))
+        };
+        let group = |rows: Rows| -> Map<String, Value> { rows.iter().filter_map(|r| note(r).map(|n| (s(r, "id"), n))).collect() };
+        let mut out = Map::new();
+        if let Some(n) = self.all("SELECT brief, links FROM files WHERE id=?", params![file_id])?.first().and_then(note) { out.insert("file".into(), n); }
+        let canvases = group(self.all(&format!("SELECT id, brief, links FROM canvases WHERE id IN ({q}) ORDER BY id"), params_from_iter(ids.to_vec()))?);
+        let artboards = group(self.all(&format!("SELECT id, brief, links FROM artboards WHERE canvas_id IN ({q}) ORDER BY id"), params_from_iter(ids.to_vec()))?);
+        if !canvases.is_empty() { out.insert("canvases".into(), Value::Object(canvases)); }
+        if !artboards.is_empty() { out.insert("artboards".into(), Value::Object(artboards)); }
+        Ok(out)
+    }
+
+    /// Write the briefs `notes` read from an .anyc file (shaped as `notes_of` returns them) onto the imported file `fid`, its
+    /// canvases (old to new ids in `cmap`) and artboards (`amap`), each text cut to 4000 characters and each link refused by
+    /// `web_link` left out; ids the file does not hold are skipped.
+    fn restore_notes(&self, fid: &str, notes: &Map<String, Value>, cmap: &HashMap<String, String>, amap: &HashMap<String, String>) -> Result<()> {
+        let put = |table: &str, id: &str, n: &Value| -> Result<()> {
+            let text: String = n["brief"].as_str().unwrap_or("").chars().take(4000).collect();
+            let links: Vec<Value> = n["links"].as_array().into_iter().flatten().take(50)
+                .filter_map(|l| web_link(l["url"].as_str().unwrap_or(""), l["label"].as_str().unwrap_or("")).ok()).collect();
+            self.write(&format!("UPDATE {table} SET brief=?, links=? WHERE id=?"), params![text, Value::Array(links).to_string(), id])?;
+            Ok(())
+        };
+        if let Some(n) = notes.get("file") { put("files", fid, n)?; }
+        for (table, key, map) in [("canvases", "canvases", cmap), ("artboards", "artboards", amap)] {
+            for (old, n) in notes.get(key).and_then(Value::as_object).into_iter().flatten() {
+                if let Some(new) = map.get(old) { put(table, new, n)?; }
+            }
+        }
+        Ok(())
     }
 
     /// Insert, in one transaction, the file of the unpacked .anyc `d` titled `title` for `chat_id` with its canvases (new ids in
@@ -2332,6 +2527,96 @@ mod tests {
         assert_eq!(r["flow_dir"], json!(flow::canon(&dir.join("moved")).to_string_lossy()));
         let c = st.get_canvas(&cid).unwrap();
         assert_eq!((c["flow_error"].clone(), c["artboards"].as_array().unwrap().len()), (json!(""), 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn noted(tag: &str) -> (PathBuf, Store, String, String, String) {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-{tag}-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("Customers", "chat", "crm", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        let aid = st.publish(&cid, "List", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        (dir, st, fid, cid, aid)
+    }
+
+    #[test]
+    fn a_file_brief_keeps_its_text_and_takes_links() {
+        let (dir, st, fid, _, _) = noted("brief-file");
+        st.annotate("file", &fid, &json!({"brief": "CRM"})).unwrap();
+        st.annotate("file", &fid, &json!({"link": {"url": "https://github.com/acme/crm/tree/main", "label": " repo "}})).unwrap();
+        let got = st.annotate("file", &fid, &json!({"link": "https://trello.com/c/x"})).unwrap();
+        assert_eq!(got, json!({"file": "CRM", "links": {"file": [{"url": "https://github.com/acme/crm/tree/main", "label": "repo"}, {"url": "https://trello.com/c/x", "label": ""}]}}));
+        let got = st.annotate("file", &fid, &json!({"link": {"url": "https://trello.com/c/x", "label": "card"}, "unlink": "https://github.com/acme/crm/tree/main"})).unwrap();
+        assert_eq!(got["links"]["file"], json!([{"url": "https://trello.com/c/x", "label": "card"}]));
+        assert_eq!(st.brief_of("file", &fid).unwrap(), got);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_brief_lists_its_links_with_those_of_its_file() {
+        let (dir, st, fid, cid, _) = noted("brief-page");
+        st.annotate("file", &fid, &json!({"link": "http://wiki.local/crm"})).unwrap();
+        let got = st.annotate("page", &cid, &json!({"brief": "list", "links": ["https://figma.com/f/1"]})).unwrap();
+        assert_eq!(got, json!({"page": "list", "file": "", "links": {"page": [{"url": "https://figma.com/f/1", "label": ""}], "file": [{"url": "http://wiki.local/crm", "label": ""}]}}));
+        assert_eq!(st.annotate("page", &cid, &json!({"link": "https://figma.com/f/2"})).unwrap()["page"], json!("list"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_artboard_brief_takes_links_on_a_loose_artboard_and_on_a_flow_screen() {
+        let (dir, st, _, cid, aid) = noted("brief-artboard");
+        let got = st.annotate_screen(&cid, &aid, &json!({"brief": "desktop", "link": {"url": "https://github.com/acme/crm/blob/main/List.tsx", "label": "List.tsx"}})).unwrap();
+        assert_eq!(got["artboard"], json!("desktop"));
+        assert_eq!(got["links"]["artboard"], json!([{"url": "https://github.com/acme/crm/blob/main/List.tsx", "label": "List.tsx"}]));
+        assert_eq!(st.brief_of("artboard", &aid).unwrap(), got);
+        assert!(matches!(st.screen_brief(&cid, "nope"), Err(Error::NotFound(_))));
+        sample_flow(&dir.join("flow"), 2);
+        let fc = st.open_flow(dir.join("flow").to_str().unwrap(), "chat", "lbl", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        st.annotate("page", &fc, &json!({"brief": "flow page"})).unwrap();
+        let got = st.annotate_screen(&fc, "s1", &json!({"brief": "login", "link": "https://github.com/acme/crm/commit/abc"})).unwrap();
+        assert_eq!(got, json!({"artboard": "login", "page": "flow page", "file": "",
+                               "links": {"artboard": [{"url": "https://github.com/acme/crm/commit/abc", "label": ""}], "page": [], "file": []}}));
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("flow/flow.json")).unwrap()).unwrap();
+        assert_eq!((saved["screens"][1]["brief"].clone(), saved["screens"][0].get("brief")), (json!("login"), None));
+        st.add_comment(&fc, Some("s1"), &json!({}), "bigger", "p", false, &json!({})).unwrap();
+        assert_eq!(st.inbox("chat", 0).unwrap()[0]["briefs"], json!({"artboard": "login", "page": "flow page", "file": ""}));
+        assert_eq!(st.annotate_screen(&fc, "s1", &json!({"brief": "", "unlink": "https://github.com/acme/crm/commit/abc"})).unwrap()["artboard"], json!(""));
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("flow/flow.json")).unwrap()).unwrap();
+        assert!(saved["screens"][1].get("brief").is_none() && saved["screens"][1].get("links").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_link_is_only_an_http_or_https_address_and_a_refused_one_writes_nothing() {
+        let (dir, st, fid, _, _) = noted("brief-link");
+        for bad in ["javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,<b>x</b>", "file:///etc/passwd", "https://", "http:///x",
+                    "https://a b", "https://x/\"><script>", "ftp://x", "//x.com", ""] {
+            assert!(matches!(st.annotate("file", &fid, &json!({"brief": "changed", "link": bad})), Err(Error::Bad(_))), "{bad}");
+        }
+        assert_eq!(st.brief_of("file", &fid).unwrap(), json!({"file": ""}));
+        let html = "<img src=x onerror=alert(1)>";
+        assert_eq!(st.annotate("file", &fid, &json!({"brief": html, "link": {"url": "HTTPS://x.com/?q='a'", "label": html}})).unwrap(),
+                   json!({"file": html, "links": {"file": [{"url": "HTTPS://x.com/?q='a'", "label": html}]}}));
+        let many: Vec<String> = (0..51).map(|i| format!("https://x.com/{i}")).collect();
+        assert!(matches!(st.annotate("file", &fid, &json!({"links": many})), Err(Error::Bad(_))));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn anyc_carries_the_briefs_and_links_of_file_page_and_artboard_to_another_home() {
+        let (dir, st, fid, cid, aid) = noted("brief-anyc");
+        st.set_brief("file", &fid, "CRM").unwrap();
+        st.set_brief("page", &cid, "list").unwrap();
+        st.set_brief("artboard", &aid, "desktop").unwrap();
+        st.annotate("file", &fid, &json!({"link": {"url": "https://github.com/acme/crm", "label": "repo"}})).unwrap();
+        st.annotate("artboard", &aid, &json!({"link": "https://trello.com/c/x"})).unwrap();
+        let other = Store::open(&dir.join("other/a.db")).unwrap();
+        let got = other.import_file(&st.export_file(&fid).unwrap().1, "", "").unwrap();
+        let nfid = got["id"].as_str().unwrap();
+        let ncid = other.get_file(nfid).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
+        let naid = other.get_canvas(&ncid).unwrap()["artboards"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(other.brief_of("artboard", &naid).unwrap(), st.brief_of("artboard", &aid).unwrap());
+        assert_eq!(other.brief_of("artboard", &naid).unwrap()["links"]["file"], json!([{"url": "https://github.com/acme/crm", "label": "repo"}]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

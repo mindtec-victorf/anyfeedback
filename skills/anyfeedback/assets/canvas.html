@@ -759,6 +759,42 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
   .ctx { max-width: calc(100vw - 16px); }
 }
+.brief-btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 5px 10px; font: 600 12px var(--f); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.brief-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.brief-btn .bd { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+.brief { position: fixed; top: 40px; right: 0; bottom: 0; width: 360px; background: var(--panel); color: var(--text); border-left: 1px solid var(--line); z-index: 45; display: flex; flex-direction: column; font: 13px var(--f); }
+.brief[hidden] { display: none; }
+.brief .tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); }
+.brief .tabs button { border: 0; background: transparent; padding: 8px 10px; font: 600 12px var(--f); color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+.brief .tabs button.on { color: var(--text); border-color: var(--text); }
+.brief .tabs button i { font-style: normal; font: 600 10px var(--f); background: var(--hover); border-radius: 8px; padding: 1px 6px; }
+.brief .tabs button[hidden] { display: none; }
+.brief .bbody { padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.brief .crumb { color: var(--muted); font-size: 11px; }
+.brief .crumb b { color: var(--text); font-weight: 600; }
+.brief .h { font: 600 11px var(--f); color: var(--muted); display: flex; justify-content: space-between; }
+.brief .h .cnt { font-weight: 400; }
+.brief textarea { width: 100%; box-sizing: border-box; height: 150px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 13px/1.5 var(--f); resize: vertical; background: var(--panel); color: var(--text); }
+.brief .links { display: flex; flex-direction: column; gap: 6px; }
+.brief .lk { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+.brief .lk a { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.brief .lk a b { display: block; font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief .lk a span { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief .lk.auto { background: var(--hover); }
+.brief .lk.auto a b::after { content: attr(data-auto); margin-left: 6px; font: 500 10px var(--f); color: var(--muted); }
+.brief .lk button { border: 0; background: transparent; color: var(--muted); font-size: 15px; cursor: pointer; padding: 0 2px; }
+.brief .add { display: flex; gap: 6px; }
+.brief .add input { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: 12px var(--f); min-width: 0; background: var(--panel); color: var(--text); }
+.brief .add input.u { flex: 2; } .brief .add input.l { flex: 1; }
+.brief .add.bad input.u { border-color: var(--red); }
+.brief .add button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 6px 9px; font: 600 12px var(--f); cursor: pointer; }
+.brief .msg { color: var(--red); font-size: 11px; margin-top: -6px; }
+.brief .msg:empty { display: none; }
+.brief .up { border-top: 1px dashed var(--line); padding-top: 10px; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; gap: 4px; }
+.brief .up b { color: var(--text); font-weight: 600; }
+.brief .bfoot { margin-top: auto; border-top: 1px solid var(--line); padding: 10px 12px; color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
+.ab-lab .bi { display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 1px solid var(--accent); border-radius: 4px; background: transparent; color: var(--accent); font: 700 10px var(--f); cursor: pointer; }
+.ab-lab .bi[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -773,8 +809,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
   <button id="t-phone" class="nav-btn" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg></button>
+  <button id="t-brief" class="brief-btn" type="button" aria-pressed="false" aria-controls="brief"><span class="bd"></span><span id="t-brief-l">Brief</span></button>
   <button id="t-release" class="release" type="button" hidden></button>
 </header>
+<aside class="brief" id="brief" hidden></aside>
 <nav class="nav" id="nav" hidden></nav>
 <script>
 (() => {
@@ -866,6 +904,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
+  Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
+    bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bHint: "Saved when you leave the field", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
+  Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
+    bBad: "Só links http ou https.", bFrom: "Herdado da {level}: “{text}”", bSaved: "Salvo", bSaving: "Salvando…", bHint: "Salva ao sair do campo", bRemove: "Remover link", bHas: "Tem brief", bAuto: "automático · flow-refresh" });
   let L = STR.en;
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
@@ -2032,7 +2074,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const vdNo = vdBtn("no", ICON.cross, () => decide(f.aid, "rejected"));
       const vdArc = vdBtn("arc", ICON.eyeOffSm, () => archiveScreen(f.aid));
       const vdDel = vdBtn("del", ICON.bin, () => deleteScreen(f.aid));
-      lab.append(name, rev, ver, tag, pick, pre, vd);
+      const bi = el("button", "bi", "i");
+      bi.type = "button";
+      bi.hidden = true;
+      bi.addEventListener("pointerdown", (e) => e.stopPropagation());
+      bi.addEventListener("click", (e) => { e.stopPropagation(); briefArt = a.id; openBrief("artboard"); });
+      sec.addEventListener("pointerdown", () => { if (briefArt !== a.id) { briefArt = a.id; if (briefOn) loadBrief(true); } }, true);
+      lab.append(name, bi, rev, ver, tag, pick, pre, vd);
       name.title = L.renameScreen;
       lab.addEventListener("dblclick", (e) => {
         const r = name.getBoundingClientRect();
@@ -2069,6 +2117,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointerup", up, { once: true });
       });
       f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdArc, vdDel, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f.bi = bi;
       frames.set(a.id, f);
       if (verIn && verIn.id === a.id) {
         sec.classList.add(verIn.dir > 0 ? "ver-r" : "ver-l");
@@ -2077,6 +2126,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       }
     }
     put(f.fr.style, "width", widthOf(a) + "px");
+    put(f.bi, "hidden", !a.noted);
+    put(f.bi, "title", L.bHas);
     if (document.activeElement !== f.wl) put(f.wl, "textContent", String(widthOf(a)));
     put(f.wl.parentNode, "title", L.width);
     put(f.wl, "@role", "textbox");
@@ -3713,6 +3764,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        if (briefOn) loadBrief();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); }
       } catch (e) { setTimeout(refresh, 1000); }
@@ -5654,6 +5706,155 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }, 100);
   };
 
+  let briefOn = false, briefTab = "page", briefArt = null, briefData = null, briefSeq = 0;
+
+  /**
+   * Return the API route of the brief shown on tab `tab`: the file of the canvas, the canvas (page) or the artboard
+   * `briefArt` of the canvas, or null for the artboard tab while no artboard is picked.
+   * @param {string} tab file, page or artboard
+   * @returns {string|null} route
+   */
+  const briefUrl = (tab) => tab === "file" ? `/api/files/${S.file_id}/brief` : tab === "page" ? `/api/canvas/${ID}/brief`
+    : briefArt ? `/api/canvas/${ID}/artboards/${encodeURIComponent(briefArt)}/brief` : null;
+
+  /**
+   * Open the brief panel on tab `tab` (file, page or artboard) and load it.
+   * @param {string} tab tab to show
+   * @returns {void}
+   */
+  const openBrief = (tab) => {
+    briefOn = true;
+    briefTab = tab;
+    $("brief").hidden = false;
+    $("t-brief").setAttribute("aria-pressed", "true");
+    loadBrief(true);
+  };
+
+  /**
+   * Close the brief panel.
+   * @returns {void}
+   */
+  const closeBrief = () => {
+    briefOn = false;
+    $("brief").hidden = true;
+    $("t-brief").setAttribute("aria-pressed", "false");
+  };
+
+  /**
+   * Fetch the brief of the tab on show and draw the panel; unless `asked`, it is left as it is while the person types in it or
+   * has an address in the row to add a link. The artboard tab falls back to the page when no artboard is picked or it is gone.
+   * @param {boolean} [asked] the person opened the panel or picked a tab or an artboard
+   * @returns {Promise<void>}
+   */
+  const loadBrief = async (asked) => {
+    if (!briefOn || !S) return;
+    if (briefArt && !S.artboards.some((a) => a.id === briefArt)) briefArt = null;
+    if (briefTab === "artboard" && !briefArt) briefTab = "page";
+    const box = $("brief");
+    const busy = () => !asked && ((box.contains(document.activeElement) && document.activeElement.matches("textarea, input"))
+      || [...box.querySelectorAll(".add input")].some((i) => i.value.trim()));
+    if (busy()) return;
+    const mine = ++briefSeq;
+    let data = null;
+    try { const r = await fetch(briefUrl(briefTab)); if (r.ok) data = await r.json(); } catch (e) { data = null; }
+    if (mine !== briefSeq || !briefOn || busy()) return;
+    briefData = data;
+    drawBrief();
+  };
+
+  /**
+   * POST `body` to the brief of the tab on show and redraw the panel with the answer; return the error text the server gave, or
+   * "" when it was saved.
+   * @param {object} body {brief}, {link: {url, label}} or {unlink}
+   * @returns {Promise<string>} error text, "" when saved
+   */
+  const saveBrief = async (body) => {
+    $("brief-st").textContent = L.bSaving;
+    const r = await fetch(briefUrl(briefTab), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { $("brief-st").textContent = ""; return data.error || L.bBad; }
+    briefData = data;
+    briefSeq++;
+    drawBrief();
+    return "";
+  };
+
+  /**
+   * Draw the brief panel from `briefData`: the tabs (the artboard tab only while an artboard is picked), where the item sits, its
+   * text with a character count, its links (opened in a new tab, each with a remove button), the row to add a link and the
+   * briefs of the items that hold it. Every text the server gives is shown as text.
+   * @returns {void}
+   */
+  const drawBrief = () => {
+    const box = $("brief"), d = briefData || {}, links = d.links || {};
+    const art = S.artboards.find((a) => a.id === briefArt);
+    const tabs = el("div", "tabs");
+    for (const [k, label] of [["file", L.bFile], ["page", L.bPage], ["artboard", L.bArtboard]]) {
+      const b = el("button", k === briefTab ? "on" : "", label);
+      b.type = "button";
+      b.dataset.tab = k;
+      b.hidden = k === "artboard" && !art;
+      const n = (links[k] || []).length;
+      if (n && k === briefTab) b.append(el("i", "", String(n)));
+      b.addEventListener("click", () => { briefTab = k; loadBrief(true); });
+      tabs.append(b);
+    }
+    const body = el("div", "bbody");
+    const crumb = el("div", "crumb");
+    const path = [S.file_title || "", S.title || ""].filter(Boolean);
+    crumb.append(path.join(" › ") + (art && briefTab === "artboard" ? " › " : ""));
+    if (art && briefTab === "artboard") crumb.append(el("b", "", art.label || art.id));
+    const text = typeof d[briefTab] === "string" ? d[briefTab] : "";
+    const cnt = el("span", "cnt", `${[...text].length} / 800`);
+    const h = el("div", "h", "Brief");
+    h.append(cnt);
+    const ta = el("textarea");
+    ta.value = text;
+    ta.addEventListener("input", () => { cnt.textContent = `${[...ta.value].length} / 800`; });
+    ta.addEventListener("change", () => saveBrief({ brief: ta.value }));
+    const list = el("div", "links");
+    for (const l of links[briefTab] || []) {
+      const row = el("div", /^commit /.test(l.label || "") ? "lk auto" : "lk");
+      const a = el("a");
+      if (/^https?:\/\//i.test(l.url)) { a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+      a.append(el("b", "", l.label || l.url), el("span", "", l.url));
+      a.firstChild.dataset.auto = L.bAuto;
+      const x = el("button", "", "×");
+      x.type = "button";
+      x.title = L.bRemove;
+      x.addEventListener("click", () => saveBrief({ unlink: l.url }));
+      row.append(a, x);
+      list.append(row);
+    }
+    const add = el("div", "add"), msg = el("div", "msg");
+    const u = el("input", "u"), lab = el("input", "l"), go = el("button", "", L.bAdd);
+    u.placeholder = L.bUrl;
+    lab.placeholder = L.bLabel;
+    go.type = "button";
+    const submit = async () => {
+      if (!u.value.trim()) return;
+      const err = /^https?:\/\/[^\s\/]/i.test(u.value.trim()) ? await saveBrief({ link: { url: u.value.trim(), label: lab.value } }) : L.bBad;
+      add.classList.toggle("bad", !!err);
+      msg.textContent = err ? L.bBad : "";
+    };
+    go.addEventListener("click", submit);
+    for (const i of [u, lab]) i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") submit(); });
+    ta.addEventListener("keydown", (e) => e.stopPropagation());
+    add.append(u, lab, go);
+    const up = el("div", "up");
+    const above = briefTab === "artboard" ? [["page", L.bPage], ["file", L.bFile]] : briefTab === "page" ? [["file", L.bFile]] : [];
+    for (const [k, label] of above) if (d[k]) up.append(el("span", "", L.bFrom.replace("{level}", label).replace("{text}", d[k])));
+    body.append(crumb, h, ta, el("div", "h", L.bLinks), list, add, msg);
+    if (up.childNodes.length) body.append(up);
+    const foot = el("div", "bfoot");
+    foot.append(el("span", "", L.bHint), el("span", "", ""));
+    foot.lastChild.id = "brief-st";
+    foot.lastChild.textContent = briefData ? L.bSaved : "";
+    box.replaceChildren(tabs, body, foot);
+  };
+
+  $("t-brief").addEventListener("click", () => (briefOn ? closeBrief() : openBrief(briefArt ? "artboard" : "page")));
+
   (async () => {
     cv.look(savedCam());
     openLoader();
@@ -5670,6 +5871,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     window.__ditherStyle = ditherStyle;
     document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
     $("t-com-l").textContent = L.comment;
+    $("t-brief-l").textContent = L.brief;
     $("chat-note").textContent = L.linked;
     $("empty").textContent = L.empty;
     $("hint").replaceChildren(...(TOUCH ? [el("span", "", L.touchHint)] : [el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move))]));

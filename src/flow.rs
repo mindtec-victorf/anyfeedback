@@ -404,7 +404,8 @@ pub fn load(folder: &Path) -> Result<Flow> {
             let note = text(v.get("note").or_else(|| if group.is_null() { None } else { s.get("note") }), 200);
             screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "note": note, "path": rel, "width": size(v.get("width"), width)?,
                                 "height": size(v.get("height"), height)?, "x": coord(v.get("x"))?, "y": coord(v.get("y"))?, "group": group,
-                                "state": state, "rev": rev}));
+                                "state": state, "rev": rev,
+                                "noted": v["brief"].as_str().is_some_and(|b| !b.is_empty()) || v["links"].as_array().is_some_and(|l| !l.is_empty())}));
             files.insert(vid, f);
         }
     }
@@ -641,6 +642,34 @@ pub fn relabel(folder: &Path, version_id: &str, label: &str) -> Result<()> {
         let (si, vi) = find(data, version_id)?;
         let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
         v["label"] = json!(label);
+        Ok(())
+    })
+}
+
+/// Return the brief of the screen or variant `version_id` in `folder`/flow.json as {brief: its `brief` text or "", links: its
+/// `links` list or []}; fail with `NotFound` when flow.json has no such version and `Bad` when it cannot be read as JSON.
+pub fn annotation(folder: &Path, version_id: &str) -> Result<Value> {
+    let data = read(folder)?;
+    let (si, vi) = find(&data, version_id)?;
+    let v = match vi { Some(i) => &data["screens"][si]["variants"][i], None => &data["screens"][si] };
+    Ok(json!({"brief": v["brief"].as_str().unwrap_or(""), "links": v.get("links").filter(|l| l.is_array()).cloned().unwrap_or(json!([]))}))
+}
+
+/// Apply `change` to the brief of the screen or variant `version_id` in `folder`/flow.json, {brief, links} as `annotation`
+/// returns it, and store the result as that version's `brief` and `links`, dropping each that is empty, keeping every other
+/// field, with the atomic write of `edit`; fail with `NotFound` when flow.json has no such version, `Bad` when it cannot be read
+/// as JSON, and with the error of `change`, writing nothing then.
+pub fn annotate(folder: &Path, version_id: &str, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
+    edit(folder, |data| {
+        let (si, vi) = find(data, version_id)?;
+        let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
+        let mut a = json!({"brief": v["brief"].as_str().unwrap_or(""), "links": v.get("links").filter(|l| l.is_array()).cloned().unwrap_or(json!([]))});
+        change(&mut a)?;
+        let Some(o) = v.as_object_mut() else { return Err(Error::Bad(format!("version '{version_id}' is not an object"))) };
+        for k in ["brief", "links"] {
+            let empty = a[k].as_str().is_some_and(str::is_empty) || a[k].as_array().is_some_and(Vec::is_empty);
+            if empty { o.remove(k); } else { o.insert(k.into(), a[k].clone()); }
+        }
         Ok(())
     })
 }
@@ -1043,8 +1072,55 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             Some(m) => failed.push(json!({"id": id, "error": m})),
         }
     }
+    let linked = match commit_link(&root) {
+        Some(link) if !refreshed.is_empty() => stamp(&root, &refreshed, &link).ok().map(|_| link),
+        _ => None,
+    };
     let images = shared_images(&root);
-    Ok(json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)}))
+    let mut out = json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)});
+    if let Some(l) = linked { out["commit"] = l; }
+    Ok(out)
+}
+
+/// Return the web address of `remote`, a git remote address, without its user name, password and trailing ".git" or "/":
+/// None unless it is http or https.
+fn web_remote(remote: &str) -> Option<String> {
+    let r = remote.trim();
+    let (scheme, rest) = r.split_once("://").filter(|(s, _)| s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path).trim_end_matches('/');
+    (!host.is_empty() && !path.is_empty()).then(|| format!("{}://{host}/{path}", scheme.to_ascii_lowercase()))
+}
+
+/// Return the link {url: "<remote>/commit/<sha>", label: "commit <first 7 of sha>"} of the commit checked out (HEAD) in the git
+/// repository that holds the folder `root`, the remote being `origin` seen as a web address (see `web_remote`); None when
+/// git is missing, `root` is in no repository, it has no commit or its `origin` is not http or https.
+pub fn commit_link(root: &Path) -> Option<Value> {
+    let git = |args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let sha = git(&["rev-parse", "HEAD"]).filter(|s| s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit()))?;
+    let base = web_remote(&git(&["remote", "get-url", "origin"])?)?;
+    Some(json!({"url": format!("{base}/commit/{sha}"), "label": format!("commit {}", &sha[..7])}))
+}
+
+/// Put the commit link `link` (see `commit_link`) among the links of each version `ids` of the flow in `root`, in place of the
+/// commit link it had (a link whose label starts with "commit "), with the atomic write of `edit`.
+fn stamp(root: &Path, ids: &[Value], link: &Value) -> Result<()> {
+    edit(root, |data| {
+        for id in ids.iter().filter_map(Value::as_str) {
+            let Ok((si, vi)) = find(data, id) else { continue };
+            let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
+            let mut links: Vec<Value> = v.get("links").and_then(Value::as_array).cloned().unwrap_or_default();
+            links.retain(|l| !l["label"].as_str().is_some_and(|t| t.starts_with("commit ")));
+            links.push(link.clone());
+            v["links"] = Value::Array(links);
+        }
+        Ok(())
+    })
 }
 
 /// Add an arrow from screen or decision `from` to screen or decision `to` to the flow in `folder` and return it: id `id`, or
@@ -1375,6 +1451,34 @@ mod tests {
 
     /// Adding a screen changes the signature only by the screen's file: the .flow.lock lock and the staged and temporary files
     /// of the flow verbs never count.
+    #[test]
+    fn a_remote_becomes_a_web_address_only_for_http_and_https() {
+        assert_eq!(web_remote("https://x-token:s3cret@github.com/acme/middle.git"), Some("https://github.com/acme/middle".into()));
+        assert_eq!(web_remote("HTTP://git.local/a/b/"), Some("http://git.local/a/b".into()));
+        for bad in ["git@github.com:acme/middle.git", "ssh://git@github.com/acme/middle", "file:///repo", "https://github.com", ""] {
+            assert_eq!(web_remote(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_commit_link_names_head_and_replaces_the_previous_one() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-commit-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap().status.success(), "{args:?}");
+        git(&["init", "-q"]);
+        assert_eq!(commit_link(&root), None);
+        std::fs::write(root.join("flow.json"), r#"{"version":1,"title":"T","screens":[{"id":"a","label":"A","file":"a.html","links":[{"url":"https://x.com","label":"x"}]}],"edges":[]}"#).unwrap();
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"]);
+        assert_eq!(commit_link(&root), None);
+        git(&["remote", "add", "origin", "https://u:p@github.com/acme/middle.git"]);
+        let first = commit_link(&root).unwrap();
+        assert!(first["url"].as_str().unwrap().starts_with("https://github.com/acme/middle/commit/"));
+        stamp(&root, &[json!("a")], &first).unwrap();
+        stamp(&root, &[json!("a"), json!("gone")], &json!({"url": "https://github.com/acme/middle/commit/b", "label": "commit b"})).unwrap();
+        assert_eq!(read(&root).unwrap()["screens"][0]["links"], json!([{"url": "https://x.com", "label": "x"}, {"url": "https://github.com/acme/middle/commit/b", "label": "commit b"}]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn signature_ignores_the_lock_and_the_staged_files() {
         let root = std::env::temp_dir().join(format!("anyfeedback-sig-{:016x}", rand::random::<u64>()));
