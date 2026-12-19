@@ -257,8 +257,8 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .composer .ft { justify-content: flex-end; }
 .live { font: 600 12.5px var(--mono); color: var(--rf); margin-top: 2px; }
 .live::after { content: "▍"; animation: blink 1s steps(1) infinite; margin-left: 2px; }
-.presets { display: inline-flex; gap: 3px; margin-left: 6px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px; opacity: 0; transform: translateY(3px); transition: opacity .2s, transform .2s; }
-.ab:hover .presets, .presets.custom, .presets:focus-within { opacity: 1; transform: none; }
+.presets { display: inline-flex; gap: 3px; margin-left: 6px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px; opacity: 0; transform: translateY(3px); visibility: hidden; transition: opacity .2s, transform .2s, visibility 0s .2s; }
+.ab:hover .presets, .presets.custom, .presets:focus-within { opacity: 1; transform: none; visibility: visible; transition-delay: 0s; }
 .presets button { border: 0; background: transparent; font: 600 11px var(--mono); color: var(--muted); padding: 3px 7px; border-radius: 6px; cursor: pointer; }
 .presets button.on { background: var(--ink); color: #fff; }
 .presets button:hover { color: var(--ink); }
@@ -872,7 +872,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const world = $("world"), stage = $("stage"), ov = $("ov");
   const STAGE = { w: stage.clientWidth, h: stage.clientHeight };
   new ResizeObserver(() => { STAGE.w = stage.clientWidth; STAGE.h = stage.clientHeight; }).observe(stage);
-  const cv = AnyCanvas.mount(stage, { renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame", renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -1283,8 +1283,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
-  const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, forceLive = new Set();
-  let lazyTimer = 0, zoomS = 0, zoomEnd = 0, keepCache = { key: "", ids: new Set() };
+  const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, TOUCH_MS = 150, forceLive = new Set();
+  let lazyTimer = 0, zoomS = 0, zoomEnd = 0, keepCache = { key: "", ids: new Set() }, touched = [], pointerAt = null, touchTimer = 0;
 
   const THUMB_W = 320;
 
@@ -1639,7 +1639,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Make picture `blob` the still of frame `f` for wanted key `key` (revision and size), scaling a full-size PNG down to
-   * STILL_SCALE of the frame's `w` CSS px first; nothing happens when the frame wants another key by then.
+   * STILL_SCALE of the frame's `w` CSS px first; nothing happens when the frame wants another key by then. A frame's first
+   * still unloads its page unless the artboard was touched (see `nearView`).
    * @param {Object} f frame record
    * @param {Blob} blob picture
    * @param {string} key revision and size the picture belongs to
@@ -1658,8 +1659,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.85));
     }
     if (blob && f.stillKey === key) {
+      const first = !f.still;
       setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 });
       if (!f.iframe) f.fr.classList.add("stilled");
+      if (first) { keepCache.key = ""; lazyCheck(); }
     }
   };
 
@@ -1754,8 +1757,51 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   if (!new URLSearchParams(location.search).has("stress")) awake();
 
   /**
+   * Make artboard `id` the one touched last (see `touched`, at most LAZY_KEEP, the latest first) and load or unload the pages
+   * that this changes (see `nearView`). Nothing changes when it already is.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const touch = (id) => {
+    if (touched[0] === id || !frames.has(id)) return;
+    touched = [id, ...touched.filter((x) => x !== id)].slice(0, LAZY_KEEP);
+    keepCache.key = "";
+    lazyCheck();
+  };
+
+  /**
+   * Touch the artboard under the pointer (see `touch`), when the pointer is over one and is not held down, once the camera has
+   * rested 250 ms (asking again then when it has not); a page, its frame or its label all count as the artboard.
+   * @returns {void}
+   */
+  const touchUnder = () => {
+    if (!pointerAt || pointerAt.down) return;
+    const rest = performance.now() - camAt;
+    if (rest < 250) { clearTimeout(touchTimer); touchTimer = setTimeout(touchUnder, 260 - rest); return; }
+    const hit = document.elementFromPoint(pointerAt.x, pointerAt.y), sec = hit && hit.closest(".ab[data-id]");
+    if (sec && stage.contains(sec)) touch(sec.dataset.id);
+  };
+
+  /**
+   * Note where the pointer is over the stage and, once it stays TOUCH_MS over the same artboard, touch that artboard (see
+   * `touchUnder`); a finger or pen put down on an artboard touches it at once; leaving the stage forgets the pointer.
+   * @param {PointerEvent} e pointer event
+   * @returns {void}
+   */
+  const trackPointer = (e) => {
+    if (e.type === "pointerleave") { if (e.target === stage) { pointerAt = null; clearTimeout(touchTimer); } return; }
+    const sec = e.target.closest && e.target.closest(".ab[data-id]"), was = pointerAt && pointerAt.id;
+    if (e.type === "pointerdown") { if (sec && e.pointerType !== "mouse") touch(sec.dataset.id); return; }
+    pointerAt = { x: e.clientX, y: e.clientY, down: e.buttons !== 0, id: sec ? sec.dataset.id : null };
+    if (pointerAt.id !== was || e.type === "pointerover") { clearTimeout(touchTimer); if (pointerAt.id) touchTimer = setTimeout(touchUnder, TOUCH_MS); }
+  };
+  for (const t of ["pointerover", "pointermove", "pointerleave", "pointerdown"]) stage.addEventListener(t, trackPointer, { passive: true, capture: true });
+
+  /**
    * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN and it is among the LAZY_KEEP
-   * artboards nearest the centre of the view whose box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side. Readable is
+   * artboards nearest the centre of the view that the person touched (see `touch`) or that have no still to show yet, whose
+   * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
+   * artboard shows its still on the board. Readable is
    * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen) and may
    * reach twice as far, so pages do not load and unload while the camera zooms and moves; the choice is cached per camera
    * position and rebuilt whenever the layout changes: `cv.set` draws the artboards one by one and may build it before the later
@@ -1772,7 +1818,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const w = STAGE.w, h = STAGE.h, near = [];
       for (const a of S.artboards) {
         const b = cv.box(a.id), f = frames.get(a.id);
-        if (!b) continue;
+        if (!b || (f && f.still && !touched.includes(a.id))) continue;
         const k = f && f.iframe ? 2 : 1, mx = w * LAZY_MARGIN * k, my = h * LAZY_MARGIN * k;
         const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
         if (s >= LIVE_MIN && rr - l >= (k === 2 && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
@@ -1795,6 +1841,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const lazyCheck = () => {
     pumpStills();
     sharpen();
+    touchUnder();
     for (const [id, f] of frames) {
       stillSize(f);
       const near = nearView(id);
@@ -2174,7 +2221,26 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Create, move and restyle the pins and area boxes of every placed comment from the latest positions.
+   * Return where comment `c` sits on its artboard's page as it was when the comment was made, in page px, for an artboard
+   * whose page has not reported positions: a point from its anchor's `rect` and `rel`, an area from the box of its `base`, the
+   * whole artboard at its top-left corner; null for an anchor with neither.
+   * @param {Object} c comment
+   * @returns {?{x: number, y: number, kind?: string, w?: number, h?: number, found: string}} position
+   */
+  const storedPos = (c) => {
+    const a = c.anchor || {};
+    if (a.board) return { x: 14, y: 14, found: "board" };
+    if (a.kind === "area") {
+      const r = a.base && a.base.rect, b = a.box;
+      return r && b ? { kind: "area", x: r.x + r.w * b.x0, y: r.y + r.h * b.y0, w: r.w * (b.x1 - b.x0), h: r.h * (b.y1 - b.y0), found: "stored" } : null;
+    }
+    const r = a.rect, rel = a.rel || { x: 0.5, y: 0.5 };
+    return r ? { x: r.x + r.w * rel.x, y: r.y + r.h * rel.y, found: "stored" } : null;
+  };
+
+  /**
+   * Create, move and restyle the pins and area boxes of every placed comment from the latest positions, or, on an artboard
+   * whose page never reported them, from where the comment was made (see `storedPos`).
    * @returns {void}
    */
   const drawPins = () => {
@@ -2188,7 +2254,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const [k, n] of canvasPins) if (!ids.has(k)) { n.remove(); canvasPins.delete(k); }
     for (const c of S.comments) {
       const f = frames.get(c.artboard_id);
-      const p = pos.get(c.id);
+      const p = pos.get(c.id) || (f && !f.ready && storedPos(c));
       if (!f || !p) continue;
       let pin = f.pins.get(c.id);
       if (!pin) {

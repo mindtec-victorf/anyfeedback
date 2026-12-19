@@ -81,3 +81,21 @@ def api(base, method, path, body=None):
     req = urllib.request.Request(base + path, data=data, method=method, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read())
+
+
+def live(page, a):
+    from playwright.sync_api import expect
+    page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
+    x, y = page.evaluate("""(id) => {
+        const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect();
+        for (const fy of [0.5, 0.25, 0.1, 0.75]) for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+            const x = Math.min(innerWidth - 2, Math.max(1, r.left + r.width * fx)), y = Math.min(innerHeight - 2, Math.max(1, r.top + r.height * fy));
+            const hit = document.elementFromPoint(x, y);
+            if (hit && hit.closest(".ab") && hit.closest(".ab").dataset.id === id) return [x, y];
+        }
+        return [r.left + r.width / 2, r.top + r.height / 2];
+    }""", a)
+    page.mouse.move(x, y + 1)
+    page.mouse.move(x, y)
+    page.wait_for_timeout(450)
+    expect(page.locator(f'.ab[data-id="{a}"] .frame:not(.waiting) iframe[data-artboard="{a}"]:not(.next)')).to_have_count(1, timeout=8000)

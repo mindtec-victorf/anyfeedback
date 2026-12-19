@@ -235,7 +235,10 @@ def test_edge_label_shows_only_on_hover(page):
     page.wait_for_timeout(400)
     assert _label_opacity(page) == "0"
     page.evaluate("c.key('100')")
-    page.wait_for_timeout(200)
+    page.wait_for_timeout(900)
+    s = page.evaluate("const a = c.box('a'), p = c.edgePoint('ab', 0.5); c.toScreen(null, a.x + a.w + 40, p.y + 200)")
+    page.mouse.move(s["x"], s["y"])
+    page.wait_for_timeout(300)
     assert _label_opacity(page) == "0"
 
 

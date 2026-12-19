@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 
 import shot
-from conftest import api
+from conftest import api, live as _live
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
@@ -37,6 +37,7 @@ def setup(browser, base):
     page.goto(f"{base}/c/{c}")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     _settle(page)
+    _live(page, a)
     yield page, base, c, a
     page.close()
 
@@ -92,6 +93,7 @@ def test_generating_then_active_keeps_the_camera(setup):
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": None})["id"]
     expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_be_visible(timeout=3000)
     api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "artboard_id": b, "html": PAGE_A})
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".filters").wait_for(timeout=3000)
     time.sleep(1.5)
     after = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
@@ -101,6 +103,7 @@ def test_generating_then_active_keeps_the_camera(setup):
 def test_twin_link(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".filters").wait_for(timeout=3000)
     api(base, "POST", f"/api/canvas/{c}/links", {"key": "A", "pairs": [{"artboard": a, "selector": ".filters"}, {"artboard": b, "selector": ".filters"}]})
     time.sleep(0.5)
@@ -138,6 +141,7 @@ def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="end"]')
     btn.wait_for()
     time.sleep(1.5)
+    _live(page, a)
     page.keyboard.press("KeyC")
     btn.click()
     box = page.locator(".composer textarea")
@@ -253,6 +257,7 @@ def _held(page, a, text, target='[data-testid="export"]'):
 def test_stage_menu_sends_everything(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator('[data-testid="export"]').wait_for()
     _held(page, a, "one")
     _held(page, b, "two")
@@ -269,6 +274,7 @@ def test_stage_menu_sends_everything(setup):
 def test_artboard_menu_sends_only_that_board(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator('[data-testid="export"]').wait_for()
     _held(page, a, "on A")
     _held(page, b, "on B")
@@ -414,6 +420,7 @@ def test_zoom_in_the_app_shows_the_captured_still_of_each_screen(browser, base):
     still = page.locator(f'.ab[data-id="{a}"] .frame.has-still img.still')
     expect(still).to_have_count(1, timeout=8000)
     page.wait_for_function(f"""document.querySelector('.ab[data-id="{a}"] img.still').naturalWidth > 0""")
+    _live(page, a)
     assert not still.is_visible()
     frame = page.locator(f'iframe[data-artboard="{a}"]')
     gl = page.evaluate("document.getElementById('stage').classList.contains('gl-on')")
@@ -573,6 +580,7 @@ def test_comment_cursor_is_the_pin_everywhere(setup):
 def test_shift_groups_targets_across_boards_into_one_comment(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     fb = page.frame_locator(f'iframe[data-artboard="{b}"]')
     fb.locator('[data-testid="export"]').wait_for()
     page.keyboard.press("KeyC")
@@ -756,8 +764,17 @@ def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     tall = '<body style="margin:0"><p style="font:16px/24px sans-serif;margin:0">' + "word " * 900 + "</p></body>"
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-h", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": tall, "height": 700})["id"]
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": tall, "height": 700})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    pictures = bool(shot.browser())
+    if pictures:
+        expect(page.locator(f'.ab[data-id="{b}"] .frame.has-still')).to_have_count(1, timeout=30000)
+        expect(page.locator(f'iframe[data-artboard="{b}"]')).to_have_count(0, timeout=8000)
+    picture = lambda: page.evaluate(f"document.querySelector('.ab[data-id=\"{b}\"] .frame').offsetHeight")
+    p0 = picture()
+    assert abs(p0 - 700) < 4
+    _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator("p").wait_for()
     page.wait_for_timeout(800)
     h = lambda: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{a}\"]').offsetHeight")
@@ -765,9 +782,13 @@ def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     page.locator('[data-dev="390"]').click()
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
+    assert abs(picture() - p0) < 4
+    if pictures:
+        expect(page.locator(f'iframe[data-artboard="{b}"]')).to_have_count(0)
     _type_width(page, a, "1100")
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
+    assert abs(picture() - p0) < 4
     page.close()
 
 
@@ -779,7 +800,11 @@ def test_open_thread_is_not_rebuilt_while_the_camera_moves(setup):
     expect(page.locator(".thread")).to_have_count(0)
     page.locator(".pin").first.click()
     page.locator(".thread").wait_for()
-    page.evaluate("document.querySelector('.thread').__mark = 1")
+    for _ in range(10):
+        page.evaluate("document.querySelector('.thread').__mark = 1")
+        page.wait_for_timeout(700)
+        if page.evaluate("document.querySelector('.thread').__mark") == 1:
+            break
     page.mouse.move(800, 700)
     for _ in range(6):
         page.mouse.wheel(0, 40)
@@ -816,7 +841,7 @@ def test_dragging_an_artboard_by_its_name_keeps_it_there(setup):
         time.sleep(0.1)
     assert art["y"] > 100
     page.reload()
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_count(1)
     assert page.evaluate(f"parseFloat(document.querySelector('.ab[data-id=\"{a}\"]').style.top)") == art["y"]
 
 
@@ -893,6 +918,33 @@ def _until_red(page, point, timeout=5.0):
 def _settled_board(page):
     page.wait_for_timeout(120)
     page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def test_the_touched_artboard_turns_live_in_place_and_the_others_stay_pictures(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    c = api(base, "POST", "/api/canvas", {"title": "Touch", "chat_id": "chat-touch", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": n, "html": f'<body style="margin:0;background:{col}"><main data-rf="{n}" style="height:700px"></main></body>'})["id"]
+           for n, col in (("Red", "#c00"), ("Green", "#0a0"), ("Blue", "#00c"))]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab .frame.has-still")).to_have_count(3, timeout=30000)
+    _settle(page)
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=8000)
+    red, green = ids[0], ids[1]
+    box = page.locator(f'.ab[data-id="{green}"] .frame').bounding_box()
+    point = (box["x"] + box["width"] / 2, box["y"] + 60)
+    still = _board_pixels(page, [point], world=True)[0]
+    assert still[1] > 120 and still[0] < 90, f"the still of the green artboard is not on the board: {still}"
+    _live(page, green)
+    expect(page.locator(".ab iframe")).to_have_count(1)
+    assert page.locator(f'.ab[data-id="{green}"] .frame').bounding_box() == box
+    live = _board_pixels(page, [point], world=True)[0]
+    assert live[1] > 120 and live[0] < 90, f"the live page did not take the place of its still: {live}"
+    _live(page, red)
+    expect(page.locator(f'iframe[data-artboard="{red}"]')).to_have_count(1)
+    expect(page.locator(f'iframe[data-artboard="{ids[2]}"]')).to_have_count(0)
+    page.close()
 
 
 def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(browser, base):
@@ -987,8 +1039,8 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c2}")
     expect(page.locator(f'.ab.archived[data-id="{h}"] .frame.has-still')).to_have_count(1, timeout=8000)
-    page.frame_locator(f'iframe[data-artboard="{h}"]').locator("main").wait_for()
     _settle(page)
+    _live(page, h)
     frame = page.locator(f'.ab[data-id="{h}"] .frame')
     held, settled = [], []
     for ev in ("requestfinished", "requestfailed"):
@@ -1114,6 +1166,9 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator("p").wait_for()
+    _settle(page)
+    _live(page, a)
+    _live(page, b)
     width = lambda x: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{x}\"]').offsetWidth")
     _type_width(page, a, "1280")
     page.wait_for_timeout(300)
@@ -1360,7 +1415,8 @@ def test_canvas_opens_where_it_was_left_without_fitting(setup):
     page.mouse.up()
     page.wait_for_timeout(500)
     page.reload()
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_count(1)
+    page.wait_for_timeout(300)
     assert _cam(page) == [160, 100, 0.7]
 
 
@@ -1402,7 +1458,7 @@ def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup)
     assert m["anchor"] == {"kind": "release", "artboards": [a]}
     assert m["artboard_id"] is None and m["meta"]["via"] == "release"
     assert m["text"] == f"Released for development: Version A ({a})"
-    ab = page.locator(f'.ab:has(iframe[data-artboard="{a}"])')
+    ab = page.locator(f'.ab[data-id="{a}"]')
     expect(ab).to_have_class(__import__("re").compile(r"(^| )dev( |$)"))
     api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
     expect(b).to_have_text("In development", timeout=4000)
@@ -1438,6 +1494,9 @@ def phone(browser, base):
     page.goto(f"{base}/c/{c}")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     _settle(page)
+    page.evaluate("""(id) => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect();
+        document.elementFromPoint(r.left + 20, r.top + 20).dispatchEvent(new PointerEvent('pointerover', { pointerId: 9, pointerType: 'touch', clientX: r.left + 20, clientY: r.top + 20, bubbles: true })); }""", a)
+    expect(page.locator(f'.ab[data-id="{a}"] .frame{".has-still" if shot.browser() else ""}:not(.waiting) iframe')).to_have_count(1, timeout=10000)
     yield page, base, c, a
     ctx.close()
 
@@ -1770,6 +1829,8 @@ def test_text_tool_edits_in_place_and_holds_a_suggestion(setup):
     expect(btn).to_have_attribute("data-rf-sug", "")
     expect(btn).to_have_attribute("title", "Export")
     page.reload()
+    _settle(page)
+    _live(page, a)
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Download")
     api(base, "POST", f"/api/comments/{got[0]['id']}/resolve", {})
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export")
