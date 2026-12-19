@@ -239,7 +239,102 @@ fn route<'a>(name: &str, path: &'a str) -> Option<Vec<&'a str>> {
     re.captures(path).map(|c| c.iter().skip(1).map(|m| m.map(|m| m.as_str()).unwrap_or("")).collect())
 }
 
+/// Return the HTML of artboard `aid` of canvas `cid` as the canvas shows it (a flow screen with its parts placed), with the
+/// store's source of it (see `Store::artboard_source`).
+fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, Option<(std::path::PathBuf, std::path::PathBuf)>))> {
+    let src = st.artboard_source(cid, aid)?;
+    let html = match &src.2 { Some((_, dir)) => flow::assemble(dir, &src.0).0, None => src.0.clone() };
+    Ok((html, src))
+}
+
+/// Write `text` to `path` through a temporary file beside it, so a reader never sees it half written.
+fn write_whole(path: &Path, text: &str) -> Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.af-tmp"));
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 impl App {
+    /// Answer `GET /api/canvas/<cid>/outline` (`what` "outline") or `/node` ("node") for the artboard of query `artboard`, read
+    /// as the canvas shows it: the outline of its blocks from the element of query `selector` down (the whole body when
+    /// empty) in at most `budget` bytes (2048 by default), see `crate::node::outline`; or the element query `selector` picks
+    /// with its outer HTML, see `crate::node::node_json`, and, with `styles=1`, `styles`, its computed style as Chrome draws
+    /// the artboard at its own size, see `crate::shot::computed`. Both carry `artboard`. Fail with `Bad` when `artboard`, or
+    /// `selector` for a node, is missing.
+    fn read_node(&self, cid: &str, what: &str, q: &str) -> Result<Value> {
+        let aid = param(q, "artboard");
+        if aid.is_empty() { return Err(Error::Bad("missing artboard".into())); }
+        let (html, _) = shown(&self.store, cid, &aid)?;
+        let sel = param(q, "selector");
+        let mut r = if what == "outline" {
+            crate::node::outline(&html, Some(sel.as_str()).filter(|s| !s.trim().is_empty()), param(q, "budget").parse().unwrap_or(2048))?
+        } else {
+            if sel.trim().is_empty() { return Err(Error::Bad("missing selector".into())); }
+            let mut r = crate::node::node_json(&html, &sel)?;
+            if param(q, "styles") == "1" {
+                let cv = self.store.get_canvas(cid)?;
+                let art = cv["artboards"].as_array().and_then(|l| l.iter().find(|x| x["id"] == aid.as_str()).cloned()).unwrap_or(Value::Null);
+                let rev = art["rev"].as_str().map(String::from).unwrap_or_else(|| art["rev"].to_string());
+                let src = format!("{}?r={rev}", art["src"].as_str().unwrap_or(""));
+                let (w, h) = (art["width"].as_u64().unwrap_or(1100) as u32, art["height"].as_u64().filter(|h| *h > 0).unwrap_or(900) as u32);
+                r["styles"] = crate::shot::computed(&home(), self.port, &src, w, h, &sel)?;
+            }
+            r
+        };
+        r["artboard"] = json!(aid);
+        Ok(r)
+    }
+
+    /// Change one element of artboard `artboard` of canvas `cid` for `POST /api/canvas/<cid>/patch`: the element the body's
+    /// `selector` picks in the artboard as the canvas shows it gets exactly one of `html` (the whole element replaced), `text`
+    /// (its content set to that text) or `attr` ("name=value" sets it, a bare "name" removes it), see `crate::node::patch`.
+    /// A published artboard is republished with the new HTML (a new revision, so the canvas shows it). On a flow canvas the
+    /// change is written to the screen file, or, when the element comes from a part, to the one file of `parts/` that holds
+    /// its old HTML exactly once, and the canvas follows the file. Answer {artboard, file (the flow file written, relative to
+    /// the flow folder, null for a published artboard), matches, bytes_before, bytes_after}. Fail with `Bad` when not exactly
+    /// one change is given or the element's old HTML cannot be traced to one file, and as `crate::node::patch` fails.
+    fn patch_node(&self, cid: &str, b: &Value) -> Result<Value> {
+        let st = &self.store;
+        let (aid, sel) = (need(b, "artboard")?, need(b, "selector")?);
+        let given: Vec<&str> = ["html", "text", "attr"].into_iter().filter(|k| b.get(*k).is_some_and(|v| !v.is_null())).collect();
+        if given.len() != 1 { return Err(Error::Bad("give exactly one of html, text or attr".into())); }
+        let op = match given[0] {
+            "html" => crate::node::Op::Html(text(b, "html")),
+            "text" => crate::node::Op::Text(text(b, "text")),
+            _ => {
+                let a = text(b, "attr");
+                match a.split_once('=') { Some((k, v)) => crate::node::Op::Attr(k.trim().to_string(), Some(v.to_string())), None => crate::node::Op::Attr(a.trim().to_string(), None) }
+            }
+        };
+        let (html, (src, label, flow)) = shown(st, cid, &aid)?;
+        let (page, old, new, n) = crate::node::patch(&html, &sel, &op)?;
+        let file = match flow {
+            None => {
+                st.publish(cid, &label, Some(&page), Some(&aid), None, None, None, None, None)?;
+                Value::Null
+            }
+            Some((path, dir)) => {
+                let (target, body) = if html == src { (path, page) } else if src.matches(&old).count() == 1 { (path, src.replacen(&old, &new, 1)) } else {
+                    let mut hits = Vec::new();
+                    for e in std::fs::read_dir(dir.join("parts")).into_iter().flatten().flatten() {
+                        let p = e.path();
+                        if let Ok(t) = std::fs::read_to_string(&p) { if t.matches(&old).count() == 1 { hits.push((p, t)); } }
+                    }
+                    if hits.len() != 1 { return Err(Error::Bad(format!("the element {:?} picks is not written once in the screen file or in one part: edit the file by hand", sel.trim()))); }
+                    let (p, t) = hits.remove(0);
+                    let body = t.replacen(&old, &new, 1);
+                    (p, body)
+                };
+                write_whole(&target, &body)?;
+                json!(target.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| target.to_string_lossy().into_owned()))
+            }
+        };
+        self.emit(cid, "artboard");
+        Ok(json!({"artboard": aid, "file": file, "matches": n, "bytes_before": old.len(), "bytes_after": new.len()}))
+    }
+
     /// Send `event` to every live page of canvas `canvas_id` and wake every inbox long-poll.
     pub fn emit(&self, canvas_id: &str, event: &str) {
         let _ = self.events.send((canvas_id.to_string(), event.to_string()));
@@ -355,6 +450,7 @@ impl App {
             return Ok(js(200, &c));
         }
         if let Some(m) = route("cv", path) {
+            if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
         }
@@ -470,6 +566,7 @@ impl App {
         }
         let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
         let (id, verb) = (m[0], m[1]);
+        if verb == "patch" { return self.patch_node(id, b); }
         let (r, ev) = match verb {
             "artboards" => {
                 let (html, warnings) = match b.get("html").and_then(Value::as_str) {
