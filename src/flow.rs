@@ -848,8 +848,8 @@ pub fn steps_of(v: &Value) -> Vec<Value> {
 /// outside `root`.
 fn freeze(root: &Path, jobs: &[(&Value, PathBuf)]) -> Result<Vec<std::result::Result<Vec<String>, String>>> {
     let shared = root.join("shared");
-    for d in [shared.clone(), shared.join("assets")] {
-        if is_link(&d) { return Err(Error::Bad(format!("{} is a symbolic link", d.strip_prefix(root).unwrap_or(&d).display()))); }
+    for (d, name) in [(shared.clone(), "shared"), (shared.join("assets"), "shared/assets")] {
+        if is_link(&d) { return Err(Error::Bad(format!("{name} is a symbolic link"))); }
         std::fs::create_dir_all(&d)?;
         if !canon(&d).starts_with(root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
     }

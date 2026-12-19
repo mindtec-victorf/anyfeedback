@@ -270,7 +270,7 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     assert page.locator('.ab[data-id="new"]').count() == 0 and page.get_attribute("#t-arch", "aria-pressed") == "true"
     page.click("#t-arch")
     page.locator('.ab[data-id="new"]').wait_for()
-    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
+    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for(timeout=8000)
     page.close()
 
 
