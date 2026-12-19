@@ -506,13 +506,18 @@ def test_size_chip_on_a_label_resizes_only_that_artboard_and_the_toolbar_resizes
 
 def test_zoom_in_a_browser_keeps_the_live_screens(setup):
     page, base, c, a = setup
+    page.route("**/api/shot**", lambda r: r.abort())
+    page.reload()
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    _settle(page)
     page.mouse.move(800, 450)
     page.keyboard.down("Control")
     page.mouse.wheel(0, -120)
     page.keyboard.up("Control")
     expect(page.locator("#stage.zooming")).to_have_count(1, timeout=1000)
-    assert page.locator("img.still").count() == 0
-    assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => getComputedStyle(f).visibility") == "visible"
+    stills, seen = page.evaluate(f"""[document.querySelectorAll('img.still').length,
+        getComputedStyle(document.querySelector('iframe[data-artboard="{a}"]')).visibility]""")
+    assert (stills, seen) == (0, "visible")
 
 
 def test_working_screen_breathes_white_under_scan(setup):

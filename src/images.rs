@@ -131,8 +131,8 @@ pub fn extract_images(folder: &Path) -> Result<Value> {
     }
     let shared = root.join("shared");
     let dir = shared.join("assets");
-    for d in [&shared, &dir] {
-        if is_link(d) { return Err(Error::Bad(format!("{} is a symbolic link", d.strip_prefix(&root).unwrap_or(d).display()))); }
+    for (d, name) in [(&shared, "shared"), (&dir, "shared/assets")] {
+        if is_link(d) { return Err(Error::Bad(format!("{name} is a symbolic link"))); }
         std::fs::create_dir_all(d)?;
         if !canon(d).starts_with(&root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
     }
