@@ -712,3 +712,40 @@ def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_i
         page.goto(f"{base}/f/{c}/screens/{i}.html")
         assert page.locator('nav a[aria-current="page"]').all_text_contents() == [i.upper()]
     page.close()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="brief links are the Rust engine's")
+def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="list"]').wait_for()
+    assert page.locator('.ab[data-id="list"] .bi').is_hidden()
+    page.locator("#t-brief").click()
+    panel = page.locator("#brief")
+    panel.locator("textarea").fill("<b>Fluxo de importação</b>")
+    panel.locator(".h").first.click()
+    expect(panel.locator("#brief-st")).to_have_text("Saved")
+    assert api(base, "GET", f"/api/canvas/{c}/brief")["page"] == "<b>Fluxo de importação</b>"
+    panel.locator(".add input.u").fill("javascript:alert(1)")
+    panel.locator(".add button").click()
+    expect(panel.locator(".add")).to_have_class("add bad")
+    assert "links" not in api(base, "GET", f"/api/canvas/{c}/brief")
+    api(base, "POST", f"/api/canvas/{c}/artboards/list/brief", {"brief": "Lista do agente", "link": {"url": "https://github.com/acme/app/blob/main/List.tsx", "label": "<img src=x onerror=alert(1)>"}})
+    page.locator('.ab[data-id="list"] .bi').wait_for()
+    page.locator('.ab[data-id="list"] .bi').click()
+    expect(panel.locator("textarea")).to_have_value("Lista do agente")
+    link = panel.locator(".lk a")
+    expect(link.locator("b")).to_have_text("<img src=x onerror=alert(1)>")
+    assert link.get_attribute("href") == "https://github.com/acme/app/blob/main/List.tsx" and panel.locator("img").count() == 0
+    assert "Herdado" in panel.locator(".up").text_content() or "From the Page" in panel.locator(".up").text_content()
+    panel.locator(".add input.u").fill("https://trello.com/c/abc")
+    panel.locator(".add input.l").fill("Cartão")
+    panel.locator(".add button").click()
+    expect(panel.locator(".lk")).to_have_count(2)
+    saved = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][0]
+    assert saved["brief"] == "Lista do agente" and saved["links"][1] == {"url": "https://trello.com/c/abc", "label": "Cartão"}
+    panel.locator(".lk button").first.click()
+    expect(panel.locator(".lk")).to_have_count(1)
+    page.close()

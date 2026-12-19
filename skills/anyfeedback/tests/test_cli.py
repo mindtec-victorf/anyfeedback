@@ -297,7 +297,7 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     items = cli(env, "inbox", "--chat", "chat-q")
     assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"author": "Ana", "text": "yes, managers only", "files": [], "images": []}
     import anyfeedback
-    assert "via=agent answer=yes brief=missing:page,file :: yes, managers only" in anyfeedback._line(items[0])
+    assert "via=agent answer=yes brief=missing:artboard,page,file :: yes, managers only" in anyfeedback._line(items[0])
     r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0
 
@@ -1288,3 +1288,94 @@ def test_flow_import_and_publish_show_the_warnings_of_anysnap(env, tmp_path, sit
     c = cli(env, "create-canvas", "--title", "Next", "--chat", "chat-next")["id"]
     published = _run(env, "publish", "--canvas", c, "--label", "Next", "--url", f"{base}/next.html")
     assert "no-hydration" in _codes(published["warnings"])
+
+
+@needs_rust_and_chrome
+def test_a_named_state_comes_from_its_recipe_and_refreshes_pixel_for_pixel(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    (root / "login.html").write_text(
+        '<html><head><style>body{margin:0;font:16px sans-serif;background:#fff}#err{display:none;background:#c00;color:#fff;height:80px}'
+        '#err.on{display:block}</style></head><body><form onsubmit="event.preventDefault();'
+        "document.getElementById('err').classList.toggle('on',document.getElementById('email').value!=='ok')\">"
+        '<div id="err">E-mail ou senha incorretos</div><input id="email"><button id="go">Entrar</button></form></body></html>',
+        encoding="utf-8")
+    flow = tmp_path / "flow"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Login")
+    _run(env, "flow-add-screen", "--flow", str(flow), "--id", "login", "--label", "Login", "--url", f"{base}/login.html",
+         "--width", "390", "--height", "300")
+    added = _run(env, "flow-add-variant", "--flow", str(flow), "--screen", "login", "--id", "login-erro", "--label", "Erro de senha",
+                 "--url", f"{base}/login.html", "--width", "390", "--fill", "#email=x", "--click", "#go")
+    assert added["source"]["steps"] == [{"fill": {"selector": "#email", "value": "x"}}, {"click": "#go"}]
+    canvas = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
+    shots = []
+    for n in range(3):
+        if n:
+            assert _run(env, "flow-refresh", "--flow", str(flow))["refreshed"] == ["login", "login-erro"]
+        out = tmp_path / f"erro{n}.png"
+        cli(env, "shot", "--canvas", canvas, "--artboard", "login-erro", "--out", str(out))
+        shots.append(out)
+    w, h, px = _png(shots[0])
+    assert (w, h) == (390, 300) and px(195, 40) == (204, 0, 0)
+    grid = [(x, y) for x in range(w) for y in range(h)]
+    first = [px(x, y) for x, y in grid]
+    for s in shots[1:]:
+        sw, sh, spx = _png(s)
+        assert (sw, sh) == (w, h) and [spx(x, y) for x, y in grid] == first
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    board = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{canvas}", timeout=10).read())
+    assert {a["id"]: a["label"] for a in board["artboards"]}["login-erro"] == "Erro de senha"
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="brief links are the Rust engine's")
+def test_brief_links_at_file_page_and_flow_screen_travel_in_the_anyc_to_another_home(env, anyfeedback_home, tmp_path):
+    from test_flow import write_flow
+    flow = tmp_path / "flow"
+    write_flow(flow, {"version": 1, "title": "Login", "edges": [],
+                      "screens": [{"id": "login", "label": "Login", "file": "screens/login.html", "width": 390, "height": 300}]},
+               {"screens/login.html": "<p>login</p>"})
+    c = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
+    cli(env, "brief", "--canvas", c, "--whole-file", "--text", "Middle", "--link", "https://github.com/acme/middle", "--link-label", "repo")
+    cli(env, "brief", "--canvas", c, "--text", "Entrada", "--link", "https://trello.com/c/abc")
+    got = cli(env, "brief", "--canvas", c, "--artboard", "login", "--text", "<b>erro</b>", "--link", "https://github.com/acme/middle/blob/main/Login.tsx")
+    want = {"artboard": "<b>erro</b>", "page": "Entrada", "file": "Middle",
+            "links": {"artboard": [{"url": "https://github.com/acme/middle/blob/main/Login.tsx", "label": ""}],
+                      "page": [{"url": "https://trello.com/c/abc", "label": ""}],
+                      "file": [{"url": "https://github.com/acme/middle", "label": "repo"}]}}
+    assert got == want and cli(env, "brief", "--canvas", c, "--artboard", "login") == want
+    r = subprocess.run([*CMD, "brief", "--canvas", c, "--link", "javascript:alert(1)"], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode != 0 and "http or https" in r.stdout + r.stderr
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    canvas = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())
+    packed = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/files/{canvas['file_id']}/download", timeout=10).read()
+    home2 = tmp_path / "home2"
+    env2 = {**env, "ANYFEEDBACK_HOME": str(home2), "ANYFEEDBACK_PORT": str(_free_port())}
+    try:
+        cli(env2, "create-canvas", "--title", "Other", "--chat", "chat-y")
+        import base64
+        c2 = _api(home2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode(), "chat_id": "chat-y"})["flows"][0]["canvas"]
+        assert cli(env2, "brief", "--canvas", c2, "--artboard", "login") == want
+    finally:
+        sj = home2 / "server.json"
+        if sj.exists():
+            os.kill(json.loads(sj.read_text())["pid"], signal.SIGTERM)
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
+def test_flow_refresh_links_each_refreshed_screen_to_the_commit_of_its_repository(env, tmp_path, site):
+    root, base = site
+    (root / "p.html").write_text("<html><body><p>p</p></body></html>", encoding="utf-8")
+    repo = tmp_path / "app"
+    flow = repo / "flows" / "login"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Login")
+    _run(env, "flow-add-screen", "--flow", str(flow), "--id", "p", "--label", "P", "--url", f"{base}/p.html")
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
+    git("init", "-q")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one")
+    assert "commit" not in _run(env, "flow-refresh", "--flow", str(flow))
+    git("remote", "add", "origin", "https://bot:token@github.com/acme/app.git")
+    sha = git("rev-parse", "HEAD")
+    link = {"url": f"https://github.com/acme/app/commit/{sha}", "label": f"commit {sha[:7]}"}
+    assert _run(env, "flow-refresh", "--flow", str(flow))["commit"] == link
+    assert json.loads((flow / "flow.json").read_text(encoding="utf-8"))["screens"][0]["links"] == [link]
+    _run(env, "flow-refresh", "--flow", str(flow))
+    assert json.loads((flow / "flow.json").read_text(encoding="utf-8"))["screens"][0]["links"] == [link]
