@@ -13,6 +13,9 @@
   corner). The right-click list shows the whole artboard and the containers above and the children under the cursor
   below; hovering one outlines it on the artboard, choosing one pins it. Every pin carries `anchor.trail`, the selectors
   of its nearest containers. The text tool still edits only an element with text.
+- **Edits on the canvas survive a live update:** a canvas state read before an edit was saved no longer undoes a new
+  width, name, position or section, nor closes the editor of a text just added, and an update that arrives while a
+  screen is being renamed keeps the typed name.
 
 ## 2.7.2
 

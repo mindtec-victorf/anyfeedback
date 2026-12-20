@@ -1163,6 +1163,77 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     page.close()
 
 
+def _hold_state(page, c):
+    """Hold every answer to the page's GET of canvas `c`, read from the server when asked, and return the list of held (route, answer)."""
+    held = []
+    page.route(f"**/api/canvas/{c}", lambda route: held.append((route, route.fetch())))
+    return held
+
+
+def _next_held(page, held, n):
+    """Wait up to 5 s until `held` has `n` answers."""
+    end = time.time() + 5
+    while len(held) < n and time.time() < end:
+        page.wait_for_timeout(20)
+    assert len(held) >= n
+
+
+def test_a_state_read_before_a_width_is_saved_does_not_undo_it(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-w2", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("p").wait_for()
+    _settle(page)
+    held = _hold_state(page, c)
+    api(base, "POST", f"/api/canvas/{c}/label", {"artboard_id": a, "label": "A2"})
+    _next_held(page, held, 1)
+    _type_width(page, a, "1280")
+    frame = page.locator(f'iframe[data-artboard="{a}"]')
+    expect(frame).to_have_js_property("offsetWidth", 1280)
+    held[0][0].fulfill(response=held[0][1])
+    page.wait_for_timeout(300)
+    assert frame.evaluate("f => f.offsetWidth") == 1280
+    page.unroute(f"**/api/canvas/{c}")
+    expect(page.locator(f'.ab[data-id="{a}"] .ab-lab b')).to_have_text("A2")
+    assert frame.evaluate("f => f.offsetWidth") == 1280
+    page.close()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
+def test_a_state_read_before_a_text_is_added_does_not_close_its_editor(setup):
+    page, base, c, a = setup
+    held = _hold_state(page, c)
+    api(base, "POST", f"/api/canvas/{c}/label", {"artboard_id": a, "label": "Renamed"})
+    _next_held(page, held, 1)
+    fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    page.keyboard.press("KeyT")
+    page.mouse.click(fb["x"] - 60, fb["y"] + 40)
+    editor = page.locator('.shape.text [contenteditable="plaintext-only"]')
+    expect(editor).to_be_focused()
+    page.keyboard.type("Login ")
+    held[0][0].fulfill(response=held[0][1])
+    page.wait_for_timeout(300)
+    expect(editor).to_be_focused()
+    page.keyboard.type("flow")
+    page.keyboard.press("Enter")
+    expect(page.locator(".shape.text")).to_have_text("Login flow")
+    page.unroute(f"**/api/canvas/{c}")
+
+
+def test_an_update_while_a_screen_is_renamed_keeps_the_typed_text(setup):
+    page, base, c, a = setup
+    name = page.locator(f'.ab[data-id="{a}"] .ab-lab b')
+    name.dblclick()
+    page.keyboard.press("Control+A")
+    page.keyboard.type("Customer ")
+    api(base, "POST", f"/api/canvas/{c}/width", {"artboard_id": a, "width": 900})
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_js_property("offsetWidth", 900)
+    page.keyboard.type("list")
+    page.keyboard.press("Enter")
+    expect(name).to_have_text("Customer list")
+
+
 def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "bigger")
@@ -1993,6 +2064,9 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     page.keyboard.type("Customer list")
     page.keyboard.press("Enter")
     expect(label).to_have_text("Customer list")
+    end = time.time() + 3
+    while api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["label"] != "Customer list" and time.time() < end:
+        time.sleep(0.1)
     assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["label"] == "Customer list"
     fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
     page.keyboard.press("KeyT")

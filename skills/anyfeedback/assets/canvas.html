@@ -878,7 +878,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   cv.on("node-move", (m) => {
     const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
-    fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: m.id, x: m.x, y: m.y }) }).catch(() => refresh());
+    saveEdit("positions", { artboard_id: m.id, x: m.x, y: m.y });
   });
   const frames = new Map();
   const pos = new Map();
@@ -1279,8 +1279,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (own) own.width = w;
     setWidth(id, null);
     render();
-    fetch(`/api/canvas/${ID}/width`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, width: w }) })
-      .then((res) => { if (!res.ok) refresh(); }, () => refresh());
+    saveEdit("width", { artboard_id: id, width: w });
   };
 
   const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, forceLive = new Set();
@@ -2085,7 +2084,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
     f.pre.classList.toggle("custom", viewW.has(a.id));
     put(f.fr.style, "height", heightOf(a) + "px");
-    put(f.name, "textContent", a.label);
+    if (!f.name.isContentEditable) put(f.name, "textContent", a.label);
     put(f.rev, "textContent", a.src ? "" : "v" + a.rev);
     const vg = verOf(a.id);
     put(f.ver, "hidden", !vg);
@@ -3683,9 +3682,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     undoable.undo();
   });
 
-  let pending = null, asked = 0, applied = 0;
+  let pending = null, asked = 0, applied = 0, saving = 0, edits = 0;
+
   /**
-   * Fetch the canvas state and re-render, coalescing bursts of live events.
+   * Save to the server an edit already made in `S` or about to be drawn: POST `body` to `path` of this canvas, then read the
+   * state again. A state asked for before the save ends is not drawn (see `refresh`), so the edit stays on screen meanwhile.
+   * @param {string} path path under /api/canvas/<id>/: "label", "width", "positions" or "shapes"
+   * @param {Object} body JSON body
+   * @returns {Promise<(Response|null)>} the answer, or null when the server could not be reached
+   */
+  const saveEdit = (path, body) => {
+    saving++;
+    edits++;
+    return fetch(`/api/canvas/${ID}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .catch(() => null).finally(() => { saving--; edits++; refresh(); });
+  };
+
+  /**
+   * Fetch the canvas state and re-render, coalescing bursts of live events. An answer older than the one on screen, or asked
+   * for before an edit finished saving (see `saveEdit`, which asks again), is dropped.
    * @returns {void}
    */
   /**
@@ -3707,12 +3722,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      const mine = ++asked;
+      const mine = ++asked, before = edits;
       try {
         const r = await fetch(`/api/canvas/${ID}`);
         if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
         const data = await r.json();
-        if (mine < applied) return;
+        if (mine < applied || saving || before !== edits) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
@@ -4400,8 +4415,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!a || !label) { render(); return; }
     a.label = label;
     render();
-    fetch(`/api/canvas/${ID}/label`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, label }) })
-      .finally(() => refresh());
+    saveEdit("label", { artboard_id: id, label });
   };
 
   const shapeLayer = el("div", "shapes"), shapeEls = new Map();
@@ -4445,8 +4459,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const saveShape = async (sh, drop) => {
     try {
-      const r = await fetch(`/api/canvas/${ID}/shapes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(drop ? { drop } : { shape: sh }) });
-      if (!r.ok) { refresh(); return null; }
+      const r = await saveEdit("shapes", drop ? { drop } : { shape: sh });
+      if (!r || !r.ok) return null;
       S.shapes = (await r.json()).shapes;
       drawShapes();
       return S.shapes;
@@ -4521,7 +4535,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (inside.length && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
       }, (dx, dy) => {
         saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
-        for (const [a] of inside) fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id, x: a.x, y: a.y }) });
+        for (const [a] of inside) saveEdit("positions", { artboard_id: a.id, x: a.x, y: a.y });
       });
     });
     if (sh.kind === "section") {
