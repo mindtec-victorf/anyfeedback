@@ -508,11 +508,9 @@ def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_th
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="flow folders travel inside the .anyc of the Rust engine")
 def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, tmp_path):
     import base64
-    import os
     import shutil
-    import subprocess
     import urllib.request
-    from conftest import free_port
+    from conftest import rust_server
     page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><af-part src="parts/nav.html"></af-part><a class="go">Next</a><img id="pic" src="../shared/assets/dot.png"></body></html>'
     ids = [f"s{i}" for i in range(5)]
     data = {"version": 1, "title": "Five", "screens": [{"id": i, "label": i, "file": f"screens/{i}.html", "width": 400, "height": 300} for i in ids],
@@ -532,16 +530,7 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
     assert str(flow_dir).encode() not in packed
     shutil.rmtree(flow_dir)
     home2 = tmp_path / "home2"
-    port = free_port()
-    server = subprocess.Popen([os.environ["ANYFEEDBACK_BIN"], "serve", "--port", str(port)], env={**os.environ, "ANYFEEDBACK_HOME": str(home2)})
-    try:
-        base2 = f"http://127.0.0.1:{port}"
-        for _ in range(100):
-            try:
-                urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base2 + "/api/health", timeout=1).read()
-                break
-            except OSError:
-                time.sleep(0.05)
+    with rust_server(home2) as base2:
         got = api(base2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode()})
         [fl] = got["flows"]
         folder = Path(fl["flow_dir"])
@@ -565,9 +554,6 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
         (folder / "screens" / "s0.html").write_text(page.replace("Next", '<span id="v2">second</span>'), encoding="utf-8")
         view.frame_locator('iframe[data-artboard="s0"]').locator("#v2").wait_for(timeout=10000)
         view.close()
-    finally:
-        server.kill()
-        server.wait()
 
 
 NEEDS_BIN = pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="parts are placed by the Rust engine")
