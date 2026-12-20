@@ -253,7 +253,7 @@ def _held(page, a, text, target='[data-testid="export"]'):
     box.fill(text)
     expect(page.locator(".composer .tgt.pending")).to_have_count(0)
     box.press("Enter")
-    expect(page.locator(".composer")).to_have_count(0, timeout=15000)
+    expect(page.locator(".composer")).to_have_count(0)
 
 
 def test_stage_menu_sends_everything(setup):
@@ -922,6 +922,26 @@ def _until_red(page, point, timeout=5.0):
 def _settled_board(page):
     page.wait_for_timeout(120)
     page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def test_pictures_come_over_the_other_local_address_so_a_comment_never_waits_behind_them(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    import urllib.request
+    c = api(base, "POST", "/api/canvas", {"title": "Q", "chat_id": "chat-q", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})["id"] for i in range(3)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/shot" in r.url else None)
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab .frame.has-still")).to_have_count(3, timeout=30000)
+    port = base.rsplit(":", 1)[1]
+    assert asked and all(u.startswith(f"http://localhost:{port}/api/shot?") for u in asked), asked
+    url = f"http://127.0.0.1:{port}/api/shot?src=/a/{ids[0]}&r=1&w=1100&h=700&s=0.5"
+    allow = lambda origin: urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": origin}), timeout=30).headers.get("Access-Control-Allow-Origin")
+    assert allow(f"http://localhost:{port}") == f"http://localhost:{port}"
+    assert allow("https://example.com") is None
+    page.close()
 
 
 def test_the_touched_artboard_turns_live_in_place_and_the_others_stay_pictures(browser, base):

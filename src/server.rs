@@ -610,7 +610,8 @@ fn origin_ok(o: &str, nets: &[String]) -> bool {
 
 /// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
 /// refuses (including the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
-/// other methods get 404.
+/// other methods get 404. A GET of `/api/shot` from a page whose origin is one of `nets` is readable by that page
+/// (Access-Control-Allow-Origin set to it), so a canvas on one local address can take its pictures over the other.
 async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
     let (parts, body) = req.into_parts();
     let (path, q) = (parts.uri.path().to_string(), parts.uri.query().unwrap_or("").to_string());
@@ -644,7 +645,12 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
     }
     let a = app.clone();
     let seen = parts.headers.get(header::IF_NONE_MATCH).cloned();
-    let r = tokio::task::spawn_blocking(move || a.get(&path, &q).unwrap_or_else(fail)).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
+    let shot = path == "/api/shot";
+    let mut r = tokio::task::spawn_blocking(move || a.get(&path, &q).unwrap_or_else(fail)).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
+    if let Some(o) = parts.headers.get(header::ORIGIN).filter(|o| shot && o.to_str().is_ok_and(|o| nets.iter().any(|n| o.strip_prefix("http://") == Some(n.as_str())))) {
+        r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, o.clone());
+        r.headers_mut().insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
     unchanged(r, seen.as_ref())
 }
 

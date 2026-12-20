@@ -1770,6 +1770,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Where the stills are fetched from: on this computer, the other local address of the same server (localhost for a canvas
+   * opened on 127.0.0.1 and the reverse), which the browser counts apart from the canvas address, so pictures being taken never
+   * hold the connections a comment, a page or the live events need; from another device, the canvas address itself.
+   * @type {string}
+   */
+  const SHOTS = location.hostname === "127.0.0.1" ? `${location.protocol}//localhost:${location.port}`
+    : location.hostname === "localhost" ? `${location.protocol}//127.0.0.1:${location.port}` : "";
+
+  /**
    * Fill the wanted stills (`shotStill`) of every frame, whole page at the wanted revision and size at STILL_SCALE of the frame
    * size. First every frame asks the server at once for the picture it has cached (`/api/shot?only=1`); then the frames still
    * without one get a picture, up to STILL_JOBS at a time, in the order of `byRank`, from the server with the
@@ -1786,7 +1795,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.cacheTried = want.key;
       f.stillKey = want.key;
       const { a, key } = want, b = cv.box(id), src = a.src || "/a/" + a.id;
-      fetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`)
+      fetch(`${SHOTS}/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`)
         .then((res) => (res.ok ? res.blob() : null))
         .then((blob) => {
           if (blob && f.stillWant === want) { f.stillWant = null; pumpStills(); return useStill(f, blob, key, b.w); }
@@ -1814,7 +1823,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     stillRunning++;
     try {
       const src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
-      const res = await fetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`);
+      const res = await fetch(`${SHOTS}/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`);
       const blob = res.ok ? await res.blob() : null;
       if (blob) await useStill(f, blob, key, b.w);
     } catch {}
