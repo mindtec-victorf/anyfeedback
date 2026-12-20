@@ -988,7 +988,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
     let base = ensure();
-    crate::shot::shot(&home(), &format!("{base}/a/{artboard}?r={}", r["rev"]), w as u32, h as u32, 1.0, &out.join("approved.png"), false, &[]).unwrap_or_else(|e| die(e));
+    crate::shot::shot(&home(), &format!("{base}/a/{artboard}?r={}", r["rev"]), w as u32, h as u32, 1.0, &out.join("approved.png"), false, false, &[]).unwrap_or_else(|e| die(e));
     let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": read(Path::new(snap["file"].as_str().unwrap_or(""))),
                           "artboard_id": did, "width": w, "height": h, "base": url});
     if created {
@@ -996,7 +996,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     }
     let publ = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(body), 60);
     let did = publ["id"].as_str().unwrap_or("").to_string();
-    if let Err(e) = crate::shot::shot(&home(), &format!("{base}/a/{did}?r={}", publ["rev"]), w as u32, h as u32, 1.0, &out.join("delivered.png"), false, &[]) {
+    if let Err(e) = crate::shot::shot(&home(), &format!("{base}/a/{did}?r={}", publ["rev"]), w as u32, h as u32, 1.0, &out.join("delivered.png"), false, false, &[]) {
         if created { let _ = try_call("POST", &format!("/api/artboards/{did}/delete"), None, 15); }
         die(e);
     }
@@ -1203,7 +1203,7 @@ pub fn run(cli: Cli) {
                 json!({"file": out.display().to_string(), "width": w, "height": h})
             } else {
                 let cookies = state.map(|s| std::fs::read_to_string(&s).map_err(|e| crate::Error::Bad(format!("{s}: {e}"))).and_then(|t| crate::shot::cookies(&t)).unwrap_or_else(|e| die(e))).unwrap_or_default();
-                crate::shot::shot(&home(), url.as_deref().unwrap_or(""), width, height, 1.0, &out, true, &cookies).unwrap_or_else(|e| die(e));
+                crate::shot::shot(&home(), url.as_deref().unwrap_or(""), width, height, 1.0, &out, true, false, &cookies).unwrap_or_else(|e| die(e));
                 json!({"file": out.display().to_string()})
             }
         }

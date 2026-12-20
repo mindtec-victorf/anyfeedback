@@ -35,9 +35,10 @@ def setup(browser, base):
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "html": PAGE_A})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
     _settle(page)
     _live(page, a)
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
     page.close()
 
@@ -139,9 +140,9 @@ def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="end"]')
+    _live(page, a)
     btn.wait_for()
     time.sleep(1.5)
-    _live(page, a)
     page.keyboard.press("KeyC")
     btn.click()
     box = page.locator(".composer textarea")
@@ -250,8 +251,9 @@ def _held(page, a, text, target='[data-testid="export"]'):
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(target).click()
     box = page.locator(".composer textarea")
     box.fill(text)
+    expect(page.locator(".composer .tgt.pending")).to_have_count(0)
     box.press("Enter")
-    expect(page.locator(".composer")).to_have_count(0)
+    expect(page.locator(".composer")).to_have_count(0, timeout=15000)
 
 
 def test_stage_menu_sends_everything(setup):
@@ -279,6 +281,7 @@ def test_artboard_menu_sends_only_that_board(setup):
     _held(page, a, "on A")
     _held(page, b, "on B")
     page.keyboard.press("Escape")
+    _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
     page.locator('.ctx [data-act="send-board"]').click()
     time.sleep(0.5)
@@ -423,17 +426,17 @@ def test_zoom_in_the_app_shows_the_captured_still_of_each_screen(browser, base):
     _live(page, a)
     assert not still.is_visible()
     frame = page.locator(f'iframe[data-artboard="{a}"]')
+    frame.content_frame.locator("main").wait_for()
+    page.wait_for_function(f"""document.querySelector('iframe[data-artboard="{a}"]').contentWindow && !document.querySelector('.ab[data-id="{a}"] .frame.waiting')""")
     gl = page.evaluate("document.getElementById('stage').classList.contains('gl-on')")
     page.mouse.move(800, 450)
     page.keyboard.down("Control")
     page.mouse.wheel(0, -120)
     page.keyboard.up("Control")
-    expect(page.locator("#stage.zooming")).to_have_count(1, timeout=1000)
-    if gl:
-        assert not still.is_visible()
-    else:
-        assert still.is_visible()
-    assert frame.evaluate("f => getComputedStyle(f).visibility") == "hidden"
+    during = page.wait_for_function(f"""() => document.getElementById('stage').classList.contains('zooming') && [
+        getComputedStyle(document.querySelector('.ab[data-id="{a}"] img.still')).display !== 'none',
+        getComputedStyle(document.querySelector('iframe[data-artboard="{a}"]')).visibility]""", timeout=1000).json_value()
+    assert during == [not gl, "hidden"]
     expect(page.locator("#stage.zooming")).to_have_count(0, timeout=2000)
     assert not still.is_visible()
     assert frame.evaluate("f => getComputedStyle(f).visibility") == "visible"
@@ -450,6 +453,7 @@ def test_wheel_scrolls_an_artboard_taller_inside_after_a_click_into_it_and_pans_
     page = browser.new_page(viewport={"width": 1400, "height": 900})
     page.goto(f"{base}/c/{c}")
     inner = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    _live(page, a)
     inner.locator("p").first.wait_for()
     page.wait_for_function("[...document.querySelectorAll('.loader')].every((n) => n.classList.contains('gone') || n.hidden)", timeout=20000)
     box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
@@ -939,6 +943,8 @@ def test_the_touched_artboard_turns_live_in_place_and_the_others_stay_pictures(b
     _live(page, green)
     expect(page.locator(".ab iframe")).to_have_count(1)
     assert page.locator(f'.ab[data-id="{green}"] .frame').bounding_box() == box
+    page.frame_locator(f'iframe[data-artboard="{green}"]').locator("main").wait_for()
+    page.wait_for_timeout(600)
     live = _board_pixels(page, [point], world=True)[0]
     assert live[1] > 120 and live[0] < 90, f"the live page did not take the place of its still: {live}"
     _live(page, red)
@@ -1165,7 +1171,6 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": "<p>b</p>"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator(f'iframe[data-artboard="{b}"]').locator("p").wait_for()
     _settle(page)
     _live(page, a)
     _live(page, b)
@@ -1261,6 +1266,9 @@ def test_pages_far_from_the_view_or_too_small_unload_and_come_back(browser, base
     page.keyboard.press("Shift+Digit1")
     expect(page.locator(".ab iframe")).to_have_count(0, timeout=10000)
     page.keyboard.press("Shift+Digit0")
+    _settle(page)
+    _live(page, page.evaluate("""() => [...document.querySelectorAll(".ab[data-id]")].map((n) => [n.dataset.id, n.querySelector(".frame").getBoundingClientRect()])
+        .sort(([, a], [, b]) => Math.hypot(a.x + a.width / 2 - innerWidth / 2, a.y + a.height / 2 - innerHeight / 2) - Math.hypot(b.x + b.width / 2 - innerWidth / 2, b.y + b.height / 2 - innerHeight / 2))[0][0]"""))
     page.wait_for_function("(n => n > 0 && n < 25)(document.querySelectorAll('.ab iframe').length)", timeout=10000)
     assert page.locator(".ab").count() == 25
     page.close()
@@ -1894,8 +1902,8 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
         api(base, "POST", f"/api/comments/{ids[t]}/reply", {"text": "Reply to " + t, "files": []})
         api(base, "POST", f"/api/comments/{ids[t]}/resolve", {"answered": answered})
     card = page.locator(".bp-q.new")
+    expect(card.filter(has_text="Reply to why blue?")).to_have_count(1, timeout=5000)
     expect(card).to_have_count(1, timeout=3000)
-    expect(card).to_contain_text("Reply to why blue?")
     expect(page.locator("#t-q b")).to_have_text("1")
     card.locator(".bp-go").click()
     expect(page.locator(".thread")).to_have_attribute("data-id", str(ids["why blue?"]))

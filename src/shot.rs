@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+static TURNS: [Mutex<Option<Kept>>; 4] = [const { Mutex::new(None) }; 4];
+static TURN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 static WARM: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
 static LIVE: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
@@ -227,13 +229,17 @@ pub fn settle() -> &'static str {
     "new Promise((ok) => { let n = 0; const two = (f) => requestAnimationFrame(() => requestAnimationFrame(f)); const round = () => { let left = 0; for (const a of document.getAnimations()) { if (a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations !== Infinity) { left++; try { a.finish(); } catch (e) {} } } if (left && ++n < 10) two(round); else two(ok); }; setTimeout(round, 300); })"
 }
 
-/// Take a picture of `url` at `w`×`h` px in a new tab of the browser kept running for pictures, waiting for the page to load
-/// (30 s at most) and its entrance effects to end (see `settle`), and close the tab: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`.
-/// With `cookies` (DevTools cookie parameters, see `cookies`) the tab opens in a browser context of its own that holds only
+/// A tab kept open between pictures: the WebSocket path of its browser, its id and its DevTools connection.
+struct Kept { browser: String, id: String, ws: Ws }
+
+/// Take a picture of `url` at `w`×`h` px in a tab of the browser kept running for pictures, the one in `slot` when that browser still has it
+/// or a new one in a window of its own, which keeps drawing beside the others, waiting for the page to load
+/// (30 s at most) and its entrance effects to end (see `settle`), which run as in a visible tab however many are open: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`.
+/// With `reuse` the tab stays open in `slot` for the next picture, so its process starts once; without it, or when the picture fails, the tab is closed. With `cookies` (DevTools cookie parameters, see `cookies`) a new tab opens in a browser context of its own that holds only
 /// those cookies, which is disposed of with every cookie when the picture is taken or fails, and by the browser itself when
 /// this process ends first; without them it opens in the browser's default context. Fails with Bad when the browser refuses
 /// the cookies (without naming them) and with Internal on any other DevTools error.
-fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, cookies: &[Value]) -> Result<Vec<u8>> {
+fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, cookies: &[Value], reuse: bool, slot: &mut Option<Kept>) -> Result<Vec<u8>> {
     let (port, path) = warm(exe, home)?;
     let base = format!("http://127.0.0.1:{port}");
     let mut seen = false;
@@ -242,11 +248,13 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, coo
         let ctx = b.call(1, "Target.createBrowserContext", json!({"disposeOnDetach": true}), "", &mut seen)?["browserContextId"].as_str().unwrap_or("").to_string();
         Some((b, ctx))
     };
+    let kept = if cookies.is_empty() { slot.take().filter(|k| k.browser == path) } else { None };
+    let (id, ws) = match kept { Some(k) => (k.id, Some(k.ws)), None => (String::new(), None) };
     let id = match session.as_mut() {
+        None if ws.is_some() => id,
         None => {
-            let tab: Value = ureq::put(&format!("{base}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
-                .map_err(|e| Error::Internal(e.to_string()))?.into_json()?;
-            tab["id"].as_str().unwrap_or("").to_string()
+            Ws::connect(&format!("ws://127.0.0.1:{port}{path}"))?
+                .call(1, "Target.createTarget", json!({"url": "about:blank", "newWindow": true}), "", &mut seen)?["targetId"].as_str().unwrap_or("").to_string()
         }
         Some((b, ctx)) => {
             b.call(2, "Storage.setCookies", json!({"cookies": cookies, "browserContextId": ctx}), "", &mut seen)
@@ -254,10 +262,11 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, coo
             b.call(3, "Target.createTarget", json!({"url": "about:blank", "browserContextId": ctx}), "", &mut seen)?["targetId"].as_str().unwrap_or("").to_string()
         }
     };
-    let run = || -> Result<Vec<u8>> {
-        let mut ws = Ws::connect(&format!("ws://127.0.0.1:{port}/devtools/page/{id}"))?;
+    let run = || -> Result<(Vec<u8>, Ws)> {
+        let mut ws = match ws { Some(w) => w, None => Ws::connect(&format!("ws://127.0.0.1:{port}/devtools/page/{id}"))? };
         let mut loaded = false;
         ws.call(1, "Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}), "", &mut loaded)?;
+        ws.call(6, "Emulation.setFocusEmulationEnabled", json!({"enabled": true}), "", &mut loaded)?;
         ws.call(2, "Page.enable", json!({}), "", &mut loaded)?;
         ws.call(3, "Page.navigate", json!({"url": url}), "Page.loadEventFired", &mut loaded)?;
         let start = Instant::now();
@@ -268,14 +277,15 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, coo
         ws.call(5, "Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}), "", &mut loaded)?;
         let how = if scale < 1.0 { json!({"format": "webp", "quality": 85, "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": scale}}) } else { json!({"format": "png"}) };
         let r = ws.call(4, "Page.captureScreenshot", how, "", &mut loaded)?;
-        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))
+        let img = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))?;
+        Ok((img, ws))
     };
     let out = run();
-    match session.as_mut() {
-        Some((b, ctx)) => { b.call(4, "Target.disposeBrowserContext", json!({"browserContextId": ctx}), "", &mut seen)?; }
-        None => { let _ = ureq::get(&format!("{base}/json/close/{id}")).timeout(Duration::from_secs(5)).call(); }
+    match (session.as_mut(), out) {
+        (Some((b, ctx)), out) => { b.call(4, "Target.disposeBrowserContext", json!({"browserContextId": ctx}), "", &mut seen)?; out.map(|o| o.0) }
+        (None, Ok((img, ws))) if reuse => { *slot = Some(Kept { browser: path, id, ws }); Ok(img) }
+        (None, out) => { let _ = ureq::get(&format!("{base}/json/close/{id}")).timeout(Duration::from_secs(5)).call(); out.map(|o| o.0) }
     }
-    out
 }
 
 /// Read the cookies of `state`, the text of a Playwright storageState file, as DevTools cookie parameters: each keeps its
@@ -319,21 +329,21 @@ pub fn browser() -> Option<PathBuf> {
 }
 
 /// Take a picture of `url` in a `w`×`h` px window (each clamped to 100–4000) and write it to `out`, waiting for the page to
-/// load; one picture at a time, each giving up after 30 s. When `keep` is true the picture comes from a tab of the browser
-/// kept running for pictures (see `warm`), as a PNG at `scale` 1 and a WebP scaled by `scale` below 1; otherwise, or when that
-/// fails, it is a PNG at full size from a browser started for it alone with its profile in `home/chrome`; both profiles stay
+/// load, each giving up after 30 s. When `keep` is true the picture comes from a tab of the browser
+/// kept running for pictures (see `warm`), up to four tabs at a time, each left open for the next picture of this process with `reuse` and closed without it, as a PNG at `scale` 1 and a WebP scaled by `scale` below 1; otherwise, or when that
+/// fails, it is a PNG at full size from a browser started for it alone with its profile in `home/chrome`, one at a time; both profiles stay
 /// apart from the person's own. `cookies` (see `cookies`) are loaded for this picture only, in a browser context of its own
 /// (see `warm_shot`); with any, the picture always comes from the kept browser and its failure is returned. Fails with NotFound
 /// when no browser is installed and with Internal when the browser makes no picture.
-pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep: bool, cookies: &[Value]) -> Result<()> {
+pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep: bool, reuse: bool, cookies: &[Value]) -> Result<()> {
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let (w, h) = (w.clamp(100, 4000), h.clamp(100, 4000));
     if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
-    let part = out.with_extension("part.png");
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = std::fs::remove_file(&part);
+    let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let part = out.with_extension(format!("{}-{turn}.part.png", std::process::id()));
     if keep || !cookies.is_empty() {
-        match warm_shot(&exe, home, url, w, h, scale, cookies) {
+        let mut slot = TURNS[turn % TURNS.len()].lock().unwrap_or_else(|e| e.into_inner());
+        match warm_shot(&exe, home, url, w, h, scale, cookies, reuse, &mut slot) {
             Ok(png) => {
                 std::fs::write(&part, png)?;
                 std::fs::rename(&part, out)?;
@@ -343,6 +353,7 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep
             Err(_) => {}
         }
     }
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut child = Command::new(exe)
         .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio"])
         .arg(format!("--user-data-dir={}", home.join("chrome").display()))
@@ -379,7 +390,7 @@ fn shot_file(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> R
 /// `home/shots` yet. Fails with Bad for any other `src`.
 pub fn cached(home: &Path, port: u16, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
     let out = shot_file(home, src, rev, w, h, scale)?;
-    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true, &[])?; }
+    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true, true, &[])?; }
     Ok(out)
 }
 

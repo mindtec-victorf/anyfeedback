@@ -1264,7 +1264,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const setWidth = (id, w) => {
     if (w == null) viewW.delete(id); else viewW.set(id, w);
     const f = frames.get(id);
-    if (f) { f.h = 0; f.stillKey = ""; }
+    if (f) { f.h = 0; f.stillKey = f.cacheTried = ""; }
   };
 
   /**
@@ -1283,7 +1283,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       .then((res) => { if (!res.ok) refresh(); }, () => refresh());
   };
 
-  const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, TOUCH_MS = 150, forceLive = new Set();
+  const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, TOUCH_MS = 150, forceLive = new Set(), ported = new Map();
   let lazyTimer = 0, zoomS = 0, zoomEnd = 0, keepCache = { key: "", ids: new Set() }, touched = [], pointerAt = null, touchTimer = 0;
 
   const THUMB_W = 320;
@@ -1292,27 +1292,35 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Keep `blob`, a picture of the page of frame `f` taken on its own, as that frame's still: an image laid over the frame while the
    * camera zooms (the live page is hidden then, so it is not redrawn at every step) and while the page is unloaded away from the
    * view. `box` places the picture over the part of the frame it shows, in fractions of the frame (x, y, w, h). With WebGL the
-   * picture becomes the frame's `base` texture on the GPU board (see `glLayer`, which drops the textures of an older revision
-   * or size); without it, a copy THUMB_W px wide is made, which the frame shows in its place while the frame is that narrow on
+   * picture becomes the frame's `base` texture on the GPU board (see `glLayer`, which keeps the picture before it until the new
+   * one is ready); without it, the new image goes under the one before, which leaves once the new one is decoded, and a copy
+   * THUMB_W px wide is made, which the frame shows in its place while the frame is that narrow on
    * screen (`stillSize`).
    * @param {Object} f frame record
    * @param {Blob} blob picture
    * @param {{x: number, y: number, w: number, h: number}} box part of the frame it covers
+   * @param {string} key revision and size the picture belongs to ("rev:width:height")
+   * @param {number} ms how long the picture before it takes to fade into this one, 0 to change at once
    * @returns {void}
    */
-  const setStill = (f, blob, box) => {
-    if (!f.still) { f.still = el("img", "still"); f.still.alt = ""; f.still.decoding = "async"; f.fr.append(f.still); }
-    for (const u of [f.fullUrl, f.thumbUrl]) if (u) URL.revokeObjectURL(u);
+  const setStill = (f, blob, box, key, ms) => {
+    const was = f.still, urls = [f.fullUrl, f.thumbUrl].filter(Boolean);
+    const img = f.still = el("img", "still");
+    img.alt = "";
+    img.decoding = "async";
+    if (was) was.before(img); else f.fr.append(img);
     const url = f.fullUrl = URL.createObjectURL(blob);
     f.thumbUrl = null;
-    f.still.src = url;
+    img.src = url;
+    f.shown = key;
+    const drop = () => { if (was) was.remove(); for (const u of urls) URL.revokeObjectURL(u); };
+    if (gl || !was) drop();
+    else img.decode().catch(() => {}).then(() => { if (ms) was.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: "forwards" }).onfinish = drop; else drop(); });
     Object.assign(f.still.style, { left: box.x * 100 + "%", top: box.y * 100 + "%", width: box.w * 100 + "%", height: box.h * 100 + "%" });
     f.stillBox = box;
     if (gl) {
-      const a = S && S.artboards.find((x) => x.id === f.aid);
-      const key = a ? `${a.rev}:${widthOf(a)}:${Math.round(heightOf(a))}` : "";
-      if (key !== f.glKey) { glForget(f); f.glKey = key; }
-      glLayer(f, "base", blob, box, key);
+      f.glKey = key;
+      glLayer(f, "base", blob, box, key, ms);
     } else createImageBitmap(blob, { resizeWidth: THUMB_W, resizeQuality: "medium" }).then((t) => {
       if (f.fullUrl !== url) { t.close(); return; }
       const c = document.createElement("canvas");
@@ -1350,19 +1358,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       in vec2 p; uniform vec4 r; uniform vec4 uv; uniform vec2 vp; out vec2 t;
       void main() { vec2 q = (r.xy + p * r.zw) / vp * 2.0 - 1.0; gl_Position = vec4(q.x, -q.y, 0.0, 1.0); t = mix(uv.xy, uv.zw, p); }`));
     gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, `#version 300 es
-      precision highp float; in vec2 t; uniform sampler2D tex; uniform vec4 col; uniform int img; uniform vec4 page; uniform vec2 vp; uniform float rad; uniform float dim; out vec4 o;
+      precision highp float; in vec2 t; uniform sampler2D tex; uniform vec4 col; uniform int img; uniform vec4 page; uniform vec2 vp; uniform float rad; uniform float dim; uniform sampler2D was; uniform float wasH; uniform float mixed; uniform float alpha; out vec4 o;
       float box(vec2 p, vec4 b, float r) { vec2 c = b.xy + b.zw * 0.5, q = abs(p - c) - b.zw * 0.5 + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       void main() {
         vec2 p = vec2(gl_FragCoord.x, vp.y - gl_FragCoord.y);
         float d = box(p, page, rad), in_ = clamp(0.5 - d, 0.0, 1.0);
         if (img == 2) { float sh = rad * 2.6; o = vec4(0.02, 0.18, 0.25, 1.0) * 0.13 * (1.0 - smoothstep(-sh * 0.3, sh, box(p - vec2(0.0, rad * 0.9), page, rad))) * (1.0 - in_); return; }
         vec4 c = img == 1 ? texture(tex, t) : col;
+        if (img == 1 && mixed < 1.0) c = mix(t.y * wasH > 1.0 ? vec4(1.0) : texture(was, vec2(t.x, t.y * wasH)), c, mixed);
         if (img == 1 && dim > 0.0) c = vec4(mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.7), 1.0) * c.a * 0.45;
-        o = c * in_;
+        o = c * in_ * alpha;
       }`));
     gl.linkProgram(glProg);
     gl.useProgram(glProg);
-    for (const k of ["r", "uv", "vp", "tex", "col", "img", "page", "rad", "dim"]) glU[k] = gl.getUniformLocation(glProg, k);
+    for (const k of ["r", "uv", "vp", "tex", "col", "img", "page", "rad", "dim", "was", "wasH", "mixed", "alpha"]) glU[k] = gl.getUniformLocation(glProg, k);
+    gl.uniform1i(glU.was, 1);
+    gl.uniform1f(glU.mixed, 1);
+    gl.uniform1f(glU.alpha, 1);
     glQuad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, glQuad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -1407,23 +1419,41 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Replace layer `k` ("base", the still of the whole page, or "sharp", a picture of part of it at the resolution of the zoom)
    * of frame `f` with picture `blob` placed over `box`, the part of the page it shows in fractions of the page (x, y, w, h),
    * freeing the texture it had; a picture that no longer belongs to the frame's current revision (`key` differs from the
-   * frame's `glKey`) is dropped. The layer keeps the page size of `key` ("rev:width:height"), so `drawBoard` draws it at that
+   * frame's `glKey`) is dropped. The layers the frame has stay until the new texture is ready, so the frame is never without a
+   * picture. A new base keeps the one before as `f.was`, and `drawBoard` fades that one, and the sharp layer printed over it, into
+   * the new one for `ms`, or drops them at once when `ms` is 0 or the page width changed. The
+   * layer keeps the page size of `key` ("rev:width:height"), so `drawBoard` draws it at that
    * size while the frame changes width. Redraws the board.
    * @param {Object} f frame record
    * @param {("base"|"sharp")} k layer
    * @param {Blob} blob picture
    * @param {{x: number, y: number, w: number, h: number}} box part of the page
    * @param {string} key revision and size the picture belongs to
+   * @param {number} [ms] how long the base before it takes to fade into this one, 0 to change at once
    * @returns {Promise<void>}
    */
-  const glLayer = async (f, k, blob, box, key) => {
+  const glLayer = async (f, k, blob, box, key, ms = 0) => {
     const t = await glTexture(blob);
     if (!t) return;
     if (key !== f.glKey) { gl.deleteTexture(t.tex); return; }
-    if (f[k]) gl.deleteTexture(f[k].tex);
-    const [, pw, ph] = key.split(":").map(Number);
-    f[k] = { ...t, box, pw, ph };
+    const [, pw, ph] = key.split(":").map(Number), before = f[k];
+    f[k] = { ...t, box, pw, ph, key };
+    if (k === "base") {
+      if (f.was) gl.deleteTexture(f.was.tex);
+      f.was = before ? { ...before, at: performance.now(), ms: before.pw === pw ? ms : 0 } : null;
+    } else if (before) gl.deleteTexture(before.tex);
     kickBoard();
+  };
+
+  /**
+   * End the fade of frame `f`: free the base it was fading from (`f.was`) and a sharp layer that belongs to another key than its base.
+   * @param {Object} f frame record
+   * @returns {void}
+   */
+  const glSettle = (f) => {
+    gl.deleteTexture(f.was.tex);
+    f.was = null;
+    if (f.sharp && f.sharp.key !== f.base.key) { gl.deleteTexture(f.sharp.tex); f.sharp = null; }
   };
 
   /**
@@ -1432,7 +1462,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const glForget = (f) => {
-    for (const k of ["base", "sharp"]) if (f[k]) { gl.deleteTexture(f[k].tex); f[k] = null; }
+    for (const k of ["base", "sharp", "was"]) if (f[k]) { gl.deleteTexture(f[k].tex); f[k] = null; }
   };
 
   /**
@@ -1457,7 +1487,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * its current width when it has one; else, while its live page shows (`pageShows`), none; else its older still alone. An
    * archived artboard that is not hovered looks the same from its picture as from its live page: the picture is drawn 70% grey
    * at 45% opacity over the white page, as CSS draws the archived page, and no picture is drawn under its live page while that
-   * page shows, so swapping one for the other changes nothing on screen. The labels, pins and live pages stay in the world
+   * page shows, so swapping one for the other changes nothing on screen. A frame
+   * whose picture changed fades from the one before (`f.was`) into the new one, pixel by pixel, so the tone never dips to the white page, while
+   * the sharp part of the old one fades out, and the board redraws every frame until it ends. The labels, pins and live pages stay in the world
    * above it, so a live page covers its picture while it shows. While the world animates a camera move (class `ac-anim`) the
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. Does nothing without WebGL.
    * @returns {void}
@@ -1474,6 +1506,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(glU.vp, boardCv.width, boardCv.height);
+    let settled = false;
     for (const a of S.artboards) {
       const b = cv.box(a.id), f = frames.get(a.id);
       if (!b || !f) continue;
@@ -1495,15 +1528,31 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const shows = pageShows(f), dim = f.sec.classList.contains("archived") && !f.sec.matches(":hover");
       const size = dim && shows ? -1 : ["base", "sharp"].some((k) => f[k] && f[k].pw === fw) ? fw : shows ? -1 : f.base && f.base.pw;
       gl.uniform1f(glU.dim, dim ? 1 : 0);
+      const part = f.was && f.was.ms ? Math.min(1, (performance.now() - f.was.at) / f.was.ms) : 1;
+      if (part < 1) kickBoard();
+      else if (f.was) { glSettle(f); settled = true; }
+      const mixed = part * part * (3 - 2 * part);
       for (const k of ["base", "sharp"]) {
         const L = f[k];
         if (!L || L.pw !== size) continue;
+        const fading = k === "base" && f.was;
+        if (fading) {
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, f.was.tex);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.uniform1f(glU.wasH, L.ph / f.was.ph);
+        }
+        gl.uniform1f(glU.mixed, fading ? mixed : 1);
+        gl.uniform1f(glU.alpha, k === "sharp" && f.was && L.key !== f.base.key ? 1 - mixed : 1);
         gl.bindTexture(gl.TEXTURE_2D, L.tex);
         const lw = (L.pw || fw) * s * d, lh = (L.ph || fh) * s * d;
         gl.uniform4f(glU.r, px + L.box.x * lw, py + L.box.y * lh, L.box.w * lw, L.box.h * lh);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
+      gl.uniform1f(glU.mixed, 1);
+      gl.uniform1f(glU.alpha, 1);
     }
+    if (settled && performance.now() - camAt > 250) sharpen();
   };
 
   let sharpBusy = false;
@@ -1513,11 +1562,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * than the screen shows it (zoom × device pixel ratio above STILL_SCALE) and whose live page does not show: one screen at a
    * time, nearest the centre first, at 1× or 2× of the page's CSS px, by the
    * server (`/api/render`). The picture becomes the frame's `sharp` layer; a frame keeps one sharp layer, which is dropped when
-   * the frame leaves the view. A frame whose print fails is not printed again until its page changes. Does nothing without WebGL.
+   * the frame leaves the view. While artboards in view wait for the picture of a newer revision nothing is printed: `cascade` and `drawBoard` ask again once they changed. A frame whose print fails is not printed again until its page changes. Does nothing without WebGL.
    * @returns {Promise<void>}
    */
   const sharpen = async () => {
-    if (!gl || !S || sharpBusy) return;
+    if (!gl || !S || sharpBusy || byRank().some(({ f, tier }) => tier < 2 && (f.fresh || (f.shown && (f.stillWant || f.printing))))) return;
     const d = devicePixelRatio || 1, { x, y, s } = cv.cam, W = STAGE.w, H = STAGE.h, need = s * d;
     const lvl = need > 1 ? 2 : 1;
     let best = null, bestD = Infinity;
@@ -1528,7 +1577,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const l = x + b.x * s, t = y + top * s;
       const inView = l < W && t < H && l + fw * s > 0 && t + fh * s > 0;
       if (!inView) { if (f.sharp) { gl.deleteTexture(f.sharp.tex); f.sharp = null; } continue; }
-      if (need <= STILL_SCALE || (f.iframe && f.ready) || f.sharpMiss === f.glKey) continue;
+      if (need <= STILL_SCALE || (f.iframe && f.ready) || f.sharpMiss === f.glKey || f.was || (f.base && f.base.key !== f.glKey)) continue;
       const cx0 = Math.max(0, (0 - l) / s), cy0 = Math.max(0, (0 - t) / s), cx1 = Math.min(fw, (W - l) / s), cy1 = Math.min(fh, (H - t) / s);
       const clip = { x: Math.floor(cx0), y: Math.floor(cy0), w: Math.ceil(cx1 - Math.floor(cx0)), h: Math.ceil(cy1 - Math.floor(cy0)) };
       const sh = f.sharp, k = sh && sh.box;
@@ -1545,7 +1594,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (res.ok) blob = await res.blob();
       if (blob && key === f.glKey) {
         await glLayer(f, "sharp", blob, { x: clip.x / fw, y: clip.y / fh, w: clip.w / fw, h: clip.h / fh }, key);
-        if (f.sharp) Object.assign(f.sharp, { lvl, key });
+        if (f.sharp) f.sharp.lvl = lvl;
       }
       if (!f.sharp || f.sharp.key !== key) f.sharpMiss = key;
     } catch {}
@@ -1579,7 +1628,58 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   const STILL_SCALE = 0.5, LIVE_ZOOM = 0.5, LOADS = 4;
   let stillRunning = 0, loading = 0, missing = false;
-  const STILL_JOBS = 3;
+  const STILL_JOBS = 4, SWAP_MS = 280, SWAP_GAP = 70, SWAP_WAIT = 400;
+  let swapAt = 0, swapTimer = 0;
+
+  /**
+   * The frames in the order their pictures are taken and change: the touched artboards (see `touch`), the latest first; then the
+   * ones in view, the nearest to the artboard touched last first (to the centre of the view when that one is out of view); then
+   * the rest by the same distance.
+   * @returns {{id: string, f: Object, tier: number}[]} frames with a box; `tier` is 0 touched, 1 in view, 2 out of view
+   */
+  const byRank = () => {
+    const { x, y, s } = cv.cam, mid = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+    const seen = (b) => x + b.x * s < STAGE.w && y + b.y * s < STAGE.h && x + (b.x + b.w) * s > 0 && y + (b.y + b.h) * s > 0;
+    const first = touched.length && cv.box(touched[0]);
+    const [ox, oy] = first && seen(first) ? mid(first) : [(STAGE.w / 2 - x) / s, (STAGE.h / 2 - y) / s];
+    const list = [];
+    for (const [id, f] of frames) {
+      const b = cv.box(id);
+      if (!b) continue;
+      const t = touched.indexOf(id), tier = t >= 0 ? 0 : seen(b) ? 1 : 2, [bx, by] = mid(b);
+      list.push({ id, f, tier, d: t >= 0 ? t : Math.hypot(bx - ox, by - oy) });
+    }
+    return list.sort((u, v) => u.tier - v.tier || u.d - v.d);
+  };
+
+  /**
+   * Change the pictures that wait for their turn (`f.fresh`, the picture of a newer revision) one after the other in the order of
+   * `byRank`, so an edit of many artboards spreads over the canvas from the touched one outwards: each in view fades from the old
+   * picture for SWAP_MS and starts SWAP_GAP after the one before; one out of view or under its live page changes at once. A picture
+   * waits at most SWAP_WAIT for the earlier ones still being taken or loaded; those are late from then on and hold nobody again, so a
+   * slow or failed one costs the others one wait at most. With
+   * reduced motion the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
+   * @returns {void}
+   */
+  const cascade = () => {
+    clearTimeout(swapTimer);
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (;;) {
+      const order = byRank(), now = performance.now();
+      for (const { f } of order) if (f.fresh && f.fresh.key !== f.stillKey) f.fresh = null;
+      const at = order.findIndex(({ f }) => f.fresh);
+      if (at < 0) { if (now - camAt > 250) sharpen(); return; }
+      const { f, tier } = order[at], n = f.fresh, plain = calm || tier === 2 || pageShows(f);
+      const held = order.slice(0, at).filter((o) => !o.f.late && (o.f.stillWant || o.f.printing || o.f.next));
+      const oldest = Math.min(...order.map((o) => (o.f.fresh ? o.f.fresh.at : Infinity)));
+      const wait = Math.max(held.length ? oldest + SWAP_WAIT - now : 0, plain ? 0 : swapAt + SWAP_GAP - now);
+      if (wait > 0) { swapTimer = setTimeout(cascade, wait); return; }
+      for (const o of held) o.f.late = true;
+      f.fresh = null;
+      setStill(f, n.blob, { x: 0, y: 0, w: 1, h: 1 }, n.key, plain ? 0 : SWAP_MS);
+      if (!plain) swapAt = now;
+    }
+  };
 
   /**
    * Start the pages waiting to load (`loadWant`, the address a frame's iframe should open), the frame nearest the centre of
@@ -1634,12 +1734,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const key = a && `${a.rev}:${widthOf(a)}:${Math.round(heightOf(a))}`;
     if (!a || a.state === "generating" || f.stillKey === key) return;
     f.stillWant = { a, key };
+    f.late = false;
     pumpStills();
   };
 
   /**
    * Make picture `blob` the still of frame `f` for wanted key `key` (revision and size), scaling a full-size PNG down to
-   * STILL_SCALE of the frame's `w` CSS px first; nothing happens when the frame wants another key by then. A frame's first
+   * STILL_SCALE of the frame's `w` CSS px first; nothing happens when the frame wants another key by then. A picture of another
+   * revision than the one the frame shows waits for its turn in the cascade (see `cascade`); any other shows at once. A frame's first
    * still unloads its page unless the artboard was touched (see `nearView`).
    * @param {Object} f frame record
    * @param {Blob} blob picture
@@ -1660,7 +1762,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
     if (blob && f.stillKey === key) {
       const first = !f.still;
-      setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 });
+      if (!first && f.shown.split(":")[0] !== key.split(":")[0]) { f.fresh = { blob, key, at: performance.now() }; cascade(); return; }
+      setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 }, key, 0);
       if (!f.iframe) f.fr.classList.add("stilled");
       if (first) { keepCache.key = ""; lazyCheck(); }
     }
@@ -1669,37 +1772,32 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Fill the wanted stills (`shotStill`) of every frame, whole page at the wanted revision and size at STILL_SCALE of the frame
    * size. First every frame asks the server at once for the picture it has cached (`/api/shot?only=1`); then the frames still
-   * without one get a picture, up to STILL_JOBS at a time, the frame nearest the centre of the view first, from the server with the
-   * installed Chrome or Edge (`/api/shot`). A
+   * without one get a picture, up to STILL_JOBS at a time, in the order of `byRank`, from the server with the
+   * installed Chrome or Edge (`/api/shot`): a frame waits for the answer about the cached pictures of the ones before it. A
    * frame keeps what it has when no picture can be had.
    * @returns {void}
    */
   const pumpStills = () => {
-    for (const [id, f] of frames) {
+    if (![...frames.values()].some((f) => f.stillWant)) return;
+    const order = byRank();
+    for (const { id, f } of order) {
       const want = f.stillWant;
-      if (!want || f.cacheTried === want.key || !cv.box(id)) continue;
+      if (!want || f.cacheTried === want.key) continue;
       f.cacheTried = want.key;
       f.stillKey = want.key;
       const { a, key } = want, b = cv.box(id), src = a.src || "/a/" + a.id;
       fetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`)
         .then((res) => (res.ok ? res.blob() : null))
         .then((blob) => {
-          if (blob && f.stillWant === want) { f.stillWant = null; return useStill(f, blob, key, b.w); }
+          if (blob && f.stillWant === want) { f.stillWant = null; pumpStills(); return useStill(f, blob, key, b.w); }
           if (f.stillWant === want) want.miss = true;
           pumpStills();
         }, () => { if (f.stillWant === want) want.miss = true; pumpStills(); });
     }
-    while (stillRunning < STILL_JOBS) {
-      const r = stage.getBoundingClientRect(), mid = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
-      let best = null, bestD = Infinity;
-      for (const [id, f] of frames) {
-        const b = f.stillWant && f.stillWant.miss && cv.box(id);
-        if (!b) continue;
-        const d = Math.hypot(b.x + b.w / 2 - mid.x, b.y + b.h / 2 - mid.y);
-        if (d < bestD) { best = f; bestD = d; }
-      }
-      if (!best) return;
-      printStill(best);
+    for (const { f } of order) {
+      if (!f.stillWant) continue;
+      if (stillRunning >= STILL_JOBS || !f.stillWant.miss) return;
+      printStill(f);
     }
   };
 
@@ -1712,6 +1810,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const { a, key } = f.stillWant, b = cv.box(a.id);
     f.stillWant = null;
     f.stillKey = key;
+    f.printing = true;
     stillRunning++;
     try {
       const src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
@@ -1720,7 +1819,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (blob) await useStill(f, blob, key, b.w);
     } catch {}
     stillRunning--;
+    f.printing = false;
     pumpStills();
+    cascade();
   };
   const IDLE_MS = 15000;
   let away = false, idleTimer = 0;
@@ -1798,8 +1899,26 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   for (const t of ["pointerover", "pointermove", "pointerleave", "pointerdown"]) stage.addEventListener(t, trackPointer, { passive: true, capture: true });
 
   /**
+   * The artboards whose page has to load once for something on them to find its place: an open comment, or another element of one,
+   * whose position is not known nor stored with it (see `storedPos`), an edge that leaves from an element not found yet (`ported`
+   * keeps the selector each edge was last placed by), or an agent cursor on an element.
+   * @returns {Set<string>} artboard ids
+   */
+  const unplaced = () => {
+    const ids = new Set();
+    for (const c of S.comments) {
+      if (c.state === "resolved") continue;
+      if (c.artboard_id && !pos.has(c.id) && !storedPos(c) && !(c.anchor && c.anchor.kind === "verdict" && c.anchor.verdict !== "rejected")) ids.add(c.artboard_id);
+      ((c.meta && c.meta.targets) || []).forEach((g, n) => { if (n > 0 && g.anchor && !subPos.has(`t:${c.id}:${n}`)) ids.add(g.artboard_id); });
+    }
+    for (const e of S.edges || []) if (e.from_selector && ported.get(e.id) !== e.from_selector) ids.add(leadOf(e.from));
+    for (const p of agents.values()) if (p.data.selector) ids.add(p.data.artboard);
+    return ids;
+  };
+
+  /**
    * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN and it is among the LAZY_KEEP
-   * artboards nearest the centre of the view that the person touched (see `touch`) or that have no still to show yet, whose
+   * artboards nearest the centre of the view that the person touched (see `touch`), that have no still to show yet or that something on them waits for (see `unplaced`), whose
    * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
    * artboard shows its still on the board. Readable is
    * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen) and may
@@ -1815,10 +1934,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!S || !cv.box(id) || forceLive.has(id)) return true;
     const { x: cx, y: cy, s } = cv.cam, key = `${cx},${cy},${s},${S.artboards.length}`;
     if (keepCache.key !== key) {
-      const w = STAGE.w, h = STAGE.h, near = [];
+      const w = STAGE.w, h = STAGE.h, near = [], wanted = unplaced();
       for (const a of S.artboards) {
         const b = cv.box(a.id), f = frames.get(a.id);
-        if (!b || (f && f.still && !touched.includes(a.id))) continue;
+        if (!b || (f && f.still && !touched.includes(a.id) && !wanted.has(a.id))) continue;
         const k = f && f.iframe ? 2 : 1, mx = w * LAZY_MARGIN * k, my = h * LAZY_MARGIN * k;
         const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
         if (s >= LIVE_MIN && rr - l >= (k === 2 && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
@@ -4887,13 +5006,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     } else if (m.type === "context") {
       openCtx(id, m);
     } else if (m.type === "positions") {
+      const before = unplaced().size;
       for (const it of m.items) {
         if (typeof it.id === "string" && it.id.startsWith("p:")) placeAgent(it.id.slice(2), it);
         else if (typeof it.id === "string" && it.id.startsWith("t:")) subPos.set(it.id, Object.assign({ artboard: id }, it));
-        else if (typeof it.id === "string" && it.id.startsWith("e:")) cv.setPort(it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y });
+        else if (typeof it.id === "string" && it.id.startsWith("e:")) {
+          const e = (S.edges || []).find((x) => x.id === it.id.slice(2));
+          if (e) ported.set(e.id, e.from_selector);
+          cv.setPort(it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y });
+        }
         else pos.set(it.id, it);
       }
       drawPins();
+      if (unplaced().size !== before) { keepCache.key = ""; lazyCheck(); }
     } else if (m.type === "hover-link") {
       for (const [k, g] of frames) if (k !== id) post(g, { type: "twin", key: m.key, on: m.on });
     } else if (m.type === "key") {
