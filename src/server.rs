@@ -89,8 +89,13 @@ fn fixed_vh(css: &str, view_h: f64) -> String {
 /// page parses, so a pinch over an artboard that is still loading never scales the window around it.
 const PINCH_GUARD: &str = "<script>addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false,capture:true})</script>";
 
+/// Inline script that forces `overscroll-behavior: auto` on the root of the page before its first paint. In Chromium, a root with
+/// any other value, over a body with overflow hidden and a filtered nested svg, sends the renderer into an endless loop, and the
+/// page can be painted before the bridge script at its end arrives.
+const OVERSCROLL_AUTO: &str = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>";
+
 /// Return `html` with `fixed_vh` at viewport height `view_h` applied to the content of its <style> elements and its style
-/// attributes, `PINCH_GUARD` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
+/// attributes, `PINCH_GUARD` and `OVERSCROLL_AUTO` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
 /// and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
 fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
     static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
@@ -100,7 +105,7 @@ fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
     }).into_owned();
     static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)^(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?").unwrap());
     let at = LEAD.find(&html).map_or(0, |m| m.end());
-    let html = format!("{}{PINCH_GUARD}{}", &html[..at], &html[at..]);
+    let html = format!("{}{PINCH_GUARD}{OVERSCROLL_AUTO}{}", &html[..at], &html[at..]);
     let tag = format!(r#"<script src="/bridge.js" data-artboard="{artboard_id}"></script>"#);
     match html.to_lowercase().rfind("</body>") {
         Some(i) if html.is_char_boundary(i) => format!("{}{tag}{}", &html[..i], &html[i..]),
@@ -1104,7 +1109,7 @@ mod pinch_guard_tests {
     #[test]
     fn guard_comes_first_inside_head_and_keeps_the_doctype_first() {
         let out = inject("<!DOCTYPE html><html lang=pt><head><title>x</title></head><body>a</body></html>", "ab", 900.0);
-        assert!(out.starts_with(&format!("<!DOCTYPE html><html lang=pt><head>{PINCH_GUARD}<title>")));
+        assert!(out.starts_with(&format!("<!DOCTYPE html><html lang=pt><head>{PINCH_GUARD}{OVERSCROLL_AUTO}<title>")));
         assert!(inject("<p>a</p>", "ab", 900.0).starts_with(PINCH_GUARD));
     }
 }

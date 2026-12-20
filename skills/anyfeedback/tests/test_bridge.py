@@ -264,10 +264,21 @@ HANGS_ON_WHEEL = """<html><head><style>body{overflow:hidden}.logo svg{width:34px
 <body><button class="logo"><svg><svg height="100%" viewBox="0 0 30 24" width="100%" x="0" y="0"><rect height="6" opacity=".45" width="8"></rect></svg></svg></button></body></html>"""
 
 
+async def _late(route):
+    """Let the request of `route` go on after 1 s.
+
+    :param playwright.async_api.Route route: the intercepted request
+    :returns None:
+    """
+    await asyncio.sleep(1)
+    await route.continue_()
+
+
 async def _responsive_after_wheel(base, html, click):
-    """Publish `html` as an artboard, show it in the harness iframe, click into it first when `click` is set (so the bridge
-    lets the page scroll itself), wheel over it once at the same point and tell whether the harness page and the artboard
-    frame still answer within 3 s each.
+    """Publish `html` as an artboard, show it in the harness iframe with the bridge script arriving 1 s late (so the browser
+    paints the page before the bridge runs), click into it first when `click` is set (so the bridge lets the page scroll
+    itself), wheel over it once at the same point and tell whether the harness page and the artboard frame still answer
+    within 3 s each.
 
     :param str base: server base URL
     :param str html: page of the artboard
@@ -281,6 +292,7 @@ async def _responsive_after_wheel(base, html, click):
         b = await p.chromium.launch()
         try:
             page = await b.new_page()
+            await page.route("**/bridge.js", _late)
             await page.set_content(HARNESS.format(src=f"{base}/a/{a}"))
             await page.wait_for_function("window.__m.some(m => m.type === 'ready')", timeout=5000)
             if click:

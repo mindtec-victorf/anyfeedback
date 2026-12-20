@@ -85,11 +85,18 @@ def fixed_vh(css: str, view_h: float = VIEW_H) -> str:
     return re.sub(r"(?i)(-?(?:\d+\.?\d*|\.\d+))[dsl]?vh\b", lambda m: f"{round(float(m[1]) * view_h / 100, 2):g}px", css)
 
 
+OVERSCROLL_AUTO = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>"
+
+
 def _inject(html: str, artboard_id: str, view_h: float = VIEW_H) -> str:
     """Return `html` with fixed_vh at viewport height `view_h` applied to the content of its <style> elements and its style
-    attributes, and the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
+    attributes, OVERSCROLL_AUTO placed right after its leading doctype, <html> and <head> tags (at the start when it has none), so
+    the root has `overscroll-behavior: auto` before the first paint (in Chromium any other value can send the renderer into an
+    endless loop before the bridge arrives), and the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
     html = re.sub(r"""(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')""",
                   lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + fixed_vh(m[5], view_h), html)
+    at = re.match(r"(?is)(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?", html).end()
+    html = html[:at] + OVERSCROLL_AUTO + html[at:]
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
     i = html.lower().rfind("</body>")
     return html[:i] + tag + html[i:] if i >= 0 else html + tag
