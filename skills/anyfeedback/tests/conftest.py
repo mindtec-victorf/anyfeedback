@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -46,7 +47,7 @@ def free_port():
 
 
 @pytest.fixture
-def env(anyfeedback_home, monkeypatch):
+def env(anyfeedback_home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, str]]:
     """Give the environment of the test with a free port for the server its commands start, and stop that server at the end."""
     port = free_port()
     monkeypatch.setenv("ANYFEEDBACK_PORT", str(port))

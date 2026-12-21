@@ -30,7 +30,7 @@ def _api(home, method, path, body):
     return json.loads(urllib.request.urlopen(req, timeout=10).read())
 
 
-def flow_files(home, canvas):
+def flow_files(home: Path, canvas: str) -> dict[str, str]:
     """Return the files of the flow of `canvas` on the running server of `home` as {path: text}, binary bytes replaced."""
     import base64
     port = json.loads((home / "server.json").read_text())["port"]
@@ -38,8 +38,8 @@ def flow_files(home, canvas):
     return {rel: base64.b64decode(b).decode("utf-8", "replace") for rel, b in got.items()}
 
 
-def put_flow_file(home, canvas, rel, text):
-    """Write `text` to the file `rel` of the flow of `canvas`, over the version the server holds now."""
+def put_flow_file(home: Path, canvas: str, rel: str, text: str) -> dict:
+    """Write `text` to the file `rel` of the flow of `canvas`, over the version the server holds now, and return its answer."""
     import base64
     import hashlib
     old = flow_files(home, canvas).get(rel)
@@ -1474,7 +1474,7 @@ def test_named_states_annotations_and_the_changes_base_come_back_equal_in_anothe
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flows live in the app only in the Rust engine")
-def test_a_flow_lives_in_the_app_from_open_title_to_the_last_verb(env, anyfeedback_home, tmp_path, site):
+def test_a_flow_lives_in_the_app_from_open_title_to_the_last_verb(env: dict[str, str], anyfeedback_home: Path, tmp_path: Path, site: tuple[Path, str]) -> None:
     """`open --title` and every flow verb with --canvas keep the flow in the app: no folder appears in the home nor stays in the
     temporary folder, a screen frozen from a page is frozen again by publish --artboard, and a file changed meanwhile is refused."""
     root, base = site
@@ -1617,12 +1617,12 @@ PANEL = """<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}bod
 <footer><button>Cancel</button><button>Save</button></footer></aside></body>"""
 
 
-def settings(title="Settings", people=("Ana", "Bia")):
+def settings(title: str = "Settings", people: tuple[str, ...] = ("Ana", "Bia")) -> str:
     """Return the settings page of Acme titled `title`: a modal of 1120 x 780 over the boards, with a row and an action per name in `people`."""
     return SETTINGS.format(title=title, rows="".join(f"<li>{p} <button>Remove</button></li>" for p in people))
 
 
-def released(env, home, tmp_path, *names):
+def released(env: dict[str, str], home: Path, tmp_path: Path, *names: str) -> tuple[str, list[str]]:
     """Return (canvas, ids) of a new flow with one approved settings artboard per name of `names`, released for development by the person."""
     c = cli(env, "open", "--title", "Rel", "--chat", "designer", "--label", "rel")["id"]
     page = tmp_path / "approved.html"
@@ -1634,7 +1634,7 @@ def released(env, home, tmp_path, *names):
     return c, ids
 
 
-def run_json(env, *args):
+def run_json(env: dict[str, str], *args: str) -> tuple[int, dict]:
     """Run the CLI with `args` and return (exit status, the JSON of its last line)."""
     r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert r.stdout.strip(), r.stderr
@@ -1653,20 +1653,6 @@ def test_a_release_hands_over_the_layout_contract_of_each_artboard_and_the_rule_
     assert {"kind": "button", "name": "Save"} in one["contract"]["actions"]
     _, dev = run_json(env, "mark", "--canvas", c, "--artboard", ids[0], "--state", "developing")
     assert dev["contract"]["container"]["kind"] == "modal" and dev["rule"] == out["release"]["rule"]
-
-
-@pytest.fixture
-def site(tmp_path):
-    """Serve the folder `site` of `tmp_path` on this computer and yield (its folder, its address)."""
-    import functools
-    import http.server
-    import threading
-    root = tmp_path / "site"
-    root.mkdir()
-    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root)))
-    threading.Thread(target=s.serve_forever, daemon=True).start()
-    yield root, f"http://127.0.0.1:{s.server_address[1]}"
-    s.shutdown()
 
 
 @rust_only
