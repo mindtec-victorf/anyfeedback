@@ -720,7 +720,7 @@ def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_di
     cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "blue header")
 
     def verify(*extra):
-        r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", page.as_uri(), *extra], env=env, capture_output=True, text=True, timeout=180)
+        r = subprocess.run([*CMD, "verify", "--mode", "pixel", "--canvas", c, "--artboard", a, "--url", page.as_uri(), *extra], env=env, capture_output=True, text=True, timeout=180)
         return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
 
     code, v = verify("--out", str(tmp_path / "out0"))
@@ -878,7 +878,7 @@ def test_verify_leaves_no_delivered_artboard_when_the_page_cannot_be_frozen(env,
     page.write_text("<body style='margin:0'><h1>ref</h1></body>", encoding="utf-8")
     a = cli(env, "publish", "--canvas", c, "--label", "Ref", "--file", str(page), "--width", "400", "--height", "300")["id"]
     bad = (tmp_path / "missing.html").as_uri()
-    r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", bad, "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
+    r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", bad, "--mode", "pixel", "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode != 0
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
@@ -1219,7 +1219,7 @@ def test_verify_keeps_the_data_only_of_a_page_on_this_computer(env, tmp_path, ur
     env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}"}
     c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
     a = cli(env, "publish", "--canvas", c, "--label", "Home", "--url", url, "--width", "400", "--height", "300")["id"]
-    r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", url, "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
+    r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", url, "--mode", "pixel", "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
     assert json.loads(r.stdout.strip().splitlines()[-1])["diff"] == 0, r.stderr
     published, verified = [json.loads(x) for x in Path(f"{fake}.args").read_text().splitlines()]
     assert "--data" not in published
@@ -1672,3 +1672,62 @@ def test_a_release_hands_over_the_layout_contract_of_each_artboard_and_the_rule_
     assert {"kind": "button", "name": "Save"} in one["contract"]["actions"]
     _, dev = run_json(env, "mark", "--canvas", c, "--artboard", ids[0], "--state", "developing")
     assert dev["contract"]["container"]["kind"] == "modal" and dev["rule"] == out["release"]["rule"]
+
+
+@pytest.fixture
+def site(tmp_path):
+    """Serve the folder `site` of `tmp_path` on this computer and yield (its folder, its address)."""
+    import functools
+    import http.server
+    import threading
+    root = tmp_path / "site"
+    root.mkdir()
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root)))
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield root, f"http://127.0.0.1:{s.server_address[1]}"
+    s.shutdown()
+
+
+@rust_only
+def test_verify_fails_a_side_panel_against_an_approved_modal_until_the_person_accepts_it(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")
+    (root / "p.html").write_text(PANEL, encoding="utf-8")
+    check = ("verify", "--canvas", c, "--artboard", a, "--url", f"{base}/p.html")
+    code, v = run_json(env, *check)
+    assert code == 1 and v["ok"] is False and v["mode"] == "structure"
+    assert v["differences"] == [{"item": "container", "approved": "centered modal 1120x780", "page": "panel on the right 480x900", "accepted": False}]
+    assert len(v["log"]) == 1 and "container: approved centered modal 1120x780, page panel on the right 480x900" in v["log"][0]
+    assert all(Path(f).is_file() for f in v["files"]) and [Path(f).name for f in v["files"]] == ["contract.json", "report.html"]
+    assert [x["id"] for x in _api(anyfeedback_home, "GET", f"/api/canvas/{c}", None)["artboards"]] == [a]
+    d = cli(env, "diverge", "--canvas", c, "--artboard", a, "--text", "Container: a panel keeps the board in view")
+    code, v = run_json(env, *check)
+    assert code == 1 and any(f"divergence {d['id']} is open" in x for x in v["log"])
+    _api(anyfeedback_home, "POST", f"/api/comments/{d['id']}/answer", {"text": "Accept", "author": "Ana"})
+    code, v = run_json(env, *check)
+    assert (code, v["ok"], v["log"], v["differences"][0]["accepted"], v["divergences"][0]["state"]) == (0, True, [], True, "accepted")
+
+
+@rust_only
+def test_verify_passes_the_same_screen_with_other_texts_and_records(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")
+    (root / "s.html").write_text(settings("Preferences of the whole workspace", [f"Person {i}" for i in range(17)]), encoding="utf-8")
+    code, v = run_json(env, "verify", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")
+    assert (code, v["ok"], v["differences"], v["log"]) == (0, True, [], [])
+
+
+@rust_only
+def test_verify_opens_again_the_modal_the_artboard_was_frozen_with(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    body = settings().replace('<div style="position:absolute', '<div id=m hidden style="position:absolute').replace("display:flex;align-items:center;justify-content:center", "")
+    page = body.replace("<button>New board</button>", "<button onclick=\"m.hidden=false;m.style.display='grid';m.style.placeItems='center'\">New board</button>")
+    (root / "b.html").write_text(page, encoding="utf-8")
+    c = cli(env, "open", "--title", "Click", "--chat", "designer")["id"]
+    code, art = run_json(env, "publish", "--canvas", c, "--label", "Settings", "--url", f"{base}/b.html", "--click", "New board")
+    assert code == 0, art
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c}/artboards/{art['id']}/state", {"state": "approved"})
+    code, v = run_json(env, "verify", "--canvas", c, "--artboard", art["id"], "--url", f"{base}/b.html")
+    assert (code, v["log"]) == (0, []) and json.loads(Path(v["files"][0]).read_text(encoding="utf-8"))["page"]["container"]["kind"] == "modal"
+    code, v = run_json(env, "verify", "--mode", "pixel", "--canvas", c, "--artboard", art["id"], "--url", f"{base}/b.html")
+    assert (code, v["diff"] <= 0.02, Path(v["image"]).is_file()) == (0, True, True), v
