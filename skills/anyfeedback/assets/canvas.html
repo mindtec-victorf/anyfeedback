@@ -2000,7 +2000,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * artboards nearest the centre of the view that the person touched (see `touch`), that have no still to show yet or that something on them waits for (see `unplaced`), whose
    * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
    * artboard shows its still on the board. Readable is
-   * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen) and may
+   * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen or below LIVE_MIN) and may
    * reach twice as far, so pages do not load and unload while the camera zooms and moves; the choice is cached per camera
    * position and rebuilt whenever the layout changes: `cv.set` draws the artboards one by one and may build it before the later
    * ones have a box, so `render` clears it after `cv.set` and runs `lazyCheck`, which loads every artboard near the view that

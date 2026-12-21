@@ -256,7 +256,7 @@ def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
         assert r.headers["Content-Security-Policy"] == "sandbox allow-scripts"
 
 
-def _picture_of(page, a):
+def _picture_of(page: "playwright.sync_api.Page", a: str) -> list[list[int]]:
     """Wait until artboard `a` shows its still with no page loaded and return the board pixels along the row of its link.
 
     Args:
@@ -790,7 +790,7 @@ window.__watch = () => {
 """
 
 
-def _open_cascade(browser, base, flow_dir, **context):
+def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path, **context: object) -> tuple["playwright.sync_api.Page", list[str], list[str]]:
     """Open a flow of 18 screens in 3 rows that share a header, with red fake stills that turn blue once edited, and touch screen s8.
 
     Args:
@@ -825,7 +825,7 @@ def _open_cascade(browser, base, flow_dir, **context):
     return page, near, out
 
 
-def _edit_header(page, flow_dir, done, timeout=25000):
+def _edit_header(page: "playwright.sync_api.Page", flow_dir: Path, done: list[str], timeout: int = 25000) -> dict[str, list[list[float]]]:
     """Change the shared header, wait until every screen of `done` with a watched pixel is blue on the board, and return what each showed.
 
     Args:
@@ -845,12 +845,12 @@ def _edit_header(page, flow_dir, done, timeout=25000):
     return page.evaluate("window.__t.seen")
 
 
-def _starts(seen, ids):
+def _starts(seen: dict[str, list[list[float]]], ids: list[str]) -> list[float]:
     """Return the ms at which each watched screen of `ids` first left its old red picture, in the order of `ids`."""
     return [next(p[0] for p in seen[i] if p[3] > 8) for i in ids if i in seen]
 
 
-def _never_blank(seen):
+def _never_blank(seen: dict[str, list[list[float]]]) -> None:
     """Check that every sample of every screen lies between the old red and the new blue, with no white and no dip in tone."""
     for i, samples in seen.items():
         for _, r, g, b in samples:
