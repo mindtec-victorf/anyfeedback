@@ -1013,6 +1013,33 @@ def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(brows
     page.close()
 
 
+def test_publishes_in_a_row_ask_at_most_four_pictures_at_once_and_every_artboard_gets_its_own(browser, base, anyfeedback_home):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    c = api(base, "POST", "/api/canvas", {"title": "Row", "chat_id": "chat-row", "chat_label": "p"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_, most = set(), [0]
+
+    def asked(r):
+        if "/api/shot" in r.url:
+            open_.add(r)
+            most[0] = max(most[0], len(open_))
+
+    page.on("request", asked)
+    for ev in ("requestfinished", "requestfailed"):
+        page.on(ev, open_.discard)
+    open_canvas(page, f"{base}/c/{c}")
+    for i in range(12):
+        api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})
+        page.wait_for_timeout(50)
+    deadline = time.time() + 90
+    while len(list((anyfeedback_home / "shots").glob("*.webp"))) < 12 and time.time() < deadline:
+        page.wait_for_timeout(100)
+    assert len(list((anyfeedback_home / "shots").glob("*.webp"))) == 12
+    assert 1 <= most[0] <= 4, most
+    page.close()
+
+
 def test_the_touched_artboard_turns_live_in_place_and_the_others_stay_pictures(browser, base):
     if not shot.browser():
         pytest.skip("no Chrome or Edge to take the stills with")

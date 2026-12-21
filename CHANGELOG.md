@@ -17,6 +17,8 @@
   screens of flows used 900 px before. `--viewport-height` and `--keep-vh` work on any canvas, and the `.anyc` carries the height.
 - **Flow folders on `\\wsl.localhost`:** a command that finds the lock folder of the last one still being deleted waits for it
   instead of failing with "Access is denied".
+- **Publishing goes ahead of the pictures:** the Chrome that takes the pictures of the canvas runs below normal priority on
+  Windows and Linux, so a batch of publishes is not held up on a busy machine. On a free one the pictures take as long as before.
 - **`edit`:** opens an artboard in your editor; each save goes back to the app and the canvas reloads.
 - **A new capture keeps the edited page:** `flow-refresh` and `publish --artboard <id>` keep the page they replace when it
   was edited; `history` lists those pages.

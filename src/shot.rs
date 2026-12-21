@@ -94,15 +94,17 @@ impl Ws {
 
 /// Return the DevTools port and browser WebSocket path of the browser kept running for pictures, starting `exe` headless with
 /// its profile in `home/chrome-warm` when none answers (a browser left from an earlier run is used again). The browser closes
-/// itself after two idle minutes. Fails with Internal when it does not start within 30 s.
+/// itself after two idle minutes, and leaves the processor to the server and the programs in use (see `spawn_tied`), so a
+/// batch of pictures never slows a publish down. Fails with Internal when it does not start within 30 s.
 fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
-    kept(&WARM, exe, &home.join("chrome-warm"), &["--disable-gpu"])
+    kept(&WARM, exe, &home.join("chrome-warm"), &["--disable-gpu"], true)
 }
 
 /// Return the DevTools port and browser WebSocket path of the browser kept in `slot`, starting `exe` headless with the
 /// extra arguments `extra` and its profile in `dir` when none answers (a browser left from an earlier run is used again).
-/// The browser closes itself after two idle minutes. Fails with Internal when it does not start within 30 s.
-fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str]) -> Result<(u16, String)> {
+/// The browser closes itself after two idle minutes; `low` starts it below normal priority (see `spawn_tied`). Fails with
+/// Internal when it does not start within 30 s.
+fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str], low: bool) -> Result<(u16, String)> {
     let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
     let dir = dir.to_path_buf();
     let file = dir.join("DevToolsActivePort");
@@ -125,7 +127,7 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg("about:blank")
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            spawn_tied(cmd)?;
+            spawn_tied(cmd, low)?;
             let start = Instant::now();
             loop {
                 if let Some(p) = read() { break p; }
@@ -142,17 +144,22 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
 /// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
 /// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
-/// when idle.
+/// when idle. With `low`, it and every process it starts run below normal priority on Windows and Linux: at full speed while
+/// the processor is free, and after the other programs when it is not.
 #[cfg(windows)]
-fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
+fn spawn_tied(mut cmd: Command, low: bool) -> std::io::Result<std::process::Child> {
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::JobObjects::*;
+    use windows_sys::Win32::System::{JobObjects::*, Threading::BELOW_NORMAL_PRIORITY_CLASS};
     let child = cmd.spawn()?;
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if !job.is_null() {
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if low {
+                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+                info.BasicLimitInformation.PriorityClass = BELOW_NORMAL_PRIORITY_CLASS;
+            }
             SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
             AssignProcessToJobObject(job, child.as_raw_handle() as _);
         }
@@ -163,21 +170,23 @@ fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
 /// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
 /// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
-/// when idle.
+/// when idle. With `low`, it and every process it starts run below normal priority on Windows and Linux: at full speed while
+/// the processor is free, and after the other programs when it is not.
 #[cfg(target_os = "linux")]
-fn spawn_tied(cmd: Command) -> std::io::Result<std::process::Child> {
+fn spawn_tied(cmd: Command, low: bool) -> std::io::Result<std::process::Child> {
     use std::os::unix::process::CommandExt;
     use std::sync::{mpsc, OnceLock};
-    type Job = (Command, mpsc::Sender<std::io::Result<std::process::Child>>);
+    type Job = (Command, bool, mpsc::Sender<std::io::Result<std::process::Child>>);
     static SPAWNER: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
     let tx = SPAWNER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<Job>();
         std::thread::spawn(move || {
-            for (mut c, back) in rx {
+            for (mut c, low, back) in rx {
                 let parent = std::process::id() as libc::pid_t;
                 unsafe {
                     c.pre_exec(move || {
                         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 { return Err(std::io::Error::last_os_error()); }
+                        if low { libc::setpriority(libc::PRIO_PROCESS, 0, 10); }
                         if libc::getppid() != parent { libc::_exit(0); }
                         Ok(())
                     });
@@ -188,16 +197,17 @@ fn spawn_tied(cmd: Command) -> std::io::Result<std::process::Child> {
         tx
     });
     let (back, got) = mpsc::channel();
-    tx.send((cmd, back)).map_err(|_| std::io::Error::other("the browser spawner stopped"))?;
+    tx.send((cmd, low, back)).map_err(|_| std::io::Error::other("the browser spawner stopped"))?;
     got.recv().map_err(|_| std::io::Error::other("the browser spawner stopped"))?
 }
 
 /// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
 /// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
-/// when idle.
+/// when idle. With `low`, it and every process it starts run below normal priority on Windows and Linux: at full speed while
+/// the processor is free, and after the other programs when it is not.
 #[cfg(not(any(windows, target_os = "linux")))]
-fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
+fn spawn_tied(mut cmd: Command, _low: bool) -> std::io::Result<std::process::Child> {
     cmd.spawn()
 }
 
@@ -219,7 +229,7 @@ fn close_when_idle() {
 /// starts it: with `gpu`, one drawing on the GPU with its profile in `home/chrome-live-gpu`; otherwise one drawing on the
 /// CPU only with its profile in `home/chrome-live`.
 fn live_browser(exe: &Path, home: &Path, gpu: bool) -> Result<(u16, String)> {
-    if gpu { kept(&LIVE_GPU, exe, &home.join("chrome-live-gpu"), &[]) } else { kept(&LIVE, exe, &home.join("chrome-live"), &["--disable-gpu"]) }
+    if gpu { kept(&LIVE_GPU, exe, &home.join("chrome-live-gpu"), &[], false) } else { kept(&LIVE, exe, &home.join("chrome-live"), &["--disable-gpu"], false) }
 }
 
 /// Return the script run in a page before its picture: after 300 ms it takes every running animation and transition that ends to its end
@@ -903,6 +913,52 @@ pub fn compare(approved: &[u8], delivered: &[u8], out: &Path) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Return the priority of the running process `pid`: its priority class on Windows, its nice value on Linux.
+    #[cfg(windows)]
+    fn priority(pid: u32) -> i64 {
+        use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{GetPriorityClass, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            assert!(!h.is_null(), "{}", std::io::Error::last_os_error());
+            let c = GetPriorityClass(h);
+            CloseHandle(h);
+            c.into()
+        }
+    }
+
+    /// Return the priority of the running process `pid`: its priority class on Windows, its nice value on Linux.
+    #[cfg(target_os = "linux")]
+    fn priority(pid: u32) -> i64 { unsafe { libc::getpriority(libc::PRIO_PROCESS, pid) }.into() }
+
+    /// The browser for pictures and a process it starts run below this process, and the browser of the live view beside it.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn only_the_browser_for_pictures_gives_way_to_the_others() {
+        use std::io::BufRead;
+        let own = priority(std::process::id());
+        let lower = if cfg!(windows) { 0x4000 } else { (own + 10).min(19) };
+        for (low, want) in [(true, lower), (false, own)] {
+            let mut cmd = if cfg!(windows) {
+                let mut c = Command::new("powershell");
+                c.args(["-NoProfile", "-Command", "Start-Sleep 1; $p = Start-Process ping -ArgumentList '-n','60','127.0.0.1' -PassThru -WindowStyle Hidden; $p.Id; Start-Sleep 60"]);
+                c
+            } else {
+                let mut c = Command::new("sh");
+                c.args(["-c", "sleep 60 & echo $!; wait"]);
+                c
+            };
+            cmd.stdin(Stdio::null()).stdout(Stdio::piped());
+            let mut parent = spawn_tied(cmd, low).unwrap();
+            let mut line = String::new();
+            std::io::BufReader::new(parent.stdout.take().unwrap()).read_line(&mut line).unwrap();
+            let child: u32 = line.trim().parse().unwrap();
+            let got = (priority(parent.id()), priority(child));
+            let _ = parent.kill();
+            let _ = parent.wait();
+            assert_eq!(got, (want, want), "low: {low}");
+        }
+    }
 
     #[test]
     fn compare_counts_differing_pixels_and_draws_them_side_by_side() {
