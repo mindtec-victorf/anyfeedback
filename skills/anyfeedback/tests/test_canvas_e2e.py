@@ -120,6 +120,17 @@ def test_unknown_canvas_says_not_found_instead_of_loading_forever(browser, base)
     page.close()
 
 
+def test_app_frame_page_opens_a_new_fragment_even_when_the_frame_is_checked_right_after(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Framed", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/app#/c/{c}")
+    expect(page.frame_locator("#page").locator("#loader")).to_be_hidden(timeout=20000)
+    page.evaluate("() => { location.hash = '/'; follow(); }")
+    page.wait_for_function("document.getElementById('page').contentWindow.location.pathname === '/'", timeout=8000)
+    page.wait_for_function("location.hash === '#/'", timeout=3000)
+    page.close()
+
+
 def test_app_frame_page_shows_the_path_of_its_fragment_and_keeps_the_fragment_in_step(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Framed", "chat_id": "chat-x", "chat_label": "p"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
