@@ -1688,7 +1688,8 @@ DOT = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 
 @pytest.fixture
 def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
-    """Open a canvas with one touched artboard on a phone, its picture answered by the test so no browser starts to take it.
+    """Open a canvas with one artboard on a phone, its picture answered by the test so no browser starts to take it, wait until the
+    picture takes the place of the page and touch the artboard, which brings its page back.
 
     :param Browser browser: browser of the module
     :param str base: base URL of the server
@@ -1700,11 +1701,13 @@ def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
     page = ctx.new_page()
     page.route("**/api/shot**", lambda r: r.fulfill(body=DOT, content_type="image/png"))
     page.goto(f"{base}/c/{c}")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=10000)
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0)
     _settle(page)
     page.evaluate("""(id) => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect();
         document.elementFromPoint(r.left + 20, r.top + 20).dispatchEvent(new PointerEvent('pointerover', { pointerId: 9, pointerType: 'touch', clientX: r.left + 20, clientY: r.top + 20, bubbles: true })); }""", a)
     expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still:not(.waiting) iframe')).to_have_count(1, timeout=10000)
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
     ctx.close()
 
@@ -1857,6 +1860,7 @@ def test_phone_hold_on_cursor_opens_a_radial_menu_and_sliding_to_area_marks_one(
     opt = page.locator(".radial .r-opt", has_text="Area")
     opt.wait_for()
     expect(page.locator(".radial .r-opt")).to_have_count(4)
+    _settled(page, ".radial .r-opt:nth-child(3)")
     o = opt.bounding_box()
     _touch(page, ("pointermove", 5, o["x"] + o["width"] / 2, o["y"] + o["height"] / 2))
     expect(opt).to_have_class(re.compile("hot"))
