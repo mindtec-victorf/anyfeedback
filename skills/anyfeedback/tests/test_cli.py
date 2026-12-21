@@ -1865,3 +1865,66 @@ def test_viewport_height_and_keep_vh_work_on_a_flow_canvas_and_stay_in_its_anyc(
         copy = cli(env, "import", "--path", str(out), "--title", "copy")
         first = next(f["first_canvas"] for f in get("/api/files") if f["id"] == copy["id"])
         assert [x["view_h"] for x in get(f"/api/canvas/{first}")["artboards"]] == heights
+
+
+SITE_CSS = r"""@font-face{font-family:Blocks;src:url(blocks.otf)}
+body{margin:0;background:#fff;font:32px Blocks,monospace}
+.min-h-\[70vh\]{min-height:70vh;background:#0a0}
+img{display:block;width:120px;height:80px}"""
+SITE_PAGE = """<!doctype html><html><head><meta charset=utf-8><link rel="stylesheet" href="site.css"></head><body>
+<section class="min-h-[70vh]"><p>Call {phone}</p><img src="pic.png" alt=""></section><footer style="height:10vh;background:#00a"></footer></body></html>"""
+
+
+@needs_rust_and_chrome
+def test_a_page_with_its_own_font_a_vh_class_a_phone_and_images_looks_the_same_on_every_path(env, anyfeedback_home, tmp_path, site, monkeypatch):
+    """The picture of the real page equals, pixel for pixel, the one of its artboard: imported in a flow, published loose, verified and
+    in a copy of the .anyc; the canvas loads the font of the page and the text keeps the phone."""
+    import http.server
+    import shot
+    from conftest import live, open_canvas
+    from playwright.sync_api import sync_playwright
+    phone = "+55 11 91234-5678"
+    root, base = site
+    monkeypatch.setitem(http.server.SimpleHTTPRequestHandler.extensions_map, ".otf", "font/otf")
+    (root / "blocks.otf").write_bytes((Path(__file__).parent / "fixtures" / "blocks.otf").read_bytes())
+    (root / "pic.png").write_bytes(shot.png_write(12, 8, b"".join(bytes([x * 20, y * 30, 90, 255]) for y in range(8) for x in range(12))))
+    (root / "site.css").write_text(SITE_CSS, encoding="utf-8")
+    (root / "home.html").write_text(SITE_PAGE.format(phone=phone), encoding="utf-8")
+    url, size = f"{base}/home.html", ("--width", "1000", "--height", "900")
+    real = tmp_path / "real.png"
+    _run(env, "shot", "--url", url, "--out", str(real), *size)
+
+    def differs(canvas: str, artboard: str) -> float:
+        """Return the share of pixels of the artboard's picture that differ from the real page."""
+        out = tmp_path / f"{canvas}-{artboard}.png"
+        _run(env, "shot", "--canvas", canvas, "--artboard", artboard, "--out", str(out))
+        return shot.compare(real.read_bytes(), out.read_bytes(), tmp_path / f"{canvas}-{artboard}-diff.png")
+
+    flow = tmp_path / "flow"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Site")
+    spec = tmp_path / "pages.json"
+    spec.write_text(json.dumps([{"id": "home", "label": "Home", "url": url, "width": 1000, "height": 900}]), encoding="utf-8")
+    assert _run(env, "flow-import", "--flow", str(flow), "--pages", str(spec))["failed"] == []
+    assert phone in (flow / "screens" / "home.html").read_text(encoding="utf-8")
+    assert len(list((flow / "shared" / "assets").glob("*.otf"))) == 1
+    c = _run(env, "open", "--flow", str(flow), "--chat", "designer", "--label", "site")
+    assert differs(c["id"], "home") == 0
+    server = f"http://127.0.0.1:{json.loads((anyfeedback_home / 'server.json').read_text())['port']}"
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page(viewport={"width": 1400, "height": 1000})
+        open_canvas(page, f"{server}/c/{c['id']}")
+        live(page, "home")
+        frame = page.locator('iframe[data-artboard="home"]').element_handle().content_frame()
+        assert frame.evaluate("document.fonts.ready.then(() => [...document.fonts].map((f) => f.status))") == ["loaded"]
+        b.close()
+
+    loose = _run(env, "create-canvas", "--title", "Loose", "--chat", "designer", "--label", "site")["id"]
+    assert differs(loose, _run(env, "publish", "--canvas", loose, "--label", "Home", "--url", url, *size)["id"]) == 0
+    assert run_json(env, "verify", "--chat", "checker", "--mode", "pixel", "--canvas", c["id"], "--artboard", "home", "--url", url)[1]["diff"] == 0
+
+    packed = tmp_path / "site.anyc"
+    _run(env, "export", "--file", c["file_id"], "--out", str(packed))
+    copy = _run(env, "import", "--path", str(packed), "--title", "copy")["id"]
+    files = json.loads(urllib.request.urlopen(f"{server}/api/files", timeout=10).read())
+    assert differs(next(f["first_canvas"] for f in files if f["id"] == copy), "home") == 0
