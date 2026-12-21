@@ -15,6 +15,8 @@
 - **`vh` on an artboard of a flow:** shown with the artboard's own viewport height, kept as `viewport_height` in flow.json,
   else 844 px below 768 px wide and 900 px for the others, in the page and in the stylesheets it shares with others. Phone
   screens of flows used 900 px before. `--viewport-height` and `--keep-vh` work on any canvas, and the `.anyc` carries the height.
+- **Flow folders on `\\wsl.localhost`:** a command that finds the lock folder of the last one still being deleted waits for it
+  instead of failing with "Access is denied".
 - **`edit`:** opens an artboard in your editor; each save goes back to the app and the canvas reloads.
 - **A new capture keeps the edited page:** `flow-refresh` and `publish --artboard <id>` keep the page they replace when it
   was edited; `history` lists those pages.

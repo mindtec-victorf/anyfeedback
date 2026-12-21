@@ -675,23 +675,26 @@ impl DirLock {
     const STALE: std::time::Duration = std::time::Duration::from_secs(30);
 
     /// Take the lock of `folder` by creating `folder`/.flow.lock.d, trying again every 50 ms while another holder has it and
-    /// removing one older than `stale` first; fail with `Conflict` naming the folder when it is still taken after 10 s, or
-    /// with the error of creating it when that is not "already exists".
+    /// removing one older than `stale` first. On Windows a denied access counts as taken too, since a lock folder that is
+    /// being deleted answers that until it is gone. After 10 s fail with the denied access when that is the last answer and
+    /// with `Conflict` naming the folder otherwise; fail at once with any other error of creating it.
     fn take(folder: &Path, stale: std::time::Duration) -> Result<DirLock> {
         let dir = folder.join(".flow.lock.d");
         let t0 = std::time::Instant::now();
         loop {
-            match std::fs::create_dir(&dir) {
+            let denied = match std::fs::create_dir(&dir) {
                 Ok(()) => return Ok(DirLock(dir)),
-                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
-                Err(_) => {}
-            }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => Some(e),
+                Err(e) => return Err(e.into()),
+            };
             let age = std::fs::metadata(&dir).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
             if age.is_some_and(|a| a > stale) {
                 let _ = std::fs::remove_dir(&dir);
                 continue;
             }
             if t0.elapsed() >= std::time::Duration::from_secs(10) {
+                if let Some(e) = denied { return Err(e.into()); }
                 return Err(Error::Conflict(format!("{} is locked by another command ({} has stayed for 10 s); run it again", folder.display(), dir.display())));
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -2022,6 +2025,45 @@ mod tests {
         assert!(rewrite(&root, |_| Ok(())).is_err());
         drop(held);
         assert!(!root.join(".flow.lock.d").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Return a new folder holding a `.flow.lock.d` that is being deleted, and the open handle that keeps it so until dropped.
+    #[cfg(windows)]
+    fn being_deleted() -> (PathBuf, std::fs::File) {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{FileDispositionInfo, SetFileInformationByHandle, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS};
+        let root = std::env::temp_dir().join(format!("anyfeedback-pending-{:016x}", rand::random::<u64>()));
+        let dir = root.join(".flow.lock.d");
+        std::fs::create_dir_all(&dir).unwrap();
+        let held = std::fs::OpenOptions::new().access_mode(DELETE).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(&dir).unwrap();
+        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+        let done = unsafe { SetFileInformationByHandle(held.as_raw_handle(), FileDispositionInfo, std::ptr::from_ref(&info).cast(), std::mem::size_of_val(&info) as u32) };
+        assert_ne!(done, 0, "{}", std::io::Error::last_os_error());
+        assert_eq!(std::fs::create_dir(&dir).unwrap_err().raw_os_error(), Some(5));
+        (root, held)
+    }
+
+    /// The lock waits while the lock folder of the last holder is being deleted, and is taken once it is gone.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_lock_being_deleted_is_waited_for() {
+        let (root, held) = being_deleted();
+        let taking = std::thread::spawn({ let root = root.clone(); move || DirLock::take(&root, DirLock::STALE).map(drop) });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!taking.is_finished());
+        drop(held);
+        taking.join().unwrap().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// An access still denied after the wait is the error returned, not a conflict with another command.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_lock_still_denied_after_the_wait_says_so() {
+        let (root, held) = being_deleted();
+        assert!(matches!(DirLock::take(&root, DirLock::STALE).map(drop), Err(Error::Internal(_))));
+        drop(held);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
