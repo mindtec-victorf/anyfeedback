@@ -5,38 +5,112 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  build:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        include:
-          - os: macos-latest
-            experimental: true
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental == true }}
     steps:
       - uses: actions/checkout@v4
-      - shell: bash
-        run: echo "ANYFEEDBACK_BIN=$GITHUB_WORKSPACE/target/release/anyfeedback${{ runner.os == 'Windows' && '.exe' || '' }}" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.os }}
+          path: target/release/anyfeedback${{ runner.os == 'Windows' && '.exe' || '' }}
+          if-no-files-found: error
+          overwrite: true
+
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --release --locked
+
+  suite:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-${{ matrix.os }}
+          path: bin
+      - shell: bash
+        run: chmod +x "$ANYFEEDBACK_BIN"
+      - id: ready
+        uses: ./.github/actions/browsers
+      - run: python -m pytest skills/anyfeedback/tests hooks/tests -q -p parts
+        env:
+          PYTHONPATH: .github/suite
+          SUITE_PART: ${{ matrix.part }}
+          SUITE_PARTS: 4
+          SUITE_OUT: part-${{ matrix.part }}.json
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: parts-${{ matrix.os }}-${{ matrix.part }}
+          path: part-${{ matrix.part }}.json
+          overwrite: true
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == 1 }}
+        run: python -m pytest skills/flow/tests -q
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == 1 }}
+        run: python -m pytest packages/noter/tests -q
+      - if: failure()
+        shell: bash
+        run: find "${RUNNER_TEMP:-/tmp}" /tmp -name server.log -size +0 2>/dev/null | head -5 | xargs -I{} sh -c 'echo "== {}"; tail -n 40 "{}"'
+
+  whole:
+    needs: suite
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - run: pip install pytest playwright==1.65.2
-      - if: runner.os == 'Linux'
-        run: python -m playwright install --with-deps chromium
-      - if: runner.os != 'Linux'
-        run: python -m playwright install chromium
-      - run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.9.1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parts-ubuntu-latest-*
+          path: ran/ubuntu-latest
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parts-windows-latest-*
+          path: ran/windows-latest
+      - run: python -m pytest skills/anyfeedback/tests hooks/tests --collect-only -q > listed.txt
+      - run: python .github/suite/parts.py check ran 4 listed.txt ubuntu-latest windows-latest
+
+  macos:
+    runs-on: macos-latest
+    continue-on-error: true
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/target/release/anyfeedback
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
       - id: ready
-        run: npx playwright@1.61.0 install chromium
+        uses: ./.github/actions/browsers
       - run: python -m pytest skills/anyfeedback/tests hooks/tests -q
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python -m pytest skills/flow/tests -q
