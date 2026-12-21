@@ -78,7 +78,7 @@ pub fn list(root: &Path) -> Result<Value> {
 fn suggested(root: &Path, vs: &[Version]) -> Result<Vec<Value>> {
     let mut alike: BTreeMap<(String, String), Vec<Place>> = BTreeMap::new();
     for (i, (_, _, html)) in vs.iter().enumerate() {
-        for n in node::tree(html)?.iter().skip(1).filter(|n| n.tag != "main" && !n.sel.is_empty() && !node::SKIP.contains(&n.tag.as_str()) && n.end > n.open) {
+        for n in node::tree(html)?.iter().skip(1).filter(|n| n.tag != "main" && !n.tag.starts_with("af-") && !n.sel.is_empty() && !node::SKIP.contains(&n.tag.as_str()) && n.end > n.open) {
             let text = &html[n.at..n.end];
             if (MIN_BYTES..=MAX_BYTES).contains(&text.len()) { alike.entry((class(n).to_string(), flow::shape(text))).or_default().push((i, n.at..n.end)); }
         }
