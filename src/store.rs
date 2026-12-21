@@ -54,6 +54,7 @@ fn ext_of(mime: &str) -> &'static str {
 
 pub struct Store {
     path: PathBuf,
+    wal: bool,
     flows: Mutex<HashMap<String, Flow>>,
     reader: Mutex<Option<Connection>>,
     files: Mutex<Option<(i64, String, bool, Value)>>,
@@ -169,10 +170,13 @@ fn list(rows: Rows) -> Value {
 
 impl Store {
     /// Open (and create if needed) the SQLite state database at `path`, shareable between processes: create the tables, add the
-    /// columns of newer versions to an older database and group the canvases that have no file into one file per chat.
+    /// columns of newer versions to an older database and group the canvases that have no file into one file per chat. The
+    /// database is kept in WAL mode, and one in another mode is converted here; when the conversion is not possible now (another
+    /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        let st = Store { path: path.to_path_buf(), flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()) };
+        let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()) };
+        st.wal = st.db()?.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m == "wal");
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
         let cols = |t: &str| -> Result<Vec<String>> {
@@ -220,10 +224,13 @@ impl Store {
         Ok(st)
     }
 
-    /// Return a new autocommit connection to the database that waits up to 10 s for a lock.
+    /// Return a new autocommit connection to the database that waits up to 10 s for a lock. In WAL mode it does not
+    /// wait for the disk at each commit (`synchronous=NORMAL`): a commit survives the end of the process, while a power cut can
+    /// lose the last ones but never corrupts the database.
     fn db(&self) -> Result<Connection> {
         let db = Connection::open(&self.path)?;
         db.busy_timeout(Duration::from_secs(10))?;
+        if self.wal { db.execute_batch("PRAGMA synchronous=NORMAL")?; }
         Ok(db)
     }
 

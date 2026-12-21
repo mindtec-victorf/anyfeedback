@@ -158,7 +158,7 @@ pub enum Verb {
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
     Diverge { #[arg(long)] canvas: String, #[arg(long, help = "the delivered or approved artboard")] artboard: String, #[arg(long, help = "\"<item>: <reason>\"")] text: String },
-    #[command(about = "Freeze the real page beside the approved artboard, compare their pictures pixel by pixel and print one JSON line; exit 0 when ok, 1 otherwise.")]
+    #[command(about = "Freeze the real page beside the approved artboard, compare their pictures pixel by pixel and print one JSON line; exit 0 when ok, 1 otherwise. With a --url on this computer (localhost, 127.x.x.x or [::1]) the \"Delivered\" artboard keeps the data the page shows, including its iframes and any page it leads to; with any other host, personal data is replaced.")]
     Verify {
         #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
         #[arg(long, help = "folder for side-by-side.png and report.html (default: a temp folder)")] out: Option<PathBuf>,
@@ -783,14 +783,23 @@ fn slot() -> std::fs::File {
     }
 }
 
+/// Return whether the host of `url`, read as a browser reads it, is this computer: localhost, 127.0.0.0/8 or [::1]. An address
+/// without a host, or that cannot be read, is not.
+fn is_loopback(url: &str) -> bool {
+    ureq::get(url).request_url().is_ok_and(|u| {
+        let host = u.host().trim_matches(['[', ']']);
+        host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    })
+}
+
 /// Freeze `url` into an HTML file at `out` with AnySnap at a viewport `width` px wide, after loading the saved session `state`,
 /// visiting each `before` URL and running the `steps` in order (see `crate::flow::steps_of`: {"click"} clicks a target and
 /// {"wait"} waits for a selector); each canvas
 /// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` each head stylesheet goes to
-/// its own file there, shared by the screens that load it. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
+/// its own file there, shared by the screens that load it; personal data is replaced unless `keep`, which keeps all the data the page shows. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
-fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
+fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>, keep: bool) -> Value {
     let mut args = snap_command();
     args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
@@ -803,6 +812,7 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
     }
     for c in clip { args.extend(["--clip".into(), c.clone()]); }
     if let Some(s) = clip_seconds { args.extend(["--clip-seconds".into(), s.to_string()]); }
+    if keep { args.extend(["--data".into(), "keep".into()]); }
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
@@ -986,7 +996,8 @@ fn esc(t: &str) -> String {
 /// image, report, compare_url, brief, divergences, at}; ok is true when the reference is approved and the share of differing
 /// pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on either artboard) never change ok. `before`
 /// (pages to open first), `state` (a saved session) and `steps` (clicks and waits, in order) reach the real page the way `snapshot` and `publish` use
-/// them, so a page behind a login can be verified. The approved artboard is shot before the delivered one is published, and a
+/// them, so a page behind a login can be verified. When the host of `url` is this computer (see `is_loopback`) the delivered
+/// artboard keeps the data the page shows, including its iframes and any page it leads to; otherwise personal data is replaced. The approved artboard is shot before the delivered one is published, and a
 /// delivered artboard this run created is deleted when its own shot fails, so a broken shot pipeline leaves no orphan.
 #[allow(clippy::too_many_arguments)]
 fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max_diff: f64, width: Option<i64>, height: Option<i64>,
@@ -999,7 +1010,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     let prev = info["latest"]["delivered_artboard"].clone();
     let did = if arts.iter().any(|x| x["id"] == prev) { prev } else { Value::Null };
     let created = did.is_null();
-    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, steps, before, state, &[], None, None);
+    let snap = snapshot(url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, steps, before, state, &[], None, None, is_loopback(url));
     let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
     let base = ensure();
@@ -1128,7 +1139,7 @@ pub fn run(cli: Cli) {
                 let (mut file, height, mut snap) = (PathBuf::from(path), art["height"].clone(), json!({}));
                 if path.starts_with("http://") || path.starts_with("https://") {
                     snap = snapshot(path, &home().join("snapshots").join(&cid).join(format!("{aid}.html")), art["width"].as_i64().unwrap_or(1100),
-                                        &steps, &before, state.as_deref(), &clip, clip_seconds, None);
+                                        &steps, &before, state.as_deref(), &clip, clip_seconds, None, false);
                     file = PathBuf::from(snap["file"].as_str().unwrap_or(""));
                 }
                 let html = read(&file);
@@ -1241,7 +1252,7 @@ pub fn run(cli: Cli) {
             }
         }
         Verb::Snapshot { url, out, width, before, state, clip, clip_seconds, css_dir, .. } => {
-            let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref());
+            let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref(), false);
             let html = std::fs::read_to_string(r["file"].as_str().unwrap_or("")).unwrap_or_default();
             r["warnings"] = json!(snap_warnings(&r, &html, &url, None));
             r
@@ -1267,7 +1278,7 @@ pub fn run(cli: Cli) {
             let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
-                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None);
+                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None, false);
                 let view = viewport_height.filter(|v| *v > 0.0).map(|v| v.round() as i64).unwrap_or(if w.unwrap_or(1100) < 768 { 844 } else { 900 });
                 h = height.or(if artboard.is_some() { None } else { Some(view) });
                 Value::String(read(Path::new(snap["file"].as_str().unwrap_or(""))))
@@ -1429,6 +1440,17 @@ mod codes {
     #[test]
     fn size_reads_like_people_say_it() {
         assert_eq!([size(512), size(2048), size(2_433_024), size(3 << 30)], ["512 B", "2 KB", "2.3 MB", "3 GB"]);
+    }
+}
+
+#[cfg(test)]
+mod loopback_tests {
+    use super::is_loopback;
+
+    #[test]
+    fn only_a_host_of_this_computer_is_loopback() {
+        for u in ["http://localhost:3000/a", "HTTP://LOCALHOST/", "http://127.0.0.1:8080/x?y=1", "https://127.9.9.9/", "http://[::1]:5173/"] { assert!(is_loopback(u), "{u}"); }
+        for u in ["https://example.com/", "http://localhost.example.com/", "http://127.0.0.1@example.com/", "http://127.0.0.1.example.com/", "http://192.168.0.9/", "http://[::2]/", "file:///C:/x.html", "not a url"] { assert!(!is_loopback(u), "{u}"); }
     }
 }
 

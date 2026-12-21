@@ -1193,6 +1193,22 @@ def test_click_and_wait_reach_anysnap_in_order_and_the_artboard_recipe_keeps_the
 
 
 @rust_only
+@pytest.mark.parametrize("url, keeps", [("http://127.0.0.1:9/x", True), ("http://localhost:9/x", True), ("https://example.com/x", False),
+                                        ("http://localhost.example.com/x", False), ("http://127.0.0.1@example.com/x", False)])
+def test_verify_keeps_the_data_only_of_a_page_on_this_computer(env, tmp_path, url, keeps):
+    fake = tmp_path / "fakesnap.py"
+    fake.write_text(FAKE_SNAP_ARGS, encoding="utf-8")
+    env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}"}
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x", "--label", "l")["id"]
+    a = cli(env, "publish", "--canvas", c, "--label", "Home", "--url", url, "--width", "400", "--height", "300")["id"]
+    r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", url, "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
+    assert json.loads(r.stdout.strip().splitlines()[-1])["diff"] == 0, r.stderr
+    published, verified = [json.loads(x) for x in Path(f"{fake}.args").read_text().splitlines()]
+    assert "--data" not in published
+    assert ("--data" in verified and verified[verified.index("--data") + 1] == "keep") is keeps
+
+
+@rust_only
 def test_fill_and_select_reach_anysnap_in_order_and_the_artboard_recipe_keeps_them(env, anyfeedback_home, tmp_path):
     fake = tmp_path / "fakesnap.py"
     fake.write_text(FAKE_SNAP_ARGS, encoding="utf-8")

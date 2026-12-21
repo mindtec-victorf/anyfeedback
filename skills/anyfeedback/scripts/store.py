@@ -60,11 +60,20 @@ def _id(n: int = 8) -> str:
 class Store:
 
     def __init__(self, path: Path, now: Callable[[], float] = time.time) -> None:
-        """Open (and create if needed) the SQLite state database at `path`, shareable between processes; `now` supplies the current time in seconds."""
+        """Open (and create if needed) the SQLite state database at `path`, shareable between processes; `now` supplies the current time in seconds.
+        The database is kept in WAL mode, and one in another mode is converted here; when that is not possible now (another connection is
+        using it, or its disk has no shared memory), it keeps its mode until a later open. One connection stays open with the store, so
+        closing the others does not move the log into the database each time."""
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.now = now
         self._flows: dict[str, dict] = {}
+        self._wal = False
+        self._kept = self._db(check_same_thread=False)
+        try:
+            self._wal = self._kept.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        except sqlite3.OperationalError:
+            self._wal = False
         db = self._db()
         try:
             db.executescript(SCHEMA)
@@ -94,13 +103,18 @@ class Store:
                 db.execute("INSERT INTO files (id, title, chat_id, created_at) VALUES (?,?,?,?)", (fid, r[1] or r[0] or "Untitled", r[0], r[2] or self.now()))
                 db.execute("UPDATE canvases SET file_id=? WHERE file_id IS NULL AND chat_id IS ?", (fid, r[0]))
             db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')")
+            self._kept.execute("SELECT v FROM meta").fetchall()
         finally:
             db.close()
 
-    def _db(self) -> sqlite3.Connection:
-        """Return a new autocommit connection with row access by column name."""
-        db = sqlite3.connect(self.path, isolation_level=None, timeout=10)
+    def _db(self, check_same_thread: bool = True) -> sqlite3.Connection:
+        """Return a new autocommit connection with row access by column name, usable from other threads when `check_same_thread` is False.
+        In WAL mode it does not wait for the disk at each commit (`synchronous=NORMAL`): a commit survives the end of the process, while a
+        power cut can lose the last ones but never corrupts the database."""
+        db = sqlite3.connect(self.path, isolation_level=None, timeout=10, check_same_thread=check_same_thread)
         db.row_factory = sqlite3.Row
+        if self._wal:
+            db.execute("PRAGMA synchronous=NORMAL")
         return db
 
     def _write(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
