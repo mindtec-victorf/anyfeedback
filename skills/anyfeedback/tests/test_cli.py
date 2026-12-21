@@ -1785,3 +1785,10 @@ def test_a_verify_run_by_the_chat_that_built_the_page_does_not_count_for_deliver
     assert deliver() != 0 and run_json(env, "coverage", "--canvas", c)[1]["artboards"][0]["status"] == "failed"
     code, v = run_json(env, *check, "--chat", "checker")
     assert (code, v["ok"], v["log"]) == (0, True, []) and deliver() == 0
+
+
+@rust_only
+def test_publish_on_a_flow_refuses_clip_and_says_where_it_goes(env):
+    c = cli(env, "open", "--title", "Clip", "--chat", "designer", "--label", "clip")["id"]
+    r = subprocess.run([*CMD, "publish", "--canvas", c, "--label", "A", "--url", "http://localhost:9/", "--clip", "canvas"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode != 0 and "snapshot --clip" in r.stderr
