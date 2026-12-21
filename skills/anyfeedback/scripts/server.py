@@ -142,10 +142,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
         def log_message(self, fmt: str, *args: object) -> None:
             """Discard per-request logging."""
 
-        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False, share: bool = False) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False) -> None:
             """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`;
-            `share` makes it readable by a page whose Origin is one of this server's own addresses (see `_allowed`), so a canvas
-            on one local address can read it over the other;
             `keep` lets the browser keep it for a year (`private, max-age=31536000, immutable`); `tag` makes it `no-cache` with an
             ETag of the SHA-256 of `body`, answered with an empty 304 when the request's If-None-Match names it; otherwise it is
             `no-store`."""
@@ -154,7 +152,6 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", "no-cache")
-                self._share(share)
                 self.end_headers()
                 return
             self.send_response(code)
@@ -165,17 +162,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 self.send_header("ETag", etag)
             if csp:
                 self.send_header("Content-Security-Policy", csp)
-            self._share(share)
             self.end_headers()
             self.wfile.write(body)
-
-        def _share(self, share: bool) -> None:
-            """With `share`, add Access-Control-Allow-Origin naming the request's Origin (and Vary: Origin) when that Origin is
-            http:// on one of this server's own addresses (see `_allowed`); otherwise add nothing."""
-            o = self.headers.get("Origin") or ""
-            if share and o.startswith("http://") and o[7:] in self._allowed():
-                self.send_header("Access-Control-Allow-Origin", o)
-                self.send_header("Vary", "Origin")
 
         def _allowed(self) -> set[str]:
             """Return the Host values this server answers to: 127.0.0.1 and localhost on its own port."""
@@ -351,7 +339,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                         return self._json(404, {"error": f"not found: {e}"})
                     except RuntimeError as e:
                         return self._json(500, {"error": str(e)})
-                    return self._send(200, png.read_bytes(), "image/png", tag=True, share=True)
+                    return self._send(200, png.read_bytes(), "image/png", tag=True)
                 if p == "/api/health":
                     return self._json(200, {"ok": True, "pid": os.getpid()})
                 if p == "/api/openapi.json":

@@ -766,6 +766,13 @@ FAKE_SHOTS = """
 window.__t = { asked: [], delay: {}, fail: [], first: {}, seen: {} };
 const real = window.fetch, ctx = HTMLCanvasElement.prototype.getContext;
 HTMLCanvasElement.prototype.getContext = function (k, o) { return ctx.call(this, k, k === "webgl2" ? { ...o, preserveDrawingBuffer: true } : o); };
+const plain = (color) => {
+  const c = new OffscreenCanvas(40, 30), g = c.getContext("2d");
+  g.fillStyle = color;
+  g.fillRect(0, 0, 40, 30);
+  return c.convertToBlob({ type: "image/png" });
+};
+const red = plain("#cc0000"), blue = plain("#0000cc");
 window.fetch = async (url, o) => {
   const u = new URL(url, location.href);
   if (u.pathname === "/api/render") return new Response("", { status: 404 });
@@ -777,10 +784,7 @@ window.fetch = async (url, o) => {
   if (edited) T.asked.push(id);
   await new Promise((ok) => setTimeout(ok, edited ? T.delay[id] || 20 : 1));
   if (edited && T.fail.includes(id)) return new Response("", { status: 502 });
-  const c = new OffscreenCanvas(40, 30), g = c.getContext("2d");
-  g.fillStyle = edited ? "#0000cc" : "#cc0000";
-  g.fillRect(0, 0, 40, 30);
-  return new Response(await c.convertToBlob({ type: "image/png" }), { headers: { "Content-Type": "image/png" } });
+  return new Response(await (edited ? blue : red), { headers: { "Content-Type": "image/png" } });
 };
 window.__watch = () => {
   const board = document.querySelector(".board-gl"), c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });

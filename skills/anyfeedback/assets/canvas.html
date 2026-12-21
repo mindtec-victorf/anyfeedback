@@ -1301,9 +1301,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @param {{x: number, y: number, w: number, h: number}} box part of the frame it covers
    * @param {string} key revision and size the picture belongs to ("rev:width:height")
    * @param {number} ms how long the picture before it takes to fade into this one, 0 to change at once
+   * @param {?Object} [tex] texture of `blob` made before (see `glTexture`), which goes on the board at once
    * @returns {void}
    */
-  const setStill = (f, blob, box, key, ms) => {
+  const setStill = (f, blob, box, key, ms, tex) => {
     const was = f.still, urls = [f.fullUrl, f.thumbUrl].filter(Boolean);
     const img = f.still = el("img", "still");
     img.alt = "";
@@ -1320,7 +1321,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.stillBox = box;
     if (gl) {
       f.glKey = key;
-      glLayer(f, "base", blob, box, key, ms);
+      if (tex) glPlace(f, "base", tex, box, key, ms);
+      else glLayer(f, "base", blob, box, key, ms);
     } else createImageBitmap(blob, { resizeWidth: THUMB_W, resizeQuality: "medium" }).then((t) => {
       if (f.fullUrl !== url) { t.close(); return; }
       const c = document.createElement("canvas");
@@ -1434,7 +1436,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const glLayer = async (f, k, blob, box, key, ms = 0) => {
     const t = await glTexture(blob);
-    if (!t) return;
+    if (t) glPlace(f, k, t, box, key, ms);
+  };
+
+  /**
+   * Put texture `t` on the board as layer `k` of frame `f` in the same step, by the rules of `glLayer`, whose other parameters it takes.
+   * @param {Object} f frame record
+   * @param {("base"|"sharp")} k layer
+   * @param {{tex: WebGLTexture, w: number, h: number}} t texture
+   * @param {{x: number, y: number, w: number, h: number}} box part of the page
+   * @param {string} key revision and size the picture belongs to
+   * @param {number} ms how long the base before it takes to fade into this one, 0 to change at once
+   * @returns {void}
+   */
+  const glPlace = (f, k, t, box, key, ms) => {
     if (key !== f.glKey) { gl.deleteTexture(t.tex); return; }
     const [, pw, ph] = key.split(":").map(Number), before = f[k];
     f[k] = { ...t, box, pw, ph, key };
@@ -1457,12 +1472,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Drop the picture of frame `f` that waits for its turn (`f.fresh`) and free its texture.
+   * @param {Object} f frame record
+   * @returns {void}
+   */
+  const dropFresh = (f) => {
+    if (f.fresh && f.fresh.tex) gl.deleteTexture(f.fresh.tex.tex);
+    f.fresh = null;
+  };
+
+  /**
    * Free the textures of frame `f`.
    * @param {Object} f frame record
    * @returns {void}
    */
   const glForget = (f) => {
     for (const k of ["base", "sharp", "was"]) if (f[k]) { gl.deleteTexture(f[k].tex); f[k] = null; }
+    dropFresh(f);
   };
 
   /**
@@ -1491,12 +1517,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * whose picture changed fades from the one before (`f.was`) into the new one, pixel by pixel, so the tone never dips to the white page, while
    * the sharp part of the old one fades out, and the board redraws every frame until it ends. The labels, pins and live pages stay in the world
    * above it, so a live page covers its picture while it shows. While the world animates a camera move (class `ac-anim`) the
-   * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. Does nothing without WebGL.
+   * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. The fade of the
+   * picture `cascade` changed last starts at the first frame that draws it, and `cascade` goes on from there. Does nothing without WebGL.
    * @returns {void}
    */
   const drawBoard = () => {
     boardFrame = 0;
     if (!gl || !S) return;
+    if (swapped) {
+      swapAt = performance.now();
+      if (swapped.was) swapped.was.at = swapAt;
+      swapped = null;
+      cascade();
+    }
     const anim = world.classList.contains("ac-anim");
     const m = anim ? new DOMMatrix(getComputedStyle(world).transform) : null;
     const d = devicePixelRatio || 1, w = STAGE.w, h = STAGE.h, { x, y, s } = m ? { x: m.e, y: m.f, s: m.a } : cv.cam;
@@ -1589,9 +1622,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     sharpBusy = true;
     const { a, f, clip, fw, fh } = best, key = f.glKey, src = a.src || "/a/" + a.id;
     try {
-      let blob = null;
-      const res = await fetch(`/api/render?src=${encodeURIComponent(src)}&w=${Math.round(fw)}&h=${Math.round(fh)}&x=${clip.x}&y=${clip.y}&cw=${clip.w}&ch=${clip.h}&scale=${lvl}&fmt=jpeg`);
-      if (res.ok) blob = await res.blob();
+      const blob = await shotFetch(`/api/render?src=${encodeURIComponent(src)}&w=${Math.round(fw)}&h=${Math.round(fh)}&x=${clip.x}&y=${clip.y}&cw=${clip.w}&ch=${clip.h}&scale=${lvl}&fmt=jpeg`, f);
       if (blob && key === f.glKey) {
         await glLayer(f, "sharp", blob, { x: clip.x / fw, y: clip.y / fh, w: clip.w / fw, h: clip.h / fh }, key);
         if (f.sharp) f.sharp.lvl = lvl;
@@ -1629,7 +1660,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const STILL_SCALE = 0.5, LIVE_ZOOM = 0.5, LOADS = 4;
   let stillRunning = 0, loading = 0, missing = false;
   const STILL_JOBS = 4, SWAP_MS = 280, SWAP_GAP = 70, SWAP_WAIT = 400;
-  let swapAt = 0, swapTimer = 0;
+  let swapAt = 0, swapTimer = 0, swapped = null;
 
   /**
    * The frames in the order their pictures are taken and change: the touched artboards (see `touch`), the latest first; then the
@@ -1655,29 +1686,33 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Change the pictures that wait for their turn (`f.fresh`, the picture of a newer revision) one after the other in the order of
    * `byRank`, so an edit of many artboards spreads over the canvas from the touched one outwards: each in view fades from the old
-   * picture for SWAP_MS and starts SWAP_GAP after the one before; one out of view or under its live page changes at once. A picture
-   * waits at most SWAP_WAIT for the earlier ones still being taken or loaded; those are late from then on and hold nobody again, so a
-   * slow or failed one costs the others one wait at most. With
-   * reduced motion the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
+   * picture for SWAP_MS and starts SWAP_GAP after the frame that first drew the one before; one out of view or under its live page changes at once. A picture
+   * waits for the earlier ones that arrived and are being made ready (`f.readying`), and at most SWAP_WAIT for the earlier ones still
+   * being taken or loaded; those are late from then on and hold nobody again, so a slow or failed one costs the others one wait at
+   * most. With reduced motion, or in a hidden tab, the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
    * @returns {void}
    */
   const cascade = () => {
     clearTimeout(swapTimer);
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (swapped && !calm) return;
     for (;;) {
       const order = byRank(), now = performance.now();
-      for (const { f } of order) if (f.fresh && f.fresh.key !== f.stillKey) f.fresh = null;
+      for (const { f } of order) if (f.fresh && f.fresh.key !== f.stillKey) dropFresh(f);
       const at = order.findIndex(({ f }) => f.fresh);
       if (at < 0) { if (now - camAt > 250) sharpen(); return; }
       const { f, tier } = order[at], n = f.fresh, plain = calm || tier === 2 || pageShows(f);
       const held = order.slice(0, at).filter((o) => !o.f.late && (o.f.stillWant || o.f.printing || o.f.next));
+      if (order.slice(0, at).some((o) => !o.f.late && o.f.readying)) return;
       const oldest = Math.min(...order.map((o) => (o.f.fresh ? o.f.fresh.at : Infinity)));
       const wait = Math.max(held.length ? oldest + SWAP_WAIT - now : 0, plain ? 0 : swapAt + SWAP_GAP - now);
       if (wait > 0) { swapTimer = setTimeout(cascade, wait); return; }
       for (const o of held) o.f.late = true;
       f.fresh = null;
-      setStill(f, n.blob, { x: 0, y: 0, w: 1, h: 1 }, n.key, plain ? 0 : SWAP_MS);
-      if (!plain) swapAt = now;
+      setStill(f, n.blob, { x: 0, y: 0, w: 1, h: 1 }, n.key, plain ? 0 : SWAP_MS, n.tex);
+      if (plain) continue;
+      swapAt = now;
+      if (gl) { swapped = f; return; }
     }
   };
 
@@ -1725,7 +1760,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Ask for a still of the whole page of artboard `a` in frame `f` at the artboard's revision and shown size (see
    * `pumpStills`), unless the frame has one of that revision and size or the artboard is generating. A frame whose page
-   * height changes once measured asks again at the new size.
+   * height changes once measured asks again at the new size. The asks of one pass over the artboards go out together, once it
+   * ends, so they leave in the order of `byRank` and not in the order the artboards were drawn.
    * @param {Object} f frame record
    * @param {Object} a artboard
    * @returns {void}
@@ -1735,8 +1771,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!a || a.state === "generating" || f.stillKey === key) return;
     f.stillWant = { a, key };
     f.late = false;
-    pumpStills();
+    if (!pumpSoon) { pumpSoon = true; queueMicrotask(() => { pumpSoon = false; pumpStills(); }); }
   };
+  let pumpSoon = false;
 
   /**
    * Make picture `blob` the still of frame `f` for wanted key `key` (revision and size), scaling a full-size PNG down to
@@ -1751,37 +1788,72 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const useStill = async (f, blob, key, w) => {
     if (f.stillKey !== key) return;
-    if (blob.type === "image/png") {
-      const bmp = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w * STILL_SCALE)), resizeQuality: "medium" });
-      const c = document.createElement("canvas");
-      c.width = bmp.width;
-      c.height = bmp.height;
-      c.getContext("2d").drawImage(bmp, 0, 0);
-      bmp.close();
-      blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.85));
+    f.readying = key;
+    try {
+      if (blob.type === "image/png") {
+        const bmp = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w * STILL_SCALE)), resizeQuality: "medium" });
+        const c = document.createElement("canvas");
+        c.width = bmp.width;
+        c.height = bmp.height;
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        bmp.close();
+        blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.85));
+      }
+      if (blob && f.stillKey === key) {
+        const first = !f.still;
+        if (!first && f.shown.split(":")[0] !== key.split(":")[0]) {
+          const tex = gl ? await glTexture(blob) : null;
+          if (gl && !tex) return;
+          if (f.stillKey !== key) { if (tex) gl.deleteTexture(tex.tex); return; }
+          dropFresh(f);
+          f.fresh = { blob, key, tex, at: performance.now() };
+          return;
+        }
+        setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 }, key, 0);
+        if (!f.iframe) f.fr.classList.add("stilled");
+        if (first) { keepCache.key = ""; lazyCheck(); }
+      }
+    } finally {
+      if (f.readying === key) f.readying = null;
+      cascade();
     }
-    if (blob && f.stillKey === key) {
-      const first = !f.still;
-      if (!first && f.shown.split(":")[0] !== key.split(":")[0]) { f.fresh = { blob, key, at: performance.now() }; cascade(); return; }
-      setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 }, key, 0);
-      if (!f.iframe) f.fr.classList.add("stilled");
-      if (first) { keepCache.key = ""; lazyCheck(); }
+  };
+
+  let shotsOut = 0;
+  const shotWait = [];
+
+  /**
+   * Fetch the picture at `url` (`/api/shot` or `/api/render`) for frame `f` and read it whole, with at most STILL_JOBS of these
+   * requests open at once: the others wait, and a free turn goes to the waiting frame first in `byRank`, so pictures keep the order of the
+   * cascade. The browser opens six connections to one address and the live events hold one, so a comment or a page always
+   * finds one free however many pictures are wanted. A response that is not a picture is dropped unread, which frees its connection.
+   * @param {string} url picture address
+   * @param {Object} f frame record the picture is for
+   * @returns {Promise<?Blob>} the picture, or null when the server has none or fails
+   */
+  const shotFetch = async (url, f) => {
+    if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f }));
+    shotsOut++;
+    try {
+      const res = await fetch(url);
+      if (res.ok) return await res.blob();
+      res.body?.cancel();
+      return null;
+    } finally {
+      shotsOut--;
+      if (shotWait.length) {
+        const rank = new Map(byRank().map((r, n) => [r.f, n]));
+        const at = (w) => rank.get(w.f) ?? Infinity;
+        const next = shotWait.reduce((m, w, n) => (at(w) < at(shotWait[m]) ? n : m), 0);
+        shotWait.splice(next, 1)[0].go();
+      }
     }
   };
 
   /**
-   * Where the stills are fetched from: on this computer, the other local address of the same server (localhost for a canvas
-   * opened on 127.0.0.1 and the reverse), which the browser counts apart from the canvas address, so pictures being taken never
-   * hold the connections a comment, a page or the live events need; from another device, the canvas address itself.
-   * @type {string}
-   */
-  const SHOTS = location.hostname === "127.0.0.1" ? `${location.protocol}//localhost:${location.port}`
-    : location.hostname === "localhost" ? `${location.protocol}//127.0.0.1:${location.port}` : "";
-
-  /**
    * Fill the wanted stills (`shotStill`) of every frame, whole page at the wanted revision and size at STILL_SCALE of the frame
-   * size. First every frame asks the server at once for the picture it has cached (`/api/shot?only=1`); then the frames still
-   * without one get a picture, up to STILL_JOBS at a time, in the order of `byRank`, from the server with the
+   * size. First every frame asks the server for the picture it has cached (`/api/shot?only=1`); then the frames still
+   * without one get a picture, in the order of `byRank`; asks and pictures share the STILL_JOBS requests `shotFetch` keeps open, from the server with the
    * installed Chrome or Edge (`/api/shot`): a frame waits for the answer about the cached pictures of the ones before it. A
    * frame keeps what it has when no picture can be had.
    * @returns {void}
@@ -1795,8 +1867,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.cacheTried = want.key;
       f.stillKey = want.key;
       const { a, key } = want, b = cv.box(id), src = a.src || "/a/" + a.id;
-      fetch(`${SHOTS}/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`)
-        .then((res) => (res.ok ? res.blob() : null))
+      shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`, f)
         .then((blob) => {
           if (blob && f.stillWant === want) { f.stillWant = null; pumpStills(); return useStill(f, blob, key, b.w); }
           if (f.stillWant === want) want.miss = true;
@@ -1823,8 +1894,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     stillRunning++;
     try {
       const src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
-      const res = await fetch(`${SHOTS}/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`);
-      const blob = res.ok ? await res.blob() : null;
+      const blob = await shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`, f);
       if (blob) await useStill(f, blob, key, b.w);
     } catch {}
     stillRunning--;
@@ -5761,7 +5831,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("t-com").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("com", e.currentTarget); });
   $("t-phone").title = L.phone;
   $("t-phone").onclick = phoneMenu;
-  fetch("/api/lan").then((r) => { if (r.ok) $("t-phone").hidden = false; }).catch(() => {});
+  fetch("/api/lan").then((r) => { r.body?.cancel(); if (r.ok) $("t-phone").hidden = false; }).catch(() => {});
   $("t-move").addEventListener("contextmenu", (e) => { e.preventDefault(); rebind("move", e.currentTarget); });
   $("t-zoom").dataset.tip = "Fit  " + KEY.fit;
   addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; });

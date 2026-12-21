@@ -924,23 +924,35 @@ def _settled_board(page):
     page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
-def test_pictures_come_over_the_other_local_address_so_a_comment_never_waits_behind_them(browser, base):
+def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(browser, base):
     if not shot.browser():
         pytest.skip("no Chrome or Edge to take the stills with")
-    import urllib.request
     c = api(base, "POST", "/api/canvas", {"title": "Q", "chat_id": "chat-q", "chat_label": "p"})["id"]
-    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})["id"] for i in range(3)]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})["id"] for i in range(12)]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    asked = []
-    page.on("request", lambda r: asked.append(r.url) if "/api/shot" in r.url else None)
+    page.add_init_script("performance.setResourceTimingBufferSize(10000)")
+    open_ = {}
+    page.on("request", lambda r: open_.__setitem__(id(r), r.url) if "/api/shot" in r.url or "/api/render" in r.url else None)
+    for ev in ("requestfinished", "requestfailed"):
+        page.on(ev, lambda r: open_.pop(id(r), None))
     page.goto(f"{base}/c/{c}")
-    expect(page.locator(".ab .frame.has-still")).to_have_count(3, timeout=30000)
-    port = base.rsplit(":", 1)[1]
-    assert asked and all(u.startswith(f"http://localhost:{port}/api/shot?") for u in asked), asked
-    url = f"http://127.0.0.1:{port}/api/shot?src=/a/{ids[0]}&r=1&w=1100&h=700&s=0.5"
-    allow = lambda origin: urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": origin}), timeout=30).headers.get("Access-Control-Allow-Origin")
-    assert allow(f"http://localhost:{port}") == f"http://localhost:{port}"
-    assert allow("https://example.com") is None
+    most, waits = 0, []
+    for n in range(8):
+        deadline = time.time() + 20
+        while len(open_) < 3 and time.time() < deadline:
+            page.wait_for_timeout(20)
+        if len(open_) < 3:
+            break
+        waits.append(page.evaluate("""async ([c, a, n]) => {
+            const r = await fetch(`/api/canvas/${c}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ artboard_id: a, anchor: { selector: 'main' }, text: 'not behind the pictures ' + n, author: 'v', held: true }) });
+            await r.text();
+            const t = performance.getEntriesByType('resource').filter((e) => e.name.includes('/comments')).pop();
+            return Math.round(t.requestStart - t.startTime); }""", [c, ids[0], n]))
+        most = max(most, len(open_))
+    assert len(waits) >= 3, waits
+    assert most <= 4, most
+    assert max(waits) < 150, waits
     page.close()
 
 
