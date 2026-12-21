@@ -1229,7 +1229,7 @@ def site(tmp_path):
 
 
 def _run(env, *args):
-    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, timeout=300)
+    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
