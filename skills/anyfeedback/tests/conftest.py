@@ -45,20 +45,21 @@ def free_port():
 
 
 @contextmanager
-def rust_server(home, timeout=30.0):
-    """Run the server of ANYFEEDBACK_BIN on a port the system picks, with its state in `home`, and stop it at the end. The
+def rust_server(home, timeout=30.0, cmd=None):
+    """Run the server of ANYFEEDBACK_BIN on a port the system picks, with its state in `home`, and kill it at the end. The
     address comes from the server.json the server writes. When the server ends or does not answer /api/health in time, the test
     fails with the reason and the output of the server.
 
     :param pathlib.Path home: state directory, created when missing
     :param float timeout: seconds to wait for the first answer
+    :param list[str] | None cmd: command that starts another server in its place
     :returns Iterator[str]: base URL of the server
     """
     home.mkdir(parents=True, exist_ok=True)
     out = home / "serve.out"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with out.open("wb") as f:
-        p = subprocess.Popen([os.environ["ANYFEEDBACK_BIN"], "serve", "--port", "0"], env={**os.environ, "ANYFEEDBACK_HOME": str(home)},
+        p = subprocess.Popen(cmd or [os.environ["ANYFEEDBACK_BIN"], "serve", "--port", "0"], env={**os.environ, "ANYFEEDBACK_HOME": str(home)},
                              stdout=f, stderr=subprocess.STDOUT)
     try:
         url, last, end = None, "no server.json", time.monotonic() + timeout
