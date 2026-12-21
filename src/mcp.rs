@@ -4,9 +4,9 @@ use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 use std::process::Command;
 
-const SKIP: [&str; 6] = ["serve", "watch", "agent-guide", "hook-session-start", "hook-user-prompt", "mcp"];
+const SKIP: [&str; 7] = ["serve", "watch", "edit", "agent-guide", "hook-session-start", "hook-user-prompt", "mcp"];
 
-/// Return the MCP tools of this binary: one per CLI verb except the server, the endless watcher, the hooks, the guide and
+/// Return the MCP tools of this binary: one per CLI verb except the server, the endless watcher, the editor, the hooks, the guide and
 /// `mcp` itself, named like the verb with `_` for `-`. Each argument is the verb's flag of the same name with `_` for `-`:
 /// a switch is a boolean, a repeatable flag an array of strings, any other a string or a number; required flags are required.
 pub fn tools() -> Vec<Value> {

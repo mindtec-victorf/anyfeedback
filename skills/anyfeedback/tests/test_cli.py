@@ -1537,3 +1537,21 @@ def test_part_verbs_change_every_artboard_of_a_flow_in_the_app(env, anyfeedback_
     html = [cli(env, "get-node", "--canvas", c, "--artboard", f"p{i}", "--selector", "button")["html"] for i in range(3)]
     assert html == ['<button class="btn wide" type="button">Save 0</button>', '<button class="btn wide" type="button">Save 1</button>',
                     '<button class="btn primary" type="button">Save 2</button>']
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flows live in the app only in the Rust engine")
+def test_edit_sends_each_save_back_to_the_app_and_the_canvas_reloads(env, anyfeedback_home, tmp_path):
+    c = cli(env, "open", "--title", "Orders", "--chat", "chat-x")["id"]
+    page = tmp_path / "p.html"
+    page.write_text("<h1>Before</h1>", encoding="utf-8")
+    cli(env, "publish", "--canvas", c, "--label", "Home", "--file", str(page))
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    rev = lambda: json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"][0]["rev"]
+    first = rev()
+    editor = tmp_path / "editor.py"
+    editor.write_text("import pathlib, sys, time\np = pathlib.Path(sys.argv[1])\np.write_text('<h1>After</h1>')\ntime.sleep(2)\n"
+                      "(p.parent.parent / 'shared').mkdir()\n(p.parent.parent / 'shared' / 'a.css').write_text('h1{}')\n", encoding="utf-8")
+    r = subprocess.run([*CMD, "edit", "--canvas", c, "--artboard", "home", "--editor", f"{sys.executable} {editor}"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    lines = [json.loads(x) for x in r.stdout.splitlines()]
+    assert lines == [{"saved": ["screens/home.html"]}, {"saved": ["shared/a.css"]}, {"artboard": "home", "file": "screens/home.html", "saves": 2}], r.stderr
+    assert flow_files(anyfeedback_home, c)["screens/home.html"] == "<h1>After</h1>" and rev() > first

@@ -48,6 +48,8 @@ pub struct Cli {
     pub ignore_warning: Vec<String>,
 }
 
+const EDIT_IDLE: Duration = Duration::from_secs(30 * 60);
+
 #[derive(Args)]
 #[group(required = true, multiple = false)]
 pub struct FlowAt {
@@ -224,6 +226,8 @@ pub enum Verb {
         #[arg(long, allow_hyphen_values = true)] html: Option<String>, #[arg(long)] html_file: Option<PathBuf>,
         #[arg(long, allow_hyphen_values = true)] text: Option<String>, #[arg(long, allow_hyphen_values = true)] attr: Option<String>,
     },
+    #[command(about = "Open an artboard of a flow canvas in an editor ($VISUAL, $EDITOR or the system's) with its parts and stylesheets beside it: each save goes back to the app and the canvas reloads. For a person at this computer; it runs until the editor closes.")]
+    Edit { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, help = "command line of the editor, as in \"code --wait\"")] editor: Option<String> },
     #[command(about = "List the parts of a flow canvas ({file, bytes, screens, parts}) and up to ten smaller components it repeats that could become parts ({artboard, selector, name, uses}, ready for part-extract); it changes nothing.")]
     PartList { #[arg(long)] canvas: String },
     #[command(about = "Print a part of a flow canvas: its html, its outline (the selectors part-patch takes), the screens that show it and the parts that hold it.")]
@@ -931,25 +935,91 @@ fn with_flow(at: &FlowAt, f: impl FnOnce(&Path) -> crate::Result<Value>) -> Valu
 /// deleted ones back to the canvas; return the answer of `f`. Fail with the error of the server or of `f`, or with `Bad` when `f`
 /// leaves an invalid flow, sending nothing.
 fn on_copy(canvas: &str, dir: &Path, f: impl FnOnce(&Path) -> crate::Result<Value>) -> crate::Result<Value> {
-    let path = format!("/api/canvas/{}/files", enc(canvas));
-    let got = try_call("GET", &path, None, 60).map_err(Error::Bad)?;
-    let mut old = std::collections::HashMap::new();
+    let mut held = pull(canvas, dir)?;
+    let out = f(dir)?;
+    push(canvas, dir, &mut held)?;
+    Ok(out)
+}
+
+type Files = std::collections::BTreeMap<String, Vec<u8>>;
+
+/// Write the flow of canvas `canvas` to the folder `dir` and return its files, with whether the canvas has no flow yet.
+fn pull(canvas: &str, dir: &Path) -> crate::Result<(Files, bool)> {
+    let got = try_call("GET", &format!("/api/canvas/{}/files", enc(canvas)), None, 60).map_err(Error::Bad)?;
+    let mut held = Files::new();
     for (rel, b) in got["files"].as_object().into_iter().flatten() {
         let b = base64::engine::general_purpose::STANDARD.decode(b.as_str().unwrap_or("")).map_err(|e| Error::Bad(e.to_string()))?;
-        old.insert(rel.clone(), b);
+        held.insert(rel.clone(), b);
     }
-    shelf::write_all(dir, &old.iter().map(|(rel, b)| (rel.clone(), Some(b.clone()))).collect::<Vec<_>>())?;
-    let out = f(dir)?;
-    let mut now = std::collections::HashMap::new();
+    shelf::write_all(dir, &held.iter().map(|(rel, b)| (rel.clone(), Some(b.clone()))).collect::<Vec<_>>())?;
+    Ok((held, got["new"] == json!(true)))
+}
+
+/// Send the files of the folder `dir` that differ from `held`, what canvas `canvas` was known to hold (see `pull`), to the canvas,
+/// deleting there the ones `dir` no longer has; return their paths and make `held` what `dir` has. Fail, sending nothing, with
+/// `Bad` when `dir` is not a valid flow or the server refuses them, as when the canvas changed one of them meanwhile.
+fn push(canvas: &str, dir: &Path, held: &mut (Files, bool)) -> crate::Result<Vec<String>> {
+    let mut now = Files::new();
     for (rel, p) in crate::flow::files(&crate::flow::canon(dir))? { now.insert(rel, std::fs::read(p)?); }
-    if now == old { return Ok(out); }
+    let (old, new) = (&held.0, held.1);
+    if now == *old { return Ok(Vec::new()); }
     crate::flow::load(dir).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
     let mut changes: Vec<shelf::Change> = old.keys().filter(|rel| !now.contains_key(*rel)).map(|rel| (rel.clone(), None)).collect();
-    changes.extend(now.into_iter().filter(|(rel, b)| got["new"] == json!(true) || old.get(rel) != Some(b)).map(|(rel, b)| (rel, Some(b))));
+    changes.extend(now.iter().filter(|(rel, b)| new || old.get(*rel) != Some(*b)).map(|(rel, b)| (rel.clone(), Some(b.clone()))));
     let base: serde_json::Map<String, Value> = changes.iter().filter_map(|(rel, _)| Some((rel.clone(), json!(shelf::sha(old.get(rel)?))))).collect();
     let flow: Value = old.get("flow.json").and_then(|b| serde_json::from_slice(b).ok()).unwrap_or(Value::Null);
-    try_call("POST", &path, Some(json!({"base": base, "flow": flow, "files": packed(changes)})), 120).map_err(Error::Bad)?;
-    Ok(out)
+    let sent = changes.iter().map(|(rel, _)| rel.clone()).collect();
+    try_call("POST", &format!("/api/canvas/{}/files", enc(canvas)), Some(json!({"base": base, "flow": flow, "files": packed(changes)})), 120).map_err(Error::Bad)?;
+    *held = (now, false);
+    Ok(sent)
+}
+
+/// Return the command that opens `file` in `editor`, a program or a command line such as "code --wait": given, else in
+/// VISUAL, else in EDITOR, else Notepad on Windows, TextEdit on macOS and the desktop's own editor elsewhere.
+fn editing(editor: Option<String>, file: &Path) -> std::process::Command {
+    let known = editor.or_else(|| ["VISUAL", "EDITOR"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty())));
+    let line = known.unwrap_or_else(|| if cfg!(windows) { "notepad" } else if cfg!(target_os = "macos") { "open -W -t" } else { "xdg-open" }.into());
+    let words: Vec<String> = if Path::new(&line).is_file() { vec![line] } else { line.split_whitespace().map(String::from).collect() };
+    let mut cmd = if cfg!(windows) { let mut c = std::process::Command::new("cmd"); c.arg("/C").args(&words); c } else { let mut c = std::process::Command::new(&words[0]); c.args(&words[1..]); c };
+    cmd.arg(file);
+    cmd
+}
+
+/// Open screen `artboard` of the flow canvas `canvas` in an editor (see `editing`), from a copy of its flow in a temporary folder,
+/// and send every save of any file of that folder back to the canvas (see `push`), printing one JSON line {saved: [paths]} or
+/// {error} each time. End when the editor closes; when it returns at once with nothing saved, having handed the file to a
+/// window already open, end after EDIT_IDLE without a save. Delete the folder, unless the last save was refused, and return
+/// {artboard, file, saves}, with {error, folder} when it was. End the process with an error when the canvas has no such screen
+/// or the editor does not start.
+fn edit(canvas: &str, artboard: &str, editor: Option<String>) -> Value {
+    let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
+    let src = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == artboard).and_then(|a| a["src"].as_str())
+        .unwrap_or_else(|| die(format!("no artboard {artboard} on canvas {canvas}")));
+    let rel = src.strip_prefix(&format!("/f/{canvas}/")).unwrap_or_else(|| die("only an artboard of a flow canvas opens in an editor; change this one with patch")).split('?').next().unwrap_or("").to_string();
+    let dir = std::env::temp_dir().join(format!("anyfeedback-edit-{:016x}", rand::random::<u64>()));
+    let mut held = pull(canvas, &dir).unwrap_or_else(|e| die(e));
+    let mut child = editing(editor, &dir.join(&rel)).stdout(std::process::Stdio::null()).spawn()
+        .unwrap_or_else(|e| { let _ = std::fs::remove_dir_all(&dir); die(format!("the editor did not start: {e}")) });
+    let (mut saves, mut refused, mut seen) = (0, None, crate::flow::signature(&dir));
+    let mut last = Instant::now();
+    loop {
+        let closed = child.try_wait().ok().flatten().is_some();
+        let sig = crate::flow::signature(&dir);
+        if sig != seen || closed {
+            seen = sig;
+            match push(canvas, &dir, &mut held) {
+                Ok(files) if files.is_empty() => {}
+                Ok(files) => { saves += 1; refused = None; last = Instant::now(); println!("{}", json!({"saved": files})); }
+                Err(e) if refused.as_deref() != Some(e.to_string().as_str()) => { println!("{}", json!({"error": e.to_string()})); refused = Some(e.to_string()); }
+                Err(_) => {}
+            }
+        }
+        if (closed && (saves > 0 || refused.is_some())) || last.elapsed() > EDIT_IDLE && closed { break; }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let mut out = json!({"artboard": artboard, "file": rel, "saves": saves});
+    match refused { Some(e) => { out["error"] = json!(e); out["folder"] = json!(dir.to_string_lossy()); } None => { let _ = std::fs::remove_dir_all(&dir); } }
+    out
 }
 
 /// Return where the HTML of a new flow version comes from: the file `file` when given, else the page `url` frozen at `width`
@@ -1496,6 +1566,7 @@ pub fn run(cli: Cli) {
             enc(&canvas), enc(&artboard), enc(selector.as_deref().unwrap_or(""))), None, 30),
         Verb::GetNode { canvas, artboard, selector, styles } => call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}{}",
             enc(&canvas), enc(&artboard), enc(&selector), if styles { "&styles=1" } else { "" }), None, 120),
+        Verb::Edit { canvas, artboard, editor } => edit(&canvas, &artboard, editor),
         Verb::PartList { canvas } => call("GET", &format!("/api/canvas/{}/parts", enc(&canvas)), None, 60),
         Verb::PartGet { canvas, part } => call("GET", &format!("/api/canvas/{}/parts?file={}", enc(&canvas), enc(&part)), None, 30),
         Verb::PartExtract { canvas, artboard, selector, name } =>
