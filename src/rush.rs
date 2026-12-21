@@ -60,6 +60,18 @@ pub(crate) mod windows {
         }
     }
 
+    /// Put `child` and every process it starts from here on in a new job object, whose processes end when this one ends, and
+    /// return the job; null when Windows refuses to make one.
+    pub(crate) fn tie(child: &std::process::Child) -> HANDLE {
+        use std::os::windows::io::AsRawHandle;
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            limit(job, None);
+            if !job.is_null() { AssignProcessToJobObject(job, child.as_raw_handle() as _); }
+            job
+        }
+    }
+
     /// Make `job` the job object of the browser for pictures and give it the priority the rush asks for.
     pub(crate) fn adopt(job: HANDLE) {
         let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -91,7 +103,7 @@ pub(crate) mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use std::io::BufRead;
+        use std::io::{BufRead, Write};
         use std::process::{Command, Stdio};
 
         /// Return the priority class of the running process `pid`.
@@ -119,29 +131,26 @@ pub(crate) mod windows {
             assert!(Rush::next(Some(long), at(42_000)).gives_way(at(42_000)));
         }
 
-        /// A publish lowers the browser for pictures and the processes it already started, and all are normal again afterwards.
+        /// A rush lowers the processes of the job that already run, the first one and the one it started, and its end raises them.
         #[test]
-        fn a_publish_lowers_the_running_browser_and_its_processes_and_then_raises_them() {
-            let mut cmd = Command::new("powershell");
-            cmd.args(["-NoProfile", "-Command", "Start-Sleep 1; $p = Start-Process ping -ArgumentList '-n','120','127.0.0.1' -PassThru -WindowStyle Hidden; $p.Id; Start-Sleep 120"])
-                .stdin(Stdio::null()).stdout(Stdio::piped());
-            let mut parent = crate::shot::spawn_tied(cmd, true).unwrap();
+        fn a_rush_lowers_the_running_processes_of_the_job_and_its_end_raises_them() {
+            let mut parent = Command::new("powershell")
+                .args(["-NoProfile", "-Command", "[void][Console]::ReadLine(); $p = Start-Process ping -ArgumentList '-n','120','127.0.0.1' -PassThru -WindowStyle Hidden; $p.Id; Start-Sleep 120"])
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            let job = tie(&parent);
+            parent.stdin.take().unwrap().write_all(b"go\n").unwrap();
             let mut line = String::new();
             std::io::BufReader::new(parent.stdout.take().unwrap()).read_line(&mut line).unwrap();
             let child: u32 = line.trim().parse().unwrap();
             let pid = parent.id();
-            let both = || (class(pid), class(child));
-            let before = both();
-            publishing();
-            let during = both();
-            let end = Instant::now() + Duration::from_secs(60);
-            while both() != (NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS) && Instant::now() < end { std::thread::sleep(Duration::from_millis(100)); }
-            let after = both();
+            let t = Instant::now();
+            let mut s = State { rush: Some(Rush::next(None, t)), followed: true, job: job as usize, low: false };
+            let mut seen = Vec::new();
+            for at in [t, t + QUIET, t] { s.apply(at); seen.push((class(pid), class(child))); }
             let _ = parent.kill();
             let _ = parent.wait();
-            assert_eq!(before, (NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS));
-            assert_eq!(during, (BELOW_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS));
-            assert_eq!(after, before);
+            let (low, normal) = ((BELOW_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS), (NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS));
+            assert_eq!(seen, [low, normal, low]);
         }
     }
 }

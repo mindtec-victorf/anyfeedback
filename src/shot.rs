@@ -145,18 +145,10 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
 /// when idle. On Windows, `yields` makes it the browser that gives way to publishes (see `crate::rush::publishing`).
 #[cfg(windows)]
-pub(crate) fn spawn_tied(mut cmd: Command, yields: bool) -> std::io::Result<std::process::Child> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::JobObjects::*;
+fn spawn_tied(mut cmd: Command, yields: bool) -> std::io::Result<std::process::Child> {
     let child = cmd.spawn()?;
-    unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if !job.is_null() {
-            crate::rush::windows::limit(job, None);
-            AssignProcessToJobObject(job, child.as_raw_handle() as _);
-            if yields { crate::rush::windows::adopt(job); }
-        }
-    }
+    let job = crate::rush::windows::tie(&child);
+    if yields { crate::rush::windows::adopt(job); }
     Ok(child)
 }
 
