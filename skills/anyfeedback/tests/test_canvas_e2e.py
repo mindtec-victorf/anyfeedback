@@ -1,9 +1,10 @@
+import base64
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
-from playwright.sync_api import APIResponse, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
+from playwright.sync_api import APIResponse, Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
 from conftest import api, live as _live, open_canvas
@@ -1682,18 +1683,28 @@ TOUCH = """([type, id, x, y]) => {
 }"""
 
 
+DOT = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
+
 @pytest.fixture
-def phone(browser, base):
+def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
+    """Open a canvas with one touched artboard on a phone, its picture answered by the test so no browser starts to take it.
+
+    :param Browser browser: browser of the module
+    :param str base: base URL of the server
+    :returns Iterator[tuple[Page, str, str, str]]: page, base URL, canvas id and artboard id
+    """
     c = api(base, "POST", "/api/canvas", {"title": "Customers", "chat_id": "chat-x", "chat_label": "proto"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "html": PAGE_A})["id"]
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
     page = ctx.new_page()
+    page.route("**/api/shot**", lambda r: r.fulfill(body=DOT, content_type="image/png"))
     page.goto(f"{base}/c/{c}")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     _settle(page)
     page.evaluate("""(id) => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect();
         document.elementFromPoint(r.left + 20, r.top + 20).dispatchEvent(new PointerEvent('pointerover', { pointerId: 9, pointerType: 'touch', clientX: r.left + 20, clientY: r.top + 20, bubbles: true })); }""", a)
-    expect(page.locator(f'.ab[data-id="{a}"] .frame{".has-still" if shot.browser() else ""}:not(.waiting) iframe')).to_have_count(1, timeout=10000)
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still:not(.waiting) iframe')).to_have_count(1, timeout=10000)
     yield page, base, c, a
     ctx.close()
 
