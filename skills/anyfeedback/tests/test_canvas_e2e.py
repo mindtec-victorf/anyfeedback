@@ -1027,7 +1027,7 @@ def test_publishes_in_a_row_ask_at_most_four_pictures_at_once_and_every_artboard
 
     page.on("request", asked)
     for ev in ("requestfinished", "requestfailed"):
-        page.on(ev, open_.discard)
+        page.on(ev, lambda r: open_.discard(r))
     open_canvas(page, f"{base}/c/{c}")
     for i in range(12):
         api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})
