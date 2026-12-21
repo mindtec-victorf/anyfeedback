@@ -1108,9 +1108,11 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
 
 
 def _steady_frames(page, frame, seconds, label, midway=None):
+    """Take pictures of `frame` for `seconds`, and on until there are 5 of them, and fail when one is mostly white or its brightness
+    or saturation jumps from the one before; `midway` is called once, half way through the time."""
     import base64
     pngs, end, half = [], time.time() + seconds, time.time() + seconds / 2
-    while time.time() < end:
+    while time.time() < end or len(pngs) < 5:
         pngs.append(base64.b64encode(page.screenshot(clip=frame.bounding_box())).decode())
         if midway and time.time() > half:
             midway()
@@ -1137,7 +1139,6 @@ def _steady_frames(page, frame, seconds, label, midway=None):
         }""", pngs)
     finally:
         blank.close()
-    assert len(stats) >= 5, f"{label}: too few frames captured"
     for i, (mean, sat, white) in enumerate(stats):
         assert white < 0.5, f"{label}: frame {i} is mostly white ({white:.0%}): {stats}"
         if i:
