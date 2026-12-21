@@ -2,6 +2,7 @@ pub mod anyc;
 pub mod changes;
 pub mod blob;
 pub mod cli;
+pub mod contract;
 pub mod flow;
 pub mod freeze;
 pub mod images;

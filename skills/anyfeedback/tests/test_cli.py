@@ -1626,3 +1626,49 @@ def test_skills_teach_one_kind_of_canvas():
         assert old not in text, old
     for verb in ("open --title", "part-patch", "part-extract", "flow-file", "edit --canvas", "history --canvas"):
         assert f"$RF {verb}" in text, verb
+
+
+SETTINGS = """<!doctype html><meta charset=utf-8><style>*{{box-sizing:border-box}}body{{margin:0;font:14px sans-serif}}</style><body><main><h1>Boards</h1><button>New board</button></main>
+<div style="position:absolute;top:0;left:0;width:1440px;height:900px;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center">
+<div style="width:1120px;height:780px;background:#fff"><h2>{title}</h2><input value="{title}"><ul>{rows}</ul><footer><button>Cancel</button><button>Save</button></footer></div></div></body>"""
+PANEL = """<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body{margin:0;font:14px sans-serif}</style><body><main><h1>Boards</h1><button>New board</button></main>
+<aside style="position:fixed;top:0;right:0;bottom:0;width:480px;background:#fff;box-shadow:0 0 24px rgba(0,0,0,.3)"><h2>Settings</h2><input value="x"><ul><li>Ana <button>Remove</button></li></ul>
+<footer><button>Cancel</button><button>Save</button></footer></aside></body>"""
+
+
+def settings(title="Settings", people=("Ana", "Bia")):
+    """Return the settings page of Acme titled `title`: a modal of 1120 x 780 over the boards, with a row and an action per name in `people`."""
+    return SETTINGS.format(title=title, rows="".join(f"<li>{p} <button>Remove</button></li>" for p in people))
+
+
+def released(env, home, tmp_path, *names):
+    """Return (canvas, ids) of a new flow with one approved settings artboard per name of `names`, released for development by the person."""
+    c = cli(env, "open", "--title", "Rel", "--chat", "designer", "--label", "rel")["id"]
+    page = tmp_path / "approved.html"
+    page.write_text(settings(), encoding="utf-8")
+    ids = [cli(env, "publish", "--canvas", c, "--label", n, "--file", str(page))["id"] for n in names]
+    for a in ids:
+        _api(home, "POST", f"/api/canvas/{c}/artboards/{a}/state", {"state": "approved"})
+    _api(home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "anchor": {"kind": "release", "artboards": ids}, "text": "Released", "author": "Ana", "meta": {"via": "release"}})
+    return c, ids
+
+
+def run_json(env, *args):
+    """Run the CLI with `args` and return (exit status, the JSON of its last line)."""
+    r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert r.stdout.strip(), r.stderr
+    return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@rust_only
+def test_a_release_hands_over_the_layout_contract_of_each_artboard_and_the_rule_that_it_wins_over_text(env, anyfeedback_home, tmp_path):
+    c, ids = released(env, anyfeedback_home, tmp_path, "Settings", "Labels")
+    m = cli(env, "inbox", "--chat", "designer")[0]["id"]
+    code, out = run_json(env, "start", "--comment", str(m), "--chat", "designer", "--text", "Building")
+    assert code == 0 and "artboard wins over any text" in out["release"]["rule"]
+    assert [(a["id"], a["contract"]["container"]["says"]) for a in out["release"]["artboards"]] == [(i, "centered modal 1120x780") for i in ids]
+    _, one = run_json(env, "contract", "--canvas", c, "--artboard", ids[0])
+    assert one["contract"]["tree"] == "heading\ninput\nlist\n  button in each item\nfooter\n  button x2"
+    assert {"kind": "button", "name": "Save"} in one["contract"]["actions"]
+    _, dev = run_json(env, "mark", "--canvas", c, "--artboard", ids[0], "--state", "developing")
+    assert dev["contract"]["container"]["kind"] == "modal" and dev["rule"] == out["release"]["rule"]

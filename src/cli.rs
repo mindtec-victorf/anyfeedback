@@ -181,6 +181,8 @@ pub enum Verb {
         #[arg(long, default_value_t = 0.02)] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
+    #[command(about = "Print the layout contract of an artboard: its container (modal, panel, popover or page) with its size and place, the tree of its components without text, and its actions. mark --state developing and start on a release return it too.")]
+    Contract { #[arg(long)] canvas: String, #[arg(long)] artboard: String },
     #[command(about = "Mark an artboard as chosen, approved, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
     Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
     #[command(about = "List the pending comments of this chat without waiting.")]
@@ -1200,6 +1202,27 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
            "brief": brief, "divergences": divergences, "at": at})
 }
 
+/// Return the layout contract of the artboard `a` of the state of its canvas, see `crate::contract::measure`, or the reason it
+/// could not be read.
+fn contract(a: &Value) -> crate::Result<Value> {
+    let src = a["src"].as_str().map(str::to_string).unwrap_or_else(|| format!("/a/{}", a["id"].as_str().unwrap_or("")));
+    crate::contract::measure(&home(), &format!("{}{src}?r={}", ensure(), a["rev"].to_string().trim_matches('"')), a["width"].as_u64().unwrap_or(1440) as u32)
+}
+
+/// Return what an agent builds the artboards `ids` of canvas `canvas` from: `rule`, that the artboard wins over any text, and
+/// `artboards`, each {id, label, contract}, or {id, error} for one that is gone or whose contract could not be read.
+fn package(canvas: &str, ids: &[String]) -> Value {
+    let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
+    let list: Vec<Value> = ids.iter().map(|id| {
+        let Some(a) = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == id.as_str()) else { return json!({"id": id, "error": "the canvas has no such artboard now"}) };
+        match contract(a) {
+            Ok(c) => json!({"id": id, "label": a["label"], "contract": c}),
+            Err(e) => json!({"id": id, "label": a["label"], "error": e.to_string()}),
+        }
+    }).collect();
+    json!({"rule": crate::contract::RULE, "artboards": list})
+}
+
 /// Return the person's verdict on the divergence question `q`: "accepted" or "refused" when their latest reply is Accept or Refuse,
 /// "open" otherwise.
 fn verdict_of(q: &Value) -> &'static str {
@@ -1208,7 +1231,8 @@ fn verdict_of(q: &Value) -> &'static str {
 }
 
 /// Set the state of artboard `screen` of the flow canvas `canvas` and return it, `st` being the state of that canvas, with its
-/// `briefs` {artboard, page, file} for developing and delivered and, for developing, what to build it from: html_url and changes,
+/// `briefs` {artboard, page, file} for developing and delivered and, for developing, what to build it from: html_url, `rule`
+/// (the artboard wins over any text), `contract` (see `contract`, or the reason in `contract_error`) and changes,
 /// the list of `crate::flow::changes`, or null with the reason in `changes_error` when it cannot be made. Exit with an error
 /// when the canvas has no such artboard, or when it is not proven delivered (see `mark`).
 fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str) -> Value {
@@ -1219,6 +1243,8 @@ fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str) -> Value {
     out["briefs"] = call("GET", &format!("{at}/brief"), None, 15);
     if state == "delivered" { return out; }
     out["html_url"] = json!(format!("{}{}", ensure(), a["src"].as_str().unwrap_or("")));
+    out["rule"] = json!(crate::contract::RULE);
+    match contract(a) { Ok(c) => out["contract"] = c, Err(e) => out["contract_error"] = json!(e.to_string()) }
     match try_call("GET", &format!("/api/canvas/{}/changes?artboard={}", enc(canvas), enc(screen)), None, 60) {
         Ok(c) => out["changes"] = c["changes"].clone(),
         Err(e) => { out["changes"] = Value::Null; out["changes_error"] = json!(e); }
@@ -1272,7 +1298,12 @@ pub fn run(cli: Cli) {
             let arts = if list.is_empty() { Value::Array(boards) } else { json!(list) };
             call("POST", &format!("/api/comments/{comment}/step"), Some(json!({"text": text})), 15);
             let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
-            json!({"comment": got, "status": st})
+            let mut out = json!({"comment": got, "status": st});
+            if out["comment"]["anchor"]["kind"] == "release" {
+                let ids: Vec<String> = out["comment"]["anchor"]["artboards"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
+                out["release"] = package(out["comment"]["canvas_id"].as_str().unwrap_or(""), &ids);
+            }
+            out
         }
         Verb::Finish { comment, text, files, publish, answer, review, viewport_height, keep_vh, before, state, clip, clip_seconds, .. } => {
             let view_h = if keep_vh { Some(0.0) } else { viewport_height };
@@ -1533,6 +1564,13 @@ pub fn run(cli: Cli) {
             Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state),
             _ => mark(&artboard, &state),
         },
+        Verb::Contract { canvas, artboard } => {
+            let mut p = package(&canvas, std::slice::from_ref(&artboard));
+            let mut a = p["artboards"][0].take();
+            if let Some(e) = a["error"].as_str() { die(e); }
+            a["rule"] = p["rule"].take();
+            a
+        }
         Verb::Phone { canvas, off } => phone(&canvas, off),
         Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),

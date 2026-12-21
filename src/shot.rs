@@ -522,6 +522,25 @@ const STYLE_PROPS: [&str; 26] = ["display", "position", "box-sizing", "width", "
     "justify-content", "align-items", "grid-template-columns", "color", "background-color", "background-image", "font-family", "font-size",
     "font-weight", "line-height", "letter-spacing", "text-align", "border", "border-radius", "box-shadow", "opacity"];
 
+/// Evaluate the JavaScript expression `expr` in the page `url`, opened with a `w`×`h` px viewport (each clamped to 100–20000)
+/// in a new tab of the browser kept for `render` that is closed afterwards, and return its value as JSON, or that of the
+/// promise it gives. A first attempt that fails on a DevTools error or timeout is made once more in a new tab. Fails with
+/// NotFound when no browser is installed and Internal when both attempts fail or the expression throws.
+pub fn evaluate(home: &Path, url: &str, w: u32, h: u32, expr: &str) -> Result<Value> {
+    let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
+    let attempt = || -> Result<Value> {
+        let mut t = open_tab(&exe, home, url, w.clamp(100, 20000), h.clamp(100, 20000), false)?;
+        let got = t.call("Runtime.evaluate", json!({"expression": expr, "returnByValue": true, "awaitPromise": true}));
+        if let Ok((bport, _)) = live_browser(&exe, home, false) {
+            let _ = ureq::get(&format!("http://127.0.0.1:{bport}/json/close/{}", t.id)).timeout(Duration::from_secs(5)).call();
+        }
+        got
+    };
+    let got = attempt().or_else(|_| attempt())?;
+    if !got["exceptionDetails"].is_null() { return Err(Error::Internal(got["exceptionDetails"]["exception"]["description"].as_str().unwrap_or("the page threw").into())); }
+    Ok(got["result"]["value"].clone())
+}
+
 /// Computed style of the element `selector` picks in the local page `src` (a path starting with /a/ or /f/), as Chrome draws
 /// it in a new tab of the browser kept for `render` with a `w`×`h` px viewport (each clamped to 100–20000), closed afterwards:
 /// an object of the properties display, position, box-sizing, width, height, margin, padding, gap, flex-direction, flex-wrap,
@@ -535,20 +554,11 @@ pub fn computed(home: &Path, port: u16, src: &str, w: u32, h: u32, selector: &st
     if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
         return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
     }
-    let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let expr = format!("(() => {{ let e = null; try {{ e = document.querySelector({}); }} catch (x) {{ return null; }} if (!e) return null; \
         const c = getComputedStyle(e), r = e.getBoundingClientRect(), o = {{}}; \
         for (const k of {}) {{ const v = c.getPropertyValue(k).trim(); if (v && !['none', 'normal', 'auto', '0px', 'static', 'visible', 'rgba(0, 0, 0, 0)'].includes(v)) o[k] = v; }} \
         o.box = [r.left, r.top, r.width, r.height].map(Math.round).join(' '); return o; }})()", json!(selector), json!(STYLE_PROPS));
-    let attempt = || -> Result<Value> {
-        let mut t = open_tab(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w.clamp(100, 20000), h.clamp(100, 20000), false)?;
-        let got = t.call("Runtime.evaluate", json!({"expression": expr, "returnByValue": true}));
-        if let Ok((bport, _)) = live_browser(&exe, home, false) {
-            let _ = ureq::get(&format!("http://127.0.0.1:{bport}/json/close/{}", t.id)).timeout(Duration::from_secs(5)).call();
-        }
-        Ok(got?["result"]["value"].clone())
-    };
-    let v = attempt().or_else(|_| attempt())?;
+    let v = evaluate(home, &format!("http://127.0.0.1:{port}{src}"), w, h, &expr)?;
     if v.is_null() { return Err(Error::NotFound(format!("no element matches {selector:?} in the page as Chrome draws it"))); }
     Ok(v)
 }
