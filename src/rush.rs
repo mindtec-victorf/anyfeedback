@@ -1,5 +1,5 @@
-/// Note that an artboard is being published. On Windows, the Chrome that takes the pictures of the canvas then runs below
-/// normal priority, with every process it started, so the publishes go ahead of the pictures; it is back at normal priority
+/// Note that an artboard is being published. On Windows, the Chrome that takes the pictures of the canvas then runs below the
+/// priority of this process, with every process it started, so the publishes go ahead of the pictures; it is back beside it
 /// once QUIET passes without a publish, or after CEILING of publishes that never pause, so the pictures always come out. On
 /// other systems nothing changes, since raising a priority again needs a permission there.
 pub fn publishing() {
@@ -13,7 +13,7 @@ pub(crate) mod windows {
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::JobObjects::*;
-    use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
 
     const QUIET: Duration = Duration::from_secs(2);
     const CEILING: Duration = Duration::from_secs(30);
@@ -45,8 +45,18 @@ pub(crate) mod windows {
         }
     }
 
+    /// Return the priority classes of the browser for pictures beside a server of class `own`, (giving way, otherwise): one step
+    /// below the server and the same as it, never above normal; both idle under an idle server.
+    fn classes(own: u32) -> (u32, u32) {
+        match own {
+            BELOW_NORMAL_PRIORITY_CLASS | IDLE_PRIORITY_CLASS => (IDLE_PRIORITY_CLASS, own),
+            _ => (BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS),
+        }
+    }
+
     /// Set the limits of the job object `job`: its processes end when its last handle closes and, with `low`, all of them,
-    /// the running ones too, get below normal priority (true) or normal priority (false). A null `job` is left alone.
+    /// the running ones too, get the class that gives way to this process (true) or the one beside it (false), see `classes`.
+    /// A null `job` is left alone.
     pub(crate) fn limit(job: HANDLE, low: Option<bool>) {
         if job.is_null() { return; }
         unsafe {
@@ -54,7 +64,8 @@ pub(crate) mod windows {
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             if let Some(low) = low {
                 info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PRIORITY_CLASS;
-                info.BasicLimitInformation.PriorityClass = if low { BELOW_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS };
+                let (under, beside) = classes(GetPriorityClass(GetCurrentProcess()));
+                info.BasicLimitInformation.PriorityClass = if low { under } else { beside };
             }
             SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
         }
@@ -108,7 +119,7 @@ pub(crate) mod windows {
 
         /// Return the priority class of the running process `pid`.
         fn class(pid: u32) -> u32 {
-            use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{GetPriorityClass, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+            use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
             unsafe {
                 let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
                 assert!(!h.is_null(), "{}", std::io::Error::last_os_error());
@@ -129,6 +140,13 @@ pub(crate) mod windows {
             for s in 1..=40 { long = Rush::next(Some(long), at(s * 1000)); assert_eq!(long.gives_way(at(s * 1000)), s < 30, "{s} s"); }
             assert!(!long.over(at(41_999)) && long.over(at(42_000)));
             assert!(Rush::next(Some(long), at(42_000)).gives_way(at(42_000)));
+        }
+
+        /// The browser goes one step below the server and never above it.
+        #[test]
+        fn the_browser_goes_one_step_below_the_server_and_back_beside_it() {
+            assert_eq!(classes(NORMAL_PRIORITY_CLASS), (BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS));
+            assert_eq!(classes(BELOW_NORMAL_PRIORITY_CLASS), (IDLE_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS));
         }
 
         /// A rush lowers the processes of the job that already run, the first one and the one it started, and its end raises them.
@@ -152,8 +170,9 @@ pub(crate) mod windows {
             for at in [t, t + QUIET, t] { s.apply(at); seen.push((class(pid), class(child))); }
             let _ = parent.kill();
             let _ = parent.wait();
-            let (low, normal) = ((BELOW_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS), (NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS));
-            let told = format!("priority classes (32 normal, 16384 below): this test {own}; the process before the job {alone}, in it {tied}; it and its child {started:?}; lowered, raised, lowered {seen:?}");
+            let (under, beside) = classes(own);
+            let (low, normal) = ((under, under), (beside, beside));
+            let told = format!("priority classes (32 normal, 16384 below, 64 idle): this test {own}; the process before the job {alone}, in it {tied}; it and its child {started:?}; lowered, raised, lowered {seen:?}");
             writeln!(std::io::stderr(), "{told}").unwrap();
             assert_eq!(seen, [low, normal, low], "{told}");
         }
