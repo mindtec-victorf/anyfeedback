@@ -1731,3 +1731,27 @@ def test_verify_opens_again_the_modal_the_artboard_was_frozen_with(env, anyfeedb
     assert (code, v["log"]) == (0, []) and json.loads(Path(v["files"][0]).read_text(encoding="utf-8"))["page"]["container"]["kind"] == "modal"
     code, v = run_json(env, "verify", "--mode", "pixel", "--canvas", c, "--artboard", art["id"], "--url", f"{base}/b.html")
     assert (code, v["diff"] <= 0.02, Path(v["image"]).is_file()) == (0, True, True), v
+
+
+@rust_only
+def test_coverage_lists_verified_accepted_and_never_checked_and_fails_until_all_are_proven_and_no_comment_is_open(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    c, (a, b, n) = released(env, anyfeedback_home, tmp_path, "Settings", "Labels", "People")
+    (root / "s.html").write_text(settings("Other"), encoding="utf-8")
+    (root / "p.html").write_text(PANEL, encoding="utf-8")
+    assert run_json(env, "verify", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")[0] == 0
+    assert run_json(env, "verify", "--canvas", c, "--artboard", b, "--url", f"{base}/p.html")[0] == 1
+    status = lambda got: {x["id"]: x["status"] for x in got["artboards"]}
+    code, got = run_json(env, "coverage", "--canvas", c)
+    assert (code, got["ok"], status(got)) == (1, False, {a: "verified", b: "failed", n: "never_checked"})
+    d = cli(env, "diverge", "--canvas", c, "--artboard", b, "--text", "container: it is a panel here")["id"]
+    assert [x["id"] for x in run_json(env, "coverage", "--canvas", c)[1]["open_comments"]] == [d]
+    _api(anyfeedback_home, "POST", f"/api/comments/{d}/answer", {"text": "Accept", "author": "Ana"})
+    cli(env, "resolve", "--comment", str(d))
+    code, got = run_json(env, "coverage", "--canvas", c)
+    assert (code, status(got), got["open_comments"]) == (1, {a: "verified", b: "divergence_accepted", n: "never_checked"}, [])
+    assert run_json(env, "verify", "--canvas", c, "--artboard", n, "--url", f"{base}/s.html")[0] == 0
+    assert run_json(env, "coverage", "--canvas", c)[0] == 0
+    m = _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h2"}, "text": "bigger", "author": "Ana"})["id"]
+    code, got = run_json(env, "coverage", "--canvas", c)
+    assert (code, got["ok"], [(x["id"], x["artboard"], x["text"]) for x in got["open_comments"]]) == (1, False, [(m, a, "bigger")])

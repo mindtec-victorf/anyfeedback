@@ -184,6 +184,8 @@ pub enum Verb {
     },
     #[command(about = "Print the layout contract of an artboard: its container (modal, panel, popover or page) with its size and place, the tree of its components without text, and its actions. mark --state developing and start on a release return it too.")]
     Contract { #[arg(long)] canvas: String, #[arg(long)] artboard: String },
+    #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open.")]
+    Coverage { #[arg(long)] canvas: String },
     #[command(about = "Mark an artboard as chosen, approved, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
     Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
     #[command(about = "List the pending comments of this chat without waiting.")]
@@ -1290,6 +1292,38 @@ fn package(canvas: &str, ids: &[String]) -> Value {
     json!({"rule": crate::contract::RULE, "artboards": list})
 }
 
+/// Return the ids of the artboards canvas `st`, a state of it, hands over for development: those of its latest release, or,
+/// before any, every one on show (not archived, rejected or generating, and not the delivered copy of another).
+fn handed(st: &Value) -> Vec<String> {
+    let text = |v: &Value| v.as_str().map(str::to_string);
+    if let Some(r) = st["comments"].as_array().into_iter().flatten().rfind(|c| c["anchor"]["kind"] == "release") {
+        return r["anchor"]["artboards"].as_array().into_iter().flatten().filter_map(text).collect();
+    }
+    st["artboards"].as_array().into_iter().flatten()
+        .filter(|a| !["archived", "rejected", "generating"].contains(&a["state"].as_str().unwrap_or("")) && !a["label"].as_str().unwrap_or("").ends_with(" · Delivered"))
+        .filter_map(|a| text(&a["id"])).collect()
+}
+
+/// Return {ok, canvas, artboards, open_comments}: for each artboard of `canvas` (see `handed`) its {id, label, status, at} and for
+/// each comment not closed yet its {id, state, artboard, text}. `status` is verified after a passing verify,
+/// divergence_accepted when the person accepted a difference, failed when the latest verify did not pass and never_checked
+/// otherwise. `ok` is true when every artboard is one of the first two and no comment is open; a release is not a comment.
+fn coverage(canvas: &str) -> Value {
+    let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
+    let mut ok = true;
+    let artboards: Vec<Value> = handed(&st).iter().map(|id| {
+        let Some(a) = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == id.as_str()) else { ok = false; return json!({"id": id, "status": "gone"}) };
+        let v = call("GET", &format!("/api/canvas/{}/artboards/{}/verify", enc(canvas), enc(id)), None, 15);
+        let status = if v["proof"]["ok"] == json!(true) { "verified" } else if !v["proof"].is_null() { "divergence_accepted" } else if v["latest"].is_null() { "never_checked" } else { "failed" };
+        ok &= !v["proof"].is_null();
+        json!({"id": id, "label": a["label"], "status": status, "at": v["latest"]["at"]})
+    }).collect();
+    let open: Vec<Value> = st["comments"].as_array().into_iter().flatten()
+        .filter(|c| ["open", "claimed", "doing", "asking", "failed", "review"].contains(&c["state"].as_str().unwrap_or("")) && c["anchor"]["kind"] != "release")
+        .map(|c| json!({"id": c["id"], "state": c["state"], "artboard": c["artboard_id"], "text": c["text"]})).collect();
+    json!({"ok": ok && open.is_empty(), "canvas": canvas, "artboards": artboards, "open_comments": open})
+}
+
 /// Return the person's verdict on the divergence question `q`: "accepted" or "refused" when their latest reply is Accept or Refuse,
 /// "open" otherwise.
 fn verdict_of(q: &Value) -> &'static str {
@@ -1631,6 +1665,11 @@ pub fn run(cli: Cli) {
             Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state),
             _ => mark(&artboard, &state),
         },
+        Verb::Coverage { canvas } => {
+            let v = coverage(&canvas);
+            println!("{v}");
+            std::process::exit(if v["ok"] == json!(true) { 0 } else { 1 });
+        }
         Verb::Contract { canvas, artboard } => {
             let mut p = package(&canvas, std::slice::from_ref(&artboard));
             let mut a = p["artboards"][0].take();

@@ -431,7 +431,7 @@ impl App {
         if let Some(m) = route("sbrief", path) { return Ok(js(200, &self.store.screen_brief(m[0], m[1])?)); }
         if let Some(m) = route("cart", path).filter(|m| m[2] == "verify") {
             let art = self.store.ref_of(m[0], m[1])?;
-            return Ok(js(200, &json!({"approved": self.store.approved(&art)?, "latest": self.store.last_verify(&art)?})));
+            return Ok(js(200, &json!({"approved": self.store.approved(&art)?, "latest": self.store.last_verify(&art)?, "proof": self.store.delivery_proof(&art)?})));
         }
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
