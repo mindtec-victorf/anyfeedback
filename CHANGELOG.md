@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`changes`, what to take back to the system:** a flow screen frozen from a URL keeps that page as its base (`base/`,
+  one file per hash, travels in the `.anyc`). `changes --flow <dir> --screen <id>` prints only what differs from it, as
+  JSON in a fixed order: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with
+  its selector and the part or stylesheet it is in. `mark --canvas <canvas> --artboard <screen> --state developing`
+  includes the list. Screens frozen before this version have no base until they are frozen again.
+- **Briefs with links:** the file, the page and each artboard (a flow screen included) keep a brief text and links to code,
+  cards or commits, edited in the **Brief** panel of the canvas or with `brief --link/--unlink`. They travel in the
+  `.anyc`, and `flow-refresh` links each screen it freezes to the commit of its repository.
 - **`outline`, `get-node` and `patch`:** the agent edits one element instead of reading the whole artboard. `outline`
   lists the blocks of an artboard (a flow screen with its parts placed) with the selectors pins record, in 2 KB at most
   (`--selector` opens one block, `--budget` sets the size); `get-node` prints the HTML of one element (`--styles` adds

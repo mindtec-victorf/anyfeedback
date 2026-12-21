@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 pub const MIN_BYTES: usize = 2048;
+static FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:\.\.?/)+shared/assets/").unwrap());
 static URI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/]+={0,2})").unwrap());
 
 /// Return the file extension for the MIME type `mime` of an image or font the flow keeps in shared/assets/: AnySnap's table
@@ -56,9 +57,16 @@ fn swap(text: &str, to: &BTreeMap<String, String>) -> String {
     URI.replace_all(text, |c: &regex::Captures| to.get(&c[0]).cloned().unwrap_or_else(|| c[0].to_string())).into_owned()
 }
 
+/// Return `text` with every image or font it carries inline as a data URI that `asset` reads, and every address of a file of
+/// shared/assets/, written as `shared/assets/<name>`, so the same image reads the same inline or as a file and from any folder.
+pub(crate) fn named(text: &str) -> String {
+    let inline = URI.replace_all(text, |c: &regex::Captures| asset(&c[0]).map_or_else(|| c[0].to_string(), |(name, _)| format!("shared/assets/{name}")));
+    FILE.replace_all(&inline, "shared/assets/").into_owned()
+}
+
 /// Write `body` to `dest` through a staged file renamed over it; fail when `dest` is a symbolic link or the write fails,
 /// removing the staged file.
-fn put(dest: &Path, body: &[u8]) -> Result<()> {
+pub(crate) fn put(dest: &Path, body: &[u8]) -> Result<()> {
     let tmp = staged(dest)?;
     let done = std::fs::write(&tmp, body).map_err(Error::from).and_then(|_| {
         if is_link(dest) { return Err(Error::Bad(format!("{} is a symbolic link", dest.display()))); }

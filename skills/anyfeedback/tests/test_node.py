@@ -4,6 +4,7 @@ import sys
 import time
 import urllib.request
 
+from conftest import live
 from test_cli import CMD, cli, env  # noqa: F401
 
 PAGE = ('<!doctype html><html><head><title>t</title></head><body>\n<div id="app"><header><a href="/">Home</a><a href="/b">Blog</a></header>\n'
@@ -105,6 +106,7 @@ def test_pin_on_text_then_outline_and_patch_on_its_container_updates_the_canvas(
         page = b.new_page(viewport={"width": 1600, "height": 900})
         page.goto(f"http://127.0.0.1:{port}/c/{c}")
         view = page.frame_locator(f'iframe[data-artboard="{a}"]')
+        live(page, a)
         view.locator("p", has_text="Rua A, 1").wait_for()
         page.wait_for_timeout(800)
         page.keyboard.press("KeyC")

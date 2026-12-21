@@ -203,7 +203,7 @@ The pin shows a "?" until someone answers in its thread. The answer arrives like
 
 ## 3e. Building an approved artboard
 
-1. When work on an artboard starts, run `$RF mark --artboard <id> --state developing` and read what it returns: `briefs` and `html_url` (its HTML) are what to build.
+1. When work on an artboard starts, run `$RF mark --artboard <id> --state developing` and read what it returns: `briefs` and `html_url` (its HTML) are what to build. For a screen of a flow canvas add `--canvas <canvas>`: `changes` then lists only what differs from the page frozen from the running system (`selector` is the element now, `base_selector` where it was, `part` or `file` where it is written; on an `added` item `parent` is where to put it in the running page). Take those items to the system and leave the rest alone; `[]` means nothing to take, null that the screen has no base (`changes_error` says why).
 2. When done, run `$RF verify --canvas <canvas> --artboard <approved> --url <page of the running app>`. Exit 0 and `"ok": true` mean the page matches; otherwise fix it and verify again.
 3. For each intended difference, post `$RF diverge --canvas <canvas> --artboard <artboard> --text "<item>: <reason>"`. Only the person's Accept lets the artboard count as delivered without a passing verify; a refused or unanswered one does not.
 4. Then run `$RF mark --artboard <id> --state delivered`. It refuses until a verify passed or a divergence was accepted, and prints the verify command to run.

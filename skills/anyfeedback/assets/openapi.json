@@ -1171,6 +1171,43 @@
     ]
    }
   },
+  "/api/canvas/{id}/changes": {
+   "get": {
+    "summary": "What changed in a flow screen or variant since it was frozen from the running system: {screen, base, changes}, changes being [] when nothing changed.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown canvas or screen, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
   "/api/canvas/{id}/node": {
    "get": {
     "summary": "HTML of the element selector picks on an artboard (long data: URIs elided) and the number of matches; styles=1 adds its computed style from Chrome.",
@@ -2481,7 +2518,7 @@
   },
   "/api/files/{id}/brief": {
    "get": {
-    "summary": "Return the brief of a file with the briefs that hold it, {file}.",
+    "summary": "Return the brief of a file with the briefs that hold it, {file, links}; links has the same keys, each a list of {url, label}.",
     "tags": [
      "files"
     ],
@@ -2497,7 +2534,7 @@
     ],
     "responses": {
      "200": {
-      "description": "JSON result {file}"
+      "description": "JSON result {file, links}"
      },
      "404": {
       "description": "unknown id, {error}"
@@ -2505,7 +2542,7 @@
     }
    },
    "post": {
-    "summary": "Replace the brief of a file: the goal, the person's tastes and what matters, in about 800 characters; returns {file}.",
+    "summary": "Replace the brief of a file: the goal, the person's tastes and what matters, in about 800 characters, and its links (http or https only; a refused link writes nothing and answers 400); returns {file}.",
     "tags": [
      "files"
     ],
@@ -2527,19 +2564,28 @@
         "type": "object",
         "properties": {
          "brief": {
-          "type": "string"
+          "type": "string",
+          "description": "new text; left out or null keeps the text"
+         },
+         "links": {
+          "type": "array",
+          "description": "replaces the links: {url, label?} or address texts, http or https only, at most 50"
+         },
+         "link": {
+          "description": "{url, label?} or an address: replaces the link with that address or is added at the end"
+         },
+         "unlink": {
+          "type": "string",
+          "description": "address of the link to remove"
          }
-        },
-        "required": [
-         "brief"
-        ]
+        }
        }
       }
      }
     },
     "responses": {
      "200": {
-      "description": "JSON result {file}"
+      "description": "JSON result {file, links}"
      },
      "404": {
       "description": "unknown id, {error}"
@@ -2549,7 +2595,7 @@
   },
   "/api/canvas/{id}/brief": {
    "get": {
-    "summary": "Return the brief of a page (canvas) with the briefs that hold it, {page, file}.",
+    "summary": "Return the brief of a page (canvas) with the briefs that hold it, {page, file, links}; links has the same keys, each a list of {url, label}.",
     "tags": [
      "canvas"
     ],
@@ -2565,7 +2611,7 @@
     ],
     "responses": {
      "200": {
-      "description": "JSON result {page, file}"
+      "description": "JSON result {page, file, links}"
      },
      "404": {
       "description": "unknown id, {error}"
@@ -2573,7 +2619,7 @@
     }
    },
    "post": {
-    "summary": "Replace the brief of a page (canvas): the goal, the person's tastes and what matters, in about 800 characters; returns {page, file}.",
+    "summary": "Replace the brief of a page (canvas): the goal, the person's tastes and what matters, in about 800 characters, and its links (http or https only; a refused link writes nothing and answers 400); returns {page, file}.",
     "tags": [
      "canvas"
     ],
@@ -2595,19 +2641,28 @@
         "type": "object",
         "properties": {
          "brief": {
-          "type": "string"
+          "type": "string",
+          "description": "new text; left out or null keeps the text"
+         },
+         "links": {
+          "type": "array",
+          "description": "replaces the links: {url, label?} or address texts, http or https only, at most 50"
+         },
+         "link": {
+          "description": "{url, label?} or an address: replaces the link with that address or is added at the end"
+         },
+         "unlink": {
+          "type": "string",
+          "description": "address of the link to remove"
          }
-        },
-        "required": [
-         "brief"
-        ]
+        }
        }
       }
      }
     },
     "responses": {
      "200": {
-      "description": "JSON result {page, file}"
+      "description": "JSON result {page, file, links}"
      },
      "404": {
       "description": "unknown id, {error}"
@@ -2615,9 +2670,88 @@
     }
    }
   },
+  "/api/canvas/{id}/artboards/{artboard}/brief": {
+   "get": {
+    "summary": "Return the brief of an artboard of a page as /api/artboards/{id}/brief does; on a flow page the screen or variant's own brief and links live in its flow.json entry.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result {artboard, page, file, links}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Change the brief of an artboard of a page as /api/artboards/{id}/brief does, written into flow.json for a flow page.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result {artboard, page, file, links}"
+     },
+     "400": {
+      "description": "refused link, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    }
+   }
+  },
   "/api/artboards/{id}/brief": {
    "get": {
-    "summary": "Return the brief of an artboard with the briefs that hold it, {artboard, page, file}.",
+    "summary": "Return the brief of an artboard with the briefs that hold it, {artboard, page, file, links}; links has the same keys, each a list of {url, label}.",
     "tags": [
      "artboards"
     ],
@@ -2633,7 +2767,7 @@
     ],
     "responses": {
      "200": {
-      "description": "JSON result {artboard, page, file}"
+      "description": "JSON result {artboard, page, file, links}"
      },
      "404": {
       "description": "unknown id, {error}"
@@ -2641,7 +2775,7 @@
     }
    },
    "post": {
-    "summary": "Replace the brief of an artboard: the goal, the person's tastes and what matters, in about 800 characters; returns {artboard, page, file}, with `warning` when the brief is over 800 characters (it is kept).",
+    "summary": "Replace the brief of an artboard: the goal, the person's tastes and what matters, in about 800 characters, and its links (http or https only; a refused link writes nothing and answers 400); returns {artboard, page, file}, with `warning` when the brief is over 800 characters (it is kept).",
     "tags": [
      "artboards"
     ],
@@ -2663,19 +2797,28 @@
         "type": "object",
         "properties": {
          "brief": {
-          "type": "string"
+          "type": "string",
+          "description": "new text; left out or null keeps the text"
+         },
+         "links": {
+          "type": "array",
+          "description": "replaces the links: {url, label?} or address texts, http or https only, at most 50"
+         },
+         "link": {
+          "description": "{url, label?} or an address: replaces the link with that address or is added at the end"
+         },
+         "unlink": {
+          "type": "string",
+          "description": "address of the link to remove"
          }
-        },
-        "required": [
-         "brief"
-        ]
+        }
        }
       }
      }
     },
     "responses": {
      "200": {
-      "description": "JSON result {artboard, page, file}"
+      "description": "JSON result {artboard, page, file, links}"
      },
      "404": {
       "description": "unknown id, {error}"

@@ -21,7 +21,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
 
 1. Start: a flow folder is the default. `$AF flow-init --flow <dir> --title \"<title>\"`, then `$AF flow-import --flow <dir> --pages pages.json` (a JSON list of `{id, label, url}` of a running app; add `--before <test-login url>` or `--state <storageState.json>` when it needs a session), then `$AF open --flow <dir> --chat <chat-id>`. Edit the screen HTML or the CSS in `<dir>/shared/` and the canvas follows by itself in about a second: no `publish`, no freezing again. A piece shared by several screens (header, menu, modal) lives once in `<dir>/parts/<name>.html` and a screen places it with `<af-part src=\"parts/<name>.html\"></af-part>` (inside it, `<af-set from=\"...\" to=\"...\"></af-set>` swaps one exact text of the part for that screen); `flow-import` and `flow-refresh` move the header, menu, footer and modal blocks the screens share into parts by themselves (`extracted` in their output; `flow-extract-parts --flow <dir>` runs it alone), and before that move each image repeated inline (`data:`) across the screens to one file in `<dir>/shared/assets/` (`images`; `flow-extract-images --flow <dir>` runs it alone); before editing a screen, search `<dir>/parts/` for the text: when it is there, edit the part and every screen that uses it follows. `flow-refresh` overwrites those edits, so run it only when asked; `flow-check` must show no `warnings` before `export`. For one loose artboard, `$AF create-canvas --title \"<title>\" --chat <chat-id> --label <topic>` and `$AF publish --canvas <canvas> --label \"<label>\" --file <screen.html>`. Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again). A comment with `redelivered: true` reached you before and is still open: check its pin and `thread` before acting and do not redo work already done. A claimed comment stays yours while you keep running `wait` or post `status --comment`; after 15 minutes with neither, it goes back to open.
-3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
+3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters); add `--link <http(s) url> [--link-label <text>]` for the repository and branch, the card or the code behind it (`brief` without `--text` lists the text and links). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the element, not the whole page: `$AF outline --canvas <canvas> --artboard <id>` lists the blocks with their selectors in about 2 KB (`--selector <sel>` opens one block), `$AF get-node --canvas <canvas> --artboard <id> --selector <sel>` prints that element's HTML (`--styles` adds its computed style), and `$AF patch --canvas <canvas> --artboard <id> --selector <sel> --html <new element>` (or `--text`, `--attr name=value`) changes only it, on a published artboard or a flow screen alike, and the canvas updates by itself; the pin is a hint, so patch the element the comment asks for, such as the container around the pinned text (its selector is in `anchor.trail`). Edit the files by hand only for larger changes.
    - `$AF finish --comment <id> --text \"<what changed>\" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
@@ -122,6 +122,8 @@ pub enum Verb {
     FlowExtractImages { #[arg(long)] flow: PathBuf, #[arg(long = "dry-run")] dry_run: bool },
     #[command(about = "Migrate older flow folders in one go: in each, flow-extract-images then flow-extract-parts, after a full copy of the folder into --backup (default <home>/backups/migrate-<time>) with its report.json; --flow (repeatable) names the folders, --linked takes every flow folder a canvas of this machine shows; --dry-run only lists, per folder, what would move; prints {dry_run, backup, flows}.")]
     FlowMigrate { #[arg(long)] flow: Vec<PathBuf>, #[arg(long)] linked: bool, #[arg(long = "dry-run")] dry_run: bool, #[arg(long)] backup: Option<PathBuf> },
+    #[command(about = "List what changed in a screen or variant of a flow folder since it was frozen from the running system: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with the selector outline prints and the part it comes from; [] when nothing changed; prints {screen, base, changes}, the same for the same files.")]
+    Changes { #[arg(long)] flow: PathBuf, #[arg(long, help = "screen or variant id")] screen: String },
     #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
     FlowCheck { #[arg(long)] flow: PathBuf },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
@@ -163,8 +165,8 @@ pub enum Verb {
         #[arg(long, default_value_t = 0.02)] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
-    #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence).")]
-    Mark { #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
+    #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). For a screen of a flow canvas give --canvas too: it only takes developing, which stores nothing and also returns changes, the list the changes verb prints (null when the screen has no base).")]
+    Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
     #[command(about = "List the pending comments of this chat without waiting.")]
     Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64 },
     #[command(about = "Claim a comment so no other agent works on it (409 when someone else has it).")]
@@ -202,8 +204,9 @@ pub enum Verb {
     OpenCanvas { #[arg(long)] canvas: String },
     #[command(about = "Set the situation shown on the card of the canvas's file on the home: doing, abandoned, rejected, approved or delivered; --status \"\" clears it.")]
     FileStatus { #[arg(long)] canvas: String, #[arg(long, value_parser = ["", "doing", "abandoned", "rejected", "approved", "delivered"])] status: String },
-    #[command(about = "Show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it, or replace it with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed.")]
-    Brief { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String>, #[arg(long)] whole_file: bool, #[arg(long)] text: Option<String> },
+    #[command(about = "Show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it and their links, or replace its text with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed. --link <http(s) url> [--link-label <text>] adds a link (or renames the one with that address), --unlink <url> removes one: the repository and branch, the card, the code behind the screen.")]
+    Brief { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String>, #[arg(long)] whole_file: bool, #[arg(long)] text: Option<String>,
+            #[arg(long)] link: Option<String>, #[arg(long, requires = "link")] link_label: Option<String>, #[arg(long)] unlink: Option<String> },
     #[command(about = "Print the outline of an artboard as the canvas shows it (a flow screen with its parts placed), in --budget bytes at most (2048): one line per block, indented by level, with the selector a pin on it records, its tag, [label], first heading or text, Nc for N links, buttons, fields and images inside, and +N when N blocks inside are left out; --selector outlines only what is inside that element. Read it instead of the whole HTML.")]
     Outline { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: Option<String>, #[arg(long, default_value_t = 2048)] budget: usize },
     #[command(about = "Print the HTML of the element --selector picks on an artboard (long data: URIs elided) and how many elements it matches (the first counts); --styles adds its computed style as Chrome draws the artboard.")]
@@ -1011,7 +1014,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     let out = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
     let base = ensure();
-    crate::shot::shot(&home(), &format!("{base}/a/{artboard}?r={}", r["rev"]), w as u32, h as u32, 1.0, &out.join("approved.png"), false, &[]).unwrap_or_else(|e| die(e));
+    crate::shot::shot(&home(), &format!("{base}/a/{artboard}?r={}", r["rev"]), w as u32, h as u32, 1.0, &out.join("approved.png"), false, false, &[]).unwrap_or_else(|e| die(e));
     let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": read(Path::new(snap["file"].as_str().unwrap_or(""))),
                           "artboard_id": did, "width": w, "height": h, "base": url});
     if created {
@@ -1019,7 +1022,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
     }
     let publ = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(body), 60);
     let did = publ["id"].as_str().unwrap_or("").to_string();
-    if let Err(e) = crate::shot::shot(&home(), &format!("{base}/a/{did}?r={}", publ["rev"]), w as u32, h as u32, 1.0, &out.join("delivered.png"), false, &[]) {
+    if let Err(e) = crate::shot::shot(&home(), &format!("{base}/a/{did}?r={}", publ["rev"]), w as u32, h as u32, 1.0, &out.join("delivered.png"), false, false, &[]) {
         if created { let _ = try_call("POST", &format!("/api/artboards/{did}/delete"), None, 15); }
         die(e);
     }
@@ -1033,7 +1036,7 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
         .filter(|x| x["meta"]["kind"] == "divergence" && (x["artboard_id"] == artboard || x["artboard_id"] == did.as_str()))
         .map(|x| json!({"id": x["id"], "text": x["text"], "state": verdict_of(&x)})).collect();
     let label = esc(r["label"].as_str().unwrap_or(""));
-    let rows: String = brief.as_object().map(|m| m.iter().map(|(k, v)| format!("<li><b>{k}</b>: {}</li>", esc(v.as_str().unwrap_or("")))).collect()).unwrap_or_default();
+    let rows: String = brief.as_object().map(|m| m.iter().filter_map(|(k, v)| Some(format!("<li><b>{k}</b>: {}</li>", esc(v.as_str()?)))).collect()).unwrap_or_default();
     let report = format!("<!doctype html><meta charset=utf-8><title>Verify {label}</title><body style='font:14px system-ui;margin:24px'>\
         <h1>{}: {label}</h1><p>{:.2}% of the pixels differ (max {:.2}%); reference {}, version {}; {at}</p><ul>{rows}</ul>\
         <p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p></body>",
@@ -1052,6 +1055,23 @@ fn verify(canvas: &str, artboard: &str, url: &str, out_dir: Option<PathBuf>, max
 fn verdict_of(q: &Value) -> &'static str {
     let last = q["replies"].as_array().and_then(|r| r.iter().rev().find(|x| x["author"] != "agent")).and_then(|x| x["text"].as_str()).unwrap_or("");
     match last.trim().to_lowercase().as_str() { "accept" => "accepted", "refuse" => "refused", _ => "open" }
+}
+
+/// Return what to build screen `screen` of the flow canvas `canvas` from, `st` being the state of that canvas: {id, canvas_id,
+/// label, state, briefs {artboard, page, file}, html_url, changes}, `changes` being the list of `crate::flow::changes`, or null
+/// with the reason in `changes_error` when it cannot be made. Nothing is stored. Exit with an error when `state` is not
+/// developing, the only one a flow screen takes, or the canvas has no such screen.
+fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str) -> Value {
+    if state != "developing" { die("a flow screen only takes --state developing; its chosen version is set in flow.json"); }
+    let Some(a) = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == screen) else { die(format!("no artboard {screen} on canvas {canvas}")) };
+    let mut out = json!({"id": screen, "canvas_id": canvas, "label": a["label"], "state": state,
+                         "briefs": call("GET", &format!("/api/canvas/{}/artboards/{}/brief", enc(canvas), enc(screen)), None, 15),
+                         "html_url": format!("{}{}", ensure(), a["src"].as_str().unwrap_or(""))});
+    match try_call("GET", &format!("/api/canvas/{}/changes?artboard={}", enc(canvas), enc(screen)), None, 60) {
+        Ok(c) => out["changes"] = c["changes"].clone(),
+        Err(e) => { out["changes"] = Value::Null; out["changes_error"] = json!(e); }
+    }
+    out
 }
 
 /// Set the state of `artboard` and return it; developing adds its `briefs` {artboard, page, file} and `html_url`, the address
@@ -1171,6 +1191,7 @@ pub fn run(cli: Cli) {
             crate::flow::add_wire(&f, &from, &to, &label, step, id.as_deref(), color.as_deref()).unwrap_or_else(|e| die(e)),
         Verb::FlowAddStep { flow: f, title, text } => crate::flow::add_step(&f, &title, &text).unwrap_or_else(|e| die(e)),
         Verb::FlowRefresh { flow: f, id, state } => crate::flow::refresh(&f, id.as_deref(), state.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::Changes { flow: f, screen } => crate::flow::changes(&f, &screen).unwrap_or_else(|e| die(e)),
         Verb::FlowCheck { flow: f } => crate::flow::check(&f).unwrap_or_else(|e| die(e)),
         Verb::FlowExtractParts { flow: f } => crate::flow::extract_parts(&f).unwrap_or_else(|e| die(e)),
         Verb::FlowMigrate { flow: mut flows, linked, dry_run, backup } => {
@@ -1226,7 +1247,7 @@ pub fn run(cli: Cli) {
                 json!({"file": out.display().to_string(), "width": w, "height": h})
             } else {
                 let cookies = state.map(|s| std::fs::read_to_string(&s).map_err(|e| crate::Error::Bad(format!("{s}: {e}"))).and_then(|t| crate::shot::cookies(&t)).unwrap_or_else(|e| die(e))).unwrap_or_default();
-                crate::shot::shot(&home(), url.as_deref().unwrap_or(""), width, height, 1.0, &out, true, &cookies).unwrap_or_else(|e| die(e));
+                crate::shot::shot(&home(), url.as_deref().unwrap_or(""), width, height, 1.0, &out, true, false, &cookies).unwrap_or_else(|e| die(e));
                 json!({"file": out.display().to_string()})
             }
         }
@@ -1292,7 +1313,10 @@ pub fn run(cli: Cli) {
             let pairs: Vec<Value> = pair.iter().map(|p| { let (a, s) = p.split_once(':').unwrap_or((p, "")); json!({"artboard": a, "selector": s}) }).collect();
             call("POST", &format!("/api/canvas/{canvas}/links"), Some(json!({"key": key, "pairs": pairs})), 15)
         }
-        Verb::Mark { artboard, state } => mark(&artboard, &state),
+        Verb::Mark { canvas, artboard, state } => match canvas.map(|c| (call("GET", &format!("/api/canvas/{}", enc(&c)), None, 15), c)) {
+            Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state),
+            _ => mark(&artboard, &state),
+        },
         Verb::Phone { canvas, off } => phone(&canvas, off),
         Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),
@@ -1369,15 +1393,15 @@ pub fn run(cli: Cli) {
             };
             call("POST", &format!("/api/canvas/{}/patch", enc(&canvas)), Some(json!({"artboard": artboard, "selector": selector, "html": html, "text": text, "attr": attr})), 30)
         }
-        Verb::Brief { canvas, artboard, whole_file, text } => {
+        Verb::Brief { canvas, artboard, whole_file, text, link, link_label, unlink } => {
             let path = match (artboard, whole_file) {
-                (Some(a), _) => format!("/api/artboards/{a}/brief"),
+                (Some(a), _) => format!("/api/canvas/{canvas}/artboards/{a}/brief"),
                 (None, true) => format!("/api/files/{}/brief", call("GET", &format!("/api/canvas/{canvas}"), None, 15)["file_id"].as_str().unwrap_or_default()),
                 (None, false) => format!("/api/canvas/{canvas}/brief"),
             };
-            match text {
-                Some(t) => call("POST", &path, Some(json!({"brief": t})), 15),
-                None => call("GET", &path, None, 15),
+            if text.is_none() && link.is_none() && unlink.is_none() { call("GET", &path, None, 15) } else {
+                let link = link.map(|u| json!({"url": u, "label": link_label.unwrap_or_default()}));
+                call("POST", &path, Some(json!({"brief": text, "link": link, "unlink": unlink})), 15)
             }
         }
         Verb::OpenCanvas { canvas } => {

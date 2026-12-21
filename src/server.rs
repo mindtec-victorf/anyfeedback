@@ -228,7 +228,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
-     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"),
+     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
      ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
@@ -262,6 +262,15 @@ fn write_whole(path: &Path, text: &str) -> Result<()> {
 }
 
 impl App {
+    /// Answer `GET /api/canvas/<cid>/changes` for the screen `aid` of the flow canvas `cid`: what changed in it since it was
+    /// frozen from the running system, see `crate::flow::changes`. Fail with `Bad` for a canvas that shows no flow and as
+    /// `crate::flow::changes` fails.
+    fn read_changes(&self, cid: &str, aid: &str) -> Result<Value> {
+        let (_, _, flow) = self.store.artboard_source(cid, aid)?;
+        let (_, dir) = flow.ok_or_else(|| Error::Bad("only a screen of a flow canvas has changes to list".into()))?;
+        flow::changes(&dir, aid)
+    }
+
     /// Answer `GET /api/canvas/<cid>/outline` (`what` "outline") or `/node` ("node") for the artboard of query `artboard`, read
     /// as the canvas shows it: the outline of its blocks from the element of query `selector` down (the whole body when
     /// empty) in at most `budget` bytes (2048 by default), see `crate::node::outline`; or the element query `selector` picks
@@ -390,7 +399,8 @@ impl App {
         if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
-        if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.briefs(brief_kind(m[0]), m[1])?)); }
+        if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.brief_of(brief_kind(m[0]), m[1])?)); }
+        if let Some(m) = route("sbrief", path) { return Ok(js(200, &self.store.screen_brief(m[0], m[1])?)); }
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
         if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
@@ -455,6 +465,7 @@ impl App {
             return Ok(js(200, &c));
         }
         if let Some(m) = route("cv", path) {
+            if m[1] == "changes" { return Ok(js(200, &self.read_changes(m[0], &param(q, "artboard"))?)); }
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
@@ -507,7 +518,16 @@ impl App {
     /// `s` a GET of `/api/shot` asks with (see `crate::shot::keep`), and answers {"ok": true}.
     fn post(&self, path: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
-        if let Some(m) = route("brief", path) { return st.set_brief(brief_kind(m[0]), m[1], &text(b, "brief")); }
+        if let Some(m) = route("brief", path) {
+            let out = st.annotate(brief_kind(m[0]), m[1], b)?;
+            for c in st.brief_canvases(brief_kind(m[0]), m[1])? { self.emit(&c, "artboard"); }
+            return Ok(out);
+        }
+        if let Some(m) = route("sbrief", path) {
+            let out = st.annotate_screen(m[0], m[1], b)?;
+            self.emit(m[0], "artboard");
+            return Ok(out);
+        }
         if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
         if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
         if path == "/api/shot" {
