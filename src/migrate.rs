@@ -106,7 +106,7 @@ mod tests {
         for i in 0..3 {
             let f = root.join("x.src");
             std::fs::write(&f, "<p></p>").unwrap();
-            add_version(&root, None, &format!("s{i}"), "S", (1440, 900), Html::File(&f)).unwrap();
+            add_version(&root, None, &format!("s{i}"), "S", (1440, 900), None, Html::File(&f)).unwrap();
             std::fs::remove_file(&f).unwrap();
         }
         for i in 0..3 {

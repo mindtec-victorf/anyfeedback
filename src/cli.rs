@@ -912,7 +912,7 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
         }
         let html = read(Path::new(rep["file"].as_str().unwrap_or("")));
         let w = job["width"].as_i64().unwrap_or(1100);
-        let h = p["height"].as_i64().or(if p["artboard"].is_string() { None } else { Some(if w < 768 { 844 } else { 900 }) });
+        let h = p["height"].as_i64().or(if p["artboard"].is_string() { None } else { Some(crate::flow::window_height(None, w) as i64) });
         match try_call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(json!({"label": p["label"], "html": html,
             "artboard_id": p["artboard"], "width": w, "height": h, "base": p["url"]})), 60) {
             Ok(mut r) => {
@@ -1173,7 +1173,7 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// artboard's width (or `k.width`) after `k.before` (pages to open first), `k.state` (a saved session) and `k.steps` (clicks
 /// and waits, in order); with none of the three given and the address the artboard was frozen from, the ones it was frozen
 /// with are used, so an open modal is reached again. A page on this computer (see `is_loopback`) keeps the data it shows;
-/// otherwise personal data is replaced.
+/// otherwise personal data is replaced. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
 ///
 /// Mode structure compares the layout contracts of both (see `crate::contract`) and adds `differences`, each {item, approved,
 /// page, accepted}: accepted when the person accepted a divergence whose item, the text before its colon, is that item. The
@@ -1201,9 +1201,11 @@ fn verify(k: Check) -> Value {
         (src["before"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect(), src["state"].as_str().map(str::to_string), crate::flow::steps_of(&src))
     } else { (k.before, k.state, k.steps) };
     let snap = snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None, is_loopback(k.url));
-    let page = PathBuf::from(snap["file"].as_str().unwrap_or(""));
+    let html = read(Path::new(snap["file"].as_str().unwrap_or("")));
     let out = k.out.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
+    let page = out.join("page.html");
+    std::fs::write(&page, crate::server::at_height(&html, crate::flow::window_height(r["view_h"].as_f64(), w))).unwrap_or_else(|e| die(e));
     let base = ensure();
     let abs = |n: &str| crate::flow::canon(&out.join(n)).to_string_lossy().into_owned();
     let mut res = json!({"mode": k.mode, "canvas": canvas, "artboard": artboard, "approved_version": r["rev"], "url": k.url});
@@ -1217,8 +1219,8 @@ fn verify(k: Check) -> Value {
         } else {
             let prev = info["latest"]["delivered_artboard"].clone();
             let created = !arts.iter().any(|x| x["id"] == prev);
-            let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": read(&page),
-                                  "artboard_id": if created { Value::Null } else { prev }, "width": w, "height": h, "base": k.url});
+            let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": html,
+                                  "artboard_id": if created { Value::Null } else { prev }, "width": w, "height": h, "viewport_height": r["view_h"], "base": k.url});
             if let (true, Some(x)) = (created, r["x"].as_f64()) { body["x"] = json!(x + w as f64 + 80.0); body["y"] = json!(r["y"].as_f64().unwrap_or(0.0)); }
             let publ = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(body), 60);
             did = publ["id"].as_str().unwrap_or("").to_string();
@@ -1474,7 +1476,7 @@ pub fn run(cli: Cli) {
                 let art = arts.iter().find(|a| a["id"] == aid).cloned().unwrap_or_else(|| die(format!("no artboard {aid}")));
                 if canvas["flow"] == json!(true) && (path.starts_with("http://") || path.starts_with("https://")) {
                     let src = crate::flow::source(path, art["width"].as_i64().unwrap_or(1440), &before, &steps, state.as_deref());
-                    published.push(with_flow(&FlowAt { canvas: Some(cid.clone()), flow: None }, |f| crate::flow::recapture(f, aid, Some(&src), state.as_deref())));
+                    published.push(with_flow(&FlowAt { canvas: Some(cid.clone()), flow: None }, |f| crate::flow::recapture(f, aid, Some(&src), view_h, state.as_deref())));
                     if files.is_empty() { touched.push(format!("{aid}.html")); }
                     continue;
                 }
@@ -1524,9 +1526,9 @@ pub fn run(cli: Cli) {
         }
         Verb::FlowInit { flow: f, title } => crate::flow::init(&f, &title).unwrap_or_else(|e| die(e)),
         Verb::FlowAddScreen { at, id, label, file, url, width, height, before, state, .. } =>
-            with_flow(&at, |f| crate::flow::add_version(f, None, &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
+            with_flow(&at, |f| crate::flow::add_version(f, None, &id, &label, (width, height), None, flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
         Verb::FlowAddVariant { at, screen, id, label, file, url, width, height, before, state, .. } =>
-            with_flow(&at, |f| crate::flow::add_version(f, Some(&screen), &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
+            with_flow(&at, |f| crate::flow::add_version(f, Some(&screen), &id, &label, (width, height), None, flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
         Verb::FlowImport { at, pages, before, state } => {
             let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
             with_flow(&at, |f| crate::flow::import(f, &pages, &before, state.as_deref()))
@@ -1631,16 +1633,19 @@ pub fn run(cli: Cli) {
             r["warnings"] = json!(snap_warnings(&r, &html, &url, None));
             r
         }
-        Verb::Publish { canvas, label, file: None, url, generating: false, artboard, width, height, x, y, before, state, clip, .. } if is_flow(&canvas) => {
+        Verb::Publish { canvas, label, file: None, url, generating: false, artboard, width, height, x, y, viewport_height, keep_vh, before, state, clip, .. } if is_flow(&canvas) => {
             if !clip.is_empty() { die("--clip goes to snapshot: record the page with snapshot --clip --out page.html, then publish --file page.html"); }
-            let src = url.map(|u| crate::flow::source(&u, width.unwrap_or(1440), &before, &steps, state.as_deref()));
+            let w = width.unwrap_or(1440);
+            let src = url.map(|u| crate::flow::source(&u, w, &before, &steps, state.as_deref()));
+            let view_h = if keep_vh { Some(0.0) } else { viewport_height };
+            let tall = crate::flow::window_height(viewport_height.filter(|v| *v > 0.0), w).round() as i64;
             if artboard.is_none() && (src.is_none() || label.is_none()) { die("publish needs --label and --file or --url, or --artboard of an artboard frozen from a page"); }
             let out = with_flow(&FlowAt { canvas: Some(canvas.clone()), flow: None }, |f| match artboard {
-                Some(id) => crate::flow::recapture(f, &id, src.as_ref(), state.as_deref()),
+                Some(id) => crate::flow::recapture(f, &id, src.as_ref(), view_h, state.as_deref()),
                 None => {
                     let label = label.unwrap_or_default();
                     let id = crate::flow::free_id(f, &label, &mut Default::default())?;
-                    crate::flow::add_version(f, None, &id, &label, (width.unwrap_or(1440), height.unwrap_or(900)), crate::flow::Html::Url(src.unwrap_or_default()))
+                    crate::flow::add_version(f, None, &id, &label, (w, height.unwrap_or(tall)), view_h, crate::flow::Html::Url(src.unwrap_or_default()))
                 }
             });
             if let (Some(x), Some(y)) = (x, y) { call("POST", &format!("/api/canvas/{canvas}/positions"), Some(json!({"artboard_id": out["id"], "x": x, "y": y})), 15); }
@@ -1668,7 +1673,7 @@ pub fn run(cli: Cli) {
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
                 snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None, false);
-                let view = viewport_height.filter(|v| *v > 0.0).map(|v| v.round() as i64).unwrap_or(if w.unwrap_or(1100) < 768 { 844 } else { 900 });
+                let view = crate::flow::window_height(viewport_height.filter(|v| *v > 0.0), w.unwrap_or(1100)).round() as i64;
                 h = height.or(if artboard.is_some() { None } else { Some(view) });
                 Value::String(read(Path::new(snap["file"].as_str().unwrap_or(""))))
             } else if generating {

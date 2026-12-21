@@ -240,7 +240,7 @@ mod tests {
         for i in 0..pages.len() {
             let f = root.join(format!("{i}.src"));
             std::fs::write(&f, "<p></p>").unwrap();
-            add_version(&root, None, &format!("s{i}"), "S", (1440, 900), Html::File(&f)).unwrap();
+            add_version(&root, None, &format!("s{i}"), "S", (1440, 900), None, Html::File(&f)).unwrap();
             std::fs::remove_file(&f).unwrap();
         }
         for (i, html) in pages.iter().enumerate() { std::fs::write(root.join(format!("screens/s{i}.html")), html).unwrap(); }
@@ -303,7 +303,7 @@ mod tests {
         let root = flow_of(&[format!("<img src=\"{big}\">")]);
         let f = root.join("new.src");
         std::fs::write(&f, format!("<p><img src=\"{big}\"></p>")).unwrap();
-        let entry = add_version(&root, None, "s1", "S", (1440, 900), Html::File(&f)).unwrap();
+        let entry = add_version(&root, None, "s1", "S", (1440, 900), None, Html::File(&f)).unwrap();
         assert_eq!(entry["images"]["files"], json!(["screens/s0.html", "screens/s1.html"]), "{entry}");
         let (name, _) = asset(&big).unwrap();
         assert_eq!(std::fs::read_to_string(root.join("screens/s1.html")).unwrap(), format!("<p><img src=\"../shared/assets/{name}\"></p>"));

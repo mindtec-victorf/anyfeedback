@@ -1778,3 +1778,91 @@ def test_publish_on_a_flow_refuses_clip_and_says_where_it_goes(env):
     c = cli(env, "open", "--title", "Clip", "--chat", "designer", "--label", "clip")["id"]
     r = subprocess.run([*CMD, "publish", "--canvas", c, "--label", "A", "--url", "http://localhost:9/", "--clip", "canvas"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode != 0 and "snapshot --clip" in r.stderr
+
+
+FULL = "<!doctype html><meta charset=utf-8><style>body{{margin:0;background:#fff}}.hero{{height:{tall};background:#0a0}}{more}</style><body><div class=hero></div></body>"
+
+
+def green(env: dict[str, str], canvas: str, artboard: str, out: Path) -> tuple[bytes, int]:
+    """Return (the bytes, the height of the green block at the top) of the picture of `artboard` of `canvas`, taken into `out`."""
+    cli(env, "shot", "--canvas", canvas, "--artboard", artboard, "--out", str(out))
+    w, h, px = _png(out)
+    return out.read_bytes(), next((y for y in range(h) if px(w // 2, y) != (0, 170, 0)), h)
+
+
+@needs_rust_and_chrome
+def test_into_app_keeps_the_pixels_of_100vh_the_fonts_and_the_steps_of_each_artboard(env, anyfeedback_home, tmp_path):
+    import base64
+    c = cli(env, "create-canvas", "--title", "Heights", "--chat", "chat-x", "--label", "l")
+    font = base64.b64encode(b"wOF2" + bytes(4000)).decode()
+    page = tmp_path / "a.html"
+    page.write_text(FULL.format(tall="100vh", more=f"@font-face{{font-family:Acme;src:url(data:application/octet-stream;base64,{font})}}"), encoding="utf-8")
+    half = tmp_path / "b.html"
+    half.write_text(FULL.format(tall="50vh", more=""), encoding="utf-8")
+    publish = lambda name, file, *more: cli(env, "publish", "--canvas", c["id"], "--label", name, "--file", str(file), "--height", "1000", *more)["id"]
+    ids = [publish("Phone", page, "--width", "390"), publish("Tall", page, "--width", "800", "--viewport-height", "940"), publish("Kept", half, "--width", "800", "--keep-vh")]
+    _api(anyfeedback_home, "POST", f"/api/artboards/{ids[0]}/source", {"url": "http://127.0.0.1:9/", "width": 390, "click": ["Open"], "wait": "Ready"})
+    before = [green(env, c["id"], a, tmp_path / f"{a}-0.png") for a in ids]
+    assert [y for _, y in before] == [844, 940, 500]
+    subprocess.run([sys.executable, str(CLI.parent / "into_app.py"), "--file", c["file_id"], "--backup", str(tmp_path / "kept")], env=env, capture_output=True, timeout=60, check=True)
+    assert [green(env, c["id"], a, tmp_path / f"{a}-1.png") for a in ids] == before
+    files = flow_files(anyfeedback_home, c["id"])
+    screens = json.loads(files["flow.json"])["screens"]
+    assert [s.get("viewport_height") for s in screens] == [None, 940, 0]
+    assert (screens[0]["source"]["click"], screens[0]["source"]["wait"]) == (["Open"], "Ready")
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    [name] = [p for p in files if p.endswith(".woff2")]
+    assert urllib.request.urlopen(f"http://127.0.0.1:{port}/f/{c['id']}/{name}", timeout=10).headers["Access-Control-Allow-Origin"] == "*"
+
+
+@needs_rust_and_chrome
+def test_screens_sharing_a_stylesheet_each_get_vh_at_their_own_height_and_a_new_height_a_new_picture(env, tmp_path):
+    from test_flow import write_flow
+    flow = tmp_path / "flow"
+    html = '<!doctype html><link rel="stylesheet" href="../shared/app.css"><body><div class=hero></div></body>'
+    screens = [{"id": i, "label": i, "file": f"screens/{i}.html", "width": w, "height": 1000} for i, w in (("phone", 390), ("wide", 800))]
+    write_flow(flow, {"version": 1, "title": "Shared", "screens": screens, "edges": []}, {f"screens/{s['id']}.html": html for s in screens})
+    (flow / "shared").mkdir()
+    (flow / "shared" / "app.css").write_text('@import "base.css";body{margin:0;background:#fff}', encoding="utf-8")
+    (flow / "shared" / "base.css").write_text(".hero{height:100vh;background:#0a0}", encoding="utf-8")
+    c = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
+    tall = lambda n: [green(env, c, a, tmp_path / f"{a}-{n}.png")[1] for a in ("phone", "wide")]
+    assert tall(0) == [844, 900]
+    screens[1]["viewport_height"] = 940
+    changed = tmp_path / "flow.json"
+    changed.write_text(json.dumps({"version": 1, "title": "Shared", "screens": screens, "edges": []}), encoding="utf-8")
+    cli(env, "flow-file", "--canvas", c, "--path", "flow.json", "--from", str(changed))
+    assert tall(1) == [844, 940]
+
+
+@needs_rust_and_chrome
+def test_viewport_height_and_keep_vh_work_on_a_flow_canvas_and_stay_in_its_anyc(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    (root / "p.html").write_text(FULL.format(tall="50vh", more=""), encoding="utf-8")
+    file, url = str(root / "p.html"), f"{base}/p.html"
+    c = cli(env, "open", "--title", "Heights", "--chat", "designer", "--label", "h")
+    size = ("--width", "800", "--height", "1000")
+    a = cli(env, "publish", "--canvas", c["id"], "--label", "File", "--file", file, *size, "--viewport-height", "800")
+    assert a["view_h"] == 800 and any("800 px viewport" in w for w in a["warnings"])
+    b = _run(env, "publish", "--canvas", c["id"], "--label", "Page", "--url", url, *size, "--keep-vh")
+    tall = lambda i: green(env, c["id"], i, tmp_path / "x.png")[1]
+    assert (tall(a["id"]), tall(b["id"])) == (400, 500)
+    m = _post_comment(env, anyfeedback_home, c["id"], "taller")
+    _run(env, "finish", "--comment", str(m["id"]), "--text", "Done", "--publish", f"{a['id']}={file}", "--viewport-height", "600")
+    m = _post_comment(env, anyfeedback_home, c["id"], "taller too")
+    _run(env, "finish", "--comment", str(m["id"]), "--text", "Done", "--publish", f"{b['id']}={url}", "--viewport-height", "700")
+    assert (tall(a["id"]), tall(b["id"])) == (300, 350)
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c['id']}/artboards/{b['id']}/state", {"state": "approved"})
+    code, v = run_json(env, "verify", "--chat", "checker", "--mode", "pixel", "--canvas", c["id"], "--artboard", b["id"], "--url", url)
+    assert (code, v["diff"]) == (0, 0), v
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    get = lambda p: json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}{p}", timeout=10).read())
+    loose = cli(env, "create-canvas", "--title", "Loose", "--chat", "designer", "--label", "h")
+    cli(env, "publish", "--canvas", loose["id"], "--label", "L", "--file", file, "--viewport-height", "940")
+    for canvas, heights in ((c, [600, 700]), (loose, [940])):
+        out = tmp_path / f"{canvas['id']}.anyc"
+        file_id = next(f["id"] for f in get("/api/files") if f["first_canvas"] == canvas["id"])
+        cli(env, "export", "--file", file_id, "--out", str(out))
+        copy = cli(env, "import", "--path", str(out), "--title", "copy")
+        first = next(f["first_canvas"] for f in get("/api/files") if f["id"] == copy["id"])
+        assert [x["view_h"] for x in get(f"/api/canvas/{first}")["artboards"]] == heights

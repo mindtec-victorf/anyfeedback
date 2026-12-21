@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 
 HOME = pathlib.Path(os.environ.get("ANYFEEDBACK_HOME") or pathlib.Path.home() / ".anyfeedback")
+MAGIC = {b"wOF2": ".woff2", b"wOFF": ".woff", b"OTTO": ".otf", b"\0\1\0\0": ".ttf"}
 KEEP = ("chosen", "archived", "approved", "rejected", "developing", "delivered")
 
 
@@ -35,8 +36,8 @@ def rows(db: sqlite3.Connection, sql: str, *args: str) -> list[dict]:
 
 def flow_of(db: sqlite3.Connection, canvas: dict) -> dict[str, bytes]:
     """Return the files of the flow of `canvas`, a row of the .anyc `db`, as {path: bytes}: the flow folder it was shown from, or a
-    new flow with one screen per loose artboard, in canvas order, with its id, label, size, place, state, brief, links and the
-    page it was frozen from; embedded files become shared/assets/<sha>.<ext>. Empty for a canvas with neither. Raise
+    new flow with one screen per loose artboard, in canvas order, with its id, label, size, viewport height, place, state, brief,
+    links and the page it was frozen from; embedded files become shared/assets/<sha>.<ext>. Empty for a canvas with neither. Raise
     RuntimeError when an artboard is still generating."""
     kept = rows(db, "SELECT f.path, a.data FROM flow_files f JOIN assets a ON a.sha=f.sha WHERE f.canvas_id=?", canvas["id"])
     if kept:
@@ -50,17 +51,19 @@ def flow_of(db: sqlite3.Connection, canvas: dict) -> dict[str, bytes]:
         html = bytes(a["html"]).decode("utf-8")
         for sha in sorted(set(re.findall(r"/b/([0-9a-f]{64})", html))):
             mime, data = db.execute("SELECT mime, data FROM assets WHERE sha=?", (sha,)).fetchone()
-            name = f"shared/assets/{sha}{mimetypes.guess_extension(mime) or '.bin'}"
+            name = f"shared/assets/{sha}{MAGIC.get(bytes(data[:4])) or mimetypes.guess_extension(mime) or '.bin'}"
             files[name] = bytes(data)
             html = html.replace(f"/b/{sha}", f"../{name}")
         files[f"screens/{a['id']}.html"] = html.encode("utf-8")
         screen = {"id": a["id"], "label": a["label"], "file": f"screens/{a['id']}.html", "width": a["width"], "height": a["height"], **briefs.get(a["id"], {})}
         screen.update({k: a[k] for k in ("x", "y") if a[k] is not None})
+        if a.get("view_h") is not None:
+            screen["viewport_height"] = a["view_h"]
         if a["state"] in KEEP:
             screen["state"] = a["state"]
         src = json.loads(ask(f"/api/artboards/{a['id']}/source"))["source"]
         if src:
-            screen["source"] = {k: src[k] for k in ("url", "width", "before", "steps", "state") if src.get(k)}
+            screen["source"] = {k: src[k] for k in ("url", "width", "before", "steps", "click", "wait", "state") if src.get(k)}
         screens.append(screen)
     if screens:
         files["flow.json"] = json.dumps({"version": 1, "title": canvas["title"], "screens": screens, "edges": []}, ensure_ascii=False, indent=2).encode("utf-8")

@@ -14,7 +14,7 @@ const COUNTED: [&str; 9] = ["button", "input", "select", "textarea", "checkbox",
 /// 1120x780") and, unless it is the page, its x, y, width and height, with `side` for a panel. `home` holds the browser's
 /// profile. Fail with `NotFound` when no browser is installed and `Internal` when the page cannot be read.
 pub fn measure(home: &Path, url: &str, width: u32) -> Result<Value> {
-    let height = if width < 768 { 844 } else { 900 };
+    let height = crate::flow::window_height(None, width as i64) as u32;
     let v = crate::shot::evaluate(home, url, width, height, &format!("{}.then(() => {{ {READ}\n return layoutContract(); }})", crate::shot::settle()))?;
     if v["container"].is_null() { return Err(Error::Internal(format!("the layout of {url} could not be read"))); }
     Ok(v)

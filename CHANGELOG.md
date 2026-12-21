@@ -12,6 +12,9 @@
   artboards repeat, `part-get` reads one, `part-extract` makes a part of any element, `part-patch` changes it on every
   artboard and `part-detach` frees one artboard. A part may hold other parts, each use with its own `<af-set>`; parts that
   hold each other in a circle are an error naming them.
+- **`vh` on an artboard of a flow:** shown with the artboard's own viewport height, kept as `viewport_height` in flow.json,
+  else 844 px below 768 px wide and 900 px for the others, in the page and in the stylesheets it shares with others. Phone
+  screens of flows used 900 px before. `--viewport-height` and `--keep-vh` work on any canvas, and the `.anyc` carries the height.
 - **`edit`:** opens an artboard in your editor; each save goes back to the app and the canvas reloads.
 - **A new capture keeps the edited page:** `flow-refresh` and `publish --artboard <id>` keep the page they replace when it
   was edited; `history` lists those pages.

@@ -531,15 +531,19 @@ impl Store {
         Ok(self.all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL", [])?.iter().map(|r| (s(r, "id"), self.at(&s(r, "id"), &s(r, "flow_dir")))).collect())
     }
 
-    /// Return (path, screen id, folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the screen or
-    /// variant id when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
+    /// Return (path, (screen id, viewport height), folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the
+    /// screen or variant id and the height its `vh` lengths are shown with (see `flow::window_height`) when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
     /// image), and the flow folder itself; fail with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
-    pub fn flow_file(&self, canvas_id: &str, rel: &str) -> Result<(PathBuf, Option<String>, PathBuf)> {
+    pub fn flow_file(&self, canvas_id: &str, rel: &str) -> Result<(PathBuf, Option<(String, f64)>, PathBuf)> {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let dir = self.at(canvas_id, c.get("flow_dir").and_then(Value::as_str).ok_or_else(|| Error::NotFound(canvas_id.into()))?);
         let path = flow::resolve(Path::new(&dir), rel)?;
         let (fl, _) = self.flow_of(canvas_id, &dir);
-        let screen = fl.and_then(|f| f.files.iter().find(|(_, p)| **p == path).map(|(k, _)| k.clone()));
+        let screen = fl.and_then(|f| {
+            let id = f.files.iter().find(|(_, p)| **p == path)?.0.clone();
+            let v = f.data["screens"].as_array()?.iter().find(|v| v["id"] == id.as_str())?;
+            Some((id, flow::window_height(v["view_h"].as_f64(), v["width"].as_i64().unwrap_or(1440))))
+        });
         Ok((path, screen, PathBuf::from(dir)))
     }
 
@@ -568,12 +572,10 @@ impl Store {
     }
 
     /// Return the published HTML of artboard `aid` (empty while generating) and the viewport height its `vh` lengths are shown
-    /// with: its own `view_h` when set (0 keeps `vh` as it is), else 844 for an artboard narrower than 768 px and 900 for the
-    /// others; fail with `NotFound` when missing.
+    /// with (see `flow::window_height`); fail with `NotFound` when missing.
     pub fn artboard_html(&self, aid: &str) -> Result<(String, f64)> {
         let r = self.one("SELECT html, width, view_h FROM artboards WHERE id=?", params![aid], aid)?;
-        let narrow = r["width"].as_i64().unwrap_or(1100) < 768;
-        Ok((s(&r, "html"), r["view_h"].as_f64().unwrap_or(if narrow { 844.0 } else { 900.0 })))
+        Ok((s(&r, "html"), flow::window_height(r["view_h"].as_f64(), r["width"].as_i64().unwrap_or(1100))))
     }
 
     /// Convert a comments row into its JSON form, with `anchor`, `files` and `meta` decoded from their JSON text and its
@@ -630,7 +632,7 @@ impl Store {
                 None => Vec::new(),
             }
         } else {
-            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, (COALESCE(brief, '')<>'' OR COALESCE(links, '[]') NOT IN ('', '[]')) noted \
+            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, view_h, (COALESCE(brief, '')<>'' OR COALESCE(links, '[]') NOT IN ('', '[]')) noted \
                       FROM artboards WHERE canvas_id=? ORDER BY pos", params![canvas_id])?
                 .into_iter().map(|mut r| {
                     let src = format!("/a/{}", s(&r, "id"));
@@ -684,7 +686,7 @@ impl Store {
                    x: Option<f64>, y: Option<f64>, view_h: Option<f64>) -> Result<Value> {
         if let Some(d) = self.flow_dir(canvas_id)? {
             let h = html.ok_or_else(|| Error::Bad("an artboard of a flow is published with its HTML".into()))?;
-            let id = flow::publish(Path::new(&d), artboard_id, label, (width, height), h)?;
+            let id = flow::publish(Path::new(&d), artboard_id, label, (width, height), view_h, h)?;
             if let (Some(x), Some(y)) = (x, y) { flow::place(Path::new(&d), &id, &json!(x), &json!(y))?; }
             let c = self.get_canvas(canvas_id)?;
             return c["artboards"].as_array().and_then(|l| l.iter().find(|a| a["id"] == id.as_str())).cloned()
@@ -1558,14 +1560,15 @@ impl Store {
 
     /// Return {src, width, height, rev} of the first artboard of canvas `canvas_id` (the first of its flow folder, or its first
     /// published artboard), or null when it has none that can be shown; `rev` changes whenever that artboard does (its revision,
-    /// or the modification time of its flow file), so a picture of it can be cached under it.
+    /// or the `flow::revision` of its flow file), so a picture of it can be cached under it.
     fn cover(&self, canvas_id: &str, flow_dir: Option<&str>) -> Result<Value> {
         if let Some(d) = flow_dir.map(|d| self.at(canvas_id, d)) {
             let data: Value = shelf::text(&Path::new(&d).join("flow.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
             return Ok(data["screens"].get(0).and_then(|s| s["file"].as_str().map(|f| (s, f.replace('\\', "/"))))
                 .map(|(s, f)| {
                     let f = f.trim_start_matches("./").to_string();
-                    let rev = shelf::stat(&Path::new(&d).join(&f)).map(|m| (m.ns / 1_000_000).to_string()).unwrap_or_default();
+                    let view_h = flow::window_height(s["viewport_height"].as_f64(), s["width"].as_i64().unwrap_or(1440));
+                    let rev = shelf::stat(&Path::new(&d).join(&f)).map(|m| flow::revision(m.ns, view_h).to_string()).unwrap_or_default();
                     json!({"src": format!("/f/{canvas_id}/{f}"), "width": s.get("width").cloned().unwrap_or(json!(1440)),
                            "height": s.get("height").cloned().unwrap_or(json!(900)), "rev": rev})
                 })
@@ -2063,7 +2066,7 @@ impl Store {
         let mut canvases = self.all("SELECT id, title, chat_label, created_at, flow_dir, next_number FROM canvases WHERE file_id=? ORDER BY created_at", params![file_id])?;
         let ids: Vec<Sql> = canvases.iter().map(|c| Sql::Text(s(c, "id"))).collect();
         let q = if ids.is_empty() { "''".to_string() } else { vec!["?"; ids.len()].join(",") };
-        let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
+        let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, view_h, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
         let links = self.all(&format!("SELECT canvas_id, key, artboard_id, selector FROM links WHERE canvas_id IN ({q}) ORDER BY rowid"), params_from_iter(ids.clone()))?;
         let comments = self.all(&format!("SELECT id, canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, meta \
                                           FROM comments WHERE canvas_id IN ({q}) ORDER BY id"), params_from_iter(ids.clone()))?;
@@ -2262,9 +2265,9 @@ impl Store {
         }
         for a in &d.artboards {
             let Some(cid) = cmap.get(&s(a, "canvas_id")) else { continue };
-            tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y, view_h) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        params![amap[&s(a, "id")], cid, a["label"].as_str(), s(a, "html"), a["state"].as_str(), a["rev"].as_i64().filter(|n| *n != 0).unwrap_or(1),
-                               a["width"].as_i64(), a["height"].as_i64(), a["pos"].as_i64(), or_now(&a["updated_at"]), a["x"].as_f64(), a["y"].as_f64()])?;
+                               a["width"].as_i64(), a["height"].as_i64(), a["pos"].as_i64(), or_now(&a["updated_at"]), a["x"].as_f64(), a["y"].as_f64(), a["view_h"].as_f64()])?;
             for (sha, _) in &refs[&s(a, "id")] {
                 if let Some(b) = assets.get(sha) { tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?; }
                 tx.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![amap[&s(a, "id")], sha])?;

@@ -94,15 +94,42 @@ const PINCH_GUARD: &str = "<script>addEventListener('wheel',e=>{if(e.ctrlKey||e.
 /// page can be painted before the bridge script at its end arrives.
 const OVERSCROLL_AUTO: &str = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>";
 
-/// Return `html` with `fixed_vh` at viewport height `view_h` applied to the content of its <style> elements and its style
-/// attributes, `PINCH_GUARD` and `OVERSCROLL_AUTO` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
+/// Return the address `addr` of a stylesheet with `vh=<view_h>` in its query, which makes this server answer that file for a
+/// viewport `view_h` px tall; one that is not relative to its page is returned as it is.
+fn sized(addr: &str, view_h: f64) -> String {
+    if addr.is_empty() || addr.starts_with(['/', '#']) || addr.contains(':') { return addr.to_string(); }
+    let (path, frag) = addr.split_at(addr.find('#').unwrap_or(addr.len()));
+    format!("{path}{}vh={view_h}{frag}", if path.contains('?') { '&' } else { '?' })
+}
+
+/// Return the stylesheet text `css` as a viewport `view_h` px tall shows it: see `fixed_vh`, with the stylesheets it imports
+/// asked for that height (see `sized`) when it is not VIEW_H, the one a file is answered for without a height.
+fn sheet(css: &str, view_h: f64) -> String {
+    static IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(@import\s+(?:url\(\s*)?["']?)([^"')\s;]+)"#).unwrap());
+    let css = fixed_vh(css, view_h);
+    if view_h == VIEW_H { return css; }
+    IMPORT.replace_all(&css, |c: &regex::Captures| format!("{}{}", &c[1], sized(&c[2], view_h))).into_owned()
+}
+
+/// Return the page `html` as a viewport `view_h` px tall shows it, however tall its frame is: `sheet` applied to the content of
+/// its <style> elements, `fixed_vh` to its style attributes, and the stylesheets it links asked for that height (see `sized`)
+/// when it is not VIEW_H.
+pub(crate) fn at_height(html: &str, view_h: f64) -> String {
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<link\b[^>]*\bstylesheet\b[^>]*>").unwrap());
+    static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(\shref\s*=\s*["']?)([^"'\s>]+)"#).unwrap());
+    let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
+        Some(open) => format!("{}{}{}", open.as_str(), sheet(&c[2], view_h), &c[3]),
+        None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
+    });
+    if view_h == VIEW_H { return html.into_owned(); }
+    LINK.replace_all(&html, |c: &regex::Captures| HREF.replace(&c[0], |h: &regex::Captures| format!("{}{}", &h[1], sized(&h[2], view_h))).into_owned()).into_owned()
+}
+
+/// Return `html` as `at_height` shows it at viewport height `view_h`, with `PINCH_GUARD` and `OVERSCROLL_AUTO` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
 /// and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
 fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
-    static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
-    let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
-        Some(open) => format!("{}{}{}", open.as_str(), fixed_vh(&c[2], view_h), &c[3]),
-        None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
-    }).into_owned();
+    let html = at_height(html, view_h);
     static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)^(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?").unwrap());
     let at = LEAD.find(&html).map_or(0, |m| m.end());
     let html = format!("{}{PINCH_GUARD}{OVERSCROLL_AUTO}{}", &html[..at], &html[at..]);
@@ -479,13 +506,14 @@ impl App {
         if let Some(m) = route("flowfile", path) {
             let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();
             let (p, screen, dir) = self.store.flow_file(m[0], &rel)?;
-            if let Some(sid) = screen {
+            if let Some((sid, view_h)) = screen {
                 let (html, _) = flow::assemble(&dir, &shelf::text(&p)?);
-                return Ok(by_revision(send(200, inject(&html, &sid, VIEW_H), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+                return Ok(by_revision(send(200, inject(&html, &sid, view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
             }
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
-            let body = if mime == "text/css" { fixed_vh(&shelf::text(&p)?, VIEW_H).into_bytes() } else { shelf::read(&p)? };
+            let view_h = param(q, "vh").parse::<f64>().ok().filter(|h| h.is_finite() && *h >= 0.0).unwrap_or(VIEW_H);
+            let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { shelf::read(&p)? };
             let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
             if mime.starts_with("font/") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
@@ -1198,5 +1226,13 @@ mod pinch_guard_tests {
         let out = inject("<!DOCTYPE html><html lang=pt><head><title>x</title></head><body>a</body></html>", "ab", 900.0);
         assert!(out.starts_with(&format!("<!DOCTYPE html><html lang=pt><head>{PINCH_GUARD}{OVERSCROLL_AUTO}<title>")));
         assert!(inject("<p>a</p>", "ab", 900.0).starts_with(PINCH_GUARD));
+    }
+
+    #[test]
+    fn a_page_asks_its_local_stylesheets_for_its_own_viewport_height() {
+        let page = r#"<link rel="stylesheet" href="../shared/a.css"><link rel="stylesheet" href="https://example.com/b.css"><link rel="icon" href="i.png"><style>@import url("c.css");p{height:50vh}</style>"#;
+        let out = at_height(page, 844.0);
+        for part in [r#""../shared/a.css?vh=844""#, r#""https://example.com/b.css""#, r#""i.png""#, r#"url("c.css?vh=844")"#, "height:422px"] { assert!(out.contains(part), "{part}: {out}"); }
+        assert!(at_height(page, 900.0).contains(r#""../shared/a.css""#) && at_height(page, 0.0).contains("height:50vh"));
     }
 }
