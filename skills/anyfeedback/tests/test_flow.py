@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api, open_canvas
+from conftest import api, live, open_canvas
 import flow
+import shot
+from test_canvas_e2e import _board_pixels
 
 PAGE = '<body style="margin:0"><a class="go" href="#" style="display:block;margin:40px;width:120px">Next</a></body>'
 
@@ -169,14 +171,13 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
     cx, cy = page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]")
     assert 150 <= cx <= 170 and 40 + 40 <= cy <= 40 + 80
     assert page.locator('.ab[data-id="new"]').count() == 0
     assert page.locator('.ab[data-id="new-b"] .vn').text_content() == "2/2"
     assert page.locator('.ab[data-id="list"] .rev').text_content() == ""
-    time.sleep(0.05)
+    live(page, "list")
     (flow_dir / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
     page.frame_locator('iframe[data-artboard="list"]').locator("#v2").wait_for(timeout=10000)
     (flow_dir / "flow.json").write_text("{broken", encoding="utf-8")
@@ -255,6 +256,24 @@ def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
         assert r.headers["Content-Security-Policy"] == "sandbox allow-scripts"
 
 
+def _picture_of(page: "playwright.sync_api.Page", a: str) -> list[list[int]]:
+    """Wait until artboard `a` shows its still with no page loaded and return the board pixels along the row of its link.
+
+    Args:
+        page: Playwright page showing the canvas.
+        a: artboard id.
+
+    Returns:
+        list[list[int]]: RGB of 13 points from x 40 to 160 page px at y 50 page px, scaled into the frame on screen.
+    """
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=30000)
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0, timeout=8000)
+    page.wait_for_timeout(300)
+    box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    k = box["width"] / 1440
+    return _board_pixels(page, [(box["x"] + x * k, box["y"] + 50 * k) for x in range(40, 170, 10)], world=True)
+
+
 def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser, base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
@@ -262,6 +281,12 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     open_canvas(page, f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
+    pictures = bool(shot.browser())
+    if pictures:
+        page.mouse.move(1590, 890)
+        page.reload()
+        page.locator('.ab[data-id="new"]').wait_for()
+    before = _picture_of(page, "new") if pictures else None
     page.click("#t-arch")
     page.locator('.ab[data-id="new"]').wait_for(state="detached")
     assert page.locator('.ab[data-id="new-b"]').count() == 1 and page.locator(".ac-edge-dot").count() == 1
@@ -270,6 +295,11 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     assert page.locator('.ab[data-id="new"]').count() == 0 and page.get_attribute("#t-arch", "aria-pressed") == "true"
     page.click("#t-arch")
     page.locator('.ab[data-id="new"]').wait_for()
+    if pictures:
+        after = _picture_of(page, "new")
+        assert any(p[2] - p[0] > 20 for p in before), f"the still of the archived screen shows no link: {before}"
+        assert max(abs(u - v) for p, q in zip(before, after) for u, v in zip(p, q)) < 40, f"{before} != {after}"
+    live(page, "new")
     page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for(timeout=8000)
     page.close()
 
@@ -332,6 +362,7 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, flow
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     open_canvas(page, f"{base}/c/{c}")
+    live(page, "list")
     page.frame_locator('iframe[data-artboard="list"]').locator("a.go").wait_for()
     page.wait_for_function("document.querySelector('.ac-edge-dot') && +document.querySelector('.ac-edge-dot').getAttribute('cx') < 1440")
     page.keyboard.press("KeyC")
@@ -473,6 +504,24 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, fl
     page.close()
 
 
+def test_a_question_and_an_arrow_find_their_element_on_a_screen_nobody_touched_which_stays_a_picture(browser, base, flow_dir):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{c}")
+    expect(page.locator(".ab .frame.has-still")).to_have_count(2, timeout=30000)
+    api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": "list", "selector": "a.go", "text": "Only managers?"})
+    page.reload()
+    page.locator('.ab[data-id="list"] .pin.ask').wait_for(timeout=10000)
+    page.wait_for_function("(() => { const d = document.querySelector('.ac-edge-dot'), x = d && +d.getAttribute('cx'); return x >= 150 && x <= 170; })()", timeout=10000)
+    expect(page.locator(".ab .frame.has-still")).to_have_count(2, timeout=10000)
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=8000)
+    expect(page.locator('.ab[data-id="list"] .pin.ask')).to_be_visible()
+    page.close()
+
+
 def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_the_screen_in_focus(browser, base, flow_dir):
     ids = ["a", "b", "c", "d", "x"]
     pages = {f"screens/{i}.html": PAGE for i in ids}
@@ -484,7 +533,7 @@ def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_th
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator('iframe[data-artboard="b"]').locator("a.go").wait_for()
+    page.locator('.ab[data-id="x"] .ab-lab .step').wait_for()
     steps = {i: page.locator(f'.ab[data-id="{i}"] .ab-lab .step').text_content() for i in ids}
     assert steps == {"a": "1", "b": "2", "c": "3", "d": "4", "x": "2a"}
     tops = page.evaluate("['a','b','c','d','x'].map(i => document.querySelector(`.ac-node[data-id=\"${i}\"]`).style.top)")
@@ -549,6 +598,7 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
             assert view.locator("#pic").evaluate("e => e.complete && e.naturalWidth") == 1
             assert view.locator("#nav").text_content() == "Menu" and "<af-part" not in view.content()
         view.goto(f"{base2}/c/{fl['canvas']}")
+        live(view, "s0")
         view.frame_locator('iframe[data-artboard="s0"]').locator("a.go").wait_for(timeout=10000)
         time.sleep(0.05)
         (folder / "screens" / "s0.html").write_text(page.replace("Next", '<span id="v2">second</span>'), encoding="utf-8")
@@ -578,10 +628,11 @@ def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pi
     seen = []
     page.on("response", lambda r: seen.append(r) if r.url.endswith(f"/api/canvas/{c}") and r.status == 200 else None)
     page.goto(f"{base}/c/{c}")
-    page.frame_locator('iframe[data-artboard="s3"]').locator("#brand").wait_for(timeout=15000)
     expect(page.locator("#loader")).to_be_hidden(timeout=20000)
-    live = page.evaluate("[...document.querySelectorAll('iframe[data-artboard]')].map(f => f.dataset.artboard)")
-    for i in live:
+    live(page, "s3")
+    page.frame_locator('iframe[data-artboard="s3"]').locator("#brand").wait_for(timeout=15000)
+    live_ids = ["s3"]
+    for i in live_ids:
         expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator("#brand")).to_have_text("Acme v1")
     page.keyboard.press("KeyC")
     page.frame_locator('iframe[data-artboard="s3"]').locator("a.menu").click()
@@ -608,10 +659,10 @@ def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pi
                 shown = {a["id"]: a["rev"] for a in r.json()["artboards"]}
             except Exception:
                 pass
-    for i in live:
+    for i in live_ids:
         expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator("#brand")).to_have_text("Acme v2", timeout=10000)
     took = time.monotonic() - t0
-    print(f"part edit -> canvas holds the new revision of {len(ids)} screens, live {live} repainted, in {took:.2f} s")
+    print(f"part edit -> canvas holds the new revision of {len(ids)} screens, live {live_ids} repainted, in {took:.2f} s")
     assert sorted(shown) == ids and all(shown[i] > rev0[i] for i in ids) and took < 3
     for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]:
         with urllib.request.urlopen(f"{base}{a['src']}?r={a['rev']}", timeout=5) as r:
@@ -689,12 +740,191 @@ def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_i
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     expect(page.locator("#loader")).to_be_hidden(timeout=20000)
-    page.wait_for_function("document.querySelectorAll('iframe[data-artboard]').length > 0", timeout=15000)
-    live = page.evaluate("[...document.querySelectorAll('iframe[data-artboard]')].map(f => f.dataset.artboard)")
-    assert live
-    for i in live:
+    live(page, ids[0])
+    for i in ids[:1]:
         expect(page.frame_locator(f'iframe[data-artboard="{i}"]').locator('nav a[aria-current="page"]')).to_have_text(i.upper())
     for i in ids:
         page.goto(f"{base}/f/{c}/screens/{i}.html")
         assert page.locator('nav a[aria-current="page"]').all_text_contents() == [i.upper()]
+    page.close()
+
+FAKE_SHOTS = """
+window.__t = { asked: [], delay: {}, fail: [], first: {}, seen: {} };
+const real = window.fetch, ctx = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (k, o) { return ctx.call(this, k, k === "webgl2" ? { ...o, preserveDrawingBuffer: true } : o); };
+const plain = (color) => {
+  const c = new OffscreenCanvas(40, 30), g = c.getContext("2d");
+  g.fillStyle = color;
+  g.fillRect(0, 0, 40, 30);
+  return c.convertToBlob({ type: "image/png" });
+};
+const red = plain("#cc0000"), blue = plain("#0000cc");
+window.fetch = async (url, o) => {
+  const u = new URL(url, location.href);
+  if (u.pathname === "/api/render") return new Response("", { status: 404 });
+  if (u.pathname !== "/api/shot") return real(url, o);
+  if (u.searchParams.has("only")) return new Response("", { status: 404 });
+  const id = u.searchParams.get("src").match(/(s\\d+)\\.html/)[1], r = u.searchParams.get("r"), T = window.__t;
+  T.first[id] = T.first[id] || r;
+  const edited = T.first[id] !== r;
+  if (edited) T.asked.push(id);
+  await new Promise((ok) => setTimeout(ok, edited ? T.delay[id] || 20 : 1));
+  if (edited && T.fail.includes(id)) return new Response("", { status: 502 });
+  return new Response(await (edited ? blue : red), { headers: { "Content-Type": "image/png" } });
+};
+window.__watch = () => {
+  const board = document.querySelector(".board-gl"), c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
+  const look = (now) => {
+    c.width = board.width; c.height = board.height;
+    g.drawImage(board, 0, 0);
+    for (const n of document.querySelectorAll(".ab[data-id]")) {
+      const b = n.querySelector(".frame").getBoundingClientRect(), o = board.getBoundingClientRect();
+      const x = Math.round(b.x + b.width / 2 - o.x), y = Math.round(b.y + b.height / 2 - o.y);
+      if (x < 0 || y < 0 || x >= c.width || y >= c.height) continue;
+      (window.__t.seen[n.dataset.id] = window.__t.seen[n.dataset.id] || []).push([now, ...g.getImageData(x, y, 1, 1).data.slice(0, 3)]);
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+"""
+
+
+def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path, **context: object) -> tuple["playwright.sync_api.Page", list[str], list[str]]:
+    """Open a flow of 18 screens in 3 rows that share a header, with red fake stills that turn blue once edited, and touch screen s8.
+
+    Args:
+        browser: Playwright browser.
+        base: server address.
+        flow_dir: folder the flow is written to.
+        context: options of the new page.
+
+    Returns:
+        tuple: the page, the other screens in view from the nearest to s8 to the farthest, and the ones out of view in the same order.
+    """
+    ids = _part_flow(flow_dir, 18)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    for n, i in enumerate(ids):
+        api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": i, "x": n % 6 * 460 + [0, 37, 111][n // 6], "y": n // 6 * 420})
+    page = browser.new_page(viewport={"width": 1600, "height": 900}, **context)
+    page.add_init_script(FAKE_SHOTS)
+    open_canvas(page, f"{base}/c/{c}")
+    if not page.locator(".board-gl").count():
+        page.close()
+        pytest.skip("no WebGL2 in this browser")
+    expect(page.locator(".ab .frame.has-still")).to_have_count(18, timeout=20000)
+    live(page, "s8")
+    expect(page.locator(".ab iframe")).to_have_count(1, timeout=8000)
+    at = page.evaluate("""() => { const s = document.getElementById("stage").getBoundingClientRect();
+        return Object.fromEntries([...document.querySelectorAll(".ab[data-id]")].map((n) => { const b = n.querySelector(".frame").getBoundingClientRect();
+            return [n.dataset.id, [b.x + b.width / 2, b.y + b.height / 2, b.right > s.x && b.bottom > s.y && b.x < s.right && b.y < s.bottom]]; })); }""")
+    far = lambda i: ((at[i][0] - at["s8"][0]) ** 2 + (at[i][1] - at["s8"][1]) ** 2) ** 0.5
+    rest = sorted((i for i in ids if i != "s8"), key=far)
+    near, out = [i for i in rest if at[i][2]], [i for i in rest if not at[i][2]]
+    assert len(near) >= 8 and len(out) >= 2
+    return page, near, out
+
+
+def _edit_header(page: "playwright.sync_api.Page", flow_dir: Path, done: list[str], timeout: int = 25000) -> dict[str, list[list[float]]]:
+    """Change the shared header, wait until every screen of `done` with a watched pixel is blue on the board, and return what each showed.
+
+    Args:
+        page: page opened by `_open_cascade`.
+        flow_dir: folder of the flow.
+        done: screens that must get their new picture.
+        timeout: longest wait in ms.
+
+    Returns:
+        dict[str, list]: per screen whose middle is on the board, `[ms, red, green, blue]` at every frame.
+    """
+    page.evaluate("window.__watch()")
+    page.wait_for_timeout(200)
+    (flow_dir / "parts" / "header.html").write_text(HEADER.replace("Acme v1", "Acme v2"), encoding="utf-8")
+    page.wait_for_function("(ids) => ids.every((i) => { const s = window.__t.seen[i]; return !s || s[s.length - 1][3] > 195; }) && window.__t.asked.length > 0", arg=done, timeout=timeout)
+    page.wait_for_timeout(300)
+    return page.evaluate("window.__t.seen")
+
+
+def _starts(seen: dict[str, list[list[float]]], ids: list[str]) -> list[float]:
+    """Return the ms at which each watched screen of `ids` first left its old red picture, in the order of `ids`."""
+    return [next(p[0] for p in seen[i] if p[3] > 8) for i in ids if i in seen]
+
+
+def _never_blank(seen: dict[str, list[list[float]]]) -> None:
+    """Check that every sample of every screen lies between the old red and the new blue, with no white and no dip in tone."""
+    for i, samples in seen.items():
+        for _, r, g, b in samples:
+            assert g < 12 and abs(r + b - 204) < 14, f"{i} showed {(r, g, b)} while its picture changed"
+
+
+@NEEDS_BIN
+def test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_a_screen_without_its_picture(browser, base, flow_dir):
+    page, near, out = _open_cascade(browser, base, flow_dir)
+    page.evaluate("(i) => { window.__t.delay[i] = 200; }", near[0])
+    seen = _edit_header(page, flow_dir, near)
+    page.wait_for_function("window.__t.asked.length === 18", timeout=8000)
+    assert page.evaluate("window.__t.asked") == ["s8", *near, *out]
+    expect(page.frame_locator('iframe[data-artboard="s8"]').locator("#brand")).to_have_text("Acme v2", timeout=8000)
+    starts = _starts(seen, near)
+    assert len(starts) >= 6 and all(b - a >= 30 for a, b in zip(starts, starts[1:])), f"not one after the other: {starts}"
+    _never_blank(seen)
+    assert any(20 < p[3] < 180 for i in near if i in seen for p in seen[i]), "no screen was seen fading"
+    page.close()
+
+
+@NEEDS_BIN
+def test_a_slow_or_failed_picture_keeps_the_old_one_and_does_not_hold_the_cascade(browser, base, flow_dir):
+    page, near, out = _open_cascade(browser, base, flow_dir)
+    slow, failed, others = near[0], near[1], near[2:]
+    page.evaluate("([s, f]) => { window.__t.delay[s] = 8000; window.__t.fail.push(f); }", [slow, failed])
+    seen = _edit_header(page, flow_dir, near[:1] + others)
+    assert max(_starts(seen, others)) < _starts(seen, [slow])[0] - 1000
+    assert all(p[1] > 195 for p in seen[failed])
+    _never_blank(seen)
+    page.close()
+
+
+@NEEDS_BIN
+def test_with_reduced_motion_the_pictures_of_a_part_edit_change_without_a_fade(browser, base, flow_dir):
+    page, near, out = _open_cascade(browser, base, flow_dir, reduced_motion="reduce")
+    seen = _edit_header(page, flow_dir, near)
+    _never_blank(seen)
+    assert not [p for i in near if i in seen for p in seen[i] if 8 < p[3] < 195]
+    page.close()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="brief links are the Rust engine's")
+def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator('.ab[data-id="list"]').wait_for()
+    assert page.locator('.ab[data-id="list"] .bi').is_hidden()
+    page.locator("#t-brief").click()
+    panel = page.locator("#brief")
+    panel.locator("textarea").fill("<b>Fluxo de importação</b>")
+    panel.locator(".h").first.click()
+    expect(panel.locator("#brief-st")).to_have_text("Saved")
+    assert api(base, "GET", f"/api/canvas/{c}/brief")["page"] == "<b>Fluxo de importação</b>"
+    panel.locator(".add input.u").fill("javascript:alert(1)")
+    panel.locator(".add button").click()
+    expect(panel.locator(".add")).to_have_class("add bad")
+    assert "links" not in api(base, "GET", f"/api/canvas/{c}/brief")
+    api(base, "POST", f"/api/canvas/{c}/artboards/list/brief", {"brief": "Lista do agente", "link": {"url": "https://github.com/acme/app/blob/main/List.tsx", "label": "<img src=x onerror=alert(1)>"}})
+    page.locator('.ab[data-id="list"] .bi').wait_for()
+    page.locator('.ab[data-id="list"] .bi').click()
+    expect(panel.locator("textarea")).to_have_value("Lista do agente")
+    link = panel.locator(".lk a")
+    expect(link.locator("b")).to_have_text("<img src=x onerror=alert(1)>")
+    assert link.get_attribute("href") == "https://github.com/acme/app/blob/main/List.tsx" and panel.locator("img").count() == 0
+    assert "Herdado" in panel.locator(".up").text_content() or "From the Page" in panel.locator(".up").text_content()
+    panel.locator(".add input.u").fill("https://trello.com/c/abc")
+    panel.locator(".add input.l").fill("Cartão")
+    panel.locator(".add button").click()
+    expect(panel.locator(".lk")).to_have_count(2)
+    saved = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][0]
+    assert saved["brief"] == "Lista do agente" and saved["links"][1] == {"url": "https://trello.com/c/abc", "label": "Cartão"}
+    panel.locator(".lk button").first.click()
+    expect(panel.locator(".lk")).to_have_count(1)
     page.close()

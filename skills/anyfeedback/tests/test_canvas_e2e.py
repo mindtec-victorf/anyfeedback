@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 
 import shot
-from conftest import api
+from conftest import api, live as _live
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
@@ -35,8 +35,10 @@ def setup(browser, base):
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "html": PAGE_A})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
     _settle(page)
+    _live(page, a)
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
     page.close()
 
@@ -92,6 +94,7 @@ def test_generating_then_active_keeps_the_camera(setup):
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": None})["id"]
     expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_be_visible(timeout=3000)
     api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "artboard_id": b, "html": PAGE_A})
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".filters").wait_for(timeout=3000)
     time.sleep(1.5)
     after = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
@@ -101,6 +104,7 @@ def test_generating_then_active_keeps_the_camera(setup):
 def test_twin_link(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator(".filters").wait_for(timeout=3000)
     api(base, "POST", f"/api/canvas/{c}/links", {"key": "A", "pairs": [{"artboard": a, "selector": ".filters"}, {"artboard": b, "selector": ".filters"}]})
     time.sleep(0.5)
@@ -136,6 +140,7 @@ def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="end"]')
+    _live(page, a)
     btn.wait_for()
     time.sleep(1.5)
     page.keyboard.press("KeyC")
@@ -283,6 +288,7 @@ def _held(page, a, text, target='[data-testid="export"]'):
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(target).click()
     box = page.locator(".composer textarea")
     box.fill(text)
+    expect(page.locator(".composer .tgt.pending")).to_have_count(0)
     box.press("Enter")
     expect(page.locator(".composer")).to_have_count(0)
 
@@ -290,6 +296,7 @@ def _held(page, a, text, target='[data-testid="export"]'):
 def test_stage_menu_sends_everything(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator('[data-testid="export"]').wait_for()
     _held(page, a, "one")
     _held(page, b, "two")
@@ -306,10 +313,12 @@ def test_stage_menu_sends_everything(setup):
 def test_artboard_menu_sends_only_that_board(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     page.frame_locator(f'iframe[data-artboard="{b}"]').locator('[data-testid="export"]').wait_for()
     _held(page, a, "on A")
     _held(page, b, "on B")
     page.keyboard.press("Escape")
+    _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
     page.locator('.ctx [data-act="send-board"]').click()
     time.sleep(0.5)
@@ -459,19 +468,20 @@ def test_zoom_in_the_app_shows_the_captured_still_of_each_screen(browser, base):
     still = page.locator(f'.ab[data-id="{a}"] .frame.has-still img.still')
     expect(still).to_have_count(1, timeout=8000)
     page.wait_for_function(f"""document.querySelector('.ab[data-id="{a}"] img.still').naturalWidth > 0""")
+    _live(page, a)
     assert not still.is_visible()
     frame = page.locator(f'iframe[data-artboard="{a}"]')
+    frame.content_frame.locator("main").wait_for()
+    page.wait_for_function(f"""document.querySelector('iframe[data-artboard="{a}"]').contentWindow && !document.querySelector('.ab[data-id="{a}"] .frame.waiting')""")
     gl = page.evaluate("document.getElementById('stage').classList.contains('gl-on')")
     page.mouse.move(800, 450)
     page.keyboard.down("Control")
     page.mouse.wheel(0, -120)
     page.keyboard.up("Control")
-    expect(page.locator("#stage.zooming")).to_have_count(1, timeout=1000)
-    if gl:
-        assert not still.is_visible()
-    else:
-        assert still.is_visible()
-    assert frame.evaluate("f => getComputedStyle(f).visibility") == "hidden"
+    during = page.wait_for_function(f"""() => document.getElementById('stage').classList.contains('zooming') && [
+        getComputedStyle(document.querySelector('.ab[data-id="{a}"] img.still')).display !== 'none',
+        getComputedStyle(document.querySelector('iframe[data-artboard="{a}"]')).visibility]""", timeout=1000).json_value()
+    assert during == [not gl, "hidden"]
     expect(page.locator("#stage.zooming")).to_have_count(0, timeout=2000)
     assert not still.is_visible()
     assert frame.evaluate("f => getComputedStyle(f).visibility") == "visible"
@@ -488,6 +498,7 @@ def test_wheel_scrolls_an_artboard_taller_inside_after_a_click_into_it_and_pans_
     page = browser.new_page(viewport={"width": 1400, "height": 900})
     page.goto(f"{base}/c/{c}")
     inner = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    _live(page, a)
     inner.locator("p").first.wait_for()
     page.wait_for_function("[...document.querySelectorAll('.loader')].every((n) => n.classList.contains('gone') || n.hidden)", timeout=20000)
     box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
@@ -618,6 +629,7 @@ def test_comment_cursor_is_the_pin_everywhere(setup):
 def test_shift_groups_targets_across_boards_into_one_comment(setup):
     page, base, c, a = setup
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    _live(page, b)
     fb = page.frame_locator(f'iframe[data-artboard="{b}"]')
     fb.locator('[data-testid="export"]').wait_for()
     page.keyboard.press("KeyC")
@@ -801,8 +813,17 @@ def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     tall = '<body style="margin:0"><p style="font:16px/24px sans-serif;margin:0">' + "word " * 900 + "</p></body>"
     c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-h", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": tall, "height": 700})["id"]
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": tall, "height": 700})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    pictures = bool(shot.browser())
+    if pictures:
+        expect(page.locator(f'.ab[data-id="{b}"] .frame.has-still')).to_have_count(1, timeout=30000)
+        expect(page.locator(f'iframe[data-artboard="{b}"]')).to_have_count(0, timeout=8000)
+    picture = lambda: page.evaluate(f"document.querySelector('.ab[data-id=\"{b}\"] .frame').offsetHeight")
+    p0 = picture()
+    assert abs(p0 - 700) < 4
+    _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator("p").wait_for()
     page.wait_for_timeout(800)
     h = lambda: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{a}\"]').offsetHeight")
@@ -810,9 +831,13 @@ def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     page.locator('[data-dev="390"]').click()
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
+    assert abs(picture() - p0) < 4
+    if pictures:
+        expect(page.locator(f'iframe[data-artboard="{b}"]')).to_have_count(0)
     _type_width(page, a, "1100")
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
+    assert abs(picture() - p0) < 4
     page.close()
 
 
@@ -824,7 +849,11 @@ def test_open_thread_is_not_rebuilt_while_the_camera_moves(setup):
     expect(page.locator(".thread")).to_have_count(0)
     page.locator(".pin").first.click()
     page.locator(".thread").wait_for()
-    page.evaluate("document.querySelector('.thread').__mark = 1")
+    for _ in range(10):
+        page.evaluate("document.querySelector('.thread').__mark = 1")
+        page.wait_for_timeout(700)
+        if page.evaluate("document.querySelector('.thread').__mark") == 1:
+            break
     page.mouse.move(800, 700)
     for _ in range(6):
         page.mouse.wheel(0, 40)
@@ -861,7 +890,7 @@ def test_dragging_an_artboard_by_its_name_keeps_it_there(setup):
         time.sleep(0.1)
     assert art["y"] > 100
     page.reload()
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_count(1)
     assert page.evaluate(f"parseFloat(document.querySelector('.ab[data-id=\"{a}\"]').style.top)") == art["y"]
 
 
@@ -938,6 +967,67 @@ def _until_red(page, point, timeout=5.0):
 def _settled_board(page):
     page.wait_for_timeout(120)
     page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    c = api(base, "POST", "/api/canvas", {"title": "Q", "chat_id": "chat-q", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})["id"] for i in range(12)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.add_init_script("performance.setResourceTimingBufferSize(10000)")
+    open_ = {}
+    page.on("request", lambda r: open_.__setitem__(id(r), r.url) if "/api/shot" in r.url or "/api/render" in r.url else None)
+    for ev in ("requestfinished", "requestfailed"):
+        page.on(ev, lambda r: open_.pop(id(r), None))
+    page.goto(f"{base}/c/{c}")
+    most, waits = 0, []
+    for n in range(8):
+        deadline = time.time() + 20
+        while len(open_) < 3 and time.time() < deadline:
+            page.wait_for_timeout(20)
+        if len(open_) < 3:
+            break
+        waits.append(page.evaluate("""async ([c, a, n]) => {
+            const r = await fetch(`/api/canvas/${c}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ artboard_id: a, anchor: { selector: 'main' }, text: 'not behind the pictures ' + n, author: 'v', held: true }) });
+            await r.text();
+            const t = performance.getEntriesByType('resource').filter((e) => e.name.includes('/comments')).pop();
+            return Math.round(t.requestStart - t.startTime); }""", [c, ids[0], n]))
+        most = max(most, len(open_))
+    assert len(waits) >= 3, waits
+    assert most <= 4, most
+    assert max(waits) < 150, waits
+    page.close()
+
+
+def test_the_touched_artboard_turns_live_in_place_and_the_others_stay_pictures(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    c = api(base, "POST", "/api/canvas", {"title": "Touch", "chat_id": "chat-touch", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": n, "html": f'<body style="margin:0;background:{col}"><main data-rf="{n}" style="height:700px"></main></body>'})["id"]
+           for n, col in (("Red", "#c00"), ("Green", "#0a0"), ("Blue", "#00c"))]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab .frame.has-still")).to_have_count(3, timeout=30000)
+    _settle(page)
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=8000)
+    red, green = ids[0], ids[1]
+    box = page.locator(f'.ab[data-id="{green}"] .frame').bounding_box()
+    point = (box["x"] + box["width"] / 2, box["y"] + 60)
+    still = _board_pixels(page, [point], world=True)[0]
+    assert still[1] > 120 and still[0] < 90, f"the still of the green artboard is not on the board: {still}"
+    _live(page, green)
+    expect(page.locator(".ab iframe")).to_have_count(1)
+    assert page.locator(f'.ab[data-id="{green}"] .frame').bounding_box() == box
+    page.frame_locator(f'iframe[data-artboard="{green}"]').locator("main").wait_for()
+    page.wait_for_timeout(600)
+    live = _board_pixels(page, [point], world=True)[0]
+    assert live[1] > 120 and live[0] < 90, f"the live page did not take the place of its still: {live}"
+    _live(page, red)
+    expect(page.locator(f'iframe[data-artboard="{red}"]')).to_have_count(1)
+    expect(page.locator(f'iframe[data-artboard="{ids[2]}"]')).to_have_count(0)
+    page.close()
 
 
 def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(browser, base):
@@ -1032,8 +1122,8 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c2}")
     expect(page.locator(f'.ab.archived[data-id="{h}"] .frame.has-still')).to_have_count(1, timeout=8000)
-    page.frame_locator(f'iframe[data-artboard="{h}"]').locator("main").wait_for()
     _settle(page)
+    _live(page, h)
     frame = page.locator(f'.ab[data-id="{h}"] .frame')
     held, settled = [], []
     for ev in ("requestfinished", "requestfailed"):
@@ -1159,7 +1249,9 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": "<p>b</p>"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator(f'iframe[data-artboard="{b}"]').locator("p").wait_for()
+    _settle(page)
+    _live(page, a)
+    _live(page, b)
     width = lambda x: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{x}\"]').offsetWidth")
     _type_width(page, a, "1280")
     page.wait_for_timeout(300)
@@ -1323,6 +1415,9 @@ def test_pages_far_from_the_view_or_too_small_unload_and_come_back(browser, base
     page.keyboard.press("Shift+Digit1")
     expect(page.locator(".ab iframe")).to_have_count(0, timeout=10000)
     page.keyboard.press("Shift+Digit0")
+    _settle(page)
+    _live(page, page.evaluate("""() => [...document.querySelectorAll(".ab[data-id]")].map((n) => [n.dataset.id, n.querySelector(".frame").getBoundingClientRect()])
+        .sort(([, a], [, b]) => Math.hypot(a.x + a.width / 2 - innerWidth / 2, a.y + a.height / 2 - innerHeight / 2) - Math.hypot(b.x + b.width / 2 - innerWidth / 2, b.y + b.height / 2 - innerHeight / 2))[0][0]"""))
     page.wait_for_function("(n => n > 0 && n < 25)(document.querySelectorAll('.ab iframe').length)", timeout=10000)
     assert page.locator(".ab").count() == 25
     page.close()
@@ -1477,7 +1572,8 @@ def test_canvas_opens_where_it_was_left_without_fitting(setup):
     page.mouse.up()
     page.wait_for_timeout(500)
     page.reload()
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_count(1)
+    page.wait_for_timeout(300)
     assert _cam(page) == [160, 100, 0.7]
 
 
@@ -1519,7 +1615,7 @@ def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup)
     assert m["anchor"] == {"kind": "release", "artboards": [a]}
     assert m["artboard_id"] is None and m["meta"]["via"] == "release"
     assert m["text"] == f"Released for development: Version A ({a})"
-    ab = page.locator(f'.ab:has(iframe[data-artboard="{a}"])')
+    ab = page.locator(f'.ab[data-id="{a}"]')
     expect(ab).to_have_class(__import__("re").compile(r"(^| )dev( |$)"))
     api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
     expect(b).to_have_text("In development", timeout=4000)
@@ -1555,6 +1651,9 @@ def phone(browser, base):
     page.goto(f"{base}/c/{c}")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     _settle(page)
+    page.evaluate("""(id) => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect();
+        document.elementFromPoint(r.left + 20, r.top + 20).dispatchEvent(new PointerEvent('pointerover', { pointerId: 9, pointerType: 'touch', clientX: r.left + 20, clientY: r.top + 20, bubbles: true })); }""", a)
+    expect(page.locator(f'.ab[data-id="{a}"] .frame{".has-still" if shot.browser() else ""}:not(.waiting) iframe')).to_have_count(1, timeout=10000)
     yield page, base, c, a
     ctx.close()
 
@@ -1599,13 +1698,80 @@ def test_phone_pans_with_one_finger_and_pinches_with_two(phone):
     assert "scale(1.4)" in cam()
 
 
+def _pinch(page, closer):
+    a, b = ((150, 250), (100, 300)) if closer else ((100, 300), (150, 250))
+    _touch(page, ("pointerdown", 1, a[0], 500), ("pointerdown", 2, a[1], 500), ("pointermove", 1, b[0], 500), ("pointermove", 2, b[1], 500), ("pointerup", 1, b[0], 500), ("pointerup", 2, b[1], 500))
+
+
 def test_phone_shows_a_picture_of_a_screen_too_small_to_read(phone):
     page, base, c, a = phone
     frame = page.locator(f'iframe[data-artboard="{a}"]')
-    _touch(page, ("pointerdown", 1, 100, 500), ("pointerdown", 2, 300, 500), ("pointermove", 1, 150, 500), ("pointermove", 2, 250, 500), ("pointerup", 1, 150, 500), ("pointerup", 2, 250, 500))
+    _pinch(page, False)
+    page.wait_for_timeout(800)
+    expect(frame).to_have_count(1)
+    _pinch(page, False)
+    _pinch(page, False)
     expect(frame).to_have_count(0, timeout=5000)
-    _touch(page, ("pointerdown", 1, 150, 500), ("pointerdown", 2, 250, 500), ("pointermove", 1, 100, 500), ("pointermove", 2, 300, 500), ("pointerup", 1, 100, 500), ("pointerup", 2, 300, 500))
+    _pinch(page, True)
+    _pinch(page, True)
     expect(frame).to_have_count(1, timeout=5000)
+
+
+def _scale(page):
+    return page.evaluate("new DOMMatrix(getComputedStyle(document.getElementById('world')).transform).a")
+
+
+SHOWN = "() => [...document.querySelectorAll('.ab iframe')].filter((f) => getComputedStyle(f).visibility === 'visible').map((f) => f.dataset.artboard).sort()"
+
+
+def _five_screens(browser, base, **context):
+    c = api(base, "POST", "/api/canvas", {"title": "Small", "chat_id": "chat-small", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>", "width": 1100, "height": 700})["id"] for i in range(5)]
+    for n, i in enumerate(ids):
+        api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": i, "x": n % 3 * 1200, "y": n // 3 * 900})
+    page = browser.new_page(**context)
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab .frame.has-still")).to_have_count(5, timeout=30000)
+    _settle(page)
+    return page, ids
+
+
+def test_below_40_percent_only_the_last_three_touched_screens_are_live(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    page, ids = _five_screens(browser, base, viewport={"width": 1600, "height": 900})
+    page.mouse.move(5, 5)
+    for _ in range(40):
+        if _scale(page) < 0.36:
+            break
+        page.keyboard.down("Control")
+        page.mouse.wheel(0, 60)
+        page.keyboard.up("Control")
+        page.wait_for_timeout(60)
+    assert 0.25 < _scale(page) < 0.4
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=8000)
+    for n, i in enumerate(ids):
+        box = page.locator(f'.ab[data-id="{i}"] .frame').bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function(f"(want) => JSON.stringify(({SHOWN})()) === JSON.stringify(want)", arg=sorted(ids[max(0, n - 2):n + 1]), timeout=8000)
+    page.close()
+
+
+def test_phone_tap_on_a_picture_zooms_to_it_and_only_that_screen_turns_live(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    page, ids = _five_screens(browser, base, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page.keyboard.press("Shift+Digit1")
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=8000)
+    page.wait_for_function("new DOMMatrix(getComputedStyle(document.getElementById('world')).transform).a < 0.2")
+    page.wait_for_timeout(600)
+    box = page.locator(f'.ab[data-id="{ids[1]}"] .frame').bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    _touch(page, ("pointerdown", 1, x, y), ("pointerup", 1, x, y))
+    page.wait_for_function(f"(want) => JSON.stringify(({SHOWN})()) === JSON.stringify(want)", arg=[ids[1]], timeout=8000)
+    page.wait_for_timeout(800)
+    assert _scale(page) < 0.4 and page.evaluate(SHOWN) == [ids[1]]
+    page.close()
 
 
 def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
@@ -1614,6 +1780,7 @@ def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
     _touch(page, ("pointerdown", 1, box["x"] + 20, box["y"] + 40), ("pointerup", 1, box["x"] + 20, box["y"] + 40))
     box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
     assert abs(box["width"] - (390 - 24)) < 2
+    page.wait_for_timeout(800)
     page.locator("#t-move").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
@@ -1887,6 +2054,8 @@ def test_text_tool_edits_in_place_and_holds_a_suggestion(setup):
     expect(btn).to_have_attribute("data-rf-sug", "")
     expect(btn).to_have_attribute("title", "Export")
     page.reload()
+    _settle(page)
+    _live(page, a)
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Download")
     api(base, "POST", f"/api/comments/{got[0]['id']}/resolve", {})
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export")
@@ -1952,8 +2121,8 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
         api(base, "POST", f"/api/comments/{ids[t]}/reply", {"text": "Reply to " + t, "files": []})
         api(base, "POST", f"/api/comments/{ids[t]}/resolve", {"answered": answered})
     card = page.locator(".bp-q.new")
+    expect(card.filter(has_text="Reply to why blue?")).to_have_count(1, timeout=5000)
     expect(card).to_have_count(1, timeout=3000)
-    expect(card).to_contain_text("Reply to why blue?")
     expect(page.locator("#t-q b")).to_have_text("1")
     card.locator(".bp-go").click()
     expect(page.locator(".thread")).to_have_attribute("data-id", str(ids["why blue?"]))
@@ -2048,9 +2217,17 @@ def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
     fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
     bb = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     rel = ((bb["x"] + bb["width"] / 2 - fb["x"]) / fb["width"], (bb["y"] + bb["height"] / 2 - fb["y"]) / fb["height"])
-    for _ in range(8):
+    page.mouse.move(5, 5)
+    page.reload()
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
+    _settle(page)
+    for _ in range(20):
+        if _scale(page) < 0.36:
+            break
         page.keyboard.press("Control+Minus")
-    expect(ifr).to_have_count(0, timeout=5000)
+        page.wait_for_timeout(250)
+    assert _scale(page) < 0.4
+    expect(ifr).to_have_count(0, timeout=8000)
     page.keyboard.press("KeyC")
     fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
     page.mouse.click(fb["x"] + rel[0] * fb["width"], fb["y"] + rel[1] * fb["height"])

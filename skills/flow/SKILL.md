@@ -69,6 +69,7 @@ $RF flow-add-variant --flow flows/import --screen new --id new-upload --label "U
 ## 7. Refresh and share
 
 - `$RF flow-refresh --flow flows/import [--id <screen>]` freezes the imported screens again from their URLs and **overwrites every edit made to them**. Run it only when the user asks, never on your own.
+- `$RF changes --flow flows/import --screen <screen>` lists what was edited since the screen was frozen from its URL: texts, classes, styles, elements added or removed, stylesheet rules. The frozen pages are in `base/`; never edit them.
 - `$RF flow-check --flow flows/import` validates the folder. It must print no `warnings` (each is `network: <file>: <url>`, a `localhost` or app URL left) before exporting.
 - `$RF export --file <file id> --out flow.anyc` writes a `.anyc` with the whole folder; it opens elsewhere with no app and no network.
 
