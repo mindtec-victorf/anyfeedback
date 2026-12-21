@@ -167,12 +167,13 @@ fn reusable(data: Vec<u8>, ctype: &str, csp: Option<&str>) -> Resp {
     r
 }
 
-/// Return `r` as an empty 304 Not Modified when its ETag matches the request's If-None-Match `seen`, unchanged otherwise.
+/// Return `r` as an empty 304 Not Modified, with the Access-Control-Allow-Origin of `r` so a copy the browser kept without one gets
+/// it, when its ETag matches the request's If-None-Match `seen`; unchanged otherwise.
 fn unchanged(r: Resp, seen: Option<&HeaderValue>) -> Resp {
     match (r.headers().get(header::ETAG), seen) {
         (Some(t), Some(s)) if t == s => {
             let mut n = Response::builder().status(304).body(Body::empty()).unwrap();
-            for k in [header::ETAG, header::CACHE_CONTROL] { if let Some(v) = r.headers().get(&k) { n.headers_mut().insert(k, v.clone()); } }
+            for k in [header::ETAG, header::CACHE_CONTROL, header::ACCESS_CONTROL_ALLOW_ORIGIN] { if let Some(v) = r.headers().get(&k) { n.headers_mut().insert(k, v.clone()); } }
             n
         }
         _ => r,
@@ -515,7 +516,7 @@ impl App {
             let view_h = param(q, "vh").parse::<f64>().ok().filter(|h| h.is_finite() && *h >= 0.0).unwrap_or(VIEW_H);
             let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { shelf::read(&p)? };
             let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
-            if mime.starts_with("font/") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
+            if mime.starts_with("font/") || mime.starts_with("application/font-") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
         }
         if let Some(m) = route("canvas", path) {

@@ -149,16 +149,18 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
         def log_message(self, fmt: str, *args: object) -> None:
             """Discard per-request logging."""
 
-        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False, font: bool = False) -> None:
             """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`;
             `keep` lets the browser keep it for a year (`private, max-age=31536000, immutable`); `tag` makes it `no-cache` with an
             ETag of the SHA-256 of `body`, answered with an empty 304 when the request's If-None-Match names it; otherwise it is
-            `no-store`."""
+            `no-store`; `font` lets pages of any origin read it (`Access-Control-Allow-Origin: *`), as the sandboxed screens need."""
             etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"' if tag else ""
             if etag and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", "no-cache")
+                if font:
+                    self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 return
             self.send_response(code)
@@ -169,6 +171,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 self.send_header("ETag", etag)
             if csp:
                 self.send_header("Content-Security-Policy", csp)
+            if font:
+                self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
@@ -324,7 +328,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                                           csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                     body = fixed_vh(path.read_text(encoding="utf-8")).encode() if ctype == "text/css" else path.read_bytes()
                     return self._send(200, body, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
-                                      csp="sandbox allow-scripts", tag=True)
+                                      csp="sandbox allow-scripts", tag=True, font=path.suffix.lower() in (".woff2", ".woff", ".ttf", ".otf"))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     c = store.get_canvas(m[1])
                     return self._json(200, {**c, "listening": listening(c["chat_id"])})

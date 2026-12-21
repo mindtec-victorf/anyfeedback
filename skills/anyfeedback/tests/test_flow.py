@@ -256,6 +256,28 @@ def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
         assert r.headers["Content-Security-Policy"] == "sandbox allow-scripts"
 
 
+@pytest.mark.parametrize("name", ["f.woff2", "f.woff", "f.ttf", "f.otf"])
+def test_the_sandboxed_screens_may_read_the_fonts_of_the_flow_folder_and_nothing_else(base, flow_dir, name):
+    """A font of any format answers with Access-Control-Allow-Origin, a 304 included; a picture, a stylesheet, a screen and the API do not."""
+    import urllib.error
+    import urllib.request
+    write_flow(flow_dir)
+    (flow_dir / "shared" / "assets").mkdir(parents=True)
+    for n in (name, "dot.png", "app.css"):
+        (flow_dir / "shared" / "assets" / n).write_bytes(b"x")
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    font = f"{base}/f/{c}/shared/assets/{name}"
+    with urllib.request.urlopen(font, timeout=5) as r:
+        assert r.headers["Access-Control-Allow-Origin"] == "*"
+        tag = r.headers["ETag"]
+    with pytest.raises(urllib.error.HTTPError) as seen:
+        urllib.request.urlopen(urllib.request.Request(font, headers={"If-None-Match": tag}), timeout=5)
+    assert seen.value.code == 304 and seen.value.headers["Access-Control-Allow-Origin"] == "*"
+    for path in (f"/f/{c}/shared/assets/dot.png", f"/f/{c}/shared/assets/app.css", f"/f/{c}/screens/list.html", f"/api/canvas/{c}"):
+        with urllib.request.urlopen(base + path, timeout=5) as r:
+            assert r.headers["Access-Control-Allow-Origin"] is None, path
+
+
 def _picture_of(page: "playwright.sync_api.Page", a: str) -> list[list[int]]:
     """Wait until artboard `a` shows its still with no page loaded and return the board pixels along the row of its link.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The fonts of an imported site show:** `.otf` and `.woff` files of a flow answer the sandboxed screens as `.woff2` and
+  `.ttf` did, so the artboard is no longer drawn with a system font.
 - **One kind of canvas:** the artboards of a canvas, their versions, the parts they share, the arrows and the stylesheets
   live in the app's database, with no folder on disk. `open --title` starts one; `open --flow <dir>` copies a flow folder
   into it once; every `flow-*` verb, `publish`, `finish`, `outline`, `get-node`, `patch` and `changes` take `--canvas`.
