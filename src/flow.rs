@@ -130,6 +130,7 @@ fn assets_mtime(root: &Path) -> u128 {
     }).map(|(_, ns)| *ns).max().unwrap_or(0)
 }
 
+const MAX_NEST: usize = 16;
 static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<af-part\s+src\s*=\s*"([^"]*)"\s*>(.*?)</af-part\s*>"#).unwrap());
 static PART_OPEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<af-part\b[^>]*>").unwrap());
 static SET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<af-set\s+from\s*=\s*"([^"]*)"\s+to\s*=\s*"([^"]*)"\s*>\s*</af-set\s*>"#).unwrap());
@@ -146,7 +147,7 @@ fn escape(s: &str) -> String {
 
 /// Return the content of the part `src` of the flow whose canonical folder is `root`. Fail with the reason when `src` is not a
 /// file under `root`/parts/ (see `check_rel`), parts/ is a symbolic link or resolves elsewhere, the part resolves outside
-/// `root`/parts/ (through a symbolic link), is larger than MAX_HTML or holds an `<af-part>` itself.
+/// `root`/parts/ (through a symbolic link) or is larger than MAX_HTML.
 fn read_part(root: &Path, src: &str) -> std::result::Result<String, String> {
     let outside = || format!("part {src:?} must be a file inside parts/");
     if !src.starts_with("parts/") || check_rel(src).is_err() {
@@ -164,15 +165,12 @@ fn read_part(root: &Path, src: &str) -> std::result::Result<String, String> {
     if meta.len > MAX_HTML {
         return Err(format!("part {src} is larger than 20 MB"));
     }
-    let body = shelf::text(&p).map_err(|e| format!("part {src} cannot be read: {e}"))?;
-    if PART_OPEN.is_match(&body) {
-        return Err(format!("part {src} holds an <af-part>; parts do not nest"));
-    }
-    Ok(body)
+    shelf::text(&p).map_err(|e| format!("part {src} cannot be read: {e}"))
 }
 
 /// Return `body`, the part `src`, with the `<af-set from to>` swaps of `inner` (the markup between `<af-part>` and
-/// `</af-part>`) applied in order, each replacing its `from` by its `to`. Fail with the reason when `inner` holds anything but
+/// `</af-part>`) applied in order, each replacing its `from` by its `to`; the parts inside `body` are already placed, so a swap
+/// reaches their text too. Fail with the reason when `inner` holds anything but
 /// `<af-set>` swaps, or a `from` is empty or does not appear exactly once in the part at that point.
 fn swap(body: &str, src: &str, inner: &str) -> std::result::Result<String, String> {
     if !SET.replace_all(inner, "").trim().is_empty() {
@@ -191,36 +189,69 @@ fn swap(body: &str, src: &str, inner: &str) -> std::result::Result<String, Strin
 }
 
 /// Return the screen `html` of the flow in `root` with each `<af-part src="parts/<file>">…</af-part>` replaced by the content
-/// of that part (see `read_part`, each part read once per call), with no element around it, after its
-/// `<af-set from="…" to="…"></af-set>` swaps (see `swap`), together with the error of each part that could not be placed. A
-/// part that fails is replaced by a red banner naming the error, and an `<af-part>` left without its `</af-part>` by the same
-/// banner, so the rest of the screen still shows. Once the screen would pass MAX_HTML bytes, the part that crosses the limit
-/// becomes a banner, with one error, and every later part is dropped. A screen without `<af-part>` comes back unchanged.
+/// of that part (see `read_part`, each part read once per call), with no element around it, after the parts it holds itself are
+/// placed the same way and then its `<af-set from="…" to="…"></af-set>` swaps applied (see `swap`), together with the error of
+/// each part that could not be placed. A part that fails, one that holds itself through any chain of parts or one more than
+/// MAX_NEST parts deep is replaced by a red banner naming the error, and an `<af-part>` left without its `</af-part>` by the
+/// same banner, so the rest of the screen still shows. Once the screen, or one part with the parts it holds, would pass
+/// MAX_HTML bytes, the part that crosses the limit becomes a banner, with one error, and every later part is dropped. A screen
+/// without `<af-part>` comes back unchanged.
 pub fn assemble(root: &Path, html: &str) -> (String, Vec<String>) {
-    if !PART_OPEN.is_match(html) {
-        return (html.to_string(), Vec::new());
-    }
-    let root = canon(root);
     let mut errors = Vec::new();
-    let mut cache: std::collections::HashMap<String, std::result::Result<String, String>> = std::collections::HashMap::new();
+    let out = place_parts(&canon(root), html, &mut Vec::new(), &mut Default::default(), &mut errors);
+    (out, errors)
+}
+
+/// Return `html` with its parts placed (see `assemble`), adding their errors to `errors`: `open` lists the parts being placed
+/// around `html`, outermost first, and `cache` keeps each part already placed, or why it failed.
+fn place_parts(root: &Path, html: &str, open: &mut Vec<String>, cache: &mut std::collections::HashMap<String, std::result::Result<String, String>>, errors: &mut Vec<String>) -> String {
+    if !PART_OPEN.is_match(html) {
+        return html.to_string();
+    }
     let (mut total, mut full) = (html.len() as u64, false);
     let banner = |e: &str| format!(r#"<div data-af-part-error style="all:initial;display:block;background:#b42318;color:#fff;font:600 13px/1.4 system-ui,sans-serif;padding:8px 12px">{}</div>"#, escape(e));
     let out = PART.replace_all(html, |c: &regex::Captures| {
         if full { return String::new(); }
-        let got = cache.entry(c[1].to_string()).or_insert_with(|| read_part(&root, &c[1])).as_ref().map_err(Clone::clone).and_then(|b| swap(b, &c[1], &c[2]));
-        let got = got.and_then(|b| {
+        let src = &c[1];
+        let got = if open.iter().any(|o| o == src) {
+            Err(format!("parts hold each other in a circle: {} → {src}", open.join(" → ")))
+        } else if open.len() >= MAX_NEST {
+            Err(format!("part {src} is more than {MAX_NEST} parts deep"))
+        } else if let Some(r) = cache.get(src) {
+            r.clone()
+        } else {
+            open.push(src.to_string());
+            let r = read_part(root, src).map(|b| place_parts(root, &b, open, cache, errors));
+            open.pop();
+            cache.insert(src.to_string(), r.clone());
+            r
+        };
+        let got = got.and_then(|b| swap(&b, src, &c[2])).and_then(|b| {
             total += b.len() as u64;
-            if total > MAX_HTML { full = true; Err(format!("the screen with its parts passes 20 MB at part {}; later parts are left out", &c[1])) } else { Ok(b) }
+            if total > MAX_HTML { full = true; Err(format!("the screen with its parts passes 20 MB at part {src}; later parts are left out")) } else { Ok(b) }
         });
         got.unwrap_or_else(|e| { let b = banner(&e); errors.push(e); b })
     }).into_owned();
-    let out = PART_OPEN.replace_all(&out, |c: &regex::Captures| {
+    PART_OPEN.replace_all(&out, |c: &regex::Captures| {
         let e = format!("{} has no </af-part>", &c[0]);
         let b = banner(&e);
         errors.push(e);
         b
-    }).into_owned();
-    (out, errors)
+    }).into_owned()
+}
+
+/// Add to `out` the range in `html` of each part placed in `at`, the place of `src` (a screen or a part of the flow whose
+/// canonical folder is `root`) once assembled, each part after the ones inside it, down to `depth` parts deep. A part whose
+/// text a swap of the part around it changed is left out, and what it holds counts as that part around it.
+fn spans(root: &Path, src: &str, html: &str, at: std::ops::Range<usize>, depth: usize, out: &mut Vec<(std::ops::Range<usize>, String)>) {
+    let mut from = at.start;
+    for c in PART.captures_iter(src) {
+        let piece = assemble(root, &c[0]).0;
+        let Some(start) = html.get(from..at.end).and_then(|h| h.find(&piece)).map(|n| n + from) else { continue };
+        from = start + piece.len();
+        if let Some(body) = depth.checked_sub(1).and_then(|_| read_part(root, &c[1]).ok()) { spans(root, &body, html, start..from, depth - 1, out); }
+        out.push((start..from, c[1].to_string()));
+    }
 }
 
 /// Return `value` as an id of `what` after checking it matches ID and is not in `seen`, adding it to `seen`; fail with `Bad`
@@ -1124,10 +1155,13 @@ fn stylesheet(root: &Path, dir: &Path, href: &str) -> Option<(String, String)> {
 fn page_of(root: &Path, file: &Path) -> Result<crate::changes::Page> {
     let src = shelf::text(file)?;
     let html = assemble(root, &src).0;
-    let parts = PART.captures_iter(&src).filter_map(|c| {
-        let m = c.get(0)?;
-        Some((assemble(root, &src[..m.start()]).0.len()..assemble(root, &src[..m.end()]).0.len(), c[1].to_string()))
-    }).collect();
+    let mut parts = Vec::new();
+    for c in PART.captures_iter(&src) {
+        let Some(m) = c.get(0) else { continue };
+        let at = assemble(root, &src[..m.start()]).0.len()..assemble(root, &src[..m.end()]).0.len();
+        if let Ok(body) = read_part(root, &c[1]) { spans(root, &body, &html, at.clone(), MAX_NEST, &mut parts); }
+        parts.push((at, c[1].to_string()));
+    }
     Ok(crate::changes::Page { sheets: crate::changes::sheets(&html, &|h| stylesheet(root, file.parent()?, h)), html, parts })
 }
 
@@ -1810,15 +1844,44 @@ mod tests {
     /// an error, while the rest of the screen is kept.
     #[test]
     fn bad_parts_become_banners() {
-        let root = with_parts(&[("ok.html", "<b>ok</b>"), ("nest.html", "<af-part src=\"parts/ok.html\"></af-part>")]);
+        let root = with_parts(&[("ok.html", "<b>ok</b>")]);
         let abs = canon(&root.join("parts/ok.html")).to_string_lossy().into_owned();
-        for src in ["../flow.json", "parts/../flow.json", "flow.json", abs.as_str(), "/etc/passwd", "C:/x.html", "parts/none.html", "parts/nest.html"] {
+        for src in ["../flow.json", "parts/../flow.json", "flow.json", abs.as_str(), "/etc/passwd", "C:/x.html", "parts/none.html"] {
             let (html, errors) = assemble(&root, &format!(r#"<p>before</p><af-part src="{src}"></af-part><af-part src="parts/ok.html"></af-part>"#));
             assert_eq!(errors.len(), 1, "{src}: {errors:?}");
             assert!(html.starts_with("<p>before</p><div data-af-part-error") && html.ends_with("<b>ok</b>"), "{src}: {html}");
         }
         let (html, errors) = assemble(&root, r#"<af-part src="parts/ok.html"><p>end</p>"#);
         assert!(errors[0].contains("no </af-part>") && html.ends_with("<p>end</p>"), "{errors:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_part_inside_a_part_takes_the_swaps_of_each_use() {
+        let button = r#"<button class="btn">Save</button>"#;
+        let bar = r#"<div class="bar"><i>Cancel</i><af-part src="parts/button.html"><af-set from="Save" to="Send"></af-set></af-part></div>"#;
+        let modal = r#"<dialog><h1>Title</h1><af-part src="parts/bar.html"></af-part><af-part src="parts/button.html"></af-part></dialog>"#;
+        let root = with_parts(&[("button.html", button), ("bar.html", bar), ("modal.html", modal)]);
+        let page = r#"<af-part src="parts/modal.html"><af-set from="Title" to="New order"></af-set><af-set from="Send" to="Place"></af-set></af-part><af-part src="parts/modal.html"></af-part>"#;
+        let one = |title: &str, send: &str| format!(r#"<dialog><h1>{title}</h1><div class="bar"><i>Cancel</i><button class="btn">{send}</button></div><button class="btn">Save</button></dialog>"#);
+        assert_eq!(assemble(&root, page), (one("New order", "Place") + &one("Title", "Send"), Vec::new()));
+        std::fs::write(root.join("s.html"), r#"<h2>x</h2><af-part src="parts/modal.html"></af-part>"#).unwrap();
+        let got = page_of(&canon(&root), &canon(&root).join("s.html")).unwrap();
+        let of = |text: &str| { let n = got.html.find(text).unwrap(); got.parts.iter().find(|(r, _)| r.contains(&n)).map(|(_, p)| p.as_str()) };
+        assert_eq!((of("Title"), of("Cancel"), of("Send"), of("Save"), of("<h2>")),
+                   (Some("parts/modal.html"), Some("parts/bar.html"), Some("parts/button.html"), Some("parts/button.html"), None));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn parts_that_hold_each_other_in_a_circle_say_which_ones() {
+        let to = |p: &str| format!(r#"<p>{p}</p><af-part src="parts/{p}.html"></af-part>"#);
+        let (a, b, me) = (to("b"), to("a"), to("me"));
+        let root = with_parts(&[("a.html", &a), ("b.html", &b), ("me.html", &me)]);
+        let (html, errors) = assemble(&root, r#"<af-part src="parts/a.html"></af-part><h1>rest</h1>"#);
+        assert_eq!(errors, ["parts hold each other in a circle: parts/a.html → parts/b.html → parts/a.html"]);
+        assert!(html.contains("data-af-part-error") && html.ends_with("<h1>rest</h1>"), "{html}");
+        assert_eq!(assemble(&root, r#"<af-part src="parts/me.html"></af-part>"#).1, ["parts hold each other in a circle: parts/me.html → parts/me.html"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
