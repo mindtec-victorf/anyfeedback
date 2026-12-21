@@ -4,7 +4,7 @@ import sys
 import time
 import urllib.request
 
-from test_cli import CMD, cli, env  # noqa: F401
+from test_cli import CMD, cli
 
 PAGE = ('<!doctype html><html><head><title>t</title></head><body>\n<div id="app"><header><a href="/">Home</a><a href="/b">Blog</a></header>\n'
         '<main><section class="card"><h2>Orders</h2><p>None yet</p></section>'

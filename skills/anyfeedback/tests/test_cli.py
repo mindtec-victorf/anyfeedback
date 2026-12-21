@@ -14,27 +14,6 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
 CMD = [os.environ["ANYFEEDBACK_BIN"]] if os.environ.get("ANYFEEDBACK_BIN") else [sys.executable, str(CLI)]
 
 
-def _free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
-
-
-@pytest.fixture
-def env(anyfeedback_home, monkeypatch):
-    port = _free_port()
-    monkeypatch.setenv("ANYFEEDBACK_PORT", str(port))
-    yield dict(os.environ)
-    sj = anyfeedback_home / "server.json"
-    if sj.exists():
-        try:
-            os.kill(json.loads(sj.read_text())["pid"], signal.SIGTERM)
-        except OSError:
-            pass
-
-
 def cli(env, *args):
     r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
     assert r.returncode == 0, r.stderr
