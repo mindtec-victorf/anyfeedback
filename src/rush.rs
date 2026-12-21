@@ -137,7 +137,9 @@ pub(crate) mod windows {
             let mut parent = Command::new("powershell")
                 .args(["-NoProfile", "-Command", "[void][Console]::ReadLine(); $p = Start-Process ping -ArgumentList '-n','120','127.0.0.1' -PassThru -WindowStyle Hidden; $p.Id; Start-Sleep 120"])
                 .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            let (own, alone) = (class(std::process::id()), class(parent.id()));
             let job = tie(&parent);
+            let tied = class(parent.id());
             parent.stdin.take().unwrap().write_all(b"go\n").unwrap();
             let mut line = String::new();
             std::io::BufReader::new(parent.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -145,12 +147,15 @@ pub(crate) mod windows {
             let pid = parent.id();
             let t = Instant::now();
             let mut s = State { rush: Some(Rush::next(None, t)), followed: true, job: job as usize, low: false };
+            let started = (class(pid), class(child));
             let mut seen = Vec::new();
             for at in [t, t + QUIET, t] { s.apply(at); seen.push((class(pid), class(child))); }
             let _ = parent.kill();
             let _ = parent.wait();
             let (low, normal) = ((BELOW_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS), (NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS));
-            assert_eq!(seen, [low, normal, low]);
+            let told = format!("priority classes (32 normal, 16384 below): this test {own}; the process before the job {alone}, in it {tied}; it and its child {started:?}; lowered, raised, lowered {seen:?}");
+            writeln!(std::io::stderr(), "{told}").unwrap();
+            assert_eq!(seen, [low, normal, low], "{told}");
         }
     }
 }
