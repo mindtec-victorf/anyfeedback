@@ -96,14 +96,13 @@ impl Ws {
 /// its profile in `home/chrome-warm` when none answers (a browser left from an earlier run is used again). The browser closes
 /// itself after two idle minutes. Fails with Internal when it does not start within 30 s.
 fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
-    kept(&WARM, exe, &home.join("chrome-warm"), &["--disable-gpu"], true)
+    kept(&WARM, exe, &home.join("chrome-warm"), &["--disable-gpu"])
 }
 
 /// Return the DevTools port and browser WebSocket path of the browser kept in `slot`, starting `exe` headless with the
 /// extra arguments `extra` and its profile in `dir` when none answers (a browser left from an earlier run is used again).
-/// The browser closes itself after two idle minutes; `yields` makes it the one that gives way to publishes (see
-/// `crate::rush::publishing`). Fails with Internal when it does not start within 30 s.
-fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str], yields: bool) -> Result<(u16, String)> {
+/// The browser closes itself after two idle minutes. Fails with Internal when it does not start within 30 s.
+fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str]) -> Result<(u16, String)> {
     let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
     let dir = dir.to_path_buf();
     let file = dir.join("DevToolsActivePort");
@@ -126,7 +125,7 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg("about:blank")
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            spawn_tied(cmd, yields)?;
+            spawn_tied(cmd)?;
             let start = Instant::now();
             loop {
                 if let Some(p) = read() { break p; }
@@ -143,21 +142,30 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
 /// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
 /// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
-/// when idle. On Windows, `yields` makes it the browser that gives way to publishes (see `crate::rush::publishing`).
+/// when idle.
 #[cfg(windows)]
-fn spawn_tied(mut cmd: Command, yields: bool) -> std::io::Result<std::process::Child> {
+fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::*;
     let child = cmd.spawn()?;
-    let job = crate::rush::windows::tie(&child);
-    if yields { crate::rush::windows::adopt(job); }
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if !job.is_null() {
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
+            AssignProcessToJobObject(job, child.as_raw_handle() as _);
+        }
+    }
     Ok(child)
 }
 
 /// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
 /// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
-/// when idle. On Windows, `yields` makes it the browser that gives way to publishes (see `crate::rush::publishing`).
+/// when idle.
 #[cfg(target_os = "linux")]
-fn spawn_tied(cmd: Command, _yields: bool) -> std::io::Result<std::process::Child> {
+fn spawn_tied(cmd: Command) -> std::io::Result<std::process::Child> {
     use std::os::unix::process::CommandExt;
     use std::sync::{mpsc, OnceLock};
     type Job = (Command, mpsc::Sender<std::io::Result<std::process::Child>>);
@@ -187,9 +195,9 @@ fn spawn_tied(cmd: Command, _yields: bool) -> std::io::Result<std::process::Chil
 /// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
 /// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
-/// when idle. On Windows, `yields` makes it the browser that gives way to publishes (see `crate::rush::publishing`).
+/// when idle.
 #[cfg(not(any(windows, target_os = "linux")))]
-fn spawn_tied(mut cmd: Command, _yields: bool) -> std::io::Result<std::process::Child> {
+fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
     cmd.spawn()
 }
 
@@ -211,7 +219,7 @@ fn close_when_idle() {
 /// starts it: with `gpu`, one drawing on the GPU with its profile in `home/chrome-live-gpu`; otherwise one drawing on the
 /// CPU only with its profile in `home/chrome-live`.
 fn live_browser(exe: &Path, home: &Path, gpu: bool) -> Result<(u16, String)> {
-    if gpu { kept(&LIVE_GPU, exe, &home.join("chrome-live-gpu"), &[], false) } else { kept(&LIVE, exe, &home.join("chrome-live"), &["--disable-gpu"], false) }
+    if gpu { kept(&LIVE_GPU, exe, &home.join("chrome-live-gpu"), &[]) } else { kept(&LIVE, exe, &home.join("chrome-live"), &["--disable-gpu"]) }
 }
 
 /// Return the script run in a page before its picture: after 300 ms it takes every running animation and transition that ends to its end

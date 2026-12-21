@@ -691,10 +691,8 @@ impl App {
                 };
                 if html.as_ref().is_some_and(|h| h.len() > MAX_HTML) { return Err(Error::TooLarge); }
                 let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
-                crate::rush::publishing();
                 let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
                                        num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
-                crate::rush::publishing();
                 r["warnings"] = json!(warnings);
                 (r, "artboard")
             }
