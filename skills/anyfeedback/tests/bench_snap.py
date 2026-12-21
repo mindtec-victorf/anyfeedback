@@ -435,7 +435,8 @@ def flow_run(rig: Rig, pw: Any, tmp: Path, repeats: int) -> tuple[dict, list[Pat
             flow_t.append(secs)
     f0 = folders[0]
     htmls = {p.stem: p.stat().st_size for p in (f0 / "screens").glob("*.html")}
-    fc = cid(rig.json("open", "--flow", str(f0), "--chat", "bench", "--label", "bench"))
+    req = urllib.request.Request(f"{rig.base}/api/flows", json.dumps({"dir": str(f0), "chat_id": "bench", "chat_label": "bench"}).encode(), {"Content-Type": "application/json"})
+    fc = cid(json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=30).read()))
     css = max((f0 / "shared").rglob("*.css"), key=lambda p: p.stat().st_size, default=None)
     with view(pw, f"{rig.base}/api/health") as page:
         names = [x["file"] for x in json.loads((f0 / "flow.json").read_text())["screens"]]

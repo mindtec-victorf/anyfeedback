@@ -5,6 +5,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -46,6 +47,23 @@ def _api(home, method, path, body):
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), method=method,
                                  headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"})
     return json.loads(urllib.request.urlopen(req, timeout=10).read())
+
+
+def flow_files(home, canvas):
+    """Return the files of the flow of `canvas` on the running server of `home` as {path: text}, binary bytes replaced."""
+    import base64
+    port = json.loads((home / "server.json").read_text())["port"]
+    got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{canvas}/files", timeout=10).read())["files"]
+    return {rel: base64.b64decode(b).decode("utf-8", "replace") for rel, b in got.items()}
+
+
+def put_flow_file(home, canvas, rel, text):
+    """Write `text` to the file `rel` of the flow of `canvas`, over the version the server holds now."""
+    import base64
+    import hashlib
+    old = flow_files(home, canvas).get(rel)
+    return _api(home, "POST", f"/api/canvas/{canvas}/files", {"base": {rel: old and hashlib.sha256(old.encode()).hexdigest()}, "flow": None,
+                "files": {rel: base64.b64encode(text.encode()).decode()}})
 
 
 def _post_comment(env, home, canvas, text="hi"):
@@ -1398,19 +1416,17 @@ def test_flow_refresh_links_each_refreshed_screen_to_the_commit_of_its_repositor
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
-def test_mark_developing_a_flow_screen_lists_what_changed_since_it_was_frozen(env, tmp_path, site):
+def test_mark_developing_a_flow_screen_lists_what_changed_since_it_was_frozen(env, anyfeedback_home, tmp_path, site):
     root, base = site
     page = '<html><head><style>h1{color:red}</style></head><body><header><b>Menu</b></header><h1>%s</h1><button class="btn">Go</button></body></html>'
     for name in ("one", "two"):
         (root / f"{name}.html").write_text(page % name, encoding="utf-8")
-    flow = tmp_path / "flow"
     pages = tmp_path / "pages.json"
     pages.write_text(json.dumps([{"id": n, "label": n, "url": f"{base}/{n}.html"} for n in ("one", "two")]), encoding="utf-8")
-    _run(env, "flow-init", "--flow", str(flow), "--title", "App")
-    _run(env, "flow-import", "--flow", str(flow), "--pages", str(pages))
-    c = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
+    c = cli(env, "open", "--title", "App", "--chat", "chat-x")["id"]
+    _run(env, "flow-import", "--canvas", c, "--pages", str(pages))
     develop = lambda s: cli(env, "mark", "--canvas", c, "--artboard", s, "--state", "developing")
-    assert (flow / "parts" / "header.html").exists() and develop("one")["changes"] == []
+    assert "parts/header.html" in flow_files(anyfeedback_home, c) and develop("one")["changes"] == []
     cli(env, "brief", "--canvas", c, "--artboard", "one", "--text", "desktop")
     cli(env, "patch", "--canvas", c, "--artboard", "one", "--selector", "h1", "--text", "Pedidos")
     cli(env, "patch", "--canvas", c, "--artboard", "one", "--selector", "button", "--attr", "class=btn wide")
@@ -1420,11 +1436,11 @@ def test_mark_developing_a_flow_screen_lists_what_changed_since_it_was_frozen(en
         ("text", "Menu", "Início", "parts/header.html"), ("text", "one", "Pedidos", None), ("class", "btn", "btn wide", None)]
     assert got["state"] == "developing" and got["briefs"]["artboard"] == "desktop"
     assert "Pedidos" in urllib.request.urlopen(got["html_url"], timeout=10).read().decode()
-    assert got["changes"] == _run(env, "changes", "--flow", str(flow), "--screen", "one")["changes"]
+    assert got["changes"] == _run(env, "changes", "--canvas", c, "--screen", "one")["changes"]
     assert [x["change"] for x in develop("two")["changes"]] == ["text"]
     f = tmp_path / "new.html"
     f.write_text("<p>new</p>", encoding="utf-8")
-    _run(env, "flow-add-screen", "--flow", str(flow), "--id", "new", "--label", "New", "--file", str(f))
+    _run(env, "flow-add-screen", "--canvas", c, "--id", "new", "--label", "New", "--file", str(f))
     assert develop("new")["changes"] is None and "no base" in develop("new")["changes_error"]
     r = subprocess.run([*CMD, "mark", "--canvas", c, "--artboard", "one", "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0 and "only takes --state developing" in r.stdout + r.stderr
@@ -1446,15 +1462,15 @@ def test_named_states_annotations_and_the_changes_base_come_back_equal_in_anothe
     c = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
     cli(env, "brief", "--canvas", c, "--artboard", "login-erro", "--text", "erro", "--link", "https://github.com/acme/app")
     cli(env, "patch", "--canvas", c, "--artboard", "login-erro", "--selector", "h1", "--text", "Entrar")
-    sheet = next((flow / "shared").glob("*.css"))
-    sheet.write_text(sheet.read_text(encoding="utf-8").replace("red", "blue"), encoding="utf-8")
+    sheet, css = next((rel, text) for rel, text in flow_files(anyfeedback_home, c).items() if rel.startswith("shared/") and rel.endswith(".css"))
+    put_flow_file(anyfeedback_home, c, sheet, css.replace("red", "blue"))
 
-    def seen(e, folder, canvas):
-        states = json.loads((folder / "flow.json").read_text(encoding="utf-8"))["screens"]
+    def seen(e, home, canvas):
+        states = json.loads(flow_files(home, canvas)["flow.json"])["screens"]
         return (states, [cli(e, "brief", "--canvas", canvas, "--artboard", s) for s in ("login", "login-erro")],
-                [_run(e, "changes", "--flow", str(folder), "--screen", s) for s in ("login", "login-erro")])
+                [_run(e, "changes", "--canvas", canvas, "--screen", s) for s in ("login", "login-erro")])
 
-    here = seen(env, flow, c)
+    here = seen(env, anyfeedback_home, c)
     assert [[x["change"] for x in r["changes"]] for r in here[2]] == [["css"], ["text", "css"]]
     assert here[0][0]["variants"][0]["label"] == "Erro de senha"
     file_id = _api(anyfeedback_home, "GET", f"/api/canvas/{c}", None)["file_id"]
@@ -1465,8 +1481,39 @@ def test_named_states_annotations_and_the_changes_base_come_back_equal_in_anothe
     try:
         cli(env2, "create-canvas", "--title", "Other", "--chat", "chat-y")
         there = _api(home2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode(), "chat_id": "chat-y"})["flows"][0]
-        assert seen(env2, Path(there["flow_dir"]), there["canvas"]) == here
+        assert seen(env2, home2, there["canvas"]) == here
     finally:
         sj = home2 / "server.json"
         if sj.exists():
             os.kill(json.loads(sj.read_text())["pid"], signal.SIGTERM)
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flows live in the app only in the Rust engine")
+def test_a_flow_lives_in_the_app_from_open_title_to_the_last_verb(env, anyfeedback_home, tmp_path, site):
+    """`open --title` and every flow verb with --canvas keep the flow in the app: no folder appears in the home nor stays in the
+    temporary folder, a screen frozen from a page is frozen again by publish --artboard, and a file changed meanwhile is refused."""
+    root, base = site
+    (root / "p.html").write_text("<html><body><h1>one</h1><a class='go'>Next</a></body></html>", encoding="utf-8")
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    env = {**env, "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp)}
+    got = cli(env, "open", "--title", "Checkout", "--chat", "chat-x")
+    c = got["id"]
+    assert got["title"] == "Checkout" and got["url"].endswith(f"/c/{c}")
+    a = _run(env, "publish", "--canvas", c, "--label", "Pay now", "--url", f"{base}/p.html", "--x", "5", "--y", "6")
+    page = tmp_path / "done.html"
+    page.write_text("<p>done</p>", encoding="utf-8")
+    b = cli(env, "publish", "--canvas", c, "--label", "Done", "--file", str(page))
+    assert (a["id"], b["id"]) == ("pay-now", "done")
+    assert _run(env, "flow-add-edge", "--canvas", c, "--from", "pay-now", "--to", "done", "--label", "Pay", "--selector", "a.go")["id"] == "pay-now-done"
+    (root / "p.html").write_text("<html><body><h1>two</h1></body></html>", encoding="utf-8")
+    assert _run(env, "publish", "--canvas", c, "--artboard", "pay-now")["refreshed"] == ["pay-now"]
+    assert "two" in cli(env, "get-node", "--canvas", c, "--artboard", "pay-now", "--selector", "h1")["html"]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    state = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())
+    assert [(x["id"], x["x"]) for x in state["artboards"]] == [("pay-now", 5), ("done", None)] and len(state["edges"]) == 1
+    assert _run(env, "flow-check", "--canvas", c)["screens"] == 2
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _api(anyfeedback_home, "POST", f"/api/canvas/{c}/files", {"base": {"screens/done.html": "0" * 64}, "flow": None, "files": {"screens/done.html": "eA=="}})
+    assert e.value.code == 409 and "screens/done.html" in e.value.read().decode()
+    assert not (anyfeedback_home / "flows").exists() and not list(temp.glob("anyfeedback-flow-*"))

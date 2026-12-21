@@ -1,7 +1,7 @@
 use crate::store::Store;
-use crate::{home, server};
+use crate::{home, server, shelf, Error};
 use base64::Engine;
-use clap::{ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use regex::Regex;
 use std::io::Read;
@@ -48,14 +48,21 @@ pub struct Cli {
     pub ignore_warning: Vec<String>,
 }
 
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+pub struct FlowAt {
+    #[arg(long, help = "the flow canvas, whose flow lives in the app")] canvas: Option<String>,
+    #[arg(long, help = "a flow folder on disk instead of a canvas")] flow: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 pub enum Verb {
     Serve { #[arg(long)] port: Option<u16> },
     #[command(about = "Create a canvas for this chat in a new file titled like it (a new topic), or in --file (another page of a topic), and return its id and URL.")]
     CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
                    #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
-    #[command(about = "Open the canvas of a flow folder (flow.json, artboards and variants read from disk, live); a new one goes into a new file titled like the flow, or into --file.")]
-    Open { #[arg(long)] flow: PathBuf, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
+    #[command(about = "Open a new flow canvas titled --title for this chat, its artboards, variants, parts and arrows kept in the app, or, with --flow, one holding a copy of a flow folder (the same folder opens the same canvas again, without copying it again); it goes into a new file titled like it, or into --file. Then add to it with --canvas: publish, flow-import, flow-add-screen, flow-add-edge.")]
+    Open { #[arg(long, required_unless_present = "flow", conflicts_with = "flow")] title: Option<String>, #[arg(long)] flow: Option<PathBuf>, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
            #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
     #[command(about = "List the files (groups of canvases), most recent first.")]
     Files { #[arg(long, default_value = "")] q: String },
@@ -79,53 +86,53 @@ pub enum Verb {
     FlowInit { #[arg(long)] flow: PathBuf, #[arg(long)] title: String },
     #[command(about = "Add a screen to a flow folder, copied from --file or frozen from --url with AnySnap (its stylesheet goes to the folder's shared/, and flow-refresh can freeze it again).")]
     FlowAddScreen {
-        #[arg(long)] flow: PathBuf, #[arg(long)] id: String, #[arg(long)] label: String,
+        #[command(flatten)] at: FlowAt, #[arg(long)] id: String, #[arg(long)] label: String,
         #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
     #[command(about = "Add a variant (another version) of a screen of a flow folder, copied from --file or frozen from --url; the screen stays the chosen version.")]
     FlowAddVariant {
-        #[arg(long)] flow: PathBuf, #[arg(long)] screen: String, #[arg(long)] id: String, #[arg(long)] label: String,
+        #[command(flatten)] at: FlowAt, #[arg(long)] screen: String, #[arg(long)] id: String, #[arg(long)] label: String,
         #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
     #[command(about = "Freeze several pages of a running app into a flow folder in one browser, four at a time, each as a new screen; --pages is a JSON list of {id, label, url, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints {imported, failed}.")]
-    FlowImport { #[arg(long)] flow: PathBuf, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
+    FlowImport { #[command(flatten)] at: FlowAt, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Add an arrow between two screens or decisions of a flow folder; --selector is the element it leaves from, --logic the condition shown on hover.")]
     FlowAddEdge {
-        #[arg(long)] flow: PathBuf, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long)] label: String, #[arg(long)] logic: Option<String>,
+        #[command(flatten)] at: FlowAt, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long)] label: String, #[arg(long)] logic: Option<String>,
         #[arg(long)] selector: Option<String>, #[arg(long)] id: Option<String>, #[arg(long, help = "fixed color of this arrow, #rgb or #rrggbb")] color: Option<String>,
     },
     #[command(about = "Add a decision diamond after a screen of a flow folder; its branches are arrows from it (flow-add-edge --from <decision>).")]
-    FlowAddDecision { #[arg(long)] flow: PathBuf, #[arg(long)] id: String, #[arg(long)] label: String, #[arg(long)] from: String, #[arg(long)] selector: Option<String> },
+    FlowAddDecision { #[command(flatten)] at: FlowAt, #[arg(long)] id: String, #[arg(long)] label: String, #[arg(long)] from: String, #[arg(long)] selector: Option<String> },
     #[command(about = "Add a back-end node (request, server, service, queue, worker, db or external) to a flow folder.")]
     FlowAddNode {
-        #[arg(long)] flow: PathBuf, #[arg(long)] id: String, #[arg(long)] kind: String, #[arg(long)] title: String,
+        #[command(flatten)] at: FlowAt, #[arg(long)] id: String, #[arg(long)] kind: String, #[arg(long)] title: String,
         #[arg(long, help = "key=value, repeatable")] row: Vec<String>, #[arg(long)] code: Option<String>,
         #[arg(long, value_parser = ["all", "any"], help = "the node waits for all incoming wires (AND) or any one (OR)")] join: Option<String>,
     },
     #[command(about = "Add a back-end wire between two nodes of a flow folder; --step is the number flow-add-step printed.")]
     FlowAddWire {
-        #[arg(long)] flow: PathBuf, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long, default_value = "")] label: String,
+        #[command(flatten)] at: FlowAt, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long, default_value = "")] label: String,
         #[arg(long, allow_negative_numbers = true)] step: Option<i64>, #[arg(long)] id: Option<String>, #[arg(long, help = "fixed color of this wire, #rgb or #rrggbb")] color: Option<String>,
     },
     #[command(about = "Append a step to the back-end step-by-step of a flow folder and print its number.")]
-    FlowAddStep { #[arg(long)] flow: PathBuf, #[arg(long)] title: String, #[arg(long, default_value = "")] text: String },
+    FlowAddStep { #[command(flatten)] at: FlowAt, #[arg(long)] title: String, #[arg(long, default_value = "")] text: String },
     #[command(about = "Freeze again, in one browser, the screens and variants of a flow folder taken from a URL (--id for one); one that fails keeps its file and is listed in failed.")]
-    FlowRefresh { #[arg(long)] flow: PathBuf, #[arg(long, help = "only this screen or variant")] id: Option<String>,
+    FlowRefresh { #[command(flatten)] at: FlowAt, #[arg(long, help = "only this screen or variant")] id: Option<String>,
                   #[arg(long, help = "session file (storageState) to freeze with; needed when the flow's own lies outside its folder")] state: Option<String> },
     #[command(about = "Move the <header>, <nav>, <aside>, <footer> and <dialog> blocks repeated across the screens of a flow folder into parts/ and point the screens to them (<af-part>, with <af-set> for up to 8 differing tags); flow-import and flow-refresh run it at the end; prints {parts, screens, skipped}.")]
-    FlowExtractParts { #[arg(long)] flow: PathBuf },
+    FlowExtractParts { #[command(flatten)] at: FlowAt },
     #[command(about = "Move each base64 image or font (2 KB or more) that two or more screens of a flow folder repeat inline (data:) into one file shared/assets/<sha>.<ext>, linked by a relative path; flow-import, flow-refresh and flow-add-screen run it by themselves; --dry-run only lists what it would move; prints {assets, files, saved, skipped}.")]
-    FlowExtractImages { #[arg(long)] flow: PathBuf, #[arg(long = "dry-run")] dry_run: bool },
+    FlowExtractImages { #[command(flatten)] at: FlowAt, #[arg(long = "dry-run")] dry_run: bool },
     #[command(about = "Migrate older flow folders in one go: in each, flow-extract-images then flow-extract-parts, after a full copy of the folder into --backup (default <home>/backups/migrate-<time>) with its report.json; --flow (repeatable) names the folders, --linked takes every flow folder a canvas of this machine shows; --dry-run only lists, per folder, what would move; prints {dry_run, backup, flows}.")]
     FlowMigrate { #[arg(long)] flow: Vec<PathBuf>, #[arg(long)] linked: bool, #[arg(long = "dry-run")] dry_run: bool, #[arg(long)] backup: Option<PathBuf> },
     #[command(about = "List what changed in a screen or variant of a flow folder since it was frozen from the running system: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with the selector outline prints and the part it comes from; [] when nothing changed; prints {screen, base, changes}, the same for the same files.")]
-    Changes { #[arg(long)] flow: PathBuf, #[arg(long, help = "screen or variant id")] screen: String },
+    Changes { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] screen: String },
     #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
-    FlowCheck { #[arg(long)] flow: PathBuf },
+    FlowCheck { #[command(flatten)] at: FlowAt },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
     PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Render a page in a headless browser and freeze it into one self-contained HTML file.")]
@@ -885,6 +892,52 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
     }).collect())
 }
 
+/// Return the files `files` ((path, bytes, or None for a deleted one)) as the JSON object {path: base64, or null} the server takes.
+fn packed(files: Vec<shelf::Change>) -> Value {
+    Value::Object(files.into_iter().map(|(rel, b)| (rel, json!(b.map(|b| base64::engine::general_purpose::STANDARD.encode(b))))).collect())
+}
+
+/// Return whether canvas `canvas` shows a flow.
+fn is_flow(canvas: &str) -> bool {
+    call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15)["flow"] == json!(true)
+}
+
+/// Run `f` on the flow that `at` names and return its answer: on the folder itself, or, for a canvas, on a copy of its flow in a
+/// temporary folder that is deleted afterwards, the files `f` changed going back to the canvas in one step (see `on_copy`). End
+/// the process with the error of `f` or of the server, the canvas then unchanged.
+fn with_flow(at: &FlowAt, f: impl FnOnce(&Path) -> crate::Result<Value>) -> Value {
+    let Some(c) = &at.canvas else { return f(at.flow.as_deref().unwrap_or(Path::new("."))).unwrap_or_else(|e| die(e)) };
+    let dir = std::env::temp_dir().join(format!("anyfeedback-flow-{:016x}", rand::random::<u64>()));
+    let out = on_copy(c, &dir, f);
+    let _ = std::fs::remove_dir_all(&dir);
+    out.unwrap_or_else(|e| die(e))
+}
+
+/// Write the flow of canvas `canvas` to the new folder `dir`, run `f` on it and, when `f` changed any file, send the changed and
+/// deleted ones back to the canvas; return the answer of `f`. Fail with the error of the server or of `f`, or with `Bad` when `f`
+/// leaves an invalid flow, sending nothing.
+fn on_copy(canvas: &str, dir: &Path, f: impl FnOnce(&Path) -> crate::Result<Value>) -> crate::Result<Value> {
+    let path = format!("/api/canvas/{}/files", enc(canvas));
+    let got = try_call("GET", &path, None, 60).map_err(Error::Bad)?;
+    let mut old = std::collections::HashMap::new();
+    for (rel, b) in got["files"].as_object().into_iter().flatten() {
+        let b = base64::engine::general_purpose::STANDARD.decode(b.as_str().unwrap_or("")).map_err(|e| Error::Bad(e.to_string()))?;
+        old.insert(rel.clone(), b);
+    }
+    shelf::write_all(dir, &old.iter().map(|(rel, b)| (rel.clone(), Some(b.clone()))).collect::<Vec<_>>())?;
+    let out = f(dir)?;
+    let mut now = std::collections::HashMap::new();
+    for (rel, p) in crate::flow::files(&crate::flow::canon(dir))? { now.insert(rel, std::fs::read(p)?); }
+    if now == old { return Ok(out); }
+    crate::flow::load(dir).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
+    let mut changes: Vec<shelf::Change> = old.keys().filter(|rel| !now.contains_key(*rel)).map(|rel| (rel.clone(), None)).collect();
+    changes.extend(now.into_iter().filter(|(rel, b)| got["new"] == json!(true) || old.get(rel) != Some(b)).map(|(rel, b)| (rel, Some(b))));
+    let base: serde_json::Map<String, Value> = changes.iter().filter_map(|(rel, _)| Some((rel.clone(), json!(shelf::sha(old.get(rel)?))))).collect();
+    let flow: Value = old.get("flow.json").and_then(|b| serde_json::from_slice(b).ok()).unwrap_or(Value::Null);
+    try_call("POST", &path, Some(json!({"base": base, "flow": flow, "files": packed(changes)})), 120).map_err(Error::Bad)?;
+    Ok(out)
+}
+
 /// Return where the HTML of a new flow version comes from: the file `file` when given, else the page `url` frozen at `width`
 /// px after loading the session `state`, visiting each `before` URL and running the `steps` in order (see `snapshot`).
 fn flow_html<'a>(file: Option<&'a Path>, url: Option<&str>, width: i64, before: &[String], steps: &[Value], state: Option<&str>) -> crate::flow::Html<'a> {
@@ -896,7 +949,7 @@ fn flow_html<'a>(file: Option<&'a Path>, url: Option<&str>, width: i64, before: 
 
 /// Return a short file-safe name for `text`: runs of other characters become "-", lowercase, at most 80 characters, "tela" when
 /// nothing is left.
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let mut s = String::new();
     for c in text.chars() {
         if c.is_ascii_alphanumeric() { s.push(c.to_ascii_lowercase()); } else if !s.ends_with('-') { s.push('-'); }
@@ -1136,6 +1189,12 @@ pub fn run(cli: Cli) {
             for item in &publish {
                 let (aid, path) = item.split_once('=').unwrap_or_else(|| die(format!("--publish needs ARTBOARD=FILE_OR_URL: {item}")));
                 let art = arts.iter().find(|a| a["id"] == aid).cloned().unwrap_or_else(|| die(format!("no artboard {aid}")));
+                if canvas["flow"] == json!(true) && (path.starts_with("http://") || path.starts_with("https://")) {
+                    let src = crate::flow::source(path, art["width"].as_i64().unwrap_or(1440), &before, &steps, state.as_deref());
+                    published.push(with_flow(&FlowAt { canvas: Some(cid.clone()), flow: None }, |f| crate::flow::recapture(f, aid, Some(&src), state.as_deref())));
+                    if files.is_empty() { touched.push(format!("{aid}.html")); }
+                    continue;
+                }
                 let (mut file, height, mut snap) = (PathBuf::from(path), art["height"].clone(), json!({}));
                 if path.starts_with("http://") || path.starts_with("https://") {
                     snap = snapshot(path, &home().join("snapshots").join(&cid).join(format!("{aid}.html")), art["width"].as_i64().unwrap_or(1100),
@@ -1167,33 +1226,40 @@ pub fn run(cli: Cli) {
             out["url"] = json!(format!("{}/c/{}", ensure(), out["id"].as_str().unwrap_or("")));
             out
         }
-        Verb::Open { flow, chat, label, file, folder } => {
-            let dir = crate::flow::canon(&flow).to_string_lossy().into_owned();
-            let mut out = call("POST", "/api/flows", Some(json!({"dir": dir, "chat_id": chat, "chat_label": label, "new_file": file.is_empty(), "file": file, "folder": folder})), 15);
+        Verb::Open { title, flow, chat, label, file, folder } => {
+            let mut body = json!({"title": title, "chat_id": chat, "chat_label": label, "new_file": file.is_empty(), "file": file, "folder": folder});
+            if let Some(f) = flow {
+                let dir = crate::flow::canon(&f);
+                if !dir.join("flow.json").is_file() { die(format!("no flow.json in {}", dir.display())); }
+                body["files"] = packed(crate::flow::files(&dir).unwrap_or_else(|e| die(e)).into_iter().map(|(rel, p)| Ok((rel, Some(std::fs::read(p)?)))).collect::<crate::Result<_>>().unwrap_or_else(|e| die(e)));
+                body["from"] = json!(dir.to_string_lossy());
+            }
+            let mut out = call("POST", "/api/flows", Some(body), 60);
+            if out["imported"] == json!(false) { out["note"] = json!("this folder was opened before: the canvas keeps its own flow and the folder was not read again; change it with --canvas"); }
             out["url"] = json!(format!("{}/c/{}", ensure(), out["id"].as_str().unwrap_or("")));
             out
         }
         Verb::FlowInit { flow: f, title } => crate::flow::init(&f, &title).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddScreen { flow: f, id, label, file, url, width, height, before, state, .. } =>
-            crate::flow::add_version(&f, None, &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref())).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddVariant { flow: f, screen, id, label, file, url, width, height, before, state, .. } =>
-            crate::flow::add_version(&f, Some(&screen), &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref())).unwrap_or_else(|e| die(e)),
-        Verb::FlowImport { flow: f, pages, before, state } => {
+        Verb::FlowAddScreen { at, id, label, file, url, width, height, before, state, .. } =>
+            with_flow(&at, |f| crate::flow::add_version(f, None, &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
+        Verb::FlowAddVariant { at, screen, id, label, file, url, width, height, before, state, .. } =>
+            with_flow(&at, |f| crate::flow::add_version(f, Some(&screen), &id, &label, (width, height), flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
+        Verb::FlowImport { at, pages, before, state } => {
             let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
-            crate::flow::import(&f, &pages, &before, state.as_deref()).unwrap_or_else(|e| die(e))
+            with_flow(&at, |f| crate::flow::import(f, &pages, &before, state.as_deref()))
         }
-        Verb::FlowAddEdge { flow: f, from, to, label, logic, selector, id, color } =>
-            crate::flow::add_edge(&f, &from, &to, &label, logic.as_deref(), selector.as_deref(), id.as_deref(), color.as_deref()).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddDecision { flow: f, id, label, from, selector } => crate::flow::add_decision(&f, &id, &label, &from, selector.as_deref()).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddNode { flow: f, id, kind, title, row, code, join } =>
-            crate::flow::add_node(&f, &id, &kind, &title, &row, code.as_deref(), join.as_deref()).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddWire { flow: f, from, to, label, step, id, color } =>
-            crate::flow::add_wire(&f, &from, &to, &label, step, id.as_deref(), color.as_deref()).unwrap_or_else(|e| die(e)),
-        Verb::FlowAddStep { flow: f, title, text } => crate::flow::add_step(&f, &title, &text).unwrap_or_else(|e| die(e)),
-        Verb::FlowRefresh { flow: f, id, state } => crate::flow::refresh(&f, id.as_deref(), state.as_deref()).unwrap_or_else(|e| die(e)),
-        Verb::Changes { flow: f, screen } => crate::flow::changes(&f, &screen).unwrap_or_else(|e| die(e)),
-        Verb::FlowCheck { flow: f } => crate::flow::check(&f).unwrap_or_else(|e| die(e)),
-        Verb::FlowExtractParts { flow: f } => crate::flow::extract_parts(&f).unwrap_or_else(|e| die(e)),
+        Verb::FlowAddEdge { at, from, to, label, logic, selector, id, color } =>
+            with_flow(&at, |f| crate::flow::add_edge(f, &from, &to, &label, logic.as_deref(), selector.as_deref(), id.as_deref(), color.as_deref())),
+        Verb::FlowAddDecision { at, id, label, from, selector } => with_flow(&at, |f| crate::flow::add_decision(f, &id, &label, &from, selector.as_deref())),
+        Verb::FlowAddNode { at, id, kind, title, row, code, join } =>
+            with_flow(&at, |f| crate::flow::add_node(f, &id, &kind, &title, &row, code.as_deref(), join.as_deref())),
+        Verb::FlowAddWire { at, from, to, label, step, id, color } =>
+            with_flow(&at, |f| crate::flow::add_wire(f, &from, &to, &label, step, id.as_deref(), color.as_deref())),
+        Verb::FlowAddStep { at, title, text } => with_flow(&at, |f| crate::flow::add_step(f, &title, &text)),
+        Verb::FlowRefresh { at, id, state } => with_flow(&at, |f| crate::flow::refresh(f, id.as_deref(), state.as_deref())),
+        Verb::Changes { at, screen } => with_flow(&at, |f| crate::flow::changes(f, &screen)),
+        Verb::FlowCheck { at } => with_flow(&at, |f| crate::flow::check(f)),
+        Verb::FlowExtractParts { at } => with_flow(&at, |f| crate::flow::extract_parts(f)),
         Verb::FlowMigrate { flow: mut flows, linked, dry_run, backup } => {
             if linked { flows.extend(crate::migrate::linked(&home().join("anyfeedback.db")).unwrap_or_else(|e| die(e))); }
             if flows.is_empty() { die("flow-migrate needs --flow <dir> (repeatable) or --linked"); }
@@ -1201,7 +1267,7 @@ pub fn run(cli: Cli) {
             let backup = backup.unwrap_or_else(|| home().join("backups").join(format!("migrate-{secs}")));
             crate::migrate::migrate(&flows, dry_run, &backup).unwrap_or_else(|e| die(e))
         }
-        Verb::FlowExtractImages { flow: f, dry_run } => if dry_run { crate::images::dry_run(&f, crate::images::extract_images) } else { crate::images::extract_images(&f) }.unwrap_or_else(|e| die(e)),
+        Verb::FlowExtractImages { at, dry_run } => with_flow(&at, |f| if dry_run { crate::images::dry_run(f, crate::images::extract_images) } else { crate::images::extract_images(f) }),
         Verb::Files { q } => call("GET", &format!("/api/files?q={}", enc(&q)), None, 15),
         Verb::Folders => call("GET", "/api/folders", None, 15),
         Verb::MoveFile { file, folder } => {
@@ -1257,6 +1323,20 @@ pub fn run(cli: Cli) {
             r["warnings"] = json!(snap_warnings(&r, &html, &url, None));
             r
         }
+        Verb::Publish { canvas, label, file: None, url, generating: false, artboard, width, height, x, y, before, state, .. } if is_flow(&canvas) => {
+            let src = url.map(|u| crate::flow::source(&u, width.unwrap_or(1440), &before, &steps, state.as_deref()));
+            if artboard.is_none() && (src.is_none() || label.is_none()) { die("publish needs --label and --file or --url, or --artboard of an artboard frozen from a page"); }
+            let out = with_flow(&FlowAt { canvas: Some(canvas.clone()), flow: None }, |f| match artboard {
+                Some(id) => crate::flow::recapture(f, &id, src.as_ref(), state.as_deref()),
+                None => {
+                    let label = label.unwrap_or_default();
+                    let id = crate::flow::free_id(f, &label, &mut Default::default())?;
+                    crate::flow::add_version(f, None, &id, &label, (width.unwrap_or(1440), height.unwrap_or(900)), crate::flow::Html::Url(src.unwrap_or_default()))
+                }
+            });
+            if let (Some(x), Some(y)) = (x, y) { call("POST", &format!("/api/canvas/{canvas}/positions"), Some(json!({"artboard_id": out["id"], "x": x, "y": y})), 15); }
+            out
+        }
         Verb::Publish { canvas, label, file, url, generating, artboard, width, height, x, y, viewport_height, keep_vh, before, state, clip, clip_seconds, .. } => {
             let src = if file.is_none() && url.is_none() && !generating {
                 let id = artboard.as_deref().unwrap_or_else(|| die("publish needs --file, --url or --generating, or --artboard of an artboard frozen from a page"));
@@ -1298,6 +1378,17 @@ pub fn run(cli: Cli) {
                     "viewport_height": viewport_height, "steps": steps, "before": before, "state": state, "clip": clip, "clip_seconds": clip_seconds})), 15);
             }
             r
+        }
+        Verb::PublishMany { canvas, pages, before, state } if is_flow(&canvas) => {
+            let mut pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
+            if pages.as_array().is_some_and(|l| l.iter().any(|p| p["artboard"].is_string())) { die("on a flow canvas publish-many only adds artboards: freeze one again with publish --artboard or flow-refresh --id"); }
+            with_flow(&FlowAt { canvas: Some(canvas), flow: None }, |f| {
+                let mut seen = Default::default();
+                for p in pages.as_array_mut().into_iter().flatten().filter(|p| p.is_object() && !p["id"].is_string()) {
+                    p["id"] = json!(crate::flow::free_id(f, p["label"].as_str().unwrap_or(""), &mut seen)?);
+                }
+                crate::flow::import(f, &pages, &before, state.as_deref())
+            })
         }
         Verb::PublishMany { canvas, pages, before, state } => {
             let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));

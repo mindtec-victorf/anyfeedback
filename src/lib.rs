@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod migrate;
 pub mod node;
 pub mod server;
+pub mod shelf;
 pub mod shot;
 pub mod store;
 

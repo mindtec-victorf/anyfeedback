@@ -1,10 +1,9 @@
-use crate::{Error, Result};
+use crate::{shelf, Error, Result};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::UNIX_EPOCH;
 
 pub const MAX_HTML: u64 = 20 * 1024 * 1024;
 pub const MAX_REL_BYTES: usize = 255;
@@ -29,8 +28,10 @@ fn plain(p: PathBuf) -> PathBuf {
     }
 }
 
-/// Return the absolute, symlink-free form of `p` when it exists, or `p` made absolute against the current folder otherwise.
+/// Return the absolute, symlink-free form of `p` when it exists, or `p` made absolute against the current folder otherwise; a
+/// path of a flow kept in a database only has its `.` and `..` names worked out (see `shelf::tidy`).
 pub fn canon(p: &Path) -> PathBuf {
+    if shelf::place(p).is_some() { return shelf::tidy(p); }
     match std::fs::canonicalize(p) {
         Ok(c) => plain(c),
         Err(_) => std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()),
@@ -56,8 +57,8 @@ fn screen_file(root: &Path, rel: Option<&Value>) -> Result<PathBuf> {
     if !p.starts_with(root) {
         return Err(Error::Bad(format!("screen file outside the flow folder: {r}")));
     }
-    let meta = std::fs::metadata(&p).ok().filter(|m| m.is_file()).ok_or_else(|| Error::Bad(format!("screen file missing: {r}")))?;
-    if meta.len() > MAX_HTML {
+    let meta = shelf::stat(&p).ok_or_else(|| Error::Bad(format!("screen file missing: {r}")))?;
+    if meta.len > MAX_HTML {
         return Err(Error::Bad(format!("screen file larger than 20 MB: {r}")));
     }
     Ok(p)
@@ -68,27 +69,13 @@ fn screen_file(root: &Path, rel: Option<&Value>) -> Result<PathBuf> {
 pub fn resolve(folder: &Path, rel: &str) -> Result<PathBuf> {
     let root = canon(folder);
     let p = canon(&root.join(rel));
-    let ok = p.starts_with(&root) && p != root && std::fs::metadata(&p).map(|m| m.is_file() && m.len() <= MAX_HTML).unwrap_or(false);
+    let ok = p.starts_with(&root) && p != root && shelf::stat(&p).is_some_and(|m| m.len <= MAX_HTML);
     if ok { Ok(p) } else { Err(Error::NotFound(rel.into())) }
 }
 
 /// Return the modification time of `p` in nanoseconds since the epoch, or 0 when it cannot be read.
 fn mtime_ns(p: &Path) -> u128 {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0)
-}
-
-/// Return every file under `root`, walking sub-folders; fail with the first folder that cannot be read.
-fn walk(root: &Path) -> std::io::Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    let mut todo = vec![root.to_path_buf()];
-    while let Some(d) = todo.pop() {
-        for e in std::fs::read_dir(&d)? {
-            let e = e?;
-            let t = e.file_type()?;
-            if t.is_dir() { todo.push(e.path()); } else if t.is_file() { out.push(e.path()); }
-        }
-    }
-    Ok(out)
+    shelf::stat(p).map_or(0, |s| s.ns)
 }
 
 /// Return whether `p` is one of the files the flow verbs keep beside the flow while they work: the .flow.lock lock, a
@@ -98,16 +85,17 @@ pub(crate) fn scratch(p: &Path) -> bool {
     name.starts_with(".flow.") || name.ends_with(".tmp.html")
 }
 
-/// Return every file under `root` (see `walk`) except the working files of `scratch`.
-fn content(root: &Path) -> std::io::Result<Vec<PathBuf>> {
-    walk(root).map(|files| files.into_iter().filter(|p| !scratch(p)).collect())
+/// Return every file under `root` with the time of its last change in ns (see `shelf::list`) except the working files of
+/// `scratch`.
+fn content(root: &Path) -> std::io::Result<Vec<(PathBuf, u128)>> {
+    shelf::list(root).map(|files| files.into_iter().filter(|(p, _)| !scratch(p)).map(|(p, s)| (p, s.ns)).collect())
 }
 
 /// Return (path, file) for every file under the flow folder `root` that an .anyc carries, sorted by path: `path` is relative to
 /// `root` with / separators, and files or folders whose name starts with a dot (the flow verbs' working files among them) and
 /// staged `*.tmp.html` screens are left out. Symlinks are not followed. Fail with the first folder that cannot be read.
 pub fn files(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
-    let mut out: Vec<(String, PathBuf)> = content(root)?.into_iter().filter_map(|p| {
+    let mut out: Vec<(String, PathBuf)> = content(root)?.into_iter().filter_map(|(p, _)| {
         let parts: Vec<String> = p.strip_prefix(root).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         (!parts.iter().any(|c| c.starts_with('.'))).then(|| (parts.join("/"), p))
     }).collect();
@@ -135,11 +123,11 @@ pub fn check_rel(rel: &str) -> Result<()> {
 /// HTML parts), or 0 when there are none.
 fn assets_mtime(root: &Path) -> u128 {
     let parts = root.join("parts");
-    content(root).unwrap_or_default().iter().filter(|p| {
+    content(root).unwrap_or_default().iter().filter(|(p, _)| {
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         (ext != "html" && ext != "htm" || p.starts_with(&parts)) && !name.starts_with("flow.json") && !p.starts_with(root.join("base"))
-    }).map(|p| mtime_ns(p)).max().unwrap_or(0)
+    }).map(|(_, ns)| *ns).max().unwrap_or(0)
 }
 
 static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<af-part\s+src\s*=\s*"([^"]*)"\s*>(.*?)</af-part\s*>"#).unwrap());
@@ -172,11 +160,11 @@ fn read_part(root: &Path, src: &str) -> std::result::Result<String, String> {
     if !p.starts_with(root) || !p.starts_with(&dir) {
         return Err(outside());
     }
-    let meta = std::fs::metadata(&p).ok().filter(|m| m.is_file()).ok_or_else(|| format!("part {src} is missing"))?;
-    if meta.len() > MAX_HTML {
+    let meta = shelf::stat(&p).ok_or_else(|| format!("part {src} is missing"))?;
+    if meta.len > MAX_HTML {
         return Err(format!("part {src} is larger than 20 MB"));
     }
-    let body = std::fs::read_to_string(&p).map_err(|e| format!("part {src} cannot be read: {e}"))?;
+    let body = shelf::text(&p).map_err(|e| format!("part {src} cannot be read: {e}"))?;
     if PART_OPEN.is_match(&body) {
         return Err(format!("part {src} holds an <af-part>; parts do not nest"));
     }
@@ -375,7 +363,7 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 /// does not exist.
 pub fn load(folder: &Path) -> Result<Flow> {
     let root = canon(folder);
-    let raw = std::fs::read_to_string(root.join("flow.json")).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
+    let raw = shelf::text(&root.join("flow.json")).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
     let data: Value = serde_json::from_str(&raw).map_err(|e| Error::Bad(format!("flow.json is not valid JSON: {e}")))?;
     if !data.is_object() || !data.get("version").is_some_and(|v| v.as_i64() == Some(1) && !v.is_f64()) {
         return Err(Error::Bad("flow.json version must be 1".into()));
@@ -410,7 +398,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
         }
     }
     let area = screens.iter().map(|s| s["width"].as_u64().unwrap_or(0).saturating_mul(s["height"].as_u64().unwrap_or(0))).fold(0, u64::saturating_add);
-    let bytes = files.values().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).sum();
+    let bytes = files.values().map(|f| shelf::stat(f).map_or(0, |m| m.len)).sum();
     crate::check_page(screens.len() as u64, area, bytes)?;
     let (mut decisions, mut edges) = (Vec::new(), Vec::new());
     for d in items(&data, "decisions") {
@@ -445,9 +433,11 @@ pub fn load(folder: &Path) -> Result<Flow> {
 /// temporary file gets a new random name (see `fresh`). Where the file system cannot lock files (a `\\wsl.localhost` share
 /// seen from Windows, see `unsupported`) the lock is the folder `folder`/.flow.lock.d instead (see `DirLock`). Fail with `Bad`
 /// when flow.json is missing or is not JSON or .flow.lock is a symbolic link, with `Conflict` when .flow.lock.d stays taken
-/// for 10 s, and pass on the error of `change`, writing nothing.
+/// for 10 s, and pass on the error of `change`, writing nothing. A flow kept in a database takes only the process-wide lock,
+/// since the server is the one process that writes it.
 fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
     let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    if shelf::place(folder).is_some() { return rewrite(folder, change); }
     let mut opts = std::fs::OpenOptions::new();
     opts.create(true).truncate(false).write(true);
     #[cfg(unix)]
@@ -474,10 +464,132 @@ fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<
 fn rewrite(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
     let mut data = read(folder)?;
     change(&mut data)?;
+    if shelf::place(folder).is_some() { return shelf::write(&folder.join("flow.json"), pretty(&data).as_bytes()); }
     let tmp = fresh(&folder.join(".flow.json"), "tmp")?;
-    std::fs::write(&tmp, serde_json::to_string_pretty(&data).unwrap_or_default() + "\n")?;
+    std::fs::write(&tmp, pretty(&data))?;
     std::fs::rename(&tmp, folder.join("flow.json"))?;
     Ok(())
+}
+
+/// Hold the process-wide lock of `edit` until the returned guard is dropped, so what is read from a flow kept in a database is
+/// still there when it is written back.
+pub fn lock() -> std::sync::MutexGuard<'static, ()> {
+    WRITE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Return the value two edits of `base` make together: `mine` where only it changed, `theirs` where only it changed, and `mine`
+/// where both changed the same thing. Objects are joined key by key and lists whose items all have a text `id` item by item,
+/// keeping the order of `theirs` and adding the new items of `mine` after them; None stands for a missing value.
+fn joined(base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    if mine == base || mine == theirs { return theirs.cloned(); }
+    if theirs == base { return mine.cloned(); }
+    let named = |v: &Value| -> Option<Vec<String>> { v.as_array()?.iter().map(|x| x["id"].as_str().map(String::from)).collect() };
+    let item = |v: Option<&Value>, id: &str| -> Option<Value> { v?.as_array()?.iter().find(|x| x["id"] == id).cloned() };
+    match (mine, theirs) {
+        (Some(Value::Object(m)), Some(Value::Object(t))) => {
+            let b = base.and_then(Value::as_object);
+            let mut out = serde_json::Map::new();
+            for k in t.keys().chain(m.keys().filter(|k| !t.contains_key(*k))) {
+                if let Some(v) = joined(b.and_then(|b| b.get(k)), m.get(k), t.get(k)) { out.insert(k.clone(), v); }
+            }
+            Some(Value::Object(out))
+        }
+        (Some(m), Some(t)) => match (named(m), named(t)) {
+            (Some(mi), Some(ti)) => {
+                let ids = ti.iter().chain(mi.iter().filter(|i| !ti.contains(i)));
+                Some(Value::Array(ids.filter_map(|i| joined(item(base, i).as_ref(), item(mine, i).as_ref(), item(theirs, i).as_ref())).collect()))
+            }
+            _ => mine.cloned(),
+        },
+        _ => mine.cloned(),
+    }
+}
+
+/// Write the files `changes` of the flow at `root` (see `shelf::write_all`) made on a copy of it: `base` holds the SHA-256 the
+/// copy had of each of those files (null or missing for a new one) and `flow` the flow.json of the copy before the changes. A
+/// file that changed at `root` since the copy was taken is refused, except flow.json, which is joined with it (see `joined`),
+/// and a file that already holds the same bytes. Fail with `Bad` when a path is refused (see `check_rel`), `Conflict` naming
+/// the files refused, and a `Limit` of kind "file_bytes" when the flow would pass `crate::MAX_FILE_BYTES`, writing nothing.
+pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Change>) -> Result<()> {
+    let _g = lock();
+    let mut stale = Vec::new();
+    for (rel, body) in changes.iter_mut() {
+        check_rel(rel)?;
+        let now = shelf::read(&root.join(rel.as_str())).ok();
+        let was = now.as_deref().map(shelf::sha);
+        if was.as_deref() == base[rel.as_str()].as_str() || was == body.as_deref().map(shelf::sha) { continue; }
+        let parsed = |b: &Option<Vec<u8>>| b.as_deref().and_then(|b| serde_json::from_slice::<Value>(b).ok());
+        match (rel == "flow.json").then(|| (parsed(body), parsed(&now))) {
+            Some((Some(mine), Some(theirs))) => *body = joined(Some(flow), Some(&mine), Some(&theirs)).map(|v| pretty(&v).into_bytes()),
+            _ => stale.push(rel.clone()),
+        }
+    }
+    if !stale.is_empty() { return Err(Error::Conflict(format!("changed on the canvas since the copy was taken: {}; run the command again", stale.join(", ")))); }
+    let new: u64 = changes.iter().filter_map(|c| c.1.as_ref()).map(|b| b.len() as u64).sum();
+    let held: u64 = shelf::list(root)?.iter().map(|(_, s)| s.len).sum();
+    if new.saturating_add(held) > crate::MAX_FILE_BYTES { return Err(Error::Limit { kind: "file_bytes", max: crate::MAX_FILE_BYTES, value: new.saturating_add(held) }); }
+    shelf::write_all(root, &changes)
+}
+
+/// Return an id for a new version labelled `label` of the flow in `folder`: the label in lowercase letters, digits and dashes,
+/// with "-2", "-3" and so on after it while a screen, variant or decision of the flow or `seen`, which gets the id, has it.
+pub fn free_id(folder: &Path, label: &str, seen: &mut HashSet<String>) -> Result<String> {
+    let data = read(&canon(folder))?;
+    let base: String = crate::cli::slug(label).chars().take(56).collect();
+    let id = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|id| !taken(&data, id) && !seen.contains(id)).unwrap_or(base.clone());
+    seen.insert(id.clone());
+    Ok(id)
+}
+
+/// Write `html` as version `id` of the flow at `root`, giving it `label` and the parts of `size` (width, height) that are not
+/// None, or as a new screen when `id` is None, labelled `label` with an id made from it (see `free_id`) and 1440 x 900 unless
+/// `size` says otherwise, and return the id. Every other field of the version is kept, its source and its base among them. Fail
+/// with `NotFound` when the flow has no version `id`.
+pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, Option<i64>), html: &str) -> Result<String> {
+    let new = match id { Some(i) => i.to_string(), None => free_id(root, label, &mut HashSet::new())? };
+    edit(root, |data| {
+        let file = if id.is_some() {
+            let (si, vi) = find(data, &new)?;
+            let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
+            v["label"] = json!(label);
+            if let Some(w) = size.0 { v["width"] = json!(w); }
+            if let Some(h) = size.1 { v["height"] = json!(h); }
+            resolve(root, v["file"].as_str().unwrap_or(""))?
+        } else {
+            if taken(data, &new) { return Err(Error::Conflict(format!("id '{new}' is taken"))); }
+            let rel = format!("screens/{new}.html");
+            push(data, "screens", json!({"id": new, "label": label, "file": rel, "width": size.0.unwrap_or(1440), "height": size.1.unwrap_or(900)}));
+            if shelf::place(root).is_some() { root.join(rel) } else { target(root, &rel)? }
+        };
+        shelf::write(&file, html.as_bytes())
+    })?;
+    Ok(new)
+}
+
+/// Freeze version `id` of the flow in `folder` again and return the answer of `refresh` with its `id`: from `src` (see `source`),
+/// kept as its new source, when given, else from the source it has. Fail with `Bad` when the page could not be frozen and as
+/// `refresh` does.
+pub fn recapture(folder: &Path, id: &str, src: Option<&Value>, state: Option<&str>) -> Result<Value> {
+    if let Some(s) = src {
+        edit(&canon(folder), |data| {
+            match find(data, id)? { (si, Some(i)) => data["screens"][si]["variants"][i]["source"] = s.clone(), (si, None) => data["screens"][si]["source"] = s.clone() }
+            Ok(())
+        })?;
+    }
+    let mut out = refresh(folder, Some(id), state)?;
+    if let Some(e) = out["failed"][0]["error"].as_str() { return Err(Error::Bad(e.into())); }
+    out["id"] = json!(id);
+    Ok(out)
+}
+
+/// Return the text of flow.json of a new flow titled `title`: version 1, no screens and no edges.
+pub fn blank(title: &str) -> String {
+    pretty(&json!({"version": 1, "title": title, "screens": [], "edges": []}))
+}
+
+/// Return the text of flow.json for `data`: indented JSON with a line break at the end.
+fn pretty(data: &Value) -> String {
+    serde_json::to_string_pretty(data).unwrap_or_default() + "\n"
 }
 
 /// Return whether `e` says the file system cannot lock files: `Unsupported`, ERROR_INVALID_FUNCTION on Windows (what a
@@ -542,7 +654,7 @@ pub(crate) fn fresh(path: &Path, ext: &str) -> Result<PathBuf> {
 
 /// Return the parsed `folder`/flow.json; fail with `Bad` when it is missing (saying to run flow-init) or is not JSON.
 pub(crate) fn read(folder: &Path) -> Result<Value> {
-    let raw = std::fs::read_to_string(folder.join("flow.json")).map_err(|e| match e.kind() {
+    let raw = shelf::text(&folder.join("flow.json")).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::Bad(format!("no flow.json in {}; run flow-init first", folder.display())),
         _ => Error::Bad(format!("cannot read flow.json: {e}")),
     })?;
@@ -693,7 +805,7 @@ pub fn choose(folder: &Path, version_id: &str) -> Result<()> {
 /// does not; (0, 0) when the folder cannot be read.
 pub fn signature(folder: &Path) -> (u128, usize) {
     match content(folder) {
-        Ok(files) => (files.iter().map(|p| mtime_ns(p)).max().unwrap_or(0), files.len()),
+        Ok(files) => (files.iter().map(|(_, ns)| *ns).max().unwrap_or(0), files.len()),
         Err(_) => (0, 0),
     }
 }
@@ -805,8 +917,7 @@ pub fn init(folder: &Path, title: &str) -> Result<Value> {
         std::io::ErrorKind::AlreadyExists => Error::Bad(format!("{} already has a flow.json", folder.display())),
         _ => e.into(),
     })?;
-    let data = json!({"version": 1, "title": title, "screens": [], "edges": []});
-    std::io::Write::write_all(&mut f, (serde_json::to_string_pretty(&data).unwrap_or_default() + "\n").as_bytes())?;
+    std::io::Write::write_all(&mut f, blank(title).as_bytes())?;
     Ok(json!({"flow": canon(folder).to_string_lossy(), "title": title}))
 }
 
@@ -1005,13 +1116,13 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
 fn stylesheet(root: &Path, dir: &Path, href: &str) -> Option<(String, String)> {
     let p = canon(&dir.join(href.split(['?', '#']).next().unwrap_or(href)));
     let rel = p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
-    Some((rel, std::fs::read_to_string(&p).ok()?))
+    Some((rel, shelf::text(&p).ok()?))
 }
 
 /// Return the page of version file `file` of the flow whose canonical folder is `root` as the canvas shows it: its HTML with its
 /// parts placed (see `assemble`), its stylesheets and the range of each part in it.
 fn page_of(root: &Path, file: &Path) -> Result<crate::changes::Page> {
-    let src = std::fs::read_to_string(file)?;
+    let src = shelf::text(file)?;
     let html = assemble(root, &src).0;
     let parts = PART.captures_iter(&src).filter_map(|c| {
         let m = c.get(0)?;
@@ -1079,7 +1190,7 @@ pub fn changes(folder: &Path, id: &str) -> Result<Value> {
     let screen = &data["screens"][si];
     let rel = vi.and_then(|i| screen["variants"][i]["base"].as_str()).or(screen["base"].as_str())
         .ok_or_else(|| Error::Bad(format!("'{id}' has no base to compare with: flow-add-screen --url, flow-import and flow-refresh keep one when they freeze a page (flow-refresh overwrites the edits of the screen)")))?;
-    let html = std::fs::read_to_string(resolve(&root, rel).map_err(|_| Error::Bad(format!("the base of '{id}' is missing: {rel}")))?)?;
+    let html = shelf::text(&resolve(&root, rel).map_err(|_| Error::Bad(format!("the base of '{id}' is missing: {rel}")))?)?;
     let base = crate::changes::Page { sheets: crate::changes::sheets(&html, &|h| stylesheet(&root, &root.join("base"), h)), html, parts: Vec::new() };
     Ok(json!({"screen": id, "base": rel, "changes": crate::changes::between(&base, &page_of(&root, &fl.files[id])?)?}))
 }
@@ -1518,7 +1629,7 @@ pub fn check(folder: &Path) -> Result<Value> {
     if !broken.is_empty() {
         return Err(Error::Bad(format!("invalid flow: {}", broken.join("; "))));
     }
-    let css = walk(&root).unwrap_or_default().into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) && !p.starts_with(root.join("base")));
+    let css = shelf::list(&root).unwrap_or_default().into_iter().map(|(p, _)| p).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) && !p.starts_with(root.join("base")));
     let files: std::collections::BTreeSet<PathBuf> = fl.files.values().cloned().chain(css).collect();
     let mut warnings = Vec::new();
     for p in files {
@@ -1551,6 +1662,26 @@ mod tests {
         for bad in ["git@github.com:acme/middle.git", "ssh://git@github.com/acme/middle", "file:///repo", "https://github.com", ""] {
             assert_eq!(web_remote(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn two_edits_of_flow_json_join_and_a_page_changed_twice_is_refused() {
+        let screen = |id: &str, x: i64| json!({"id": id, "file": format!("screens/{id}.html"), "x": x});
+        let base = json!({"version": 1, "title": "T", "screens": [screen("a", 0), screen("b", 0)]});
+        let mine = json!({"version": 1, "title": "T", "screens": [screen("a", 0), screen("b", 0), screen("c", 5)], "edges": [{"id": "a-c"}]});
+        let theirs = json!({"version": 1, "title": "New", "screens": [screen("a", 9), screen("b", 0)]});
+        assert_eq!(joined(Some(&base), Some(&mine), Some(&theirs)).unwrap(),
+                   json!({"version": 1, "title": "New", "screens": [screen("a", 9), screen("b", 0), screen("c", 5)], "edges": [{"id": "a-c"}]}));
+        let root = std::env::temp_dir().join(format!("anyfeedback-apply-{:016x}", rand::random::<u64>()));
+        init(&root, "T").unwrap();
+        std::fs::create_dir_all(root.join("screens")).unwrap();
+        std::fs::write(root.join("screens/a.html"), "theirs").unwrap();
+        let change = |rel: &str, body: &str| vec![(rel.to_string(), Some(body.as_bytes().to_vec()))];
+        let seen = json!({"screens/a.html": shelf::sha(b"old")});
+        assert!(matches!(apply(&root, &seen, &base, change("screens/a.html", "mine")), Err(Error::Conflict(m)) if m.contains("screens/a.html")));
+        apply(&root, &json!({"screens/a.html": shelf::sha(b"theirs")}), &base, change("screens/a.html", "mine")).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("screens/a.html")).unwrap(), "mine");
+        assert!(apply(&root, &json!({}), &base, change("../out.html", "x")).is_err());
     }
 
     #[test]

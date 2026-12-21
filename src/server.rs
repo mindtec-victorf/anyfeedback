@@ -1,5 +1,5 @@
 use crate::store::{now, Store};
-use crate::{flow, home, Error, Result};
+use crate::{flow, home, shelf, Error, Result};
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, Method, Response};
@@ -252,13 +252,13 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
     Ok((html, src))
 }
 
-/// Write `text` to `path` through a temporary file beside it, so a reader never sees it half written.
-fn write_whole(path: &Path, text: &str) -> Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.af-tmp"));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+/// Return the files of the JSON object `v`, {path: base64 bytes, or null for a deleted file}, as changes of a flow; fail with
+/// `Bad` when one is not base64.
+fn sent_files(v: &Value) -> Result<Vec<shelf::Change>> {
+    v.as_object().into_iter().flatten().map(|(rel, b)| Ok((rel.clone(), match b.as_str() {
+        Some(t) => Some(base64::engine::general_purpose::STANDARD.decode(t).map_err(|e| Error::Bad(format!("{rel} is not base64: {e}")))?),
+        None => None,
+    }))).collect()
 }
 
 impl App {
@@ -322,6 +322,7 @@ impl App {
                 match a.split_once('=') { Some((k, v)) => crate::node::Op::Attr(k.trim().to_string(), Some(v.to_string())), None => crate::node::Op::Attr(a.trim().to_string(), None) }
             }
         };
+        let _g = flow::lock();
         let (html, (src, label, flow)) = shown(st, cid, &aid)?;
         let (page, old, new, n) = crate::node::patch(&html, &sel, &op)?;
         let file = match flow {
@@ -332,16 +333,15 @@ impl App {
             Some((path, dir)) => {
                 let (target, body) = if html == src { (path, page) } else if src.matches(&old).count() == 1 { (path, src.replacen(&old, &new, 1)) } else {
                     let mut hits = Vec::new();
-                    for e in std::fs::read_dir(dir.join("parts")).into_iter().flatten().flatten() {
-                        let p = e.path();
-                        if let Ok(t) = std::fs::read_to_string(&p) { if t.matches(&old).count() == 1 { hits.push((p, t)); } }
+                    for (p, _) in shelf::list(&dir.join("parts")).unwrap_or_default() {
+                        if let Ok(t) = shelf::text(&p) { if t.matches(&old).count() == 1 { hits.push((p, t)); } }
                     }
                     if hits.len() != 1 { return Err(Error::Bad(format!("the element {:?} picks is not written once in the screen file or in one part: edit the file by hand", sel.trim()))); }
                     let (p, t) = hits.remove(0);
                     let body = t.replacen(&old, &new, 1);
                     (p, body)
                 };
-                write_whole(&target, &body)?;
+                shelf::write(&target, body.as_bytes())?;
                 json!(target.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| target.to_string_lossy().into_owned()))
             }
         };
@@ -448,12 +448,12 @@ impl App {
             let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();
             let (p, screen, dir) = self.store.flow_file(m[0], &rel)?;
             if let Some(sid) = screen {
-                let (html, _) = flow::assemble(&dir, &std::fs::read_to_string(&p)?);
+                let (html, _) = flow::assemble(&dir, &shelf::text(&p)?);
                 return Ok(by_revision(send(200, inject(&html, &sid, VIEW_H), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
             }
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
-            let body = if mime == "text/css" { fixed_vh(&std::fs::read_to_string(&p)?, VIEW_H).into_bytes() } else { std::fs::read(&p)? };
+            let body = if mime == "text/css" { fixed_vh(&shelf::text(&p)?, VIEW_H).into_bytes() } else { shelf::read(&p)? };
             let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
             if mime.starts_with("font/") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
@@ -469,6 +469,11 @@ impl App {
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
+            if m[1] == "files" {
+                let (files, new) = self.store.flow_files(m[0])?;
+                let files: serde_json::Map<String, Value> = files.into_iter().map(|(rel, b)| (rel, json!(base64::engine::general_purpose::STANDARD.encode(b)))).collect();
+                return Ok(js(200, &json!({"files": files, "new": new})));
+            }
         }
         if let Some(m) = route("comment", path) {
             return Ok(js(200, &self.store.comment(m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?)?));
@@ -539,8 +544,11 @@ impl App {
         if path == "/api/canvas" || path == "/api/flows" {
             let mut r = if path == "/api/canvas" {
                 st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
-            } else {
+            } else if b.get("dir").is_some() {
                 st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
+            } else {
+                let title = if b["files"].is_object() { text(b, "title") } else { need(b, "title")? };
+                st.open_app(&title, &text(b, "from"), sent_files(&b["files"])?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             };
             r["folder_id"] = st.file_to_folder(r["file_id"].as_str().unwrap_or(""), &text(b, "folder"))?;
             return Ok(r);
@@ -667,6 +675,10 @@ impl App {
             }
             "adopt" => (st.adopt(id, &need(b, "chat_id")?, &text(b, "chat_label"))?, "comment"),
             "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
+            "files" => {
+                let files = sent_files(b.get("files").ok_or_else(|| Error::Bad("missing files".into()))?)?;
+                (if b["app"] == true { st.into_app(id, files)? } else { st.apply_files(id, &b["base"], &b["flow"], files)? }, "artboard")
+            }
             "relink" => (st.relink_flow(id, &need(b, "dir")?)?, "artboard"),
             "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
             "trash" => (st.trash_canvas(id)?, "artboard"),
@@ -747,7 +759,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
         if !parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
             return js(415, &json!({"error": "application/json required"}));
         }
-        let limit = if path == "/api/files/import" { MAX_IMPORT } else { MAX_BODY };
+        let limit = if path == "/api/files/import" || path == "/api/flows" || (path.starts_with("/api/canvas/") && path.ends_with("/files")) { MAX_IMPORT } else { MAX_BODY };
         if parts.headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > limit) {
             return fail(Error::TooLarge);
         }

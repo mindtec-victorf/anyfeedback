@@ -4,7 +4,7 @@ import sys
 import time
 import urllib.request
 
-from test_cli import CMD, cli, env  # noqa: F401
+from test_cli import CMD, cli, env, flow_files  # noqa: F401
 
 PAGE = ('<!doctype html><html><head><title>t</title></head><body>\n<div id="app"><header><a href="/">Home</a><a href="/b">Blog</a></header>\n'
         '<main><section class="card"><h2>Orders</h2><p>None yet</p></section>'
@@ -43,7 +43,7 @@ def test_outline_get_node_and_patch_change_only_the_element_on_a_published_artbo
     assert cli(env, "get-node", "--canvas", c, "--artboard", a, "--selector", CARD)["html"].startswith('<section class="card" data-tone="warm">')
 
 
-def test_patch_on_a_flow_screen_writes_only_that_element_and_a_part_element_into_its_part(env, tmp_path):
+def test_patch_on_a_flow_screen_writes_only_that_element_and_a_part_element_into_its_part(env, anyfeedback_home, tmp_path):
     root = tmp_path / "flow"
     (root / "screens").mkdir(parents=True)
     (root / "parts").mkdir()
@@ -57,11 +57,11 @@ def test_patch_on_a_flow_screen_writes_only_that_element_and_a_part_element_into
     assert "#nav nav" in out and "#m main" in out
     r = cli(env, "patch", "--canvas", c, "--artboard", "s1", "--selector", "#m > p:nth-of-type(1)", "--html", '<p class="lead">New lead</p>')
     assert r["file"] == "screens/s1.html"
-    assert (root / "screens" / "s1.html").read_text(encoding="utf-8") == screen.replace("Old lead", "New lead")
+    assert flow_files(anyfeedback_home, c)["screens/s1.html"] == screen.replace("Old lead", "New lead")
     r = cli(env, "patch", "--canvas", c, "--artboard", "s1", "--selector", "#nav > a:nth-of-type(1)", "--text", "Start")
     assert r["file"] == "parts/nav.html"
-    assert (root / "parts" / "nav.html").read_text(encoding="utf-8") == part.replace(">Menu<", ">Start<")
-    assert (root / "screens" / "s1.html").read_text(encoding="utf-8") == screen.replace("Old lead", "New lead")
+    assert flow_files(anyfeedback_home, c)["parts/nav.html"] == part.replace(">Menu<", ">Start<")
+    assert flow_files(anyfeedback_home, c)["screens/s1.html"] == screen.replace("Old lead", "New lead")
 
 
 def test_mcp_answers_outline_get_node_and_patch_like_the_cli(env, tmp_path):
