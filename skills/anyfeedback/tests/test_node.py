@@ -53,8 +53,8 @@ def test_patch_on_a_flow_screen_writes_only_that_element_and_a_part_element_into
     (root / "parts").mkdir()
     screen = '<body><af-part src="parts/nav.html"></af-part>\n<main id="m"><h1>Hello</h1><p class="lead">Old lead</p></main></body>'
     part = '<nav id="nav"><a href="/">Menu</a><a href="/x">Other</a></nav>\n'
-    (root / "screens" / "s1.html").write_text(screen, encoding="utf-8")
-    (root / "parts" / "nav.html").write_text(part, encoding="utf-8")
+    (root / "screens" / "s1.html").write_text(screen, encoding="utf-8", newline="\n")
+    (root / "parts" / "nav.html").write_text(part, encoding="utf-8", newline="\n")
     (root / "flow.json").write_text(json.dumps({"version": 1, "title": "F", "screens": [{"id": "s1", "label": "One", "file": "screens/s1.html", "width": 800, "height": 600}]}), encoding="utf-8")
     c = cli(env, "open", "--flow", str(root), "--chat", "node-flow")["id"]
     out = cli(env, "outline", "--canvas", c, "--artboard", "s1")["outline"]
