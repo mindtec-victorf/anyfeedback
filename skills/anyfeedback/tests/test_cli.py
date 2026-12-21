@@ -1589,3 +1589,31 @@ def test_flow_file_reads_and_writes_one_file_of_the_flow_and_refuses_an_invalid_
     cli(env, "flow-file", "--canvas", c, "--path", "shared/a.css", "--delete")
     held = flow_files(anyfeedback_home, c)
     assert "shared/a.css" not in held and json.loads(held["flow.json"])["screens"][0]["label"] == "Start"
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flows live in the app only in the Rust engine")
+def test_into_app_turns_loose_artboards_into_a_flow_with_their_ids_comments_and_images(env, anyfeedback_home, tmp_path):
+    c = cli(env, "create-canvas", "--title", "Orders", "--chat", "chat-x", "--label", "l")
+    import base64
+    pixels = base64.b64encode(b"\x89PNG" + bytes(4000)).decode()
+    page = tmp_path / "a.html"
+    page.write_text(f'<body><h1>List</h1><img src="data:image/png;base64,{pixels}"></body>', encoding="utf-8")
+    a, b = (cli(env, "publish", "--canvas", c["id"], "--label", name, "--file", str(page), "--width", "800", "--height", "600")["id"] for name in ("List", "New"))
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c['id']}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "bigger", "author": "V"})
+    cli(env, "brief", "--canvas", c["id"], "--artboard", a, "--text", "for managers")
+    cli(env, "mark", "--artboard", a, "--state", "approved")
+    script = CLI.parent / "into_app.py"
+    run = lambda *more: [json.loads(x) for x in subprocess.run([sys.executable, str(script), "--file", c["file_id"], *more], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout.splitlines()]
+    assert run("--backup", str(tmp_path / "try"), "--dry-run")[0]["artboards"] == 2
+    out = run("--backup", str(tmp_path / "kept"))
+    assert out[0] == {"canvas": c["id"], "title": "Orders", "artboards": 2, "files": 4}
+    assert (out[1]["converted"], out[1]["skipped"]) == (1, 0) and Path(out[1]["backup"]).is_file()
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    get = lambda p: urllib.request.urlopen(f"http://127.0.0.1:{port}{p}", timeout=10).read()
+    st = json.loads(get(f"/api/canvas/{c['id']}"))
+    assert st["flow"] and [(x["id"], x["label"], x["state"], x["width"]) for x in st["artboards"]] == [(a, "List", "approved", 800), (b, "New", "active", 800)]
+    assert [x["artboard_id"] for x in st["comments"]] == [a]
+    assert cli(env, "brief", "--canvas", c["id"], "--artboard", a)["artboard"] == "for managers"
+    image = [p for p in flow_files(anyfeedback_home, c["id"]) if p.startswith("shared/assets/")]
+    assert len(image) == 1 and get(f"/f/{c['id']}/{image[0]}").startswith(b"\x89PNG")
+    assert "lives in the app" in run("--backup", str(tmp_path / "again"))[0]["skipped"]
