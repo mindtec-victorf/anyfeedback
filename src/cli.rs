@@ -701,27 +701,40 @@ fn wait(chat: &str, timeout: u64) -> Value {
     }
 }
 
-/// Return the AnySnap command line to run: ANYFEEDBACK_ANYSNAP split on spaces when set, the `anysnap` on PATH when its `--version`
-/// is at least the pinned one (an older global is ignored), or npx with the pinned release. Decided once per process.
+/// Return the AnySnap command line to run: ANYFEEDBACK_ANYSNAP split on spaces when set, an `anysnap` on PATH or the one kept in the
+/// folder anysnap-<pinned version> of the state directory when it is at least the pinned version, else the pinned release
+/// installed there now (see `install_snap`), so npm runs once per version, or npx when it cannot be installed. Decided once
+/// per process.
 fn snap_command() -> Vec<String> {
     static CMD: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    CMD.get_or_init(|| choose_snap(std::env::var("ANYFEEDBACK_ANYSNAP").ok().as_deref(), &std::env::var_os("PATH").unwrap_or_default())).clone()
+    CMD.get_or_init(|| {
+        let own = home().join(format!("anysnap-{}", PINNED.rsplit("#v").next().unwrap_or_default()));
+        let find = || choose_snap(std::env::var("ANYFEEDBACK_ANYSNAP").ok().as_deref(), &std::env::var_os("PATH").unwrap_or_default(), &own);
+        find().or_else(|| { install_snap(&own); find() }).unwrap_or_else(|| vec![npm_tool("npx"), "-y".into(), PINNED.into()])
+    }).clone()
 }
 
-/// Pick the AnySnap command line given the ANYFEEDBACK_ANYSNAP override and the PATH to search.
-fn choose_snap(over: Option<&str>, path: &std::ffi::OsStr) -> Vec<String> {
-    if let Some(c) = over { if !c.trim().is_empty() { return c.split_whitespace().map(str::to_string).collect(); } }
+/// Pick the AnySnap command line given the ANYFEEDBACK_ANYSNAP override, the PATH to search and the folder `own` where
+/// `install_snap` puts it; None when none of them has an AnySnap of at least the pinned version.
+fn choose_snap(over: Option<&str>, path: &std::ffi::OsStr, own: &Path) -> Option<Vec<String>> {
+    if let Some(c) = over { if !c.trim().is_empty() { return Some(c.split_whitespace().map(str::to_string).collect()); } }
     let exts: Vec<&str> = if cfg!(windows) { vec![".cmd", ".exe", ".bat", ""] } else { vec![""] };
-    for dir in std::env::split_paths(path) {
+    for dir in std::env::split_paths(path).chain([own.join("node_modules").join(".bin")]) {
         for e in &exts {
             let p = dir.join(format!("anysnap{e}"));
-            if p.is_file() {
-                if path_version_ok(&p) { return vec![p.to_string_lossy().into_owned()]; }
-                return npx_pinned();
-            }
+            if p.is_file() && path_version_ok(&p) { return Some(vec![p.to_string_lossy().into_owned()]); }
         }
     }
-    npx_pinned()
+    None
+}
+
+/// Install the pinned AnySnap with npm into the folder `own`, through a new folder beside it that takes its name once complete, so
+/// a run that stops halfway, or two at once, never leave a broken one. When npm fails `own` is not made.
+fn install_snap(own: &Path) {
+    let tmp = own.with_file_name(format!("anysnap-new-{:016x}", rand::random::<u64>()));
+    let args = [npm_tool("npm"), "install".into(), "--prefix".into(), tmp.to_string_lossy().into_owned(), "--no-audit".into(), "--no-fund".into(), PINNED.into()];
+    if std::fs::create_dir_all(&tmp).is_ok() && run_snap(&args).is_ok_and(|o| o.status.success()) { let _ = std::fs::rename(&tmp, own); }
+    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 /// Run the AnySnap command line `args` with the system CA store on (Node 22.15+/23.8+), so npx and AnySnap work behind TLS
@@ -733,16 +746,29 @@ fn run_snap(args: &[String]) -> std::io::Result<std::process::Output> {
     c.output()
 }
 
-fn npx_pinned() -> Vec<String> {
-    vec![if cfg!(windows) { "npx.cmd" } else { "npx" }.into(), "-y".into(), PINNED.into()]
+/// Return the file name of the npm command `name` (npm or npx) on this system.
+fn npm_tool(name: &str) -> String {
+    format!("{name}{}", if cfg!(windows) { ".cmd" } else { "" })
 }
 
-/// Whether the AnySnap at `p` prints a `--version` of at least the pinned one; a failure or no version in the output counts as old.
+/// Whether the AnySnap at `p` is at least the pinned version, read from its package.json (see `package_version`) or, when it is not
+/// found, from what it prints for `--version`; a failure or no version in the output counts as old.
 fn path_version_ok(p: &Path) -> bool {
     let want = PINNED.rsplit("#v").next().and_then(parse_semver);
-    let out = std::process::Command::new(p).arg("--version").output();
-    let got = out.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().find_map(|w| parse_semver(w.trim_start_matches('v'))));
+    let got = package_version(p).or_else(|| {
+        let out = std::process::Command::new(p).arg("--version").output().ok().filter(|o| o.status.success())?;
+        String::from_utf8_lossy(&out.stdout).split_whitespace().find_map(|w| parse_semver(w.trim_start_matches('v')))
+    });
     matches!((got, want), (Some(g), Some(w)) if g >= w)
+}
+
+/// Return the version in the package.json of the AnySnap that npm installed with the command `p`: the package the link `p` points
+/// into (Linux and macOS), or the one beside the script `p` in a global folder or in node_modules/.bin (Windows).
+fn package_version(p: &Path) -> Option<(u64, u64, u64)> {
+    let (real, dir) = (std::fs::canonicalize(p).ok()?, p.parent()?);
+    [real.parent()?.parent()?.to_path_buf(), dir.join("node_modules").join("anysnap"), dir.join("..").join("anysnap")].iter()
+        .filter_map(|d| serde_json::from_str::<Value>(&std::fs::read_to_string(d.join("package.json")).ok()?).ok())
+        .find(|v| v["name"] == "anysnap").and_then(|v| parse_semver(v["version"].as_str()?))
 }
 
 /// Parse `major.minor.patch` (a suffix after the patch digits is ignored).
@@ -1908,15 +1934,41 @@ mod tests {
         let pinned = PINNED.rsplit("#v").next().unwrap();
         let (maj, _) = pinned.split_once('.').unwrap();
         let newer = format!("{}.0.0", maj.parse::<u64>().unwrap() + 1);
+        let none = std::path::Path::new("/nonexistent");
+        let choose = |over: Option<&str>, path: &std::ffi::OsString| choose_snap(over, path, none);
         let old = fake_path("1.3.2", "old");
-        assert_eq!(choose_snap(None, &old), vec!["npx".to_string(), "-y".into(), PINNED.into()]);
+        assert_eq!(choose(None, &old), None);
         let same = fake_path(&format!("anysnap {pinned}"), "same");
-        assert_eq!(choose_snap(None, &same), vec![PathBuf::from(&same).join("anysnap").to_string_lossy().into_owned()]);
+        assert_eq!(choose(None, &same), Some(vec![PathBuf::from(&same).join("anysnap").to_string_lossy().into_owned()]));
         let new = fake_path(&newer, "new");
-        assert_eq!(choose_snap(None, &new), vec![PathBuf::from(&new).join("anysnap").to_string_lossy().into_owned()]);
+        assert_eq!(choose(None, &new), Some(vec![PathBuf::from(&new).join("anysnap").to_string_lossy().into_owned()]));
         let junk = fake_path("hello", "junk");
-        assert_eq!(choose_snap(None, &junk)[0], "npx");
-        assert_eq!(choose_snap(Some("my snap"), &new), vec!["my".to_string(), "snap".into()]);
-        assert_eq!(choose_snap(Some("my snap"), &old), vec!["my".to_string(), "snap".into()]);
+        assert_eq!(choose(None, &junk), None);
+        assert_eq!(choose(Some("my snap"), &new), Some(vec!["my".to_string(), "snap".into()]));
+        assert_eq!(choose(Some("my snap"), &old), Some(vec!["my".to_string(), "snap".into()]));
+    }
+
+    /// The version comes from the package.json npm put beside the command, without running it: the pinned AnySnap of the state
+    /// directory is used past an old global one, and an old one there is not.
+    #[test]
+    fn snap_command_reads_the_version_npm_installed() {
+        let root = std::env::temp_dir().join(format!("af-snap-pkg-{}", std::process::id()));
+        let command = if cfg!(windows) { "anysnap.cmd" } else { "anysnap" };
+        let put = |bin: PathBuf, package: PathBuf, version: &str| {
+            for d in [&bin, &package] { std::fs::create_dir_all(d).unwrap(); }
+            std::fs::write(bin.join(command), "").unwrap();
+            std::fs::write(package.join("package.json"), format!(r#"{{"name":"anysnap","version":"{version}"}}"#)).unwrap();
+            bin.join(command).to_string_lossy().into_owned()
+        };
+        let pinned = PINNED.rsplit("#v").next().unwrap();
+        let (global, own) = (root.join("global"), root.join("own"));
+        put(global.clone(), global.join("node_modules").join("anysnap"), "1.3.1");
+        assert_eq!(choose_snap(None, global.as_os_str(), &own), None);
+        let modules = own.join("node_modules");
+        let kept = put(modules.join(".bin"), modules.join("anysnap"), pinned);
+        assert_eq!(choose_snap(None, global.as_os_str(), &own), Some(vec![kept]));
+        let wanted = put(global.clone(), global.join("node_modules").join("anysnap"), pinned);
+        assert_eq!(choose_snap(None, global.as_os_str(), &own), Some(vec![wanted]));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
