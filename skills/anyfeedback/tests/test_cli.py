@@ -1444,7 +1444,7 @@ def test_mark_developing_a_flow_screen_lists_what_changed_since_it_was_frozen(en
     assert develop("new")["changes"] is None and "no base" in develop("new")["changes_error"]
     r = subprocess.run([*CMD, "mark", "--canvas", c, "--artboard", "one", "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0 and "cannot be delivered without a passing verify" in r.stdout + r.stderr
-    cli(env, "mark", "--canvas", c, "--artboard", "one", "--state", "approved")
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c}/artboards/one/state", {"state": "approved"})
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
     assert {a["id"]: a["state"] for a in arts} == {"one": "approved", "two": "developing", "new": "developing"}
@@ -1539,7 +1539,7 @@ def test_part_verbs_change_every_artboard_of_a_flow_in_the_app(env, anyfeedback_
     s = got["suggestions"][0]
     out = cli(env, "part-extract", "--canvas", c, "--artboard", s["artboard"], "--selector", s["selector"], "--name", "save")
     assert (out["file"], out["uses"], out["screens"]) == ("parts/save.html", 3, ["p0", "p1", "p2"])
-    assert "button" in cli(env, "part-get", "--canvas", c, "--part", "save")["outline"]
+    assert cli(env, "part-get", "--canvas", c, "--part", "save")["html"].startswith("<button")
     cli(env, "part-detach", "--canvas", c, "--artboard", "p2", "--part", "save")
     cli(env, "part-patch", "--canvas", c, "--part", "save", "--selector", "button", "--attr", "class=btn wide")
     html = [cli(env, "get-node", "--canvas", c, "--artboard", f"p{i}", "--selector", "button")["html"] for i in range(3)]
@@ -1601,7 +1601,7 @@ def test_into_app_turns_loose_artboards_into_a_flow_with_their_ids_comments_and_
     a, b = (cli(env, "publish", "--canvas", c["id"], "--label", name, "--file", str(page), "--width", "800", "--height", "600")["id"] for name in ("List", "New"))
     _api(anyfeedback_home, "POST", f"/api/canvas/{c['id']}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "bigger", "author": "V"})
     cli(env, "brief", "--canvas", c["id"], "--artboard", a, "--text", "for managers")
-    cli(env, "mark", "--artboard", a, "--state", "approved")
+    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
     script = CLI.parent / "into_app.py"
     run = lambda *more: [json.loads(x) for x in subprocess.run([sys.executable, str(script), "--file", c["file_id"], *more], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout.splitlines()]
     assert run("--backup", str(tmp_path / "try"), "--dry-run")[0]["artboards"] == 2
