@@ -1581,13 +1581,80 @@ def test_phone_pans_with_one_finger_and_pinches_with_two(phone):
     assert "scale(1.4)" in cam()
 
 
+def _pinch(page, closer):
+    a, b = ((150, 250), (100, 300)) if closer else ((100, 300), (150, 250))
+    _touch(page, ("pointerdown", 1, a[0], 500), ("pointerdown", 2, a[1], 500), ("pointermove", 1, b[0], 500), ("pointermove", 2, b[1], 500), ("pointerup", 1, b[0], 500), ("pointerup", 2, b[1], 500))
+
+
 def test_phone_shows_a_picture_of_a_screen_too_small_to_read(phone):
     page, base, c, a = phone
     frame = page.locator(f'iframe[data-artboard="{a}"]')
-    _touch(page, ("pointerdown", 1, 100, 500), ("pointerdown", 2, 300, 500), ("pointermove", 1, 150, 500), ("pointermove", 2, 250, 500), ("pointerup", 1, 150, 500), ("pointerup", 2, 250, 500))
+    _pinch(page, False)
+    page.wait_for_timeout(800)
+    expect(frame).to_have_count(1)
+    _pinch(page, False)
+    _pinch(page, False)
     expect(frame).to_have_count(0, timeout=5000)
-    _touch(page, ("pointerdown", 1, 150, 500), ("pointerdown", 2, 250, 500), ("pointermove", 1, 100, 500), ("pointermove", 2, 300, 500), ("pointerup", 1, 100, 500), ("pointerup", 2, 300, 500))
+    _pinch(page, True)
+    _pinch(page, True)
     expect(frame).to_have_count(1, timeout=5000)
+
+
+def _scale(page):
+    return page.evaluate("new DOMMatrix(getComputedStyle(document.getElementById('world')).transform).a")
+
+
+SHOWN = "() => [...document.querySelectorAll('.ab iframe')].filter((f) => getComputedStyle(f).visibility === 'visible').map((f) => f.dataset.artboard).sort()"
+
+
+def _five_screens(browser, base, **context):
+    c = api(base, "POST", "/api/canvas", {"title": "Small", "chat_id": "chat-small", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>", "width": 1100, "height": 700})["id"] for i in range(5)]
+    for n, i in enumerate(ids):
+        api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": i, "x": n % 3 * 1200, "y": n // 3 * 900})
+    page = browser.new_page(**context)
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab .frame.has-still")).to_have_count(5, timeout=30000)
+    _settle(page)
+    return page, ids
+
+
+def test_below_40_percent_only_the_last_three_touched_screens_are_live(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    page, ids = _five_screens(browser, base, viewport={"width": 1600, "height": 900})
+    page.mouse.move(5, 5)
+    for _ in range(40):
+        if _scale(page) < 0.36:
+            break
+        page.keyboard.down("Control")
+        page.mouse.wheel(0, 60)
+        page.keyboard.up("Control")
+        page.wait_for_timeout(60)
+    assert 0.25 < _scale(page) < 0.4
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=8000)
+    for n, i in enumerate(ids):
+        box = page.locator(f'.ab[data-id="{i}"] .frame').bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function(f"(want) => JSON.stringify(({SHOWN})()) === JSON.stringify(want)", arg=sorted(ids[max(0, n - 2):n + 1]), timeout=8000)
+    page.close()
+
+
+def test_phone_tap_on_a_picture_zooms_to_it_and_only_that_screen_turns_live(browser, base):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    page, ids = _five_screens(browser, base, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page.keyboard.press("Shift+Digit1")
+    expect(page.locator(".ab iframe")).to_have_count(0, timeout=8000)
+    page.wait_for_function("new DOMMatrix(getComputedStyle(document.getElementById('world')).transform).a < 0.2")
+    page.wait_for_timeout(600)
+    box = page.locator(f'.ab[data-id="{ids[1]}"] .frame').bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    _touch(page, ("pointerdown", 1, x, y), ("pointerup", 1, x, y))
+    page.wait_for_function(f"(want) => JSON.stringify(({SHOWN})()) === JSON.stringify(want)", arg=[ids[1]], timeout=8000)
+    page.wait_for_timeout(800)
+    assert _scale(page) < 0.4 and page.evaluate(SHOWN) == [ids[1]]
+    page.close()
 
 
 def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
@@ -1596,6 +1663,7 @@ def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
     _touch(page, ("pointerdown", 1, box["x"] + 20, box["y"] + 40), ("pointerup", 1, box["x"] + 20, box["y"] + 40))
     box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
     assert abs(box["width"] - (390 - 24)) < 2
+    page.wait_for_timeout(800)
     page.locator("#t-move").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))

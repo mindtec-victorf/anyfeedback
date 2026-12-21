@@ -121,11 +121,11 @@ button { font: inherit; }
 .frame img.still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; pointer-events: none; user-select: none; }
 .frame.stilled img.still, .zooming .frame img.still { display: block; }
 .zooming .frame.has-still iframe, .zooming .frame.has-still .pin, .zooming .frame.has-still .pin-sub, .zooming .frame.has-still .area { visibility: hidden; }
-.far .frame.has-still img.still { display: block; }
+.far .frame.has-still:not(.touched) img.still { display: block; }
 .board-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gl-on .frame, .gl-on .frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
 .gl-on .frame img.still { display: none !important; }
-.far .frame.has-still iframe { visibility: hidden; }
+.far .frame.has-still:not(.touched) iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: calc(14px + 4px * var(--inv, 1)); padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
@@ -1493,14 +1493,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Whether the live page of frame `f` is fully on screen: loaded, ready, not waiting, not hidden while the camera zooms or
-   * stands far (a frame with a still hides its page then) and done fading in. While the page is still fading in, the board is
+   * stands far (a frame with a still hides its page then, unless the artboard was touched) and done fading in. While the page is still fading in, the board is
    * asked to draw again on the next frame (`kickBoard`), so its picture leaves the moment the page is opaque.
    * @param {Object} f frame record
    * @returns {boolean} whether the page shows
    */
   const pageShows = (f) => {
     if (!f.iframe || !f.ready || f.fr.classList.contains("waiting")) return false;
-    if (f.fr.classList.contains("has-still") && (stage.classList.contains("zooming") || stage.classList.contains("far"))) return false;
+    if (f.fr.classList.contains("has-still") && (stage.classList.contains("zooming") || (stage.classList.contains("far") && !f.fr.classList.contains("touched")))) return false;
     if (+getComputedStyle(f.iframe).opacity < 1) { kickBoard(); return false; }
     return true;
   };
@@ -1996,7 +1996,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN and it is among the LAZY_KEEP
+   * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN or the artboard was touched and is
+   * readable at that zoom, loaded or not, by mouse and finger alike; and it is among the LAZY_KEEP
    * artboards nearest the centre of the view that the person touched (see `touch`), that have no still to show yet or that something on them waits for (see `unplaced`), whose
    * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
    * artboard shows its still on the board. Readable is
@@ -2019,7 +2020,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (!b || (f && f.still && !touched.includes(a.id) && !wanted.has(a.id))) continue;
         const k = f && f.iframe ? 2 : 1, mx = w * LAZY_MARGIN * k, my = h * LAZY_MARGIN * k;
         const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
-        if (s >= LIVE_MIN && rr - l >= (k === 2 && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
+        const close = s >= LIVE_MIN;
+        if ((close || touched.includes(a.id)) && rr - l >= (k === 2 && close && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
           near.push([Math.hypot((l + rr - w) / 2, (t + bb - h) / 2), a.id]);
         }
       }
@@ -2033,7 +2035,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * that artboard again, the ones that came near it again at a readable size once the camera has rested 250 ms (it checks
    * again then); the stills wanted near the view are taken (see `pumpStills`) and the screens in view get sharp at the zoom
    * (see `sharpen`); every still gets the size that fits its frame
-   * on screen (`stillSize`).
+   * on screen (`stillSize`) and the class `touched` when it is one of `touched`.
    * @returns {void}
    */
   const lazyCheck = () => {
@@ -2042,6 +2044,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     touchUnder();
     for (const [id, f] of frames) {
       stillSize(f);
+      f.fr.classList.toggle("touched", touched.includes(id));
       const near = nearView(id);
       if (f.iframe && !near) {
         if (f.still) f.fr.classList.add("stilled");
@@ -2128,7 +2131,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Keep the zoom label current and the composer next to its target after every camera move, and mark the stage `far` below
-   * LIVE_ZOOM, where every screen with a still shows it in place of its live page; while the camera moves, which pages stay
+   * LIVE_ZOOM, where every screen with a still shows it in place of its live page unless it was touched; while the camera moves, which pages stay
    * loaded (`lazyCheck`) is checked at most every 150 ms. The open thread follows its pin through `follow`.
    * @returns {void}
    */
@@ -5196,7 +5199,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const node = document.elementsFromPoint(p.x, p.y).find((n) => n.classList && n.classList.contains("ac-node"));
     const f = node && frames.get(node.dataset.id);
     if (picking && !from && f && !(f.iframe && f.ready)) { if (!composer) pickStill(node.dataset.id, x, y); return; }
-    if (!f || !f.iframe) return;
+    if (!f) return;
     if (!picking) {
       const b = cv.box(node.dataset.id), sr = stage.getBoundingClientRect();
       if (!b) return;
@@ -5204,6 +5207,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       cv.look({ x: 12 - b.x * s, y: 12 - b.y * s, s });
       return;
     }
+    if (!f.iframe) return;
     const r = f.iframe.getBoundingClientRect(), k = r.width / (f.iframe.offsetWidth || r.width);
     const local = (q) => ({ x: (q.x - r.left) / k, y: (q.y - r.top) / k });
     const a = local(p), b = local({ x, y });
