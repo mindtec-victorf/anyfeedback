@@ -1118,6 +1118,172 @@
     }
    }
   },
+  "/api/canvas/{id}/outline": {
+   "get": {
+    "summary": "Outline of an artboard as the canvas shows it: one line per block with the selector a pin on it records, in at most budget bytes; selector outlines only what is inside that element.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id or no element matches, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "selector",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "budget",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/node": {
+   "get": {
+    "summary": "HTML of the element selector picks on an artboard (long data: URIs elided) and the number of matches; styles=1 adds its computed style from Chrome.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id or no element matches, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "selector",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "styles",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/patch": {
+   "post": {
+    "summary": "Change one element of an artboard and keep every other byte: exactly one of html (the whole element), text or attr (name=value, a bare name removes it). Answers {artboard, file, matches, bytes_before, bytes_after}.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id or no element matches, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard": {
+          "type": "string"
+         },
+         "selector": {
+          "type": "string"
+         },
+         "html": {
+          "type": "string"
+         },
+         "text": {
+          "type": "string"
+         },
+         "attr": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "artboard",
+         "selector"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/canvas/{id}/rename": {
    "post": {
     "summary": "Rename a canvas (a flow canvas renames its flow.json too).",

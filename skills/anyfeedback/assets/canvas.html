@@ -875,7 +875,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
-          copySel: "Copy selector", area: "area", intent: "chosen layer",
+          copySel: "Copy selector", board: "Whole artboard", area: "area", intent: "chosen layer",
           hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", targets: "targets", group: "group", canvas: "Canvas", canvasHint: "about the canvas as a whole", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", dark: "Dark mode", light: "Light mode", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
@@ -892,7 +892,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
-          copySel: "Copiar seletor", area: "área", intent: "camada escolhida",
+          copySel: "Copiar seletor", board: "Prancheta inteira", area: "área", intent: "camada escolhida",
           hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", targets: "alvos", group: "grupo", canvas: "Canvas", canvasHint: "sobre o canvas como um todo", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", dark: "Modo escuro", light: "Modo claro", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
@@ -920,7 +920,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   cv.on("node-move", (m) => {
     const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
-    fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: m.id, x: m.x, y: m.y }) }).catch(() => refresh());
+    saveEdit("positions", { artboard_id: m.id, x: m.x, y: m.y });
   });
   const frames = new Map();
   const pos = new Map();
@@ -1321,8 +1321,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (own) own.width = w;
     setWidth(id, null);
     render();
-    fetch(`/api/canvas/${ID}/width`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, width: w }) })
-      .then((res) => { if (!res.ok) refresh(); }, () => refresh());
+    saveEdit("width", { artboard_id: id, width: w });
   };
 
   const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, forceLive = new Set();
@@ -2136,7 +2135,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const b of f.pre.children) b.classList.toggle("on", Number(b.dataset.w) === widthOf(a));
     f.pre.classList.toggle("custom", viewW.has(a.id));
     put(f.fr.style, "height", heightOf(a) + "px");
-    put(f.name, "textContent", a.label);
+    if (!f.name.isContentEditable) put(f.name, "textContent", a.label);
     put(f.rev, "textContent", a.src ? "" : "v" + a.rev);
     const vg = verOf(a.id);
     put(f.ver, "hidden", !vg);
@@ -3734,9 +3733,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     undoable.undo();
   });
 
-  let pending = null, asked = 0, applied = 0;
+  let pending = null, asked = 0, applied = 0, saving = 0, edits = 0;
+
   /**
-   * Fetch the canvas state and re-render, coalescing bursts of live events.
+   * Save to the server an edit already made in `S` or about to be drawn: POST `body` to `path` of this canvas, then read the
+   * state again. A state asked for before the save ends is not drawn (see `refresh`), so the edit stays on screen meanwhile.
+   * @param {string} path path under /api/canvas/<id>/: "label", "width", "positions" or "shapes"
+   * @param {Object} body JSON body
+   * @returns {Promise<(Response|null)>} the answer, or null when the server could not be reached
+   */
+  const saveEdit = (path, body) => {
+    saving++;
+    edits++;
+    return fetch(`/api/canvas/${ID}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .catch(() => null).finally(() => { saving--; edits++; refresh(); });
+  };
+
+  /**
+   * Fetch the canvas state and re-render, coalescing bursts of live events. An answer older than the one on screen, or asked
+   * for before an edit finished saving (see `saveEdit`, which asks again), is dropped.
    * @returns {void}
    */
   /**
@@ -3758,12 +3773,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      const mine = ++asked;
+      const mine = ++asked, before = edits;
       try {
         const r = await fetch(`/api/canvas/${ID}`);
         if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
         const data = await r.json();
-        if (mine < applied) return;
+        if (mine < applied || saving || before !== edits) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         if (briefOn) loadBrief();
@@ -4005,6 +4020,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const closeCtx = () => { if (ctx) { const n = ctx; ctx = null; n.classList.add("closing"); setTimeout(() => n.remove(), 150); } };
+  cv.on("camera", () => closeCtx());
+  addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target)) closeCtx(); }, true);
 
   /**
    * Convert a point inside artboard `id` (page px) into viewport px, measured on its live page or, before that loads, on its frame.
@@ -4364,9 +4381,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Open the right-click menu of an artboard: the layers under the cursor (choosing one marks the comment as an intentional layer choice), the send actions and copy selector.
+   * Open the right-click menu of an artboard: the layers at the cursor from the whole artboard down, the ancestors above the
+   * element under the cursor and its children under the cursor below it (hovering one outlines it on the page, choosing one
+   * pins the comment there and marks it as an intentional layer choice), the send actions and copy selector.
    * @param {string} id artboard id
-   * @param {Object} m context message from the bridge
+   * @param {Object} m context message from the bridge, each layer with its `depth` above the element under the cursor
    * @returns {void}
    */
   const openCtx = (id, m) => {
@@ -4374,15 +4393,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     closeComposer();
     const sp = toScreen(id, m.x, m.y);
     const menu = el("div", "ctx");
+    const f = frames.get(id);
+    const hilite = (anchor) => { if (f) post(f, { type: "hilite", anchor }); };
     menu.append(el("h6", "", L.layers));
-    m.layers.forEach((ly, i) => {
+    const layers = m.layers.map((ly, i) => Object.assign({ depth: i }, ly)).sort((a, b) => b.depth - a.depth);
+    layers.forEach((ly) => {
       const b = el("button", "layer");
       b.type = "button";
-      b.append(el("span", "d", i === 0 ? "▸" : "↑".repeat(Math.min(i, 3))), el("code", "", ly.label), el("span", "", ly.name), el("em", "", ly.size));
-      b.addEventListener("click", () => openComposer(id, { kind: "point", anchor: ly.anchor, x: ly.x, y: ly.y, name: ly.name, label: ly.label,
-        meta: { via: "context-menu", layer: ly.label, depth: i } }));
+      const name = ly.board ? L.board : ly.name;
+      b.append(el("span", "d", ly.board ? "□" : ly.depth === 0 ? "▸" : ly.depth > 0 ? "↑".repeat(Math.min(ly.depth, 3)) : "↓".repeat(Math.min(-ly.depth, 3))),
+        el("code", "", ly.label), el("span", "", name), el("em", "", ly.size));
+      b.addEventListener("mouseenter", () => hilite(ly.anchor));
+      b.addEventListener("click", () => { hilite(null); openComposer(id, { kind: "point", anchor: ly.anchor, x: ly.x, y: ly.y, name, label: ly.label,
+        meta: { via: "context-menu", layer: ly.label, depth: ly.depth } }); });
       menu.append(b);
     });
+    menu.addEventListener("mouseleave", () => hilite(null));
     menu.append(el("hr"));
     sendActions(menu, id);
     menu.append(el("hr"));
@@ -4441,8 +4467,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!a || !label) { render(); return; }
     a.label = label;
     render();
-    fetch(`/api/canvas/${ID}/label`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, label }) })
-      .finally(() => refresh());
+    saveEdit("label", { artboard_id: id, label });
   };
 
   const shapeLayer = el("div", "shapes"), shapeEls = new Map();
@@ -4486,8 +4511,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const saveShape = async (sh, drop) => {
     try {
-      const r = await fetch(`/api/canvas/${ID}/shapes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(drop ? { drop } : { shape: sh }) });
-      if (!r.ok) { refresh(); return null; }
+      const r = await saveEdit("shapes", drop ? { drop } : { shape: sh });
+      if (!r || !r.ok) return null;
       S.shapes = (await r.json()).shapes;
       drawShapes();
       return S.shapes;
@@ -4562,7 +4587,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (inside.length && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
       }, (dx, dy) => {
         saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
-        for (const [a] of inside) fetch(`/api/canvas/${ID}/positions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id, x: a.x, y: a.y }) });
+        for (const [a] of inside) saveEdit("positions", { artboard_id: a.id, x: a.x, y: a.y });
       });
     });
     if (sh.kind === "section") {
@@ -4870,6 +4895,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const r = f.iframe.getBoundingClientRect();
       wheeling();
       cv.wheel(m.dx, m.dy, m.zoom, r.left + m.x * cv.cam.s, r.top + m.y * cv.cam.s);
+    } else if (m.type === "scrolled") {
+      closeCtx();
     } else if (m.type === "context") {
       openCtx(id, m);
     } else if (m.type === "positions") {
