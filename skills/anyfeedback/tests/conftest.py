@@ -1,4 +1,10 @@
+import json
+import os
+import subprocess
 import sys
+import time
+import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -38,25 +44,48 @@ def free_port():
     return p
 
 
-@pytest.fixture
-def base(anyfeedback_home):
-    import os
-    import subprocess
-    import time
-    import urllib.request
-    if os.environ.get("ANYFEEDBACK_BIN"):
-        port = free_port()
-        p = subprocess.Popen([os.environ["ANYFEEDBACK_BIN"], "serve", "--port", str(port)], env=dict(os.environ))
-        url = f"http://127.0.0.1:{port}"
-        for _ in range(100):
+@contextmanager
+def rust_server(home, timeout=30.0, cmd=None):
+    """Run the server of ANYFEEDBACK_BIN on a port the system picks, with its state in `home`, and kill it at the end. The
+    address comes from the server.json the server writes. When the server ends or does not answer /api/health in time, the test
+    fails with the reason and the output of the server.
+
+    :param pathlib.Path home: state directory, created when missing
+    :param float timeout: seconds to wait for the first answer
+    :param list[str] | None cmd: command that starts another server in its place
+    :returns Iterator[str]: base URL of the server
+    """
+    home.mkdir(parents=True, exist_ok=True)
+    out = home / "serve.out"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with out.open("wb") as f:
+        p = subprocess.Popen(cmd or [os.environ["ANYFEEDBACK_BIN"], "serve", "--port", "0"], env={**os.environ, "ANYFEEDBACK_HOME": str(home)},
+                             stdout=f, stderr=subprocess.STDOUT)
+    try:
+        url, last, end = None, "no server.json", time.monotonic() + timeout
+        while url is None:
+            if p.poll() is not None:
+                pytest.fail(f"the server ended with code {p.returncode}; its output:\n{out.read_text(errors='replace')}", pytrace=False)
+            if time.monotonic() > end:
+                pytest.fail(f"the server did not answer in {timeout:g} s ({last}); its output:\n{out.read_text(errors='replace')}", pytrace=False)
             try:
-                urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url + "/api/health", timeout=1).read()
-                break
-            except OSError:
+                at = f"http://127.0.0.1:{json.loads((home / 'server.json').read_text())['port']}"
+                opener.open(at + "/api/health", timeout=1).read()
+                url = at
+            except (OSError, ValueError) as e:
+                last = repr(e)
                 time.sleep(0.05)
         yield url
+    finally:
         p.kill()
         p.wait()
+
+
+@pytest.fixture
+def base(anyfeedback_home):
+    if os.environ.get("ANYFEEDBACK_BIN"):
+        with rust_server(anyfeedback_home) as url:
+            yield url
         return
     import threading
     import server

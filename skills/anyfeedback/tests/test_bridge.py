@@ -185,24 +185,70 @@ def test_area_follows_contained_elements_on_reflow(browser, base):
     assert abs(it["h"] - (nb["bottom"] - na["top"] + 12)) < 6
     assert abs(it["w"] - (na["width"] + 12)) < 6
 
-def test_click_in_empty_space_sticks_to_the_nearest_element(browser, base):
-    html = ('<body style="margin:0"><main id="root" style="padding:80px;height:600px">'
-            '<div style="padding:40px"><h2 style="margin:0">Title</h2><button id="save" style="margin-left:300px">Save</button></div>'
-            '</main></body>')
-    page, f, a = _open(browser, base, html)
+CARD = ('<body style="margin:0"><main id="root" style="padding:80px;height:600px">'
+        '<div class="card" style="padding:40px;width:500px"><h2 style="margin:0">Title</h2><button id="save" style="margin-left:300px">Save</button></div>'
+        '</main></body>')
+
+
+def _overlay_on(page):
+    return page.frame_locator("#f").locator("anyfeedback-overlay").evaluate("h => h.shadowRoot.getElementById('hover').classList.contains('on')")
+
+
+def test_click_inside_a_container_without_text_of_its_own_pins_the_container(browser, base):
+    page, f, a = _open(browser, base, CARD)
     page.evaluate("send({type: 'pick', on: true})")
     box = f.locator("#save").bounding_box()
-    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 30)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 20)
     m = _wait(page, "picked")
-    assert m["anchor"]["selector"] == "#save"
-    assert m["anchor"]["rel"]["y"] > 1
+    assert m["anchor"]["selector"] == "#root > div:nth-of-type(1)" and m["label"] == "div.card"
+    assert m["anchor"]["trail"][0] == {"selector": "#root", "label": "main#root"}
 
 
-def test_click_on_page_background_sticks_to_the_nearest_element(browser, base):
+def test_click_on_page_background_pins_the_whole_artboard(browser, base):
     page, f, a = _open(browser, base, '<body style="margin:0;height:600px"><p id="note" style="margin:200px 0 0 40px">Hi</p></body>')
     page.evaluate("send({type: 'pick', on: true})")
     page.mouse.click(600, 500)
-    assert _wait(page, "picked")["anchor"]["selector"] == "#note"
+    m = _wait(page, "picked")
+    assert m["board"] and m["anchor"]["board"] and m["anchor"]["selector"] == "" and m["anchor"]["trail"] == []
+    page.evaluate("send({type: 'anchors', items: [{id: 1, anchor: %s}]})" % __import__("json").dumps(m["anchor"]))
+    assert _wait(page, "positions")["items"][0] == {"id": 1, "x": 14, "y": 14, "found": "board", "off": False}
+
+
+def test_right_click_lists_the_artboard_and_ancestors_above_and_children_under_the_pointer_below(browser, base):
+    page, f, a = _open(browser, base, CARD)
+    page.evaluate("send({type: 'pick', on: true})")
+    box = f.locator("#save").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 20, button="right")
+    m = _wait(page, "context")
+    got = [(ly["depth"], ly["label"], ly["anchor"]["selector"]) for ly in m["layers"]]
+    assert got[:3] == [(0, "div.card", "#root > div:nth-of-type(1)"), (1, "main#root", "#root"), (2, "artboard", "")]
+    page.evaluate("window.__m = []")
+    page.mouse.click(box["x"] + 5, box["y"] + 5, button="right")
+    m = _wait(page, "context")
+    assert [(ly["depth"], ly["label"]) for ly in m["layers"]] == [(0, "button#save"), (1, "div.card"), (2, "main#root"), (3, "artboard")]
+    page.evaluate("window.__m = []")
+    page.frame_locator("#f").locator("#root").evaluate("r => r.style.pointerEvents = 'auto'")
+    page.frame_locator("#f").locator(".card").evaluate("c => c.style.pointerEvents = 'none'")
+    page.mouse.click(box["x"] + 5, box["y"] + 5, button="right")
+    m = _wait(page, "context")
+    assert [(ly["depth"], ly["label"]) for ly in m["layers"]] == [(0, "main#root"), (1, "artboard"), (-1, "div.card"), (-2, "button#save")]
+    page.evaluate("send({type: 'hilite', anchor: %s})" % __import__("json").dumps(m["layers"][2]["anchor"]))
+    page.wait_for_timeout(100)
+    assert _overlay_on(page)
+    page.evaluate("send({type: 'hilite', anchor: null})")
+    page.wait_for_timeout(100)
+    assert not _overlay_on(page)
+
+
+def test_text_edit_still_takes_only_an_element_with_text(browser, base):
+    page, f, a = _open(browser, base, CARD)
+    page.evaluate("send({type: 'text', on: true})")
+    box = f.locator("#save").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 20)
+    page.wait_for_timeout(100)
+    editing = page.frame_locator("#f").locator("[data-rf-editing]")
+    assert editing.count() == 1 and editing.evaluate("e => e.id") == "save"
+    assert page.frame_locator("#f").locator(".card").get_attribute("contenteditable") is None
 
 
 def test_interacting_with_the_page_tells_the_canvas_once(browser, base):
@@ -218,10 +264,21 @@ HANGS_ON_WHEEL = """<html><head><style>body{overflow:hidden}.logo svg{width:34px
 <body><button class="logo"><svg><svg height="100%" viewBox="0 0 30 24" width="100%" x="0" y="0"><rect height="6" opacity=".45" width="8"></rect></svg></svg></button></body></html>"""
 
 
+async def _late(route):
+    """Let the request of `route` go on after 1 s.
+
+    :param playwright.async_api.Route route: the intercepted request
+    :returns None:
+    """
+    await asyncio.sleep(1)
+    await route.continue_()
+
+
 async def _responsive_after_wheel(base, html, click):
-    """Publish `html` as an artboard, show it in the harness iframe, click into it first when `click` is set (so the bridge
-    lets the page scroll itself), wheel over it once at the same point and tell whether the harness page and the artboard
-    frame still answer within 3 s each.
+    """Publish `html` as an artboard, show it in the harness iframe with the bridge script arriving 1 s late (so the browser
+    paints the page before the bridge runs), click into it first when `click` is set (so the bridge lets the page scroll
+    itself), wheel over it once at the same point and tell whether the harness page and the artboard frame still answer
+    within 3 s each.
 
     :param str base: server base URL
     :param str html: page of the artboard
@@ -235,6 +292,7 @@ async def _responsive_after_wheel(base, html, click):
         b = await p.chromium.launch()
         try:
             page = await b.new_page()
+            await page.route("**/bridge.js", _late)
             await page.set_content(HARNESS.format(src=f"{base}/a/{a}"))
             await page.wait_for_function("window.__m.some(m => m.type === 'ready')", timeout=5000)
             if click:

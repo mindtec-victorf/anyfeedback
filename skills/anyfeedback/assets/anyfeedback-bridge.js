@@ -106,29 +106,37 @@
   };
 
   /**
-   * Describe `el` and a point inside it as a resilient anchor.
+   * Describe `el` and a point inside it as a resilient anchor, with `trail`, the selector and label of its four nearest
+   * ancestors below the body (nearest first). The body stands for the whole artboard: its anchor has `board` set, an empty
+   * selector and text, no trail and its point at the artboard's top-left corner.
    * @param {Element} el element
    * @param {number} cx point x in viewport px
    * @param {number} cy point y in viewport px
-   * @returns {{selector: string, text: string, tag: string, attrs: Object, rel: {x: number, y: number}, rect: {x: number, y: number, w: number, h: number}}} anchor
+   * @returns {{selector: string, text: string, tag: string, attrs: Object, rel: {x: number, y: number}, rect: {x: number, y: number, w: number, h: number}, trail: Array<{selector: string, label: string}>, board: (boolean|undefined)}} anchor
    */
   const anchorOf = (el, cx, cy) => {
+    if (el === document.body) return { board: true, selector: "", text: "", tag: "body", attrs: {}, rel: { x: 0, y: 0 }, rect: { x: 0, y: 0, w: 0, h: 0 }, trail: [] };
     const r = el.getBoundingClientRect();
     const attrs = {};
     for (const a of ["id", "data-testid", "data-rf"]) if (el.getAttribute(a)) attrs[a] = el.getAttribute(a);
+    const trail = [];
+    for (let p = el.parentElement; p && p !== document.body && p.nodeType === 1 && trail.length < 4; p = p.parentElement) trail.push({ selector: selectorOf(p), label: labelOf(p) });
     return {
       selector: selectorOf(el), text: textOf(el, 80), tag: el.tagName.toLowerCase(), attrs,
       rel: { x: r.width ? (cx - r.left) / r.width : 0.5, y: r.height ? (cy - r.top) / r.height : 0.5 },
-      rect: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height },
+      rect: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }, trail,
     };
   };
 
   /**
-   * Find the element an anchor points to: by selector with the same text, then by same tag and text, then by selector alone (found "changed"); null with found "none" when nothing matches.
+   * Find the element an anchor points to: the body with found "board" for an anchor on the whole artboard, else by selector
+   * with the same text, then by same tag and text, then by selector alone (found "changed"); null with found "none" when
+   * nothing matches.
    * @param {Object} a anchor
    * @returns {{el: (Element|null), found: string}} match and how it was found
    */
   const resolve = (a) => {
+    if (a.board) return { el: document.body, found: "board" };
     let el = null;
     try { el = a.selector ? document.querySelector(a.selector) : null; } catch (e) { el = null; }
     if (el && (!a.text || textOf(el, 80) === a.text)) return { el, found: "selector" };
@@ -223,13 +231,27 @@
   };
 
   /**
-   * Return the element a pin at the pointer sticks to: the element under the pointer when it is content (see `isContent`),
-   * else the content element inside it (or inside the body, for a click on the page background) closest to the pointer, the
-   * smaller one on a tie; null over the overlay or a page with no visible element.
+   * Return the element a pin at the pointer sticks to: the deepest element under the pointer, a container included (an
+   * element inside an svg counts as its svg), or the body, which stands for the whole artboard, over the page background;
+   * null over the overlay.
    * @param {MouseEvent} e pointer event
    * @returns {(Element|null)} element the pin sticks to
    */
   const pinTarget = (e) => {
+    const el = e.target;
+    if (!el || el === host || el.nodeType !== 1) return null;
+    if (el === document.documentElement || el === document.body) return document.body;
+    return el.ownerSVGElement || el;
+  };
+
+  /**
+   * Return the content element nearest the pointer: the element under the pointer when it is content (see `isContent`),
+   * else the content element inside it (or inside the body, for a point on the page background) closest to the pointer,
+   * the smaller one on a tie; null over the overlay or a page with no visible element.
+   * @param {MouseEvent} e pointer event
+   * @returns {(Element|null)} content element
+   */
+  const contentTarget = (e) => {
     const el = e.target;
     if (!el || el === host || el.nodeType !== 1) return null;
     const root = el === document.documentElement || el === document.body ? document.body : el;
@@ -247,13 +269,13 @@
   };
 
   /**
-   * Return the element whose text a click at the pointer edits: the element a pin would stick to (see `pinTarget`) when it
-   * has text and is not a media or form element; null otherwise.
+   * Return the element whose text a click at the pointer edits: the content element nearest the pointer (see
+   * `contentTarget`) when it has text and is not a media or form element; null otherwise.
    * @param {MouseEvent} e pointer event
    * @returns {(Element|null)} element to edit
    */
   const textTarget = (e) => {
-    const el = pinTarget(e);
+    const el = contentTarget(e);
     return el && !/^(IMG|SVG|svg|INPUT|SELECT|TEXTAREA|VIDEO|CANVAS|IFRAME)$/.test(el.tagName) && textOf(el, 1) ? el : null;
   };
 
@@ -441,6 +463,7 @@
       return;
     }
     if (!t) return;
+    if (t === document.body) { send("picked", { kind: "point", shift, anchor: anchorOf(t, 0, 0), x: 14, y: 14, name: "", label: "artboard", board: true }); return; }
     send("picked", { kind: "point", shift, anchor: anchorOf(t, end.x, end.y), x: end.x, y: end.y, name: nameOf(t), label: labelOf(t) });
   };
 
@@ -458,17 +481,38 @@
 
   addEventListener("click", (e) => { if (picking || texting) { e.preventDefault(); e.stopPropagation(); } }, true);
 
+  /**
+   * Describe `el` as one entry of the right-click list, `depth` levels above the element under the pointer (negative below
+   * it): label, name, size, anchor and the point a pin on it takes (the pointer for the element under it, the centre for the
+   * others, the top-left corner for the body, which stands for the whole artboard and has `board` set).
+   * @param {Element} el element
+   * @param {number} depth levels above the element under the pointer
+   * @param {MouseEvent} e the right-click
+   * @param {Element} t the element under the pointer
+   * @returns {Object} layer
+   */
+  const layerOf = (el, depth, e, t) => {
+    const r = el.getBoundingClientRect();
+    if (el === document.body) return { depth, board: true, label: "artboard", name: "", size: `${Math.round(r.width)}×${Math.round(r.height)}`, anchor: anchorOf(el, 0, 0), x: 14, y: 14 };
+    const cx = el === t ? e.clientX : r.left + r.width / 2, cy = el === t ? e.clientY : r.top + r.height / 2;
+    return { depth, label: labelOf(el), name: el.getAttribute("data-rf") || textOf(el, 34) || labelOf(el), size: `${Math.round(r.width)}×${Math.round(r.height)}`,
+      anchor: anchorOf(el, cx, cy), x: Math.round(cx), y: Math.round(cy) };
+  };
+
   addEventListener("contextmenu", (e) => {
-    const t = targetOf(e);
+    const t = pinTarget(e);
     if (!t) return;
     e.preventDefault();
     e.stopPropagation();
     const layers = [];
-    for (let el = t; el && el !== document.body && layers.length < 6; el = el.parentElement) {
-      const r = el.getBoundingClientRect();
-      const cx = el === t ? e.clientX : r.left + r.width / 2, cy = el === t ? e.clientY : r.top + r.height / 2;
-      layers.push({ label: labelOf(el), name: el.getAttribute("data-rf") || textOf(el, 34) || labelOf(el), size: `${Math.round(r.width)}×${Math.round(r.height)}`,
-        anchor: anchorOf(el, cx, cy), x: Math.round(cx), y: Math.round(cy) });
+    let depth = 0;
+    for (let el = t; el && el !== document.body && depth < 8; el = el.parentElement) layers.push(layerOf(el, depth++, e, t));
+    layers.push(layerOf(document.body, depth, e, t));
+    let cur = t;
+    for (let d = -1; d >= -4 && cur !== document.body; d--) {
+      cur = [...cur.children].find((c) => { const r = c.getBoundingClientRect(); return r.width && r.height && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+      if (!cur) break;
+      layers.push(layerOf(cur, d, e, t));
     }
     send("context", { x: e.clientX, y: e.clientY, layers, picking });
   }, true);
@@ -567,6 +611,9 @@
     } else if (m.type === "reveal" && m.anchor) {
       const { el } = resolve(m.anchor.kind === "area" ? m.anchor.base || {} : m.anchor);
       if (el) el.scrollIntoView({ block: "center", inline: "nearest" });
+    } else if (m.type === "hilite") {
+      const { el } = m.anchor ? resolve(m.anchor) : { el: null };
+      frame(hoverBox, el, true);
     } else if (m.type === "flash" && m.anchor) {
       const { el } = resolve(m.anchor.kind === "area" ? m.anchor.base : m.anchor);
       if (el) { frame(hoverBox, el, true); setTimeout(() => frame(hoverBox, null, true), 1200); }
@@ -625,6 +672,7 @@
             return { id: it.id, kind: "area", found, x: Math.round(rc.x + rc.w * b.x0), y: Math.round(rc.y + rc.h * b.y0),
               w: Math.round(rc.w * (b.x1 - b.x0)), h: Math.round(rc.h * (b.y1 - b.y0)) };
           }
+          if (a.board) return { id: it.id, x: 14, y: 14, found: "board" };
           const { el, found } = resolve(a);
           const rel = a.rel || { x: 0.5, y: 0.5 };
           if (el) {
@@ -640,7 +688,12 @@
   let placing = 0;
   addEventListener("scroll", () => { if (!placing && anchors.length) placing = requestAnimationFrame(() => { placing = 0; placeAnchors(anchors); }); }, true);
 
-  addEventListener("scroll", () => { drawLinks(null); touched(); }, true);
+  let scrollSent = false;
+  addEventListener("scroll", () => {
+    drawLinks(null);
+    touched();
+    if (!scrollSent) { scrollSent = true; requestAnimationFrame(() => { scrollSent = false; }); send("scrolled"); }
+  }, true);
   let touchTimer = 0;
 
   /**

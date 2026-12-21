@@ -34,6 +34,7 @@ percent-encoding = "2"
 regex = "1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 ureq = { version = "2", default-features = false, features = ["json", "tls", "native-certs"] }
+lol_html = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
