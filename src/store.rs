@@ -416,7 +416,7 @@ impl Store {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute("UPDATE canvases SET flow_dir=?, title=? WHERE id=?", params![shelf::APP, title, canvas_id])?;
             tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?)", params![canvas_id])?;
-            for (a, kind) in old.iter().flat_map(|a| [(a, "approved"), (a, "verify")]) {
+            for (a, kind) in old.iter().flat_map(|a| [(a, "approved"), (a, "verify"), (a, "built")]) {
                 tx.execute("UPDATE meta SET k=? WHERE k=?", params![format!("{kind}:{canvas_id}/{a}"), format!("{kind}:{a}")])?;
             }
             tx.execute("DELETE FROM artboards WHERE canvas_id=?", params![canvas_id])?;
@@ -973,13 +973,32 @@ impl Store {
         Ok(self.decided(artboard_id)? || !self.all("SELECT 1 FROM meta WHERE k=?", params![format!("approved:{artboard_id}")])?.is_empty())
     }
 
+    /// Keep `chat_id` as the chat that builds artboard `art` (see `ref_of`), the one whose own verify does not prove it.
+    pub fn set_builder(&self, art: &str, chat_id: &str) -> Result<()> {
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("built:{art}"), chat_id])?;
+        Ok(())
+    }
+
+    /// Return the chat that builds artboard `art` (see `ref_of`): the one kept by `set_builder`, else the chat of its canvas; fail
+    /// with `NotFound` for an unknown artboard.
+    pub fn builder(&self, art: &str) -> Result<String> {
+        if let Some(r) = self.all("SELECT v FROM meta WHERE k=?", params![format!("built:{art}")])?.first() { return Ok(s(r, "v")); }
+        let r = match art.split_once('/') {
+            Some((cid, _)) => self.one("SELECT chat_id FROM canvases WHERE id=?", params![cid], cid)?,
+            None => self.one("SELECT v.chat_id FROM artboards a JOIN canvases v ON v.id=a.canvas_id WHERE a.id=?", params![art], art)?,
+        };
+        Ok(s(&r, "chat_id"))
+    }
+
     /// Return what lets artboard `artboard_id` count as delivered, or null: a passing verify kept for it, either as the approved
-    /// reference or as the artboard that verify republished, else {"divergence": id} for a divergence on it, on its reference or
+    /// reference or as the artboard that verify republished, unless it says it was run by the chat that builds it (see `builder`), else {"divergence": id} for a divergence on it, on its reference or
     /// on its republished copy that the person accepted (their latest reply is Accept).
     pub fn delivery_proof(&self, artboard_id: &str) -> Result<Value> {
         let runs: Vec<(String, Value)> = self.all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'", params![])?.into_iter()
             .map(|r| (s(&r, "k")["verify:".len()..].to_string(), serde_json::from_str(&s(&r, "v")).unwrap_or(Value::Null))).collect();
-        if let Some((_, v)) = runs.iter().find(|(r, v)| v["ok"] == true && (r == artboard_id || v["delivered_artboard"] == artboard_id)) { return Ok(v.clone()); }
+        for (r, v) in runs.iter().filter(|(r, v)| v["ok"] == true && (r == artboard_id || v["delivered_artboard"] == artboard_id)) {
+            if v["chat"].as_str().is_none_or(|c| self.builder(r).map_or(true, |b| b != c)) { return Ok(v.clone()); }
+        }
         let mut linked = vec![artboard_id.to_string()];
         for (r, v) in &runs {
             if v["delivered_artboard"] == artboard_id { linked.push(r.clone()); }
@@ -1059,7 +1078,7 @@ impl Store {
             tx.execute(&format!("DELETE FROM comments WHERE parent_id IN ({mine})"), params![canvas_id, g])?;
             tx.execute("DELETE FROM comments WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
             tx.execute("DELETE FROM links WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
-            tx.execute("DELETE FROM meta WHERE k IN (?, ?)", params![format!("approved:{canvas_id}/{g}"), format!("verify:{canvas_id}/{g}")])?;
+            for kind in ["approved", "verify", "built"] { tx.execute("DELETE FROM meta WHERE k=?", params![format!("{kind}:{canvas_id}/{g}")])?; }
         }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;

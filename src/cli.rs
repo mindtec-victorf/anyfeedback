@@ -174,10 +174,11 @@ pub enum Verb {
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
     Diverge { #[arg(long)] canvas: String, #[arg(long, help = "the delivered or approved artboard")] artboard: String, #[arg(long, help = "\"<item>: <reason>\"")] text: String },
-    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. A page on this computer (localhost, 127.x.x.x or [::1]) keeps the data it shows; on any other host, personal data is replaced.")]
+    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. A page on this computer (localhost, 127.x.x.x or [::1]) keeps the data it shows; on any other host, personal data is replaced.")]
     Verify {
         #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
         #[arg(long, default_value = "structure", value_parser = ["structure", "pixel"])] mode: String,
+        #[arg(long, help = "the chat that checks (default: this Claude session); it must not be the one that built the page")] chat: Option<String>,
         #[arg(long, help = "folder for report.html and contract.json or side-by-side.png (default: a temp folder)")] out: Option<PathBuf>,
         #[arg(long, default_value_t = 0.02, help = "share of pixels that may differ in --mode pixel")] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
@@ -190,7 +191,8 @@ pub enum Verb {
     #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open.")]
     Coverage { #[arg(long)] canvas: String },
     #[command(about = "Mark an artboard as chosen, approved, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
-    Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
+    Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>,
+           #[arg(long, help = "for developing: the chat that builds it, whose own verify does not count (default: this Claude session)")] chat: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
     #[command(about = "List the pending comments of this chat without waiting.")]
     Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64 },
     #[command(about = "Claim a comment so no other agent works on it (409 when someone else has it).")]
@@ -1075,6 +1077,12 @@ fn host_session() -> Option<String> {
     ["CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
 }
 
+/// Return the chat this command runs for: `given` (its --chat), else the session of the agent that runs it
+/// (`CLAUDE_CODE_SESSION_ID`, the chat id the session start hook prints), else "".
+fn this_chat(given: Option<String>) -> String {
+    given.or_else(|| std::env::var("CLAUDE_CODE_SESSION_ID").ok()).unwrap_or_default()
+}
+
 /// Return the SessionStart hook output for the hook input on stdin: the chat id line plus one line per canvas of that chat
 /// with pending comments, or nothing when the input has no session id; when the AnyFeedback database exists it also records
 /// the app session id of this chat (see `host_session`), so the canvas can open the chat again. It never fails.
@@ -1147,7 +1155,7 @@ fn esc(t: &str) -> String {
 }
 
 struct Check<'a> {
-    canvas: &'a str, artboard: &'a str, url: &'a str, mode: &'a str, out: Option<PathBuf>, max_diff: f64, width: Option<i64>, height: Option<i64>,
+    canvas: &'a str, artboard: &'a str, url: &'a str, mode: &'a str, chat: String, out: Option<PathBuf>, max_diff: f64, width: Option<i64>, height: Option<i64>,
     before: Vec<String>, state: Option<String>, steps: Vec<Value>,
 }
 
@@ -1160,8 +1168,8 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
         .find(|v| v["id"] == artboard).map(|v| v["source"].clone()).unwrap_or(Value::Null)
 }
 
-/// Check the real page `k.url` against the approved artboard `k.artboard` of `k.canvas` and return {ok, files, log, mode, canvas,
-/// artboard, approved_version, report, brief, divergences, at} with what the mode adds. The page is frozen with AnySnap at the
+/// Check the real page `k.url` against the approved artboard `k.artboard` of `k.canvas` and return {ok, matches, files, log, mode,
+/// canvas, artboard, approved_version, chat, report, brief, divergences, at} with what the mode adds. The page is frozen with AnySnap at the
 /// artboard's width (or `k.width`) after `k.before` (pages to open first), `k.state` (a saved session) and `k.steps` (clicks
 /// and waits, in order); with none of the three given and the address the artboard was frozen from, the ones it was frozen
 /// with are used, so an open modal is reached again. A page on this computer (see `is_loopback`) keeps the data it shows;
@@ -1174,7 +1182,8 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// `delivered_artboard` "<label> · Delivered" it publishes beside it (the one of the last verify when it is still there; one
 /// this run made is deleted when its picture fails) and `compare_url`. The page matches when `diff` is at most `k.max_diff`.
 ///
-/// `ok` is true when the page matches, the artboard is approved and, in mode structure, no divergence waits for the person or
+/// `ok` is true when the page matches, the artboard is approved, `k.chat`, the chat that checks it, is known and is not the one
+/// that builds it (see `Store::builder`) and, in mode structure, no divergence waits for the person or
 /// was refused and left open. `log` has a line for each reason it is not. `files` are written to `k.out` (a new temporary folder
 /// when none): report.html with contract.json, or with side-by-side.png (approved left, delivered right, differing pixels
 /// red). The result is recorded on the server, and a delivered artboard that passes is marked delivered.
@@ -1255,7 +1264,12 @@ fn verify(k: Check) -> Value {
         (res["diff"], res["max_diff"], res["image"], res["files"]) = (json!(diff), json!(k.max_diff), json!(abs("side-by-side.png")), json!([abs("side-by-side.png")]));
         format!("<p>{:.2}% of the pixels differ (max {:.2}%)</p><p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p>", diff * 100.0, k.max_diff * 100.0)
     };
+    let matches = log.is_empty();
+    if k.chat.is_empty() { log.push("say who checks: run verify with --chat <chat id>, another chat than the one that built the page".into()); }
+    else if info["builder"] == k.chat.as_str() { log.push(format!("chat {} built this artboard: another chat must run this verify for it to count", k.chat)); }
     let ok = log.is_empty();
+    res["matches"] = json!(matches);
+    res["chat"] = json!(k.chat);
     let brief = call("GET", &format!("{route}/brief"), None, 15);
     let brief = json!({"artboard": brief["artboard"], "page": brief["page"], "file": brief["file"]});
     let at = iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
@@ -1265,7 +1279,7 @@ fn verify(k: Check) -> Value {
     let report = format!("<!doctype html><meta charset=utf-8><title>Verify {label}</title><body style='font:14px system-ui;margin:24px'>\
         <h1>{}: {label}</h1><p>Mode {}; version {}; {at}</p><ul>{why}</ul><ul>{rows}</ul>{shown}</body>", if ok { "OK" } else { "Not OK" }, k.mode, r["rev"]);
     std::fs::write(out.join("report.html"), report).unwrap_or_else(|e| die(e));
-    let mut kept = json!({"mode": k.mode, "ok": ok, "at": at, "approved_version": r["rev"]});
+    let mut kept = json!({"mode": k.mode, "ok": ok, "matches": matches, "chat": k.chat, "at": at, "approved_version": r["rev"]});
     for key in ["delivered_artboard", "diff", "max_diff", "differences"] { if !res[key].is_null() { kept[key] = res[key].clone(); } }
     call("POST", &format!("{route}/verify"), Some(kept), 15);
     if !did.is_empty() && (ok || divergences.iter().any(|d| d["state"] == "accepted")) { call("POST", &format!("/api/artboards/{did}/state"), Some(json!({"state": "delivered"})), 15); }
@@ -1368,15 +1382,16 @@ fn verdict_of(q: &Value) -> &'static str {
     match last.trim().to_lowercase().as_str() { "accept" => "accepted", "refuse" => "refused", _ => "open" }
 }
 
-/// Set the state of artboard `screen` of the flow canvas `canvas` and return it, `st` being the state of that canvas, with its
+/// Set the state of artboard `screen` of the flow canvas `canvas`, developing keeping `chat` as the chat that builds it when it
+/// is not empty, and return it, `st` being the state of that canvas, with its
 /// `briefs` {artboard, page, file} for developing and delivered and, for developing, what to build it from: html_url, `rule`
 /// (the artboard wins over any text), `contract` (see `contract`, or the reason in `contract_error`) and changes,
 /// the list of `crate::flow::changes`, or null with the reason in `changes_error` when it cannot be made. Exit with an error
 /// when the canvas has no such artboard, or when it is not proven delivered (see `mark`).
-fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str) -> Value {
+fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str, chat: &str) -> Value {
     let Some(a) = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == screen) else { die(format!("no artboard {screen} on canvas {canvas}")) };
     let at = format!("/api/canvas/{}/artboards/{}", enc(canvas), enc(screen));
-    let mut out = call("POST", &format!("{at}/state"), Some(json!({"state": state})), 15);
+    let mut out = call("POST", &format!("{at}/state"), Some(json!({"state": state, "chat_id": chat})), 15);
     if state != "developing" && state != "delivered" { return out; }
     out["briefs"] = call("GET", &format!("{at}/brief"), None, 15);
     if state == "delivered" { return out; }
@@ -1390,11 +1405,11 @@ fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str) -> Value {
     out
 }
 
-/// Set the state of `artboard` and return it; developing adds its `briefs` {artboard, page, file} and `html_url`, the address
+/// Set the state of `artboard`, developing keeping `chat` as the chat that builds it when it is not empty, and return it; developing adds its `briefs` {artboard, page, file} and `html_url`, the address
 /// of its HTML on the running server, and delivered adds its `briefs`. Delivered is refused, with the verify command line to
 /// run, until a verify against the approved artboard passes or the person accepts a divergence.
-fn mark(artboard: &str, state: &str) -> Value {
-    let mut out = call("POST", &format!("/api/artboards/{artboard}/state"), Some(json!({"state": state})), 15);
+fn mark(artboard: &str, state: &str, chat: &str) -> Value {
+    let mut out = call("POST", &format!("/api/artboards/{artboard}/state"), Some(json!({"state": state, "chat_id": chat})), 15);
     if state != "developing" && state != "delivered" { return out; }
     out["briefs"] = call("GET", &format!("/api/artboards/{artboard}/brief"), None, 15);
     if state == "developing" { out["html_url"] = json!(format!("{}/a/{artboard}", ensure())); }
@@ -1698,9 +1713,9 @@ pub fn run(cli: Cli) {
             let pairs: Vec<Value> = pair.iter().map(|p| { let (a, s) = p.split_once(':').unwrap_or((p, "")); json!({"artboard": a, "selector": s}) }).collect();
             call("POST", &format!("/api/canvas/{canvas}/links"), Some(json!({"key": key, "pairs": pairs})), 15)
         }
-        Verb::Mark { canvas, artboard, state } => match canvas.map(|c| (call("GET", &format!("/api/canvas/{}", enc(&c)), None, 15), c)) {
-            Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state),
-            _ => mark(&artboard, &state),
+        Verb::Mark { canvas, chat, artboard, state } => match canvas.map(|c| (call("GET", &format!("/api/canvas/{}", enc(&c)), None, 15), c)) {
+            Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state, &this_chat(chat)),
+            _ => mark(&artboard, &state, &this_chat(chat)),
         },
         Verb::Release { canvas, card, url } => release(&canvas, card.as_deref(), &url),
         Verb::Coverage { canvas } => {
@@ -1719,8 +1734,8 @@ pub fn run(cli: Cli) {
         Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),
         Verb::Diverge { canvas, artboard, text } => call("POST", &format!("/api/canvas/{canvas}/diverge"), Some(json!({"artboard_id": artboard, "text": text})), 15),
-        Verb::Verify { canvas, artboard, url, mode, out, max_diff, width, height, before, state, .. } => {
-            let v = verify(Check { canvas: &canvas, artboard: &artboard, url: &url, mode: &mode, out, max_diff, width, height, before, state, steps });
+        Verb::Verify { canvas, artboard, url, mode, chat, out, max_diff, width, height, before, state, .. } => {
+            let v = verify(Check { canvas: &canvas, artboard: &artboard, url: &url, mode: &mode, chat: this_chat(chat), out, max_diff, width, height, before, state, steps });
             println!("{v}");
             std::process::exit(if v["ok"] == json!(true) { 0 } else { 1 });
         }

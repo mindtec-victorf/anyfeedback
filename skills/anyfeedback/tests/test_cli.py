@@ -720,7 +720,7 @@ def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_di
     cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "blue header")
 
     def verify(*extra):
-        r = subprocess.run([*CMD, "verify", "--mode", "pixel", "--canvas", c, "--artboard", a, "--url", page.as_uri(), *extra], env=env, capture_output=True, text=True, timeout=180)
+        r = subprocess.run([*CMD, "verify", "--mode", "pixel", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", page.as_uri(), *extra], env=env, capture_output=True, text=True, timeout=180)
         return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
 
     code, v = verify("--out", str(tmp_path / "out0"))
@@ -1693,7 +1693,7 @@ def test_verify_fails_a_side_panel_against_an_approved_modal_until_the_person_ac
     root, base = site
     c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")
     (root / "p.html").write_text(PANEL, encoding="utf-8")
-    check = ("verify", "--canvas", c, "--artboard", a, "--url", f"{base}/p.html")
+    check = ("verify", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", f"{base}/p.html")
     code, v = run_json(env, *check)
     assert code == 1 and v["ok"] is False and v["mode"] == "structure"
     assert v["differences"] == [{"item": "container", "approved": "centered modal 1120x780", "page": "panel on the right 480x900", "accepted": False}]
@@ -1713,7 +1713,7 @@ def test_verify_passes_the_same_screen_with_other_texts_and_records(env, anyfeed
     root, base = site
     c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")
     (root / "s.html").write_text(settings("Preferences of the whole workspace", [f"Person {i}" for i in range(17)]), encoding="utf-8")
-    code, v = run_json(env, "verify", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")
+    code, v = run_json(env, "verify", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")
     assert (code, v["ok"], v["differences"], v["log"]) == (0, True, [], [])
 
 
@@ -1727,9 +1727,9 @@ def test_verify_opens_again_the_modal_the_artboard_was_frozen_with(env, anyfeedb
     code, art = run_json(env, "publish", "--canvas", c, "--label", "Settings", "--url", f"{base}/b.html", "--click", "New board")
     assert code == 0, art
     _api(anyfeedback_home, "POST", f"/api/canvas/{c}/artboards/{art['id']}/state", {"state": "approved"})
-    code, v = run_json(env, "verify", "--canvas", c, "--artboard", art["id"], "--url", f"{base}/b.html")
+    code, v = run_json(env, "verify", "--chat", "checker", "--canvas", c, "--artboard", art["id"], "--url", f"{base}/b.html")
     assert (code, v["log"]) == (0, []) and json.loads(Path(v["files"][0]).read_text(encoding="utf-8"))["page"]["container"]["kind"] == "modal"
-    code, v = run_json(env, "verify", "--mode", "pixel", "--canvas", c, "--artboard", art["id"], "--url", f"{base}/b.html")
+    code, v = run_json(env, "verify", "--chat", "checker", "--mode", "pixel", "--canvas", c, "--artboard", art["id"], "--url", f"{base}/b.html")
     assert (code, v["diff"] <= 0.02, Path(v["image"]).is_file()) == (0, True, True), v
 
 
@@ -1739,8 +1739,8 @@ def test_coverage_lists_verified_accepted_and_never_checked_and_fails_until_all_
     c, (a, b, n) = released(env, anyfeedback_home, tmp_path, "Settings", "Labels", "People")
     (root / "s.html").write_text(settings("Other"), encoding="utf-8")
     (root / "p.html").write_text(PANEL, encoding="utf-8")
-    assert run_json(env, "verify", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")[0] == 0
-    assert run_json(env, "verify", "--canvas", c, "--artboard", b, "--url", f"{base}/p.html")[0] == 1
+    assert run_json(env, "verify", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")[0] == 0
+    assert run_json(env, "verify", "--chat", "checker", "--canvas", c, "--artboard", b, "--url", f"{base}/p.html")[0] == 1
     status = lambda got: {x["id"]: x["status"] for x in got["artboards"]}
     code, got = run_json(env, "coverage", "--canvas", c)
     assert (code, got["ok"], status(got)) == (1, False, {a: "verified", b: "failed", n: "never_checked"})
@@ -1750,7 +1750,7 @@ def test_coverage_lists_verified_accepted_and_never_checked_and_fails_until_all_
     cli(env, "resolve", "--comment", str(d))
     code, got = run_json(env, "coverage", "--canvas", c)
     assert (code, status(got), got["open_comments"]) == (1, {a: "verified", b: "divergence_accepted", n: "never_checked"}, [])
-    assert run_json(env, "verify", "--canvas", c, "--artboard", n, "--url", f"{base}/s.html")[0] == 0
+    assert run_json(env, "verify", "--chat", "checker", "--canvas", c, "--artboard", n, "--url", f"{base}/s.html")[0] == 0
     assert run_json(env, "coverage", "--canvas", c)[0] == 0
     m = _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h2"}, "text": "bigger", "author": "Ana"})["id"]
     code, got = run_json(env, "coverage", "--canvas", c)
@@ -1762,7 +1762,7 @@ def test_coverage_lists_verified_accepted_and_never_checked_and_fails_until_all_
 def test_release_with_a_card_writes_one_check_per_artboard_and_devboard_verify_fails_then_passes(env, anyfeedback_home, tmp_path, site):
     root, base = site
     here = Path(os.environ["ANYFEEDBACK_BIN"]).parent
-    env = {**env, "DEVBOARD_HOME": str(tmp_path / "boards"), "PATH": f"{here}{os.pathsep}{env['PATH']}", "DEVBOARD_AGENT": "checker"}
+    env = {**env, "DEVBOARD_HOME": str(tmp_path / "boards"), "PATH": f"{here}{os.pathsep}{env['PATH']}", "DEVBOARD_AGENT": "checker", "CLAUDE_CODE_SESSION_ID": "checker"}
 
     def board(*args):
         return subprocess.run([os.environ["DEVBOARD_BINARY"], *args], env=env, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=240)
@@ -1786,3 +1786,21 @@ def test_release_with_a_card_writes_one_check_per_artboard_and_devboard_verify_f
     assert good.returncode == 0, good.stdout + good.stderr
     refused = subprocess.run([*CMD, "release", "--canvas", c, "--card", "acme/settings", "--url", f"{a}={base}/s.html?x=1&y=2"], env=env, capture_output=True, text=True, timeout=120)
     assert refused.returncode != 0 and "cannot run a check of" in refused.stderr
+
+
+@rust_only
+def test_a_verify_run_by_the_chat_that_built_the_page_does_not_count_for_delivery(env, anyfeedback_home, tmp_path, site):
+    root, base = site
+    c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")
+    (root / "s.html").write_text(settings("Other"), encoding="utf-8")
+    env = {**env, "CLAUDE_CODE_SESSION_ID": ""}
+    assert run_json(env, "mark", "--canvas", c, "--artboard", a, "--state", "developing", "--chat", "builder")[0] == 0
+    check = ("verify", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")
+    deliver = lambda: subprocess.run([*CMD, "mark", "--canvas", c, "--artboard", a, "--state", "delivered"], env=env, capture_output=True, text=True, timeout=60).returncode
+    code, v = run_json(env, *check)
+    assert (code, v["ok"], v["matches"]) == (1, False, True) and "--chat" in v["log"][0]
+    code, v = run_json({**env, "CLAUDE_CODE_SESSION_ID": "builder"}, *check)
+    assert (code, v["ok"], v["matches"], v["chat"]) == (1, False, True, "builder") and "another chat must run" in v["log"][0]
+    assert deliver() != 0 and run_json(env, "coverage", "--canvas", c)[1]["artboards"][0]["status"] == "failed"
+    code, v = run_json(env, *check, "--chat", "checker")
+    assert (code, v["ok"], v["log"]) == (0, True, []) and deliver() == 0

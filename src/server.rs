@@ -431,7 +431,7 @@ impl App {
         if let Some(m) = route("sbrief", path) { return Ok(js(200, &self.store.screen_brief(m[0], m[1])?)); }
         if let Some(m) = route("cart", path).filter(|m| m[2] == "verify") {
             let art = self.store.ref_of(m[0], m[1])?;
-            return Ok(js(200, &json!({"approved": self.store.approved(&art)?, "latest": self.store.last_verify(&art)?, "proof": self.store.delivery_proof(&art)?})));
+            return Ok(js(200, &json!({"approved": self.store.approved(&art)?, "latest": self.store.last_verify(&art)?, "proof": self.store.delivery_proof(&art)?, "builder": self.store.builder(&art)?})));
         }
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
@@ -574,7 +574,11 @@ impl App {
             let out = match m[2] {
                 "verify" => st.record_verify(&art, b)?,
                 "delete" => st.drop_artboard(m[0], m[1])?,
-                _ => st.set_artboard_state(&art, &need(b, "state")?)?,
+                _ => {
+                    let a = st.set_artboard_state(&art, &need(b, "state")?)?;
+                    if let (Some(chat), "developing") = (some(b, "chat_id"), text(b, "state").as_str()) { st.set_builder(&art, &chat)?; }
+                    a
+                }
             };
             self.emit(m[0], "artboard");
             return Ok(out);
@@ -617,7 +621,11 @@ impl App {
                 "unarchive" => st.archive_file(m[0], false), _ => st.purge_file(m[0]) };
         }
         if let Some(m) = route("abstate", path) {
-            let r = if m[1] == "delete" { st.delete_artboard(m[0])? } else { st.set_artboard_state(m[0], &need(b, "state")?)? };
+            let r = if m[1] == "delete" { st.delete_artboard(m[0])? } else {
+                let a = st.set_artboard_state(m[0], &need(b, "state")?)?;
+                if let (Some(chat), "developing") = (some(b, "chat_id"), text(b, "state").as_str()) { st.set_builder(m[0], &chat)?; }
+                a
+            };
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
             return Ok(r);
         }
