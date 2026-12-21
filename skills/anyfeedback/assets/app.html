@@ -10,6 +10,7 @@
 <iframe id="page" title="AnyFeedback"></iframe>
 <script>
   const page = document.getElementById("page");
+  let seen = "";
 
   /**
    * Show in the frame the local path held in the fragment of this page's address (the home page when the fragment is empty or is
@@ -17,6 +18,7 @@
    * @returns {void}
    */
   const go = () => {
+    seen = location.hash;
     let u = null;
     try { u = new URL(decodeURI(location.hash.slice(1)) || "/", location.origin); } catch {}
     page.src = u && u.origin === location.origin && !/^\/(app(\/|$)|\/)/.test(u.pathname) ? u.href : "/";
@@ -25,13 +27,16 @@
 
   /**
    * Keep the fragment of this page's address equal to the path the frame shows, so a reload of the window reopens the same page.
+   * A fragment changed from outside is left alone until `go` has opened its page.
    * @returns {void}
    */
   const follow = () => {
+    if (location.hash !== seen) return;
     try {
       const l = page.contentWindow.location;
       const p = "#" + l.pathname + l.search + l.hash;
       if (l.protocol.startsWith("http") && decodeURI(location.hash) !== p) history.replaceState(null, "", p);
+      seen = location.hash;
       if (page.contentDocument.title && document.title !== page.contentDocument.title) document.title = page.contentDocument.title;
     } catch {}
   };
