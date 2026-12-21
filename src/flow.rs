@@ -1027,7 +1027,7 @@ pub enum Html<'a> {
 
 /// Add a version to the flow in `folder` and return its flow.json entry {id, label, file, width, height, source}, with the
 /// `warnings` of the frozen page (see `freeze`) for `Html::Url` and `images`, the result of `crate::images::extract_images` run on
-/// the whole flow afterwards (or {error}): screen `id`
+/// the whole flow afterwards (or {error}), and `commit`, the commit link a frozen version got (see `link_commit`): screen `id`
 /// labelled `label` of `size` (width, height) when `screen` is None, else a variant of screen `screen`, without a size (it takes
 /// its screen's). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze (http or
 /// https only). Its HTML goes to screens/<id>.html or variants/<id>.html: it is copied or frozen into a new staged file (see
@@ -1077,7 +1077,10 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     if let Some(w) = warned { entry["warnings"] = json!(w); }
     done?;
     entry["images"] = shared_images(&root);
-    if matches!(html, Html::Url(_)) { report_base(&root, &[json!(id)], &mut entry); }
+    if matches!(html, Html::Url(_)) {
+        report_base(&root, &[json!(id)], &mut entry);
+        if let Some(l) = link_commit(&root, &cwd(), &[json!(id)]) { entry["commit"] = l; }
+    }
     Ok(entry)
 }
 
@@ -1088,7 +1091,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// `crate::images::extract_images`) and the blocks repeated across them into parts (see `extract_parts`).
 /// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], images: the
 /// result of `extract_images` or {error}, extracted: the
-/// result of `extract_parts` or {error}}; a page that failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
+/// result of `extract_parts` or {error}, commit: the commit link the screens got, when they got one (see `link_commit`)}; a page that failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
 /// symbolic link or lies outside the folder.
 pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>) -> Result<Value> {
@@ -1140,6 +1143,7 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     let ids: Vec<Value> = imported.iter().map(|e| e["id"].clone()).collect();
     let mut out = json!({"imported": imported, "failed": failed, "images": images, "extracted": parts});
     report_base(&root, &ids, &mut out);
+    if let Some(l) = link_commit(&root, &cwd(), &ids) { out["commit"] = l; }
     Ok(out)
 }
 
@@ -1359,10 +1363,7 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
     }
     kept.retain(|k| refreshed.contains(&k["id"]));
     remember(&root, &kept)?;
-    let linked = match commit_link(&root) {
-        Some(link) if !refreshed.is_empty() => stamp(&root, &refreshed, &link).ok().map(|_| link),
-        _ => None,
-    };
+    let linked = link_commit(&root, &cwd(), &refreshed);
     let images = shared_images(&root);
     let mut out = json!({"refreshed": &refreshed, "kept": kept, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)});
     report_base(&root, &refreshed, &mut out);
@@ -1393,6 +1394,24 @@ pub fn commit_link(root: &Path) -> Option<Value> {
     let sha = git(&["rev-parse", "HEAD"]).filter(|s| s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit()))?;
     let base = web_remote(&git(&["remote", "get-url", "origin"])?)?;
     Some(json!({"url": format!("{base}/commit/{sha}"), "label": format!("commit {}", &sha[..7])}))
+}
+
+/// Link each version `ids`, just frozen from its `source` in the flow whose canonical folder is `root`, to the commit it shows (see
+/// `stamp`) and return that link: the commit of the repository that holds `root` or, when `root` is in none, as for a flow kept
+/// in the app, the one of the folder `here`, where the capture runs, for the versions frozen from a page of this computer (see
+/// `crate::cli::is_loopback`). None, linking nothing, when there is no such commit (see `commit_link`) or version.
+fn link_commit(root: &Path, here: &Path, ids: &[Value]) -> Option<Value> {
+    let held = root.ancestors().any(|d| d.join(".git").exists());
+    let link = commit_link(if held { root } else { here })?;
+    let mut data = read(root).ok()?;
+    let local: Vec<Value> = ids.iter().filter(|id| held || version(&mut data, id.as_str().unwrap_or("")).is_ok_and(|v| v["source"]["url"].as_str().is_some_and(crate::cli::is_loopback))).cloned().collect();
+    if local.is_empty() { return None; }
+    stamp(root, &local, &link).ok().map(|_| link)
+}
+
+/// Return the folder the process runs in, "." when it cannot be told.
+fn cwd() -> PathBuf {
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
 /// Put the commit link `link` (see `commit_link`) among the links of each version `ids` of the flow in `root`, in place of the
@@ -1804,6 +1823,27 @@ mod tests {
         apply(&root, &json!({"screens/a.html": shelf::sha(b"theirs")}), &base, change("screens/a.html", "mine")).unwrap();
         assert_eq!(std::fs::read_to_string(root.join("screens/a.html")).unwrap(), "mine");
         assert!(apply(&root, &json!({}), &base, change("../out.html", "x")).is_err());
+    }
+
+    #[test]
+    fn a_capture_of_this_computer_links_the_commit_of_the_folder_it_runs_in() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-linked-{:016x}", rand::random::<u64>()));
+        let (root, repo) = (dir.join("flow"), dir.join("app"));
+        shelf::write_all(&root, &[("flow.json".into(), Some(json!({"version": 1, "title": "T", "screens": [
+            {"id": "local", "file": "screens/a.html", "source": {"url": "http://localhost:3000/orders"}},
+            {"id": "far", "file": "screens/b.html", "source": {"url": "https://example.com/orders"}}]}).to_string().into_bytes()))]).unwrap();
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().unwrap().status.success());
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        git(&["remote", "add", "origin", "https://github.com/acme/app.git"]);
+        let ids = [json!("local"), json!("far")];
+        let link = link_commit(&root, &repo, &ids).unwrap();
+        assert!(link["url"].as_str().unwrap().starts_with("https://github.com/acme/app/commit/"), "{link}");
+        let data = read(&root).unwrap();
+        assert_eq!((data["screens"][0]["links"].clone(), data["screens"][1].get("links")), (json!([link]), None));
+        assert!(link_commit(&root, &dir, &ids).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

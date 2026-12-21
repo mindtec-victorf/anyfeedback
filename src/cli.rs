@@ -812,7 +812,7 @@ fn slot() -> std::fs::File {
 
 /// Return whether the host of `url`, read as a browser reads it, is this computer: localhost, 127.0.0.0/8 or [::1]. An address
 /// without a host, or that cannot be read, is not.
-fn is_loopback(url: &str) -> bool {
+pub(crate) fn is_loopback(url: &str) -> bool {
     ureq::get(url).request_url().is_ok_and(|u| {
         let host = u.host().trim_matches(['[', ']']);
         host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
