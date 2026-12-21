@@ -442,12 +442,20 @@ FAKE_APP = """if (window.top === window) {
 }"""
 
 
+def _open_with_picture(page, url):
+    """Open the canvas at `url` and wait until the server has answered with the first picture of an artboard, up to 60 s, since it
+    starts a browser for it; fail with the server's answer when it has no picture."""
+    with page.expect_response(lambda r: "/api/shot" in r.url and "only=1" not in r.url, timeout=60000) as shot:
+        page.goto(url)
+    assert shot.value.ok, f"{shot.value.status}: {shot.value.text()}"
+
+
 def test_zoom_in_the_app_shows_the_captured_still_of_each_screen(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "App", "chat_id": "chat-app", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.add_init_script(FAKE_APP)
-    page.goto(f"{base}/c/{c}")
+    _open_with_picture(page, f"{base}/c/{c}")
     still = page.locator(f'.ab[data-id="{a}"] .frame.has-still img.still')
     expect(still).to_have_count(1, timeout=8000)
     page.wait_for_function(f"""document.querySelector('.ab[data-id="{a}"] img.still').naturalWidth > 0""")
@@ -939,7 +947,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     red = '<body style="margin:0;background:#c00"><main data-rf="Red" style="height:700px"></main></body>'
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": red})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto(f"{base}/c/{c}")
+    _open_with_picture(page, f"{base}/c/{c}")
     expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=8000)
     if not page.evaluate("document.getElementById('stage').classList.contains('gl-on')"):
         page.close()
@@ -1100,9 +1108,11 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
 
 
 def _steady_frames(page, frame, seconds, label, midway=None):
+    """Take pictures of `frame` for `seconds`, and on until there are 5 of them, and fail when one is mostly white or its brightness
+    or saturation jumps from the one before; `midway` is called once, half way through the time."""
     import base64
     pngs, end, half = [], time.time() + seconds, time.time() + seconds / 2
-    while time.time() < end:
+    while time.time() < end or len(pngs) < 5:
         pngs.append(base64.b64encode(page.screenshot(clip=frame.bounding_box())).decode())
         if midway and time.time() > half:
             midway()
@@ -1129,7 +1139,6 @@ def _steady_frames(page, frame, seconds, label, midway=None):
         }""", pngs)
     finally:
         blank.close()
-    assert len(stats) >= 5, f"{label}: too few frames captured"
     for i, (mean, sat, white) in enumerate(stats):
         assert white < 0.5, f"{label}: frame {i} is mostly white ({white:.0%}): {stats}"
         if i:
@@ -1907,7 +1916,8 @@ def test_left_menu_orders_renames_and_trashes_canvases(browser, base):
     page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]').click(button="right")
     page.locator('.ctx:not(.closing) button[data-act="rename"]').click()
     page.locator(".nav .ren").fill("Payment")
-    page.keyboard.press("Enter")
+    with page.expect_response("**/rename"):
+        page.keyboard.press("Enter")
     expect(rows).to_have_text(["Screen 10", "Screen 1", "Payment"])
     f = api(base, "GET", f"/api/files/{api(base, 'GET', '/api/canvas/' + ids['Screen 1'])['file_id']}")
     assert [c["title"] for c in f["canvases"]] == ["Screen 10", "Screen 1", "Payment"]
@@ -1926,6 +1936,7 @@ def test_left_menu_orders_renames_and_trashes_canvases(browser, base):
     expect(card).to_contain_text("Payment")
     card.locator("button").first.click()
     expect(card).to_have_count(0)
+    expect(page.locator("#toast")).to_contain_text("restored", timeout=15000)
     assert ids["Screen 2"] not in [c["id"] for c in api(base, "GET", "/api/canvases/trash")]
     page.close()
 
