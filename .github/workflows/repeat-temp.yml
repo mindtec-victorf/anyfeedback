@@ -1,0 +1,58 @@
+name: Repetição temporária
+
+on:
+  pull_request:
+
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: echo "ANYFEEDBACK_BIN=$GITHUB_WORKSPACE/target/release/anyfeedback${{ runner.os == 'Windows' && '.exe' || '' }}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pytest playwright==1.65.2
+      - run: python -m playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - name: repeat
+        run: |
+          cat > burn.py <<'PY'
+          import multiprocessing as m, os
+          def f():
+              while True: sum(i * i for i in range(20000))
+          if __name__ == "__main__":
+              p = [m.Process(target=f, daemon=True) for _ in range(os.cpu_count())]
+              [x.start() for x in p]; [x.join() for x in p]
+          PY
+          python burn.py & BURN=$!
+          cd skills/anyfeedback/tests
+          bad=0
+          rep() {
+            local ok=0 ko=0
+            for i in $(seq "$2"); do
+              if timeout 240 python -m pytest "$3" -q -p no:cacheprovider -k "$4" > out.txt 2>&1; then ok=$((ok+1)); else ko=$((ko+1)); grep -E "^E  |^FAILED|^ERROR" out.txt | head -8 | cut -c1-300; fi
+              tail -1 out.txt
+            done
+            echo "RESULT $1: $ok passed, $ko failed"
+            [ "$5" = "expect" ] || bad=$((bad+ko))
+          }
+          rep "node, hover first" 12 test_node.py pin_on_text
+          rep "phone tap" 12 test_canvas_e2e.py phone_tap
+          rep "below 40, limit of 3" 8 test_canvas_e2e.py below_40
+          rep "cascade order" 8 test_flow.py part_edit_cascades
+          git show origin/main:skills/anyfeedback/tests/test_node.py > test_node.py
+          rep "node, as in main" 12 test_node.py pin_on_text expect
+          kill $BURN || true
+          exit $((bad > 0))
