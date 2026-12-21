@@ -837,7 +837,7 @@ impl Store {
     }
 
     /// Return the flow folder of canvas `canvas_id`, None for a canvas without one; fail with `NotFound` for an unknown canvas.
-    fn flow_dir(&self, canvas_id: &str) -> Result<Option<String>> {
+    pub fn flow_dir(&self, canvas_id: &str) -> Result<Option<String>> {
         Ok(self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?.get("flow_dir").and_then(Value::as_str).map(|d| self.at(canvas_id, d)))
     }
 

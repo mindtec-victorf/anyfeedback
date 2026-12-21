@@ -8,6 +8,7 @@ pub mod images;
 pub mod mcp;
 pub mod migrate;
 pub mod node;
+pub mod parts;
 pub mod server;
 pub mod shelf;
 pub mod shot;

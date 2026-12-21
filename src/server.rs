@@ -261,7 +261,43 @@ fn sent_files(v: &Value) -> Result<Vec<shelf::Change>> {
     }))).collect()
 }
 
+/// Return the change the body `b` of a patch asks for: exactly one of `html`, `text` and `attr` ("name=value" sets it, a bare
+/// "name" removes it); fail with `Bad` otherwise.
+fn op_of(b: &Value) -> Result<crate::node::Op> {
+    let given: Vec<&str> = ["html", "text", "attr"].into_iter().filter(|k| b.get(*k).is_some_and(|v| !v.is_null())).collect();
+    if given.len() != 1 { return Err(Error::Bad("give exactly one of html, text or attr".into())); }
+    Ok(match given[0] {
+        "html" => crate::node::Op::Html(text(b, "html")),
+        "text" => crate::node::Op::Text(text(b, "text")),
+        _ => {
+            let a = text(b, "attr");
+            match a.split_once('=') { Some((k, v)) => crate::node::Op::Attr(k.trim().to_string(), Some(v.to_string())), None => crate::node::Op::Attr(a.trim().to_string(), None) }
+        }
+    })
+}
+
 impl App {
+    /// Return the root of the flow of canvas `cid`; fail with `Bad` when it shows no flow.
+    fn root_of(&self, cid: &str) -> Result<std::path::PathBuf> {
+        self.store.flow_dir(cid)?.map(Into::into).ok_or_else(|| Error::Bad(format!("canvas {cid} shows no flow, so it has no parts")))
+    }
+
+    /// Answer `POST /api/canvas/<cid>/parts`, where `do` is extract ({artboard, selector, name?}, see `crate::parts::extract`), patch
+    /// ({file, selector?} and one change, see `op_of` and `crate::parts::patch`) or detach ({artboard, file}, see
+    /// `crate::parts::detach`), one at a time. Fail with `Bad` for any other `do` and as those fail.
+    fn change_part(&self, cid: &str, b: &Value) -> Result<Value> {
+        let root = self.root_of(cid)?;
+        let _g = flow::lock();
+        let r = match text(b, "do").as_str() {
+            "extract" => crate::parts::extract(&root, &need(b, "artboard")?, &need(b, "selector")?, some(b, "name").as_deref())?,
+            "patch" => crate::parts::patch(&root, &need(b, "file")?, some(b, "selector").as_deref(), &op_of(b)?)?,
+            "detach" => crate::parts::detach(&root, &need(b, "artboard")?, &need(b, "file")?)?,
+            _ => return Err(Error::Bad("do is extract, patch or detach".into())),
+        };
+        self.emit(cid, "artboard");
+        Ok(r)
+    }
+
     /// Answer `GET /api/canvas/<cid>/changes` for the screen `aid` of the flow canvas `cid`: what changed in it since it was
     /// frozen from the running system, see `crate::flow::changes`. Fail with `Bad` for a canvas that shows no flow and as
     /// `crate::flow::changes` fails.
@@ -312,16 +348,7 @@ impl App {
     fn patch_node(&self, cid: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
         let (aid, sel) = (need(b, "artboard")?, need(b, "selector")?);
-        let given: Vec<&str> = ["html", "text", "attr"].into_iter().filter(|k| b.get(*k).is_some_and(|v| !v.is_null())).collect();
-        if given.len() != 1 { return Err(Error::Bad("give exactly one of html, text or attr".into())); }
-        let op = match given[0] {
-            "html" => crate::node::Op::Html(text(b, "html")),
-            "text" => crate::node::Op::Text(text(b, "text")),
-            _ => {
-                let a = text(b, "attr");
-                match a.split_once('=') { Some((k, v)) => crate::node::Op::Attr(k.trim().to_string(), Some(v.to_string())), None => crate::node::Op::Attr(a.trim().to_string(), None) }
-            }
-        };
+        let op = op_of(b)?;
         let _g = flow::lock();
         let (html, (src, label, flow)) = shown(st, cid, &aid)?;
         let (page, old, new, n) = crate::node::patch(&html, &sel, &op)?;
@@ -469,6 +496,10 @@ impl App {
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
+            if m[1] == "parts" {
+                let (root, file) = (self.root_of(m[0])?, param(q, "file"));
+                return Ok(js(200, &if file.is_empty() { crate::parts::list(&root)? } else { crate::parts::get(&root, &file)? }));
+            }
             if m[1] == "files" {
                 let (files, new) = self.store.flow_files(m[0])?;
                 let files: serde_json::Map<String, Value> = files.into_iter().map(|(rel, b)| (rel, json!(base64::engine::general_purpose::STANDARD.encode(b)))).collect();
@@ -600,6 +631,7 @@ impl App {
         let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
         let (id, verb) = (m[0], m[1]);
         if verb == "patch" { return self.patch_node(id, b); }
+        if verb == "parts" { return self.change_part(id, b); }
         let (r, ev) = match verb {
             "artboards" => {
                 let (html, warnings) = match b.get("html").and_then(Value::as_str) {

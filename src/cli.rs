@@ -224,6 +224,20 @@ pub enum Verb {
         #[arg(long, allow_hyphen_values = true)] html: Option<String>, #[arg(long)] html_file: Option<PathBuf>,
         #[arg(long, allow_hyphen_values = true)] text: Option<String>, #[arg(long, allow_hyphen_values = true)] attr: Option<String>,
     },
+    #[command(about = "List the parts of a flow canvas ({file, bytes, screens, parts}) and up to ten smaller components it repeats that could become parts ({artboard, selector, name, uses}, ready for part-extract); it changes nothing.")]
+    PartList { #[arg(long)] canvas: String },
+    #[command(about = "Print a part of a flow canvas: its html, its outline (the selectors part-patch takes), the screens that show it and the parts that hold it.")]
+    PartGet { #[arg(long)] canvas: String, #[arg(long, help = "parts/header.html, or just header")] part: String },
+    #[command(about = "Turn an element of an artboard (button, card, field, modal) into a part and place that part wherever the flow repeats it, texts and tags that differ kept per use (<af-set>); every artboard looks the same as before. The element may hold other parts.")]
+    PartExtract { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: String, #[arg(long, help = "default: its first class, or its tag")] name: Option<String> },
+    #[command(about = "Change a part once and every artboard that shows it: like patch, with --selector inside the part, or --html/--html-file alone to replace the whole part; refused when an artboard could no longer place it.")]
+    PartPatch {
+        #[arg(long)] canvas: String, #[arg(long, help = "parts/header.html, or just header")] part: String, #[arg(long, allow_hyphen_values = true)] selector: Option<String>,
+        #[arg(long, allow_hyphen_values = true)] html: Option<String>, #[arg(long)] html_file: Option<PathBuf>,
+        #[arg(long, allow_hyphen_values = true)] text: Option<String>, #[arg(long, allow_hyphen_values = true)] attr: Option<String>,
+    },
+    #[command(about = "Free one artboard from a part: its content goes into the artboard, which later changes of the part no longer reach.")]
+    PartDetach { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, help = "parts/header.html, or just header")] part: String },
     #[command(about = "Open the canvas with artboards compared, the first the base or parent: --mode side (side by side), curtain, blink (overlay), diff (pixels that differ) or family (parent on top, variants below); pick the mode that shows the change best.")]
     Compare { #[arg(long)] canvas: String, #[arg(long, value_delimiter = ',', required = true)] artboards: Vec<String>,
               #[arg(long, value_parser = ["side", "curtain", "blink", "diff", "family"])] mode: Option<String> },
@@ -958,6 +972,12 @@ pub(crate) fn slug(text: &str) -> String {
     if s.is_empty() { "tela".into() } else { s }
 }
 
+/// Return the HTML given as `html` or in the file `file`, None when neither is; end the process when both are.
+fn html_of(html: Option<String>, file: Option<PathBuf>) -> Option<String> {
+    if html.is_some() && file.is_some() { die("give --html or --html-file, not both"); }
+    html.or_else(|| file.map(|p| read(&p)))
+}
+
 /// Read the file at `p` as text, ending the process when it cannot be read.
 fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| die(format!("{}: {e}", p.display())))
@@ -1476,12 +1496,15 @@ pub fn run(cli: Cli) {
             enc(&canvas), enc(&artboard), enc(selector.as_deref().unwrap_or(""))), None, 30),
         Verb::GetNode { canvas, artboard, selector, styles } => call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}{}",
             enc(&canvas), enc(&artboard), enc(&selector), if styles { "&styles=1" } else { "" }), None, 120),
+        Verb::PartList { canvas } => call("GET", &format!("/api/canvas/{}/parts", enc(&canvas)), None, 60),
+        Verb::PartGet { canvas, part } => call("GET", &format!("/api/canvas/{}/parts?file={}", enc(&canvas), enc(&part)), None, 30),
+        Verb::PartExtract { canvas, artboard, selector, name } =>
+            call("POST", &format!("/api/canvas/{}/parts", enc(&canvas)), Some(json!({"do": "extract", "artboard": artboard, "selector": selector, "name": name})), 60),
+        Verb::PartPatch { canvas, part, selector, html, html_file, text, attr } =>
+            call("POST", &format!("/api/canvas/{}/parts", enc(&canvas)), Some(json!({"do": "patch", "file": part, "selector": selector, "html": html_of(html, html_file), "text": text, "attr": attr})), 60),
+        Verb::PartDetach { canvas, artboard, part } => call("POST", &format!("/api/canvas/{}/parts", enc(&canvas)), Some(json!({"do": "detach", "artboard": artboard, "file": part})), 30),
         Verb::Patch { canvas, artboard, selector, html, html_file, text, attr } => {
-            let html = match (html, html_file) {
-                (Some(_), Some(_)) => die("give --html or --html-file, not both"),
-                (h, None) => h,
-                (None, Some(p)) => Some(read(&p)),
-            };
+            let html = html_of(html, html_file);
             call("POST", &format!("/api/canvas/{}/patch", enc(&canvas)), Some(json!({"artboard": artboard, "selector": selector, "html": html, "text": text, "attr": attr})), 30)
         }
         Verb::Brief { canvas, artboard, whole_file, text, link, link_label, unlink } => {

@@ -1517,3 +1517,23 @@ def test_a_flow_lives_in_the_app_from_open_title_to_the_last_verb(env, anyfeedba
         _api(anyfeedback_home, "POST", f"/api/canvas/{c}/files", {"base": {"screens/done.html": "0" * 64}, "flow": None, "files": {"screens/done.html": "eA=="}})
     assert e.value.code == 409 and "screens/done.html" in e.value.read().decode()
     assert not (anyfeedback_home / "flows").exists() and not list(temp.glob("anyfeedback-flow-*"))
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="parts are placed by the Rust engine")
+def test_part_verbs_change_every_artboard_of_a_flow_in_the_app(env, anyfeedback_home, tmp_path):
+    c = cli(env, "open", "--title", "Orders", "--chat", "chat-x")["id"]
+    for i in range(3):
+        page = tmp_path / f"{i}.html"
+        page.write_text(f'<body><h1>Page {i}</h1><button class="btn primary" type="button">Save {i}</button></body>', encoding="utf-8")
+        cli(env, "publish", "--canvas", c, "--label", f"P{i}", "--file", str(page))
+    got = cli(env, "part-list", "--canvas", c)
+    assert got["parts"] == [] and [s["name"] for s in got["suggestions"]] == ["btn"]
+    s = got["suggestions"][0]
+    out = cli(env, "part-extract", "--canvas", c, "--artboard", s["artboard"], "--selector", s["selector"], "--name", "save")
+    assert (out["file"], out["uses"], out["screens"]) == ("parts/save.html", 3, ["p0", "p1", "p2"])
+    assert "button" in cli(env, "part-get", "--canvas", c, "--part", "save")["outline"]
+    cli(env, "part-detach", "--canvas", c, "--artboard", "p2", "--part", "save")
+    cli(env, "part-patch", "--canvas", c, "--part", "save", "--selector", "button", "--attr", "class=btn wide")
+    html = [cli(env, "get-node", "--canvas", c, "--artboard", f"p{i}", "--selector", "button")["html"] for i in range(3)]
+    assert html == ['<button class="btn wide" type="button">Save 0</button>', '<button class="btn wide" type="button">Save 1</button>',
+                    '<button class="btn primary" type="button">Save 2</button>']

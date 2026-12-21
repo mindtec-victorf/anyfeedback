@@ -131,7 +131,7 @@ fn assets_mtime(root: &Path) -> u128 {
 }
 
 const MAX_NEST: usize = 16;
-static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<af-part\s+src\s*=\s*"([^"]*)"\s*>(.*?)</af-part\s*>"#).unwrap());
+pub(crate) static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<af-part\s+src\s*=\s*"([^"]*)"\s*>(.*?)</af-part\s*>"#).unwrap());
 static PART_OPEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<af-part\b[^>]*>").unwrap());
 static SET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<af-set\s+from\s*=\s*"([^"]*)"\s+to\s*=\s*"([^"]*)"\s*>\s*</af-set\s*>"#).unwrap());
 
@@ -148,7 +148,7 @@ fn escape(s: &str) -> String {
 /// Return the content of the part `src` of the flow whose canonical folder is `root`. Fail with the reason when `src` is not a
 /// file under `root`/parts/ (see `check_rel`), parts/ is a symbolic link or resolves elsewhere, the part resolves outside
 /// `root`/parts/ (through a symbolic link) or is larger than MAX_HTML.
-fn read_part(root: &Path, src: &str) -> std::result::Result<String, String> {
+pub(crate) fn read_part(root: &Path, src: &str) -> std::result::Result<String, String> {
     let outside = || format!("part {src:?} must be a file inside parts/");
     if !src.starts_with("parts/") || check_rel(src).is_err() {
         return Err(outside());
@@ -172,7 +172,7 @@ fn read_part(root: &Path, src: &str) -> std::result::Result<String, String> {
 /// `</af-part>`) applied in order, each replacing its `from` by its `to`; the parts inside `body` are already placed, so a swap
 /// reaches their text too. Fail with the reason when `inner` holds anything but
 /// `<af-set>` swaps, or a `from` is empty or does not appear exactly once in the part at that point.
-fn swap(body: &str, src: &str, inner: &str) -> std::result::Result<String, String> {
+pub(crate) fn swap(body: &str, src: &str, inner: &str) -> std::result::Result<String, String> {
     if !SET.replace_all(inner, "").trim().is_empty() {
         return Err(format!("only <af-set from=\"...\" to=\"...\"></af-set> goes inside the <af-part> of {src}"));
     }
@@ -1501,16 +1501,24 @@ fn tokens(block: &str) -> Vec<&str> {
     out
 }
 
+/// Return the names of the tags of `block` in order, closing ones with their `/`, joined by spaces: two blocks with the same shape
+/// differ only in text, comments and attributes.
+pub(crate) fn shape(block: &str) -> String {
+    TAG.find_iter(block).filter(|m| !matches!(m.as_str().as_bytes()[1], b'!' | b'?'))
+        .map(|m| m.as_str()[1..].split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or("").to_ascii_lowercase()).collect::<Vec<_>>().join(" ")
+}
+
 /// Return the `<af-set>` swaps (from, to) that turn the part `base` into `other`, in the order `swap` applies them, when the two
-/// differ in at most MAX_SETS opening tags and in nothing else (no swap when they are equal); None otherwise. Each `from` is the
-/// differing tag of `base` widened over the tokens after it until it appears exactly once in the part as the earlier swaps
+/// differ in at most MAX_SETS opening tags and in nothing else (no swap when they are equal); None otherwise. With `words` they
+/// may differ in their texts too, each counting like a tag, as long as they have the same shape (see `shape`). Each `from` is the
+/// differing stretch of `base` widened over the tokens after it until it appears exactly once in the part as the earlier swaps
 /// left it, and its `to` is the same stretch of `other`.
-fn sets(base: &str, other: &str) -> Option<Vec<(String, String)>> {
+pub(crate) fn sets(base: &str, other: &str, words: bool) -> Option<Vec<(String, String)>> {
     let (b, o) = (tokens(base), tokens(other));
-    if b.len() != o.len() || (0..b.len()).step_by(2).any(|i| b[i] != o[i]) {
+    if b.len() != o.len() || (if words { shape(base) != shape(other) } else { (0..b.len()).step_by(2).any(|i| b[i] != o[i]) }) {
         return None;
     }
-    let diff: Vec<usize> = (1..b.len()).step_by(2).filter(|&i| b[i] != o[i]).collect();
+    let diff: Vec<usize> = (0..b.len()).filter(|&i| b[i] != o[i]).collect();
     if diff.len() > MAX_SETS {
         return None;
     }
@@ -1524,6 +1532,12 @@ fn sets(base: &str, other: &str) -> Option<Vec<(String, String)>> {
         done = j;
     }
     Some(out)
+}
+
+/// Return the `<af-part>` that places the part `file` with the `swaps` (from, to) of `sets`.
+pub(crate) fn placed(file: &str, swaps: &[(String, String)]) -> String {
+    let sets: String = swaps.iter().map(|(f, t)| format!(r#"<af-set from="{}" to="{}"></af-set>"#, escape(f), escape(t))).collect();
+    format!(r#"<af-part src="{file}">{sets}</af-part>"#)
 }
 
 type Block = (String, std::ops::Range<usize>);
@@ -1552,7 +1566,7 @@ fn repeated(root: &Path) -> Result<(Vec<Value>, Vec<Screen>, Vec<Group>)> {
     for (si, (_, _, html, bl)) in screens.iter().enumerate() {
         for (tag, r) in bl {
             let block = &html[r.clone()];
-            match groups.iter().enumerate().find_map(|(gi, g)| if g.0 == *tag { sets(&g.1, block).map(|x| (gi, x)) } else { None }) {
+            match groups.iter().enumerate().find_map(|(gi, g)| if g.0 == *tag { sets(&g.1, block, false).map(|x| (gi, x)) } else { None }) {
                 Some((gi, x)) => groups[gi].2.push((si, r.clone(), x)),
                 None => groups.push((tag.clone(), block.to_string(), vec![(si, r.clone(), Vec::new())])),
             }
@@ -1612,9 +1626,8 @@ pub fn extract_parts(folder: &Path) -> Result<Value> {
         cuts.sort_by_key(|c| c.0.start);
         let (mut new, mut at) = (String::new(), 0);
         for (r, gi, x) in &cuts {
-            let swaps: String = x.iter().map(|(f, t)| format!(r#"<af-set from="{}" to="{}"></af-set>"#, escape(f), escape(t))).collect();
             new.push_str(&html[at..r.start]);
-            new.push_str(&format!(r#"<af-part src="{}">{swaps}</af-part>"#, parts[*gi].0));
+            new.push_str(&placed(&parts[*gi].0, x));
             at = r.end;
         }
         new.push_str(&html[at..]);
