@@ -3738,14 +3738,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Save to the server an edit already made in `S` or about to be drawn: POST `body` to `path` of this canvas, then read the
    * state again. A state asked for before the save ends is not drawn (see `refresh`), so the edit stays on screen meanwhile.
-   * @param {string} path path under /api/canvas/<id>/: "label", "width", "positions" or "shapes"
+   * @param {string} path path under /api/canvas/<id>/ ("label", "width", "positions" or "shapes"), or a whole path from "/"
    * @param {Object} body JSON body
    * @returns {Promise<(Response|null)>} the answer, or null when the server could not be reached
    */
   const saveEdit = (path, body) => {
     saving++;
     edits++;
-    return fetch(`/api/canvas/${ID}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    return fetch(path.startsWith("/") ? path : `/api/canvas/${ID}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .catch(() => null).finally(() => { saving--; edits++; refresh(); });
   };
 
@@ -5799,9 +5799,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const saveBrief = async (body) => {
     $("brief-st").textContent = L.bSaving;
-    const r = await fetch(briefUrl(briefTab), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) { $("brief-st").textContent = ""; return data.error || L.bBad; }
+    const r = await saveEdit(briefUrl(briefTab), body);
+    const data = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) { $("brief-st").textContent = ""; return data.error || L.bBad; }
     briefData = data;
     briefSeq++;
     drawBrief();
