@@ -328,6 +328,7 @@ def test_import_freezes_every_page_in_one_anysnap_run(snap: tuple[dict, Path], t
     jobs = json.loads(Path(f"{calls}.jobs").read_text())
     shared = (flow / "shared").resolve()
     assert {(Path(j["cssDir"]), Path(j["assetDir"])) for j in jobs} == {(shared, shared / "assets")}
+    assert {j["data"] for j in jobs} == {"keep"}
     data = json.loads((flow / "flow.json").read_text(encoding="utf-8"))
     assert [s["source"] for s in data["screens"]] == [{"url": f"{app.url}/{i}", "width": 1440} for i in "abcde"]
     assert "<h1>c v1</h1>" in (flow / "screens" / "c.html").read_text(encoding="utf-8")

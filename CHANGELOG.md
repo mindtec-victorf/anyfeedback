@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A frozen page keeps its data:** every command that freezes a page copies the data it shows, personal data included. It was
+  replaced by fakes before, and some pages were refused. The artboard and the `.anyc` carry the real data.
 - **`vh` in a class name:** only the lengths of CSS declarations become pixels, so a rule such as `.min-h-\[70vh\]` still
   matches its element. Selectors, `@media` conditions, strings, `url()` and comments stay as they are.
 - **The fonts of an imported site show:** `.otf` and `.woff` files of a flow answer the sandboxed screens as `.woff2` and

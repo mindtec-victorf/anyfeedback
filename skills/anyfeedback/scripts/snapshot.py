@@ -20,8 +20,8 @@ def command() -> list[str]:
 
 def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None, max_asset_kb: int = 2048,
              before: list[str] | None = None, state: str | None = None, click: list[str] | None = None, css_dir: str | None = None, clip: list[str] | None = None, clip_seconds: int | None = None) -> dict:
-    """Freeze `url` into an HTML file at `out` with AnySnap, self-contained unless `css_dir` is given (scripts run, then removed; CSS, fonts and images inlined; personal data replaced by fakes of the same shape) at a viewport `width` px wide, keeping the URL of any asset above `max_asset_kb` KB, after loading the saved session `state`, visiting each `before` URL and clicking each `click` target (visible text or CSS selector) in order, then waiting for the `wait_for` selector, recording each canvas matched by a `clip` CSS selector as a looping video `clip_seconds` long (3 when None) in place of a picture; with `css_dir`, the head CSS goes to one shared file `css_dir`/<hash>.css linked from the page, so screens of one app share it; return AnySnap's JSON report {"file", "css", "url", "title", "width", "height", "bytes", "replaced"}; raise SystemExit with AnySnap's message when it fails or cannot be found."""
-    args = [*command(), url, "--out", str(out), "--width", str(width), "--max-asset-kb", str(max_asset_kb), "--json"]
+    """Freeze `url` into an HTML file at `out` with AnySnap, self-contained unless `css_dir` is given (scripts run, then removed; CSS, fonts and images inlined; the data of the page kept as it shows, personal data included) at a viewport `width` px wide, keeping the URL of any asset above `max_asset_kb` KB, after loading the saved session `state`, visiting each `before` URL and clicking each `click` target (visible text or CSS selector) in order, then waiting for the `wait_for` selector, recording each canvas matched by a `clip` CSS selector as a looping video `clip_seconds` long (3 when None) in place of a picture; with `css_dir`, the head CSS goes to one shared file `css_dir`/<hash>.css linked from the page, so screens of one app share it; return AnySnap's JSON report {"file", "css", "url", "title", "width", "height", "bytes", "replaced"}; raise SystemExit with AnySnap's message when it fails or cannot be found."""
+    args = [*command(), url, "--out", str(out), "--width", str(width), "--max-asset-kb", str(max_asset_kb), "--data", "keep", "--json"]
     for b in before or []:
         args += ["--before", b]
     if state:
@@ -50,10 +50,10 @@ def snapshot(url: str, out: Path, width: int = 1100, wait_for: str | None = None
 
 def batch(jobs: list[dict]) -> list[dict]:
     """Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time,
-    and return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
+    each page keeping all the data it shows, and return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
     failed; raise SystemExit with AnySnap's message when no browser starts or AnySnap cannot be found."""
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-        json.dump(jobs, f)
+        json.dump([{**j, "data": "keep"} for j in jobs], f)
     try:
         for j in jobs:
             Path(j["out"]).parent.mkdir(parents=True, exist_ok=True)

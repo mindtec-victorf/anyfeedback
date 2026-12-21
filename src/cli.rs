@@ -174,7 +174,7 @@ pub enum Verb {
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
     Diverge { #[arg(long)] canvas: String, #[arg(long, help = "the delivered or approved artboard")] artboard: String, #[arg(long, help = "\"<item>: <reason>\"")] text: String },
-    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. A page on this computer (localhost, 127.x.x.x or [::1]) keeps the data it shows; on any other host, personal data is replaced.")]
+    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. The page is compared with the data it shows.")]
     Verify {
         #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
         #[arg(long, default_value = "structure", value_parser = ["structure", "pixel"])] mode: String,
@@ -838,12 +838,12 @@ pub(crate) fn is_loopback(url: &str) -> bool {
 /// visiting each `before` URL and running the `steps` in order (see `crate::flow::steps_of`: {"click"} clicks a target and
 /// {"wait"} waits for a selector); each canvas
 /// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` each head stylesheet goes to
-/// its own file there, shared by the screens that load it; personal data is replaced unless `keep`, which keeps all the data the page shows. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
+/// its own file there, shared by the screens that load it; the page keeps all the data it shows, personal data included. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
-fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>, keep: bool) -> Value {
+fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
     let mut args = snap_command();
-    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--json".into()]);
+    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), "keep".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
     if let Some(s) = state { args.extend(["--state".into(), s.into()]); }
     for s in crate::flow::steps_of(&json!({"steps": steps})) {
@@ -854,7 +854,6 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
     }
     for c in clip { args.extend(["--clip".into(), c.clone()]); }
     if let Some(s) = clip_seconds { args.extend(["--clip-seconds".into(), s.to_string()]); }
-    if keep { args.extend(["--data".into(), "keep".into()]); }
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
@@ -869,12 +868,13 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
     report
 }
 
-/// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, and
-/// return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
+/// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, each page
+/// keeping all the data it shows, and return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
 /// failed; exit with AnySnap's message when no browser starts or AnySnap cannot be found.
 pub(crate) fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
-    std::fs::write(&spec, Value::Array(jobs.to_vec()).to_string()).unwrap_or_else(|e| die(e));
+    let kept: Vec<Value> = jobs.iter().cloned().map(|mut j| { j["data"] = json!("keep"); j }).collect();
+    std::fs::write(&spec, Value::Array(kept).to_string()).unwrap_or_else(|e| die(e));
     for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
     let mut args = snap_command();
     args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
@@ -1172,8 +1172,7 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// canvas, artboard, approved_version, chat, report, brief, divergences, at} with what the mode adds. The page is frozen with AnySnap at the
 /// artboard's width (or `k.width`) after `k.before` (pages to open first), `k.state` (a saved session) and `k.steps` (clicks
 /// and waits, in order); with none of the three given and the address the artboard was frozen from, the ones it was frozen
-/// with are used, so an open modal is reached again. A page on this computer (see `is_loopback`) keeps the data it shows;
-/// otherwise personal data is replaced. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
+/// with are used, so an open modal is reached again. The page keeps the data it shows. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
 ///
 /// Mode structure compares the layout contracts of both (see `crate::contract`) and adds `differences`, each {item, approved,
 /// page, accepted}: accepted when the person accepted a divergence whose item, the text before its colon, is that item. The
@@ -1200,7 +1199,7 @@ fn verify(k: Check) -> Value {
     let (before, state, steps) = if src["url"] == k.url {
         (src["before"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect(), src["state"].as_str().map(str::to_string), crate::flow::steps_of(&src))
     } else { (k.before, k.state, k.steps) };
-    let snap = snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None, is_loopback(k.url));
+    let snap = snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None);
     let html = read(Path::new(snap["file"].as_str().unwrap_or("")));
     let out = k.out.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
@@ -1483,7 +1482,7 @@ pub fn run(cli: Cli) {
                 let (mut file, height, mut snap) = (PathBuf::from(path), art["height"].clone(), json!({}));
                 if path.starts_with("http://") || path.starts_with("https://") {
                     snap = snapshot(path, &home().join("snapshots").join(&cid).join(format!("{aid}.html")), art["width"].as_i64().unwrap_or(1100),
-                                        &steps, &before, state.as_deref(), &clip, clip_seconds, None, false);
+                                        &steps, &before, state.as_deref(), &clip, clip_seconds, None);
                     file = PathBuf::from(snap["file"].as_str().unwrap_or(""));
                 }
                 let html = read(&file);
@@ -1628,7 +1627,7 @@ pub fn run(cli: Cli) {
             }
         }
         Verb::Snapshot { url, out, width, before, state, clip, clip_seconds, css_dir, .. } => {
-            let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref(), false);
+            let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref());
             let html = std::fs::read_to_string(r["file"].as_str().unwrap_or("")).unwrap_or_default();
             r["warnings"] = json!(snap_warnings(&r, &html, &url, None));
             r
@@ -1672,7 +1671,7 @@ pub fn run(cli: Cli) {
             let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
-                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None, false);
+                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None);
                 let view = crate::flow::window_height(viewport_height.filter(|v| *v > 0.0), w.unwrap_or(1100)).round() as i64;
                 h = height.or(if artboard.is_some() { None } else { Some(view) });
                 Value::String(read(Path::new(snap["file"].as_str().unwrap_or(""))))

@@ -31,7 +31,7 @@ It must not depend on the network. Everything it shows must be inside the docume
 - No `localhost` addresses. Use `127.0.0.1`; the sandbox blocks `localhost`.
 - Canvases (including WebGL) as images, fixed elements where they show in the first screen, form values as attributes.
   AnySnap already does this.
-- Personal data replaced before publishing, never after. AnySnap does this too, with fakes of the same shape.
+- The data of the page as it shows, personal data included. The artboard and the `.anyc` carry it.
 
 ## How comments anchor
 
