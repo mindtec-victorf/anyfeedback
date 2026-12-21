@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import APIResponse, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
-from conftest import api, live as _live
+from conftest import api, live as _live, open_canvas
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
@@ -1010,6 +1010,29 @@ def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(brows
     assert len(waits) >= 3, waits
     assert most <= 4, most
     assert max(waits) < 150, waits
+    page.close()
+
+
+def test_publishes_in_a_row_ask_at_most_four_pictures_at_once_and_every_artboard_gets_its_own(browser, base, anyfeedback_home):
+    if not shot.browser():
+        pytest.skip("no Chrome or Edge to take the stills with")
+    c = api(base, "POST", "/api/canvas", {"title": "Row", "chat_id": "chat-row", "chat_label": "p"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.add_init_script("""(() => { const real = window.fetch; let now = 0; window.mostShots = 0;
+        window.fetch = async (url, ...rest) => {
+            if (!String(url).includes('/api/shot')) return real(url, ...rest);
+            window.mostShots = Math.max(window.mostShots, ++now);
+            try { return await real(url, ...rest); } finally { now--; }
+        }; })()""")
+    open_canvas(page, f"{base}/c/{c}")
+    for i in range(12):
+        api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})
+        page.wait_for_timeout(50)
+    deadline = time.time() + 90
+    while len(list((anyfeedback_home / "shots").glob("*.webp"))) < 12 and time.time() < deadline:
+        page.wait_for_timeout(100)
+    assert len(list((anyfeedback_home / "shots").glob("*.webp"))) == 12
+    assert 1 <= page.evaluate("window.mostShots") <= 4
     page.close()
 
 
