@@ -1,10 +1,13 @@
 import json
+import os
 import subprocess
 import sys
 import time
 import urllib.request
 
-from conftest import live
+import pytest
+
+from conftest import live, open_canvas
 from test_cli import CMD, cli, flow_files
 
 PAGE = ('<!doctype html><html><head><title>t</title></head><body>\n<div id="app"><header><a href="/">Home</a><a href="/b">Blog</a></header>\n'
@@ -126,3 +129,31 @@ def test_pin_on_text_then_outline_and_patch_on_its_container_updates_the_canvas(
         expect(view.locator("section.card").nth(1)).to_have_attribute("style", "outline:4px solid rgb(255, 0, 0)", timeout=8000)
         page.screenshot(path=str(tmp_path / "patched.png"))
         b.close()
+
+
+def test_delete_on_an_artboard_of_a_flow_removes_it_from_the_app_after_the_undo_window(env, anyfeedback_home, tmp_path):
+    from playwright.sync_api import expect, sync_playwright
+    if not os.environ.get("ANYFEEDBACK_BIN"):
+        pytest.skip("flows kept in the app are in the Rust engine")
+    (tmp_path / "p.html").write_text(PAGE, encoding="utf-8")
+    c = cli(env, "open", "--title", "Orders", "--chat", "designer", "--label", "orders")["id"]
+    a, b = (cli(env, "publish", "--canvas", c, "--label", n, "--file", str(tmp_path / "p.html"))["id"] for n in ("List", "Detail"))
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    shots = os.environ.get("ANYFEEDBACK_E2E_SHOTS")
+    with sync_playwright() as p:
+        chrome = p.chromium.launch()
+        page = chrome.new_page(viewport={"width": 1600, "height": 900})
+        open_canvas(page, f"http://127.0.0.1:{port}/c/{c}")
+        delete = page.locator(f'.ab[data-id="{a}"] .vd .del')
+        delete.hover()
+        if shots:
+            page.wait_for_timeout(800)
+            page.screenshot(path=os.path.join(shots, "flow-delete.png"))
+        delete.click()
+        expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
+        expect(page.locator(f'.ab[data-id="{b}"]')).to_have_count(1)
+        if shots:
+            page.screenshot(path=os.path.join(shots, "flow-delete-undo.png"))
+        page.wait_for_timeout(5800)
+        chrome.close()
+    assert [x["id"] for x in _get(anyfeedback_home, f"/api/canvas/{c}")["artboards"]] == [b]
