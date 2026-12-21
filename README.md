@@ -36,8 +36,8 @@ chat, no "the second button from the left".
 - **Versions side by side.** Variants sit next to each other on an infinite canvas, with shared
   parts linked across them and desktop, tablet and phone presets for every artboard at once.
 - **Real artboards too.** `publish --url` freezes a page of a running app into one self-contained
-  file with [AnySnap](https://github.com/mindtec-victorf/anysnap), with personal data swapped for
-  fakes of the same shape.
+  file with [AnySnap](https://github.com/mindtec-victorf/anysnap), with the data the
+  page shows, personal data included.
 - **Any agent.** A small CLI that answers in JSON. Claude Code gets a plugin with a skill and a
   SessionStart hook; Codex, Cursor or anything with a shell uses the same commands.
 - **Local.** One Python process on `127.0.0.1`, standard library only. Nothing leaves your machine.

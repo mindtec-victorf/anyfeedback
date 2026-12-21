@@ -174,7 +174,7 @@ pub enum Verb {
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
     Diverge { #[arg(long)] canvas: String, #[arg(long, help = "the delivered or approved artboard")] artboard: String, #[arg(long, help = "\"<item>: <reason>\"")] text: String },
-    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. A page on this computer (localhost, 127.x.x.x or [::1]) keeps the data it shows; on any other host, personal data is replaced.")]
+    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. The page is compared with the data it shows.")]
     Verify {
         #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
         #[arg(long, default_value = "structure", value_parser = ["structure", "pixel"])] mode: String,
@@ -701,27 +701,40 @@ fn wait(chat: &str, timeout: u64) -> Value {
     }
 }
 
-/// Return the AnySnap command line to run: ANYFEEDBACK_ANYSNAP split on spaces when set, the `anysnap` on PATH when its `--version`
-/// is at least the pinned one (an older global is ignored), or npx with the pinned release. Decided once per process.
+/// Return the AnySnap command line to run: ANYFEEDBACK_ANYSNAP split on spaces when set, an `anysnap` on PATH or the one kept in the
+/// folder anysnap-<pinned version> of the state directory when it is at least the pinned version, else the pinned release
+/// installed there now (see `install_snap`), so npm runs once per version, or npx when it cannot be installed. Decided once
+/// per process.
 fn snap_command() -> Vec<String> {
     static CMD: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    CMD.get_or_init(|| choose_snap(std::env::var("ANYFEEDBACK_ANYSNAP").ok().as_deref(), &std::env::var_os("PATH").unwrap_or_default())).clone()
+    CMD.get_or_init(|| {
+        let own = home().join(format!("anysnap-{}", PINNED.rsplit("#v").next().unwrap_or_default()));
+        let find = || choose_snap(std::env::var("ANYFEEDBACK_ANYSNAP").ok().as_deref(), &std::env::var_os("PATH").unwrap_or_default(), &own);
+        find().or_else(|| { install_snap(&own); find() }).unwrap_or_else(|| vec![npm_tool("npx"), "-y".into(), PINNED.into()])
+    }).clone()
 }
 
-/// Pick the AnySnap command line given the ANYFEEDBACK_ANYSNAP override and the PATH to search.
-fn choose_snap(over: Option<&str>, path: &std::ffi::OsStr) -> Vec<String> {
-    if let Some(c) = over { if !c.trim().is_empty() { return c.split_whitespace().map(str::to_string).collect(); } }
+/// Pick the AnySnap command line given the ANYFEEDBACK_ANYSNAP override, the PATH to search and the folder `own` where
+/// `install_snap` puts it; None when none of them has an AnySnap of at least the pinned version.
+fn choose_snap(over: Option<&str>, path: &std::ffi::OsStr, own: &Path) -> Option<Vec<String>> {
+    if let Some(c) = over { if !c.trim().is_empty() { return Some(c.split_whitespace().map(str::to_string).collect()); } }
     let exts: Vec<&str> = if cfg!(windows) { vec![".cmd", ".exe", ".bat", ""] } else { vec![""] };
-    for dir in std::env::split_paths(path) {
+    for dir in std::env::split_paths(path).chain([own.join("node_modules").join(".bin")]) {
         for e in &exts {
             let p = dir.join(format!("anysnap{e}"));
-            if p.is_file() {
-                if path_version_ok(&p) { return vec![p.to_string_lossy().into_owned()]; }
-                return npx_pinned();
-            }
+            if p.is_file() && path_version_ok(&p) { return Some(vec![p.to_string_lossy().into_owned()]); }
         }
     }
-    npx_pinned()
+    None
+}
+
+/// Install the pinned AnySnap with npm into the folder `own`, through a new folder beside it that takes its name once complete, so
+/// a run that stops halfway, or two at once, never leave a broken one. When npm fails `own` is not made.
+fn install_snap(own: &Path) {
+    let tmp = own.with_file_name(format!("anysnap-new-{:016x}", rand::random::<u64>()));
+    let args = [npm_tool("npm"), "install".into(), "--prefix".into(), tmp.to_string_lossy().into_owned(), "--no-audit".into(), "--no-fund".into(), PINNED.into()];
+    if std::fs::create_dir_all(&tmp).is_ok() && run_snap(&args).is_ok_and(|o| o.status.success()) { let _ = std::fs::rename(&tmp, own); }
+    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 /// Run the AnySnap command line `args` with the system CA store on (Node 22.15+/23.8+), so npx and AnySnap work behind TLS
@@ -733,16 +746,29 @@ fn run_snap(args: &[String]) -> std::io::Result<std::process::Output> {
     c.output()
 }
 
-fn npx_pinned() -> Vec<String> {
-    vec![if cfg!(windows) { "npx.cmd" } else { "npx" }.into(), "-y".into(), PINNED.into()]
+/// Return the file name of the npm command `name` (npm or npx) on this system.
+fn npm_tool(name: &str) -> String {
+    format!("{name}{}", if cfg!(windows) { ".cmd" } else { "" })
 }
 
-/// Whether the AnySnap at `p` prints a `--version` of at least the pinned one; a failure or no version in the output counts as old.
+/// Whether the AnySnap at `p` is at least the pinned version, read from its package.json (see `package_version`) or, when it is not
+/// found, from what it prints for `--version`; a failure or no version in the output counts as old.
 fn path_version_ok(p: &Path) -> bool {
     let want = PINNED.rsplit("#v").next().and_then(parse_semver);
-    let out = std::process::Command::new(p).arg("--version").output();
-    let got = out.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().find_map(|w| parse_semver(w.trim_start_matches('v'))));
+    let got = package_version(p).or_else(|| {
+        let out = std::process::Command::new(p).arg("--version").output().ok().filter(|o| o.status.success())?;
+        String::from_utf8_lossy(&out.stdout).split_whitespace().find_map(|w| parse_semver(w.trim_start_matches('v')))
+    });
     matches!((got, want), (Some(g), Some(w)) if g >= w)
+}
+
+/// Return the version in the package.json of the AnySnap that npm installed with the command `p`: the package the link `p` points
+/// into (Linux and macOS), or the one beside the script `p` in a global folder or in node_modules/.bin (Windows).
+fn package_version(p: &Path) -> Option<(u64, u64, u64)> {
+    let (real, dir) = (std::fs::canonicalize(p).ok()?, p.parent()?);
+    [real.parent()?.parent()?.to_path_buf(), dir.join("node_modules").join("anysnap"), dir.join("..").join("anysnap")].iter()
+        .filter_map(|d| serde_json::from_str::<Value>(&std::fs::read_to_string(d.join("package.json")).ok()?).ok())
+        .find(|v| v["name"] == "anysnap").and_then(|v| parse_semver(v["version"].as_str()?))
 }
 
 /// Parse `major.minor.patch` (a suffix after the patch digits is ignored).
@@ -838,12 +864,12 @@ pub(crate) fn is_loopback(url: &str) -> bool {
 /// visiting each `before` URL and running the `steps` in order (see `crate::flow::steps_of`: {"click"} clicks a target and
 /// {"wait"} waits for a selector); each canvas
 /// matched by a `clip` CSS selector is recorded as a looping video `clip_seconds` long (AnySnap's default when `None`) in place of a picture; with `css_dir` each head stylesheet goes to
-/// its own file there, shared by the screens that load it; personal data is replaced unless `keep`, which keeps all the data the page shows. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
+/// its own file there, shared by the screens that load it; the page keeps all the data it shows, personal data included. Return AnySnap's JSON report {file, css, url, title, width, height, bytes,
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
-fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>, keep: bool) -> Value {
+fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
     let mut args = snap_command();
-    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--json".into()]);
+    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), "keep".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
     if let Some(s) = state { args.extend(["--state".into(), s.into()]); }
     for s in crate::flow::steps_of(&json!({"steps": steps})) {
@@ -854,7 +880,6 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
     }
     for c in clip { args.extend(["--clip".into(), c.clone()]); }
     if let Some(s) = clip_seconds { args.extend(["--clip-seconds".into(), s.to_string()]); }
-    if keep { args.extend(["--data".into(), "keep".into()]); }
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
@@ -869,12 +894,13 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
     report
 }
 
-/// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, and
-/// return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
+/// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, each page
+/// keeping all the data it shows, and return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
 /// failed; exit with AnySnap's message when no browser starts or AnySnap cannot be found.
 pub(crate) fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
-    std::fs::write(&spec, Value::Array(jobs.to_vec()).to_string()).unwrap_or_else(|e| die(e));
+    let kept: Vec<Value> = jobs.iter().cloned().map(|mut j| { j["data"] = json!("keep"); j }).collect();
+    std::fs::write(&spec, Value::Array(kept).to_string()).unwrap_or_else(|e| die(e));
     for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
     let mut args = snap_command();
     args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
@@ -1172,8 +1198,7 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// canvas, artboard, approved_version, chat, report, brief, divergences, at} with what the mode adds. The page is frozen with AnySnap at the
 /// artboard's width (or `k.width`) after `k.before` (pages to open first), `k.state` (a saved session) and `k.steps` (clicks
 /// and waits, in order); with none of the three given and the address the artboard was frozen from, the ones it was frozen
-/// with are used, so an open modal is reached again. A page on this computer (see `is_loopback`) keeps the data it shows;
-/// otherwise personal data is replaced. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
+/// with are used, so an open modal is reached again. The page keeps the data it shows. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
 ///
 /// Mode structure compares the layout contracts of both (see `crate::contract`) and adds `differences`, each {item, approved,
 /// page, accepted}: accepted when the person accepted a divergence whose item, the text before its colon, is that item. The
@@ -1200,7 +1225,7 @@ fn verify(k: Check) -> Value {
     let (before, state, steps) = if src["url"] == k.url {
         (src["before"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect(), src["state"].as_str().map(str::to_string), crate::flow::steps_of(&src))
     } else { (k.before, k.state, k.steps) };
-    let snap = snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None, is_loopback(k.url));
+    let snap = snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None);
     let html = read(Path::new(snap["file"].as_str().unwrap_or("")));
     let out = k.out.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
@@ -1483,7 +1508,7 @@ pub fn run(cli: Cli) {
                 let (mut file, height, mut snap) = (PathBuf::from(path), art["height"].clone(), json!({}));
                 if path.starts_with("http://") || path.starts_with("https://") {
                     snap = snapshot(path, &home().join("snapshots").join(&cid).join(format!("{aid}.html")), art["width"].as_i64().unwrap_or(1100),
-                                        &steps, &before, state.as_deref(), &clip, clip_seconds, None, false);
+                                        &steps, &before, state.as_deref(), &clip, clip_seconds, None);
                     file = PathBuf::from(snap["file"].as_str().unwrap_or(""));
                 }
                 let html = read(&file);
@@ -1628,7 +1653,7 @@ pub fn run(cli: Cli) {
             }
         }
         Verb::Snapshot { url, out, width, before, state, clip, clip_seconds, css_dir, .. } => {
-            let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref(), false);
+            let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref());
             let html = std::fs::read_to_string(r["file"].as_str().unwrap_or("")).unwrap_or_default();
             r["warnings"] = json!(snap_warnings(&r, &html, &url, None));
             r
@@ -1672,7 +1697,7 @@ pub fn run(cli: Cli) {
             let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
-                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None, false);
+                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None);
                 let view = crate::flow::window_height(viewport_height.filter(|v| *v > 0.0), w.unwrap_or(1100)).round() as i64;
                 h = height.or(if artboard.is_some() { None } else { Some(view) });
                 Value::String(read(Path::new(snap["file"].as_str().unwrap_or(""))))
@@ -1909,15 +1934,41 @@ mod tests {
         let pinned = PINNED.rsplit("#v").next().unwrap();
         let (maj, _) = pinned.split_once('.').unwrap();
         let newer = format!("{}.0.0", maj.parse::<u64>().unwrap() + 1);
+        let none = std::path::Path::new("/nonexistent");
+        let choose = |over: Option<&str>, path: &std::ffi::OsString| choose_snap(over, path, none);
         let old = fake_path("1.3.2", "old");
-        assert_eq!(choose_snap(None, &old), vec!["npx".to_string(), "-y".into(), PINNED.into()]);
+        assert_eq!(choose(None, &old), None);
         let same = fake_path(&format!("anysnap {pinned}"), "same");
-        assert_eq!(choose_snap(None, &same), vec![PathBuf::from(&same).join("anysnap").to_string_lossy().into_owned()]);
+        assert_eq!(choose(None, &same), Some(vec![PathBuf::from(&same).join("anysnap").to_string_lossy().into_owned()]));
         let new = fake_path(&newer, "new");
-        assert_eq!(choose_snap(None, &new), vec![PathBuf::from(&new).join("anysnap").to_string_lossy().into_owned()]);
+        assert_eq!(choose(None, &new), Some(vec![PathBuf::from(&new).join("anysnap").to_string_lossy().into_owned()]));
         let junk = fake_path("hello", "junk");
-        assert_eq!(choose_snap(None, &junk)[0], "npx");
-        assert_eq!(choose_snap(Some("my snap"), &new), vec!["my".to_string(), "snap".into()]);
-        assert_eq!(choose_snap(Some("my snap"), &old), vec!["my".to_string(), "snap".into()]);
+        assert_eq!(choose(None, &junk), None);
+        assert_eq!(choose(Some("my snap"), &new), Some(vec!["my".to_string(), "snap".into()]));
+        assert_eq!(choose(Some("my snap"), &old), Some(vec!["my".to_string(), "snap".into()]));
+    }
+
+    /// The version comes from the package.json npm put beside the command, without running it: the pinned AnySnap of the state
+    /// directory is used past an old global one, and an old one there is not.
+    #[test]
+    fn snap_command_reads_the_version_npm_installed() {
+        let root = std::env::temp_dir().join(format!("af-snap-pkg-{}", std::process::id()));
+        let command = if cfg!(windows) { "anysnap.cmd" } else { "anysnap" };
+        let put = |bin: PathBuf, package: PathBuf, version: &str| {
+            for d in [&bin, &package] { std::fs::create_dir_all(d).unwrap(); }
+            std::fs::write(bin.join(command), "").unwrap();
+            std::fs::write(package.join("package.json"), format!(r#"{{"name":"anysnap","version":"{version}"}}"#)).unwrap();
+            bin.join(command).to_string_lossy().into_owned()
+        };
+        let pinned = PINNED.rsplit("#v").next().unwrap();
+        let (global, own) = (root.join("global"), root.join("own"));
+        put(global.clone(), global.join("node_modules").join("anysnap"), "1.3.1");
+        assert_eq!(choose_snap(None, global.as_os_str(), &own), None);
+        let modules = own.join("node_modules");
+        let kept = put(modules.join(".bin"), modules.join("anysnap"), pinned);
+        assert_eq!(choose_snap(None, global.as_os_str(), &own), Some(vec![kept]));
+        let wanted = put(global.clone(), global.join("node_modules").join("anysnap"), pinned);
+        assert_eq!(choose_snap(None, global.as_os_str(), &own), Some(vec![wanted]));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

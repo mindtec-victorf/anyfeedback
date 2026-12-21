@@ -73,16 +73,29 @@ pub fn agent_color(name: &str) -> &'static str {
     AGENT_COLORS[name.chars().map(|c| c as usize).sum::<usize>() % AGENT_COLORS.len()]
 }
 
-/// Return the CSS text `css` with every viewport-height length (`vh`, `dvh`, `svh`, `lvh`) written as pixels of a `view_h`-pixel
-/// viewport, so a screen keeps the layout of a browser window however tall its frame on the canvas grows; `view_h` 0 returns
-/// `css` as it is.
+/// Return the CSS text `css` (a stylesheet or the declarations of a style attribute) with every viewport-height length (`vh`,
+/// `dvh`, `svh`, `lvh`) of its declarations written as pixels of a `view_h`-pixel viewport, so a screen keeps the layout of a
+/// browser window however tall its frame on the canvas grows. What comes before a `{` (selectors, whose class names may hold
+/// `vh`, and the conditions of at-rules), names, strings, `url()` and comments stay as they are; `view_h` 0 returns `css` as it is.
 fn fixed_vh(css: &str, view_h: f64) -> String {
     if view_h <= 0.0 { return css.to_string(); }
-    static VH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(-?(?:\d+\.?\d*|\.\d+))[dsl]?vh\b").unwrap());
-    VH.replace_all(css, |c: &regex::Captures| {
-        let px = c[1].parse::<f64>().unwrap_or(0.0) * view_h / 100.0;
-        format!("{}px", (px * 100.0).round() / 100.0)
-    }).into_owned()
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r##"(?is)/\*.*?(?:\*/|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|&quot;.*?(?:&quot;|$)|url\(\s*(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')?(?:\\.|[^)\\])*\)?|(?:--|#|-?(?:[a-z_]|[^\x00-\x7f]|\\.))(?:[\w-]|[^\x00-\x7f]|\\.)*|(-?\d*\.?\d+(?:e[+-]?\d+)?)(%|-{0,2}[a-z_][\w-]*)?|[{};]"##).unwrap());
+    let (mut out, mut part, mut start, mut last) = (String::with_capacity(css.len()), String::new(), 0, 0);
+    for c in TOKEN.captures_iter(css) {
+        let Some(m) = c.get(0) else { continue };
+        match (c.get(1), c.get(2), m.as_str()) {
+            (Some(n), Some(unit), _) if ["vh", "dvh", "svh", "lvh"].iter().any(|u| unit.as_str().eq_ignore_ascii_case(u)) => {
+                let px = n.as_str().parse::<f64>().unwrap_or(0.0) * view_h / 100.0;
+                part.push_str(&css[last..m.start()]);
+                part.push_str(&format!("{}px", (px * 100.0).round() / 100.0));
+            }
+            (_, _, "{") => { out.push_str(&css[start..m.end()]); part.clear(); start = m.end(); }
+            (_, _, "}" | ";") => { out.push_str(&part); out.push_str(&css[last..m.end()]); part.clear(); start = m.end(); }
+            _ => continue,
+        }
+        last = m.end();
+    }
+    out + &part + &css[last..]
 }
 
 /// Inline script that cancels every Ctrl or Cmd wheel event of the page, a touchpad pinch included, from the first moment the
@@ -120,7 +133,7 @@ pub(crate) fn at_height(html: &str, view_h: f64) -> String {
     static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(\shref\s*=\s*["']?)([^"'\s>]+)"#).unwrap());
     let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
         Some(open) => format!("{}{}{}", open.as_str(), sheet(&c[2], view_h), &c[3]),
-        None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
+        None => { let (q, v) = c[5].split_at(1); format!("{}{q}{}{q}", &c[4], fixed_vh(&v[..v.len() - 1], view_h)) }
     });
     if view_h == VIEW_H { return html.into_owned(); }
     LINK.replace_all(&html, |c: &regex::Captures| HREF.replace(&c[0], |h: &regex::Captures| format!("{}{}", &h[1], sized(&h[2], view_h))).into_owned()).into_owned()
@@ -167,12 +180,13 @@ fn reusable(data: Vec<u8>, ctype: &str, csp: Option<&str>) -> Resp {
     r
 }
 
-/// Return `r` as an empty 304 Not Modified when its ETag matches the request's If-None-Match `seen`, unchanged otherwise.
+/// Return `r` as an empty 304 Not Modified, with the Access-Control-Allow-Origin of `r` so a copy the browser kept without one gets
+/// it, when its ETag matches the request's If-None-Match `seen`; unchanged otherwise.
 fn unchanged(r: Resp, seen: Option<&HeaderValue>) -> Resp {
     match (r.headers().get(header::ETAG), seen) {
         (Some(t), Some(s)) if t == s => {
             let mut n = Response::builder().status(304).body(Body::empty()).unwrap();
-            for k in [header::ETAG, header::CACHE_CONTROL] { if let Some(v) = r.headers().get(&k) { n.headers_mut().insert(k, v.clone()); } }
+            for k in [header::ETAG, header::CACHE_CONTROL, header::ACCESS_CONTROL_ALLOW_ORIGIN] { if let Some(v) = r.headers().get(&k) { n.headers_mut().insert(k, v.clone()); } }
             n
         }
         _ => r,
@@ -515,7 +529,7 @@ impl App {
             let view_h = param(q, "vh").parse::<f64>().ok().filter(|h| h.is_finite() && *h >= 0.0).unwrap_or(VIEW_H);
             let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { shelf::read(&p)? };
             let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
-            if mime.starts_with("font/") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
+            if mime.starts_with("font/") || mime.starts_with("application/font-") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
         }
         if let Some(m) = route("canvas", path) {
@@ -1234,5 +1248,21 @@ mod pinch_guard_tests {
         let out = at_height(page, 844.0);
         for part in [r#""../shared/a.css?vh=844""#, r#""https://example.com/b.css""#, r#""i.png""#, r#"url("c.css?vh=844")"#, "height:422px"] { assert!(out.contains(part), "{part}: {out}"); }
         assert!(at_height(page, 900.0).contains(r#""../shared/a.css""#) && at_height(page, 0.0).contains("height:50vh"));
+    }
+
+    /// Only the lengths of declarations become pixels, nested rules included; selectors, conditions, names, strings, addresses
+    /// and comments with `vh` in them stay.
+    #[test]
+    fn vh_becomes_pixels_in_declarations_only() {
+        for (css, want) in [
+            (r".min-h-\[70vh\]{min-height:70vh}", r".min-h-\[70vh\]{min-height:630px}"),
+            (r".h-\[calc\(100vh-4rem\)\]{height:calc(100vh - 4rem)}.b{top:-10SVH;margin:.5lvh 1e1dvh}", r".h-\[calc\(100vh-4rem\)\]{height:calc(900px - 4rem)}.b{top:-90px;margin:4.5px 90px}"),
+            (r#"[class="h-50vh"],#a-50vh{height:50vh!important}"#, r#"[class="h-50vh"],#a-50vh{height:450px!important}"#),
+            ("@media (min-height:50vh){.a{height:50vh;&:hover .x-50vh{top:1vh}bottom:2vh}}", "@media (min-height:50vh){.a{height:450px;&:hover .x-50vh{top:9px}bottom:18px}}"),
+            (r#".a{background:url(i-50vh.png) 0 1vh,url("a)50vh.png");content:"50vh;";/* 50vh; */--h-50vh:50vh;height:var(--h-50vh)}"#,
+             r#".a{background:url(i-50vh.png) 0 9px,url("a)50vh.png");content:"50vh;";/* 50vh; */--h-50vh:450px;height:var(--h-50vh)}"#),
+        ] { assert_eq!(fixed_vh(css, 900.0), want); }
+        let page = r#"<p class="min-h-[70vh]" style="height:70vh;background:url(&quot;a50vh.png&quot;)">70vh</p><i style='top:1vh'></i>"#;
+        assert_eq!(at_height(page, 900.0), r#"<p class="min-h-[70vh]" style="height:630px;background:url(&quot;a50vh.png&quot;)">70vh</p><i style='top:9px'></i>"#);
     }
 }

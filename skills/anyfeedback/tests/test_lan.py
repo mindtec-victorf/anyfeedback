@@ -74,9 +74,12 @@ def test_phone_gets_the_styles_a_screen_loads_from_localhost(base, tmp_path):
         html = f'<link rel="stylesheet" href="http://localhost:{port}/style.css"><img src="http://127.0.0.1:{port}/img.png"><p>Hi</p>'
         (tmp_path / "s.html").write_text(html, encoding="utf-8")
         (tmp_path / "flow.json").write_text(json.dumps({"version": 1, "screens": [{"id": "s", "label": "S", "file": "s.html"}], "edges": []}), encoding="utf-8")
+        (tmp_path / "shared" / "assets").mkdir(parents=True)
+        (tmp_path / "shared" / "assets" / "f.otf").write_bytes(b"OTTO")
         c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "x"})["id"]
         assert get(f"{lan}/lh/{port}/style.css")[0] == 403
         get(f"{lan}/?k={key}")
+        assert get(f"{lan}/f/{c}/shared/assets/f.otf")[1]["access-control-allow-origin"] == "*"
         page = get(f"{lan}/f/{c}/s.html")[2].decode()
         assert f'href="/lh/{port}/style.css"' in page and f'src="/lh/{port}/img.png"' in page
         code, headers, css = get(f"{lan}/lh/{port}/style.css")

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **AnySnap starts without npm:** an installed AnySnap of at least the pinned version is recognized by its package.json, and the
+  pinned one is installed once in the state folder when there is none. Before, every command that froze a page ran npx.
+- **A frozen page keeps its data:** every command that freezes a page copies the data it shows, personal data included. It was
+  replaced by fakes before, and some pages were refused. The artboard and the `.anyc` carry the real data.
+- **`vh` in a class name:** only the lengths of CSS declarations become pixels, so a rule such as `.min-h-\[70vh\]` still
+  matches its element. Selectors, `@media` conditions, strings, `url()` and comments stay as they are.
+- **The fonts of an imported site show:** `.otf` and `.woff` files of a flow answer the sandboxed screens as `.woff2` and
+  `.ttf` did, so the artboard is no longer drawn with a system font.
 - **One kind of canvas:** the artboards of a canvas, their versions, the parts they share, the arrows and the stylesheets
   live in the app's database, with no folder on disk. `open --title` starts one; `open --flow <dir>` copies a flow folder
   into it once; every `flow-*` verb, `publish`, `finish`, `outline`, `get-node`, `patch` and `changes` take `--canvas`.

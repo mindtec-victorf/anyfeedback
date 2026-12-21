@@ -76,13 +76,27 @@ def _num(value: object) -> float | None:
     return value
 
 
+CSS_TOKEN = re.compile(r'''(?is)/\*.*?(?:\*/|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|&quot;.*?(?:&quot;|$)|url\(\s*(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')?(?:\\.|[^)\\])*\)?|(?:--|#|-?(?:[a-z_]|[^\x00-\x7f]|\\.))(?:[\w-]|[^\x00-\x7f]|\\.)*|(-?\d*\.?\d+(?:e[+-]?\d+)?)(%|-{0,2}[a-z_][\w-]*)?|[{};]''')
+
+
 def fixed_vh(css: str, view_h: float = VIEW_H) -> str:
-    """Return the CSS text `css` with every viewport-height length (`vh`, `dvh`, `svh`, `lvh`) written as pixels of a `view_h`-pixel
-    viewport, so a screen keeps the layout of a browser window however tall its frame on the canvas grows; `view_h` 0 returns `css`
-    as it is."""
+    """Return the CSS text `css` (a stylesheet or the declarations of a style attribute) with every viewport-height length (`vh`,
+    `dvh`, `svh`, `lvh`) of its declarations written as pixels of a `view_h`-pixel viewport, so a screen keeps the layout of a
+    browser window however tall its frame on the canvas grows. What comes before a `{` (selectors, whose class names may hold `vh`,
+    and the conditions of at-rules), names, strings, `url()` and comments stay as they are; `view_h` 0 returns `css` as it is."""
     if view_h <= 0:
         return css
-    return re.sub(r"(?i)(-?(?:\d+\.?\d*|\.\d+))[dsl]?vh\b", lambda m: f"{round(float(m[1]) * view_h / 100, 2):g}px", css)
+    out, part, start, last = [], "", 0, 0
+    for m in CSS_TOKEN.finditer(css):
+        if (m[2] or "").lower() in ("vh", "dvh", "svh", "lvh"):
+            part += css[last:m.start()] + f"{round(float(m[1]) * view_h / 100, 2):g}px"
+        elif m[0] in ("{", "}", ";"):
+            out.append(css[start:m.end()] if m[0] == "{" else part + css[last:m.end()])
+            part, start = "", m.end()
+        else:
+            continue
+        last = m.end()
+    return "".join(out) + part + css[last:]
 
 
 OVERSCROLL_AUTO = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>"
@@ -94,7 +108,7 @@ def _inject(html: str, artboard_id: str, view_h: float = VIEW_H) -> str:
     the root has `overscroll-behavior: auto` before the first paint (in Chromium any other value can send the renderer into an
     endless loop before the bridge arrives), and the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
     html = re.sub(r"""(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')""",
-                  lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + fixed_vh(m[5], view_h), html)
+                  lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + m[5][0] + fixed_vh(m[5][1:-1], view_h) + m[5][0], html)
     at = re.match(r"(?is)(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?", html).end()
     html = html[:at] + OVERSCROLL_AUTO + html[at:]
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
@@ -149,16 +163,18 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
         def log_message(self, fmt: str, *args: object) -> None:
             """Discard per-request logging."""
 
-        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, csp: str | None = None, keep: bool = False, tag: bool = False, font: bool = False) -> None:
             """Write a complete response with status `code`, content type `ctype`, optional Content-Security-Policy `csp` and `body`;
             `keep` lets the browser keep it for a year (`private, max-age=31536000, immutable`); `tag` makes it `no-cache` with an
             ETag of the SHA-256 of `body`, answered with an empty 304 when the request's If-None-Match names it; otherwise it is
-            `no-store`."""
+            `no-store`; `font` lets pages of any origin read it (`Access-Control-Allow-Origin: *`), as the sandboxed screens need."""
             etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"' if tag else ""
             if etag and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", "no-cache")
+                if font:
+                    self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 return
             self.send_response(code)
@@ -169,6 +185,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 self.send_header("ETag", etag)
             if csp:
                 self.send_header("Content-Security-Policy", csp)
+            if font:
+                self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
@@ -324,7 +342,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                                           csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
                     body = fixed_vh(path.read_text(encoding="utf-8")).encode() if ctype == "text/css" else path.read_bytes()
                     return self._send(200, body, ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""),
-                                      csp="sandbox allow-scripts", tag=True)
+                                      csp="sandbox allow-scripts", tag=True, font=path.suffix.lower() in (".woff2", ".woff", ".ttf", ".otf"))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)", p):
                     c = store.get_canvas(m[1])
                     return self._json(200, {**c, "listening": listening(c["chat_id"])})

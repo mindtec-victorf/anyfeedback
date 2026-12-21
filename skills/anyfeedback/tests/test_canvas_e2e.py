@@ -1,9 +1,10 @@
+import base64
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
-from playwright.sync_api import APIResponse, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
+from playwright.sync_api import APIResponse, Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
 from conftest import api, live as _live, open_canvas
@@ -915,6 +916,11 @@ def _drag_artboard(page, a, dy):
     page.wait_for_timeout(150)
 
 
+def _settled(page: "playwright.sync_api.Page", selector: str) -> None:
+    """Wait until the element of `selector` shows and no animation of it runs, one that was cancelled or replaced included."""
+    page.wait_for_function("(s) => { const e = document.querySelector(s); return e && e.getAnimations().every((x) => x.playState !== 'running'); }", arg=selector)
+
+
 def test_dragging_carries_pins_and_the_open_thread(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "Come along")
@@ -922,7 +928,7 @@ def test_dragging_carries_pins_and_the_open_thread(setup):
     page.keyboard.press("Escape")
     page.locator(".pin").first.click()
     page.locator(".thread").wait_for()
-    page.evaluate("Promise.all(document.querySelector('.thread').getAnimations().map((x) => x.finished))")
+    _settled(page, ".thread")
     pin0, th0 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
     _drag_artboard(page, a, 150)
     pin1, th1 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
@@ -935,7 +941,7 @@ def test_dragging_carries_the_open_composer(setup):
     page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").wait_for()
-    page.evaluate("Promise.all(document.querySelector('.composer').getAnimations().map((x) => x.finished))")
+    _settled(page, ".composer")
     box0 = page.locator(".composer").bounding_box()
     _drag_artboard(page, a, 120)
     box1 = page.locator(".composer").bounding_box()
@@ -1677,18 +1683,31 @@ TOUCH = """([type, id, x, y]) => {
 }"""
 
 
+DOT = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
+
 @pytest.fixture
-def phone(browser, base):
+def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
+    """Open a canvas with one artboard on a phone, its picture answered by the test so no browser starts to take it, wait until the
+    picture takes the place of the page and touch the artboard, which brings its page back.
+
+    :param Browser browser: browser of the module
+    :param str base: base URL of the server
+    :returns Iterator[tuple[Page, str, str, str]]: page, base URL, canvas id and artboard id
+    """
     c = api(base, "POST", "/api/canvas", {"title": "Customers", "chat_id": "chat-x", "chat_label": "proto"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "html": PAGE_A})["id"]
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
     page = ctx.new_page()
+    page.route("**/api/shot**", lambda r: r.fulfill(body=DOT, content_type="image/png"))
     page.goto(f"{base}/c/{c}")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=10000)
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0)
     _settle(page)
     page.evaluate("""(id) => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect();
         document.elementFromPoint(r.left + 20, r.top + 20).dispatchEvent(new PointerEvent('pointerover', { pointerId: 9, pointerType: 'touch', clientX: r.left + 20, clientY: r.top + 20, bubbles: true })); }""", a)
-    expect(page.locator(f'.ab[data-id="{a}"] .frame{".has-still" if shot.browser() else ""}:not(.waiting) iframe')).to_have_count(1, timeout=10000)
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still:not(.waiting) iframe')).to_have_count(1, timeout=10000)
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
     ctx.close()
 
@@ -1841,6 +1860,7 @@ def test_phone_hold_on_cursor_opens_a_radial_menu_and_sliding_to_area_marks_one(
     opt = page.locator(".radial .r-opt", has_text="Area")
     opt.wait_for()
     expect(page.locator(".radial .r-opt")).to_have_count(4)
+    _settled(page, ".radial .r-opt:nth-child(3)")
     o = opt.bounding_box()
     _touch(page, ("pointermove", 5, o["x"] + o["width"] / 2, o["y"] + o["height"] / 2))
     expect(opt).to_have_class(re.compile("hot"))
