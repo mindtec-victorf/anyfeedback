@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import free_port
+
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
 CMD = [os.environ["ANYFEEDBACK_BIN"]] if os.environ.get("ANYFEEDBACK_BIN") else [sys.executable, str(CLI)]
 
@@ -1343,7 +1345,7 @@ def test_brief_links_at_file_page_and_flow_screen_travel_in_the_anyc_to_another_
     canvas = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())
     packed = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/files/{canvas['file_id']}/download", timeout=10).read()
     home2 = tmp_path / "home2"
-    env2 = {**env, "ANYFEEDBACK_HOME": str(home2), "ANYFEEDBACK_PORT": str(_free_port())}
+    env2 = {**env, "ANYFEEDBACK_HOME": str(home2), "ANYFEEDBACK_PORT": str(free_port())}
     try:
         cli(env2, "create-canvas", "--title", "Other", "--chat", "chat-y")
         import base64
@@ -1440,7 +1442,7 @@ def test_named_states_annotations_and_the_changes_base_come_back_equal_in_anothe
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     packed = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/files/{file_id}/download", timeout=10).read()
     home2 = tmp_path / "home2"
-    env2 = {**env, "ANYFEEDBACK_HOME": str(home2), "ANYFEEDBACK_PORT": str(_free_port())}
+    env2 = {**env, "ANYFEEDBACK_HOME": str(home2), "ANYFEEDBACK_PORT": str(free_port())}
     try:
         cli(env2, "create-canvas", "--title", "Other", "--chat", "chat-y")
         there = _api(home2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode(), "chat_id": "chat-y"})["flows"][0]
