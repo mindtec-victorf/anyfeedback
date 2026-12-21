@@ -130,6 +130,7 @@ fn assets_mtime(root: &Path) -> u128 {
     }).map(|(_, ns)| *ns).max().unwrap_or(0)
 }
 
+const STATES: [&str; 6] = ["chosen", "archived", "approved", "rejected", "developing", "delivered"];
 const MAX_NEST: usize = 16;
 pub(crate) static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<af-part\s+src\s*=\s*"([^"]*)"\s*>(.*?)</af-part\s*>"#).unwrap());
 static PART_OPEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<af-part\b[^>]*>").unwrap());
@@ -382,7 +383,8 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 /// {id, label, note, path, width, height, x, y, group, state, rev}: `note` is the caption flow.json gives it (up to 200 characters; a variant without one takes its screen's); `path` is the file's path inside the folder with / separators; `x`
 /// and `y` the position set in flow.json, or null to let the canvas lay it out; a variant has `group` set to its screen id and
 /// takes the screen's size unless it sets its own; in a screen with variants the version named by `chosen` (the screen itself
-/// when absent) is "chosen" and the others "archived", and a screen without variants is "active"; `rev` is the newest
+/// when absent) is "chosen" and the others "archived", and a screen without variants is "active", unless the version has a
+/// `state` of its own (see `set_state`); `rev` is the newest
 /// modification time in milliseconds of the screen's file and of the folder's other files. `decisions` lists the points where
 /// the flow splits as {id, label, from, from_selector, x, y}: a question (`label`, up to 120 characters) asked after screen
 /// `from`, which the canvas draws as a diamond; its id shares the namespace of the screens. `edges` lists {id, from, to, label,
@@ -418,7 +420,8 @@ pub fn load(folder: &Path) -> Result<Flow> {
         for (vid, v, group) in versions {
             let f = screen_file(&root, v.get("file"))?;
             let rel = f.strip_prefix(&root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
-            let state = if variants.is_empty() { "active" } else if vid == chosen { "chosen" } else { "archived" };
+            let state = v["state"].as_str().filter(|x| STATES.contains(x))
+                .unwrap_or(if variants.is_empty() { "active" } else if vid == chosen { "chosen" } else { "archived" });
             let rev = (mtime_ns(&f).max(assets) / 1_000_000) as u64;
             let note = text(v.get("note").or_else(|| if group.is_null() { None } else { s.get("note") }), 200);
             screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "note": note, "path": rel, "width": size(v.get("width"), width)?,
@@ -828,8 +831,69 @@ pub fn choose(folder: &Path, version_id: &str) -> Result<()> {
             return Err(Error::NotFound(version_id.into()));
         }
         data["screens"][si]["chosen"] = json!(version_id);
+        if let Some(v) = version(data, version_id)?.as_object_mut() { v.remove("state"); }
         Ok(())
     })
+}
+
+/// Give version `id` of the flow at `folder` the display state `state`, kept as its `state` in flow.json: one of STATES, or
+/// "active" to go back to the state its screen gives it (see `load`). In a screen with variants "chosen" chooses it (see
+/// `choose`). Fail with `Bad` for another state and `NotFound` when the flow has no such version.
+pub fn set_state(folder: &Path, id: &str, state: &str) -> Result<()> {
+    if state != "active" && !STATES.contains(&state) { return Err(Error::Bad(format!("an artboard of a flow cannot be {state}"))); }
+    if state == "chosen" {
+        let data = read(folder)?;
+        if !items(&data["screens"][find(&data, id)?.0], "variants").is_empty() { return choose(folder, id); }
+    }
+    edit(folder, |data| {
+        let v = version(data, id)?;
+        if state != "active" { v["state"] = json!(state); } else if let Some(o) = v.as_object_mut() { o.remove("state"); }
+        Ok(())
+    })
+}
+
+/// Return whether a person decided for version `id` of the flow at `folder`: it is approved or chosen by its own `state`, or its
+/// screen names it as `chosen`; the first version of a screen with variants, chosen only because nobody chose, is not. Fail
+/// with `NotFound` when the flow has no such version.
+pub fn decided(folder: &Path, id: &str) -> Result<bool> {
+    let mut data = read(folder)?;
+    let si = find(&data, id)?.0;
+    let named = data["screens"][si]["chosen"] == id;
+    Ok(match version(&mut data, id)?["state"].as_str() { Some(x) => x == "approved" || x == "chosen", None => named })
+}
+
+/// Take version `id` out of the flow at `folder` and return the ids that left it: a variant alone, or a screen with its variants
+/// and the decisions asked after it; the arrows that touch any of them leave too, and, for a flow kept in the app, the HTML files
+/// no other version shows. Fail with `NotFound` when the flow has no such version and `Bad` when the flow is invalid.
+pub fn remove(folder: &Path, id: &str) -> Result<Vec<String>> {
+    let was = load(folder)?;
+    let mut gone = vec![id.to_string()];
+    edit(folder, |data| {
+        let ids = |l: &[Value]| -> Vec<String> { l.iter().filter_map(|v| v["id"].as_str().map(String::from)).collect() };
+        match find(data, id)? {
+            (si, Some(vi)) => {
+                let s = &mut data["screens"][si];
+                if let Some(l) = s["variants"].as_array_mut() { l.remove(vi); }
+                if s["chosen"] == id { if let Some(o) = s.as_object_mut() { o.remove("chosen"); } }
+            }
+            (si, None) => {
+                gone.extend(ids(items(&data["screens"][si], "variants")));
+                gone.extend(ids(&items(data, "decisions").iter().filter(|d| d["from"] == id).cloned().collect::<Vec<_>>()));
+                if let Some(l) = data["screens"].as_array_mut() { l.remove(si); }
+                let touches = |v: &Value| v.as_str().is_some_and(|x| gone.iter().any(|g| g == x));
+                if let Some(l) = data.get_mut("decisions").and_then(Value::as_array_mut) { l.retain(|d| !touches(&d["id"])); }
+                if let Some(l) = data.get_mut("edges").and_then(Value::as_array_mut) { l.retain(|e| !touches(&e["from"]) && !touches(&e["to"])); }
+            }
+        }
+        Ok(())
+    })?;
+    if shelf::place(folder).is_some() {
+        let left = load(folder)?.files;
+        let files = gone.iter().filter_map(|g| was.files.get(g)).filter(|p| !left.values().any(|q| q == *p));
+        let drop: Vec<shelf::Change> = files.filter_map(|p| Some((p.strip_prefix(folder).ok()?.to_string_lossy().replace('\\', "/"), None))).collect();
+        shelf::write_all(folder, &drop)?;
+    }
+    Ok(gone)
 }
 
 /// Return (newest modification time in ns, file count) over the files under `folder` without the working files of `scratch`,

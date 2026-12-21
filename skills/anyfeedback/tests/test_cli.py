@@ -1443,7 +1443,11 @@ def test_mark_developing_a_flow_screen_lists_what_changed_since_it_was_frozen(en
     _run(env, "flow-add-screen", "--canvas", c, "--id", "new", "--label", "New", "--file", str(f))
     assert develop("new")["changes"] is None and "no base" in develop("new")["changes_error"]
     r = subprocess.run([*CMD, "mark", "--canvas", c, "--artboard", "one", "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
-    assert r.returncode != 0 and "only takes --state developing" in r.stdout + r.stderr
+    assert r.returncode != 0 and "cannot be delivered without a passing verify" in r.stdout + r.stderr
+    cli(env, "mark", "--canvas", c, "--artboard", "one", "--state", "approved")
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    arts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]
+    assert {a["id"]: a["state"] for a in arts} == {"one": "approved", "two": "developing", "new": "developing"}
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
@@ -1559,3 +1563,29 @@ def test_edit_sends_each_save_back_to_the_app_and_the_canvas_reloads(env, anyfee
     lines = [json.loads(x) for x in r.stdout.splitlines()]
     assert lines == [{"saved": ["screens/home.html"]}, {"saved": ["shared/a.css"]}, {"artboard": "home", "file": "screens/home.html", "saves": 2}], r.stderr
     assert flow_files(anyfeedback_home, c)["screens/home.html"] == "<h1>After</h1>" and rev() > first
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flows live in the app only in the Rust engine")
+def test_flow_file_reads_and_writes_one_file_of_the_flow_and_refuses_an_invalid_one(env, anyfeedback_home, tmp_path):
+    c = cli(env, "open", "--title", "Orders", "--chat", "chat-x")["id"]
+    page = tmp_path / "p.html"
+    page.write_text("<h1>Hi</h1>", encoding="utf-8")
+    cli(env, "publish", "--canvas", c, "--label", "Home", "--file", str(page))
+    css = tmp_path / "a.css"
+    css.write_text("h1{color:red}", encoding="utf-8")
+    cli(env, "flow-file", "--canvas", c, "--path", "shared/a.css", "--from", str(css))
+    assert [f["path"] for f in cli(env, "flow-file", "--canvas", c)["files"]] == ["flow.json", "screens/home.html", "shared/a.css"]
+    assert cli(env, "flow-file", "--canvas", c, "--path", "shared/a.css")["text"] == "h1{color:red}"
+    flow = tmp_path / "flow.json"
+    cli(env, "flow-file", "--canvas", c, "--path", "flow.json", "--out", str(flow))
+    data = json.loads(flow.read_text(encoding="utf-8"))
+    data["screens"][0]["label"] = "Start"
+    flow.write_text(json.dumps(data), encoding="utf-8")
+    cli(env, "flow-file", "--canvas", c, "--path", "flow.json", "--from", str(flow))
+    data["edges"] = [{"id": "x", "from": "home", "to": "nowhere"}]
+    flow.write_text(json.dumps(data), encoding="utf-8")
+    r = subprocess.run([*CMD, "flow-file", "--canvas", c, "--path", "flow.json", "--from", str(flow)], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode == 1 and "nowhere" in r.stderr
+    cli(env, "flow-file", "--canvas", c, "--path", "shared/a.css", "--delete")
+    held = flow_files(anyfeedback_home, c)
+    assert "shared/a.css" not in held and json.loads(held["flow.json"])["screens"][0]["label"] == "Start"

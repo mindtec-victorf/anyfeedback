@@ -2155,7 +2155,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.sec.classList.toggle("archived", a.state === "archived" && !vg);
     f.sec.classList.toggle("rejected-s", a.state === "rejected");
     f.sec.classList.toggle("can-pick", (a.state === "archived" || (vg && a.state !== "chosen")) && !!a.src);
-    f.vdDel.hidden = !!a.path;
     put(f.vdDel, "title", L.delArt);
     put(f.vdDel, "@aria-label", L.delArt);
     put(f.pick, "innerHTML", ICON.check);
@@ -3672,20 +3671,29 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const archiveScreen = (id) => {
     const a = S.artboards.find((x) => x.id === id);
     if (!a) return;
-    const v = a.state === "archived" ? "active" : "archived";
+    const v = a.state === "archived" ? "active" : "archived", url = artUrl(id, "state");
     later(v === "archived" ? L.archNotice : L.unarchNotice, (d) => { const x = d.artboards.find((b) => b.id === id); if (x) x.state = v; },
-      () => fetch(`/api/artboards/${id}/state`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: JSON.stringify({ state: v }) }));
+      () => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: JSON.stringify({ state: v }) }));
   };
 
   /**
-   * Delete published artboard `id` with its comments after the 5 s undo window (see `later`); a flow's screens are files on disk
-   * and have no delete button.
+   * Return the address of the route `verb` ("state" or "delete") of artboard `id`: of its canvas for an artboard of a flow.
+   * @param {string} id artboard id
+   * @param {string} verb last part of the route
+   * @returns {string} path on this server
+   */
+  const artUrl = (id, verb) => (S.artboards.find((x) => x.id === id) || {}).path ? `/api/canvas/${ID}/artboards/${id}/${verb}` : `/api/artboards/${id}/${verb}`;
+
+  /**
+   * Delete artboard `id` with its comments after the 5 s undo window (see `later`); a screen of a flow goes with its variants and
+   * its arrows.
    * @param {string} id artboard id
    * @returns {void}
    */
   const deleteScreen = (id) => {
+    const url = artUrl(id, "delete");
     later(L.delNotice, (d) => { d.artboards = d.artboards.filter((b) => b.id !== id); d.comments = d.comments.filter((c) => c.artboard_id !== id); },
-      () => fetch(`/api/artboards/${id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: "{}" }));
+      () => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: "{}" }));
   };
 
   /**

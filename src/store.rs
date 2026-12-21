@@ -416,6 +416,9 @@ impl Store {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute("UPDATE canvases SET flow_dir=?, title=? WHERE id=?", params![shelf::APP, title, canvas_id])?;
             tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?)", params![canvas_id])?;
+            for (a, kind) in old.iter().flat_map(|a| [(a, "approved"), (a, "verify")]) {
+                tx.execute("UPDATE meta SET k=? WHERE k=?", params![format!("{kind}:{canvas_id}/{a}"), format!("{kind}:{a}")])?;
+            }
             tx.execute("DELETE FROM artboards WHERE canvas_id=?", params![canvas_id])?;
             tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
             tx.commit()?;
@@ -909,7 +912,30 @@ impl Store {
         Ok(json!({"id": artboard_id}))
     }
 
-    /// Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and delivered
+    /// Return the name the states, verdicts and verifies of artboard `artboard_id` of canvas `canvas_id` go by: its id or, for a
+    /// version of a flow, whose ids are unique only inside it, "<canvas>/<id>". Fail with `NotFound` for an unknown canvas or
+    /// when the canvas has no such artboard.
+    pub fn ref_of(&self, canvas_id: &str, artboard_id: &str) -> Result<String> {
+        Ok(match self.flow_dir(canvas_id)? {
+            Some(d) => { flow::annotation(Path::new(&d), artboard_id)?; format!("{canvas_id}/{artboard_id}") }
+            None => { self.one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", params![artboard_id, canvas_id], artboard_id)?; artboard_id.into() }
+        })
+    }
+
+    /// Return (the root of its flow, its id) when `art` (see `ref_of`) names a version of a flow, and None for a loose artboard.
+    fn in_flow<'a>(&self, art: &'a str) -> Result<Option<(PathBuf, &'a str)>> {
+        let Some((cid, id)) = art.split_once('/') else { return Ok(None) };
+        Ok(Some((self.flow_dir(cid)?.ok_or_else(|| Error::NotFound(cid.into()))?.into(), id)))
+    }
+
+    /// Return whether a person approved or chose artboard `art` (see `ref_of`) by the state it is in now.
+    fn decided(&self, art: &str) -> Result<bool> {
+        if let Some((d, id)) = self.in_flow(art)? { return flow::decided(&d, id); }
+        let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![art], art)?, "state");
+        Ok(st == "approved" || st == "chosen")
+    }
+
+    /// Set the display state of artboard `artboard_id` (see `ref_of`) and return it with `approved` (see `approved`); developing and delivered
     /// keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state drops
     /// that kept approval. Delivered needs a delivery proof (see `delivery_proof`). Fail with `Bad` for a state other than
     /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without proof, and
@@ -918,16 +944,25 @@ impl Store {
         if !["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"].contains(&state) {
             return Err(Error::Bad(state.into()));
         }
-        let was = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
+        let was = self.decided(artboard_id)?;
         if state == "delivered" { self.require_delivery(Some(artboard_id), &format!("artboard {artboard_id}"))?; }
         let key = format!("approved:{artboard_id}");
         if !["developing", "delivered"].contains(&state) {
             self.write("DELETE FROM meta WHERE k=?", params![key])?;
-        } else if was == "approved" || was == "chosen" {
-            self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, was])?;
+        } else if was {
+            self.write("INSERT OR REPLACE INTO meta VALUES (?, 'approved')", params![key])?;
         }
-        self.write("UPDATE artboards SET state=? WHERE id=?", params![state, artboard_id])?;
-        let mut a = self.artboard(artboard_id)?;
+        let mut a = match self.in_flow(artboard_id)? {
+            Some((d, id)) => {
+                flow::set_state(&d, id, state)?;
+                let c = self.get_canvas(artboard_id.split('/').next().unwrap_or(""))?;
+                c["artboards"].as_array().and_then(|l| l.iter().find(|a| a["id"] == id)).cloned().ok_or_else(|| Error::NotFound(id.into()))?
+            }
+            None => {
+                self.write("UPDATE artboards SET state=? WHERE id=?", params![state, artboard_id])?;
+                self.artboard(artboard_id)?
+            }
+        };
         a["approved"] = json!(self.approved(artboard_id)?);
         Ok(a)
     }
@@ -935,8 +970,7 @@ impl Store {
     /// Return whether artboard `artboard_id` is approved: its state is approved or chosen, or it was when it went into
     /// development (developing or delivered); fail with `NotFound` for an unknown artboard.
     pub fn approved(&self, artboard_id: &str) -> Result<bool> {
-        let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
-        Ok(st == "approved" || st == "chosen" || !self.all("SELECT 1 FROM meta WHERE k=?", params![format!("approved:{artboard_id}")])?.is_empty())
+        Ok(self.decided(artboard_id)? || !self.all("SELECT 1 FROM meta WHERE k=?", params![format!("approved:{artboard_id}")])?.is_empty())
     }
 
     /// Return what lets artboard `artboard_id` count as delivered, or null: a passing verify kept for it, either as the approved
@@ -953,7 +987,8 @@ impl Store {
         }
         let marks = vec!["?"; linked.len()].join(",");
         let args: Vec<Sql> = linked.into_iter().map(Sql::Text).collect();
-        for q in self.all(&format!("SELECT id FROM comments WHERE parent_id IS NULL AND artboard_id IN ({marks}) AND meta LIKE '%\"divergence\"%'"), params_from_iter(args))? {
+        let name = if artboard_id.contains('/') { "canvas_id||'/'||artboard_id" } else { "artboard_id" };
+        for q in self.all(&format!("SELECT id FROM comments WHERE parent_id IS NULL AND {name} IN ({marks}) AND meta LIKE '%\"divergence\"%'"), params_from_iter(args))? {
             let id = q["id"].as_i64().unwrap_or(0);
             let said: Vec<String> = self.thread(id)?.as_array().cloned().unwrap_or_default().into_iter()
                 .filter(|t| t["author"] != "agent").filter_map(|t| t["text"].as_str().map(str::to_string)).collect();
@@ -968,8 +1003,11 @@ impl Store {
         if let Some(a) = artboard_id { if !self.delivery_proof(a)?.is_null() { return Ok(()); } }
         let cmd = match artboard_id {
             Some(a) => {
-                let cid = s(&self.one("SELECT canvas_id FROM artboards WHERE id=?", params![a], a)?, "canvas_id");
-                let reference = if self.approved(a)? { a.to_string() } else { "<approved artboard>".into() };
+                let (cid, id) = match a.split_once('/') {
+                    Some((c, i)) => (c.to_string(), i),
+                    None => (s(&self.one("SELECT canvas_id FROM artboards WHERE id=?", params![a], a)?, "canvas_id"), a),
+                };
+                let reference = if self.approved(a)? { id.to_string() } else { "<approved artboard>".into() };
                 format!("`anyfeedback verify --canvas {cid} --artboard {reference} --url <page of the running app>`")
             }
             None => "`anyfeedback verify`".into(),
@@ -1004,6 +1042,28 @@ impl Store {
     pub fn last_verify(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("verify:{artboard_id}")])?;
         Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
+    }
+
+    /// Take artboard `artboard_id` out of canvas `canvas_id` for good, with its comments: a loose one as `delete_artboard` does, a
+    /// version of a flow with what `flow::remove` takes along. Return {id, canvas_id}; fail with `NotFound` for an unknown canvas or
+    /// when the canvas has no such artboard.
+    pub fn drop_artboard(&self, canvas_id: &str, artboard_id: &str) -> Result<Value> {
+        let art = self.ref_of(canvas_id, artboard_id)?;
+        let Some((d, id)) = self.in_flow(&art)? else { return self.delete_artboard(artboard_id) };
+        let gone = flow::remove(&d, id)?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for g in &gone {
+            let mine = "SELECT id FROM comments WHERE canvas_id=?1 AND artboard_id=?2";
+            tx.execute(&format!("DELETE FROM refs WHERE artboard_id IN (SELECT 'c:'||id FROM comments WHERE id IN ({mine}) OR parent_id IN ({mine}))"), params![canvas_id, g])?;
+            tx.execute(&format!("DELETE FROM comments WHERE parent_id IN ({mine})"), params![canvas_id, g])?;
+            tx.execute("DELETE FROM comments WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
+            tx.execute("DELETE FROM links WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
+            tx.execute("DELETE FROM meta WHERE k IN (?, ?)", params![format!("approved:{canvas_id}/{g}"), format!("verify:{canvas_id}/{g}")])?;
+        }
+        tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
+        tx.commit()?;
+        Ok(json!({"id": artboard_id, "canvas_id": canvas_id}))
     }
 
     /// Delete artboard `artboard_id` for good with its comments and their replies, its shared-component links and the blobs
@@ -1054,6 +1114,8 @@ impl Store {
                 .ok_or_else(|| Error::Bad(format!("verdict must be approved, rejected or active: {}", anchor["verdict"])))?;
             Some((artboard_id.ok_or_else(|| Error::Bad("a verdict needs an artboard".into()))?, v))
         } else { None };
+        let root = if verdict.is_some() { self.flow_dir(canvas_id)? } else { None };
+        if let (Some((aid, v)), Some(d)) = (verdict, &root) { flow::set_state(Path::new(d), aid, v)?; }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let n: i64 = tx.query_row("SELECT next_number FROM canvases WHERE id=?", params![canvas_id], |r| r.get(0)).optional()?
@@ -1066,7 +1128,8 @@ impl Store {
         let cid = tx.last_insert_rowid();
         if let Some((aid, v)) = verdict {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
-            tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{aid}")])?;
+            let art = if root.is_some() { format!("{canvas_id}/{aid}") } else { aid.to_string() };
+            tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?;
         }
         self.attach_rows(&tx, cid, imgs)?;
         tx.commit()?;
@@ -1307,7 +1370,10 @@ impl Store {
         if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id}: state must be doing, delivered or review")));
         }
-        if state == "delivered" { self.require_delivery(c["artboard_id"].as_str(), &format!("comment {comment_id}"))?; }
+        if state == "delivered" {
+            let art = c["artboard_id"].as_str().map(|a| self.ref_of(c["canvas_id"].as_str().unwrap_or(""), a)).transpose()?;
+            self.require_delivery(art.as_deref(), &format!("comment {comment_id}"))?;
+        }
         if !text.is_empty() { self.reply(comment_id, text, &[])?; }
         self.write("UPDATE comments SET state=? WHERE id=?", params![state, comment_id])?;
         self.comment(comment_id)
@@ -2632,6 +2698,41 @@ mod tests {
         assert_eq!(st.get_canvas(&cid).unwrap()["title"], json!("Orders"));
         let on_disk: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(on_disk.is_empty(), "{on_disk:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_artboard_of_a_flow_is_approved_built_delivered_hidden_and_deleted_like_a_loose_one() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-appstate-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let cid = st.open_app("Orders", "", Vec::new(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        for l in ["List", "New"] { st.publish(&cid, l, Some("<h1>x</h1>"), None, None, None, None, None, None).unwrap(); }
+        let root = PathBuf::from(st.flow_dir(&cid).unwrap().unwrap());
+        flow::add_edge(&root, "list", "new", "go", None, None, None, None).unwrap();
+        let art = st.ref_of(&cid, "list").unwrap();
+        let state = || st.get_canvas(&cid).unwrap()["artboards"][0]["state"].clone();
+        assert!(!st.approved(&art).unwrap());
+        let verdict = |v: &str| st.add_comment(&cid, Some("list"), &json!({"kind": "verdict", "verdict": v}), v, "V", false, &json!({})).unwrap();
+        let c = verdict("approved");
+        assert_eq!((state(), st.approved(&art).unwrap()), (json!("approved"), true));
+        assert_eq!(st.set_artboard_state(&art, "developing").unwrap()["approved"], json!(true));
+        let e = st.set_artboard_state(&art, "delivered").unwrap_err().to_string();
+        assert!(e.contains(&format!("verify --canvas {cid} --artboard list")), "{e}");
+        assert!(st.set_comment_state(c["id"].as_i64().unwrap(), "delivered", "").is_err());
+        st.record_verify(&art, &json!({"ok": true})).unwrap();
+        assert_eq!(st.set_artboard_state(&art, "delivered").unwrap()["state"], json!("delivered"));
+        st.set_comment_state(c["id"].as_i64().unwrap(), "delivered", "").unwrap();
+        verdict("rejected");
+        assert_eq!((state(), st.approved(&art).unwrap()), (json!("rejected"), false));
+        st.set_artboard_state(&art, "archived").unwrap();
+        assert_eq!(state(), json!("archived"));
+        st.set_artboard_state(&art, "active").unwrap();
+        assert_eq!(state(), json!("active"));
+        assert!(st.set_artboard_state(&art, "generating").is_err() && st.ref_of(&cid, "nope").is_err());
+        st.drop_artboard(&cid, "list").unwrap();
+        let v = st.get_canvas(&cid).unwrap();
+        assert_eq!((v["artboards"].as_array().unwrap().len(), v["edges"].clone(), v["comments"].clone(), v["flow_error"].clone()), (1, json!([]), json!([]), json!("")));
+        assert!(!st.flow_files(&cid).unwrap().0.iter().any(|(rel, _)| rel == "screens/list.html"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

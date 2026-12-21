@@ -3209,6 +3209,282 @@
      }
     }
    }
+  },
+  "/api/canvas/{id}/artboards/{artboard}/state": {
+   "post": {
+    "summary": "Set the state of an artboard of a page, a loose one or a version of its flow (kept in flow.json); returns it with approved.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "the artboard"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "state": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/artboards/{artboard}/delete": {
+   "post": {
+    "summary": "Delete an artboard of a page with its comments; a screen of a flow goes with its variants and arrows.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "{id, canvas_id}"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/artboards/{artboard}/verify": {
+   "get": {
+    "summary": "Whether an artboard of a page is approved and its latest verify.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "{approved, latest}"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Keep the outcome of a verify of an artboard of a page as its latest one.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "the outcome"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "at": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/parts": {
+   "get": {
+    "summary": "The parts of the flow of a page and the smaller components it repeats, or one part with file=.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "file",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "{parts, suggestions}, or {file, html, outline, screens, parts}"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Change the parts of a flow: do is extract ({artboard, selector, name}), patch ({file, selector} and one of html, text, attr) or detach ({artboard, file}).",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "what changed"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "do": {
+          "type": "string"
+         },
+         "artboard": {
+          "type": "string"
+         },
+         "selector": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "file": {
+          "type": "string"
+         },
+         "html": {
+          "type": "string"
+         },
+         "text": {
+          "type": "string"
+         },
+         "attr": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

@@ -135,6 +135,11 @@ pub enum Verb {
     Changes { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] screen: String },
     #[command(about = "List the edited pages a screen or variant had before a new capture replaced each one (flow-refresh and publish --artboard keep them): {page, at, changes, html_url on a canvas}, oldest first.")]
     History { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] artboard: String },
+    #[command(about = "Read or write one file of the flow of a canvas: flow.json, screens/<id>.html, parts/<name>.html or a stylesheet or asset in shared/. Without --path it lists them ({files: [{path, bytes}]}); --out saves the file to edit it, --from writes it back (or a new one) and --delete removes it; refused when the flow would be invalid. For one element use get-node and patch, for a part part-get and part-patch.")]
+    FlowFile {
+        #[arg(long)] canvas: String, #[arg(long, help = "path inside the flow, as in shared/app.css")] path: Option<String>,
+        #[arg(long, requires = "path")] out: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with_all = ["out", "delete"])] from: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with = "out")] delete: bool,
+    },
     #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
     FlowCheck { #[command(flatten)] at: FlowAt },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
@@ -176,7 +181,7 @@ pub enum Verb {
         #[arg(long, default_value_t = 0.02)] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
-    #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). For a screen of a flow canvas give --canvas too: it only takes developing, which stores nothing and also returns changes, the list the changes verb prints (null when the screen has no base).")]
+    #[command(about = "Mark an artboard as chosen, approved, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
     Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
     #[command(about = "List the pending comments of this chat without waiting.")]
     Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64 },
@@ -1202,16 +1207,18 @@ fn verdict_of(q: &Value) -> &'static str {
     match last.trim().to_lowercase().as_str() { "accept" => "accepted", "refuse" => "refused", _ => "open" }
 }
 
-/// Return what to build screen `screen` of the flow canvas `canvas` from, `st` being the state of that canvas: {id, canvas_id,
-/// label, state, briefs {artboard, page, file}, html_url, changes}, `changes` being the list of `crate::flow::changes`, or null
-/// with the reason in `changes_error` when it cannot be made. Nothing is stored. Exit with an error when `state` is not
-/// developing, the only one a flow screen takes, or the canvas has no such screen.
+/// Set the state of artboard `screen` of the flow canvas `canvas` and return it, `st` being the state of that canvas, with its
+/// `briefs` {artboard, page, file} for developing and delivered and, for developing, what to build it from: html_url and changes,
+/// the list of `crate::flow::changes`, or null with the reason in `changes_error` when it cannot be made. Exit with an error
+/// when the canvas has no such artboard, or when it is not proven delivered (see `mark`).
 fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str) -> Value {
-    if state != "developing" { die("a flow screen only takes --state developing; its chosen version is set in flow.json"); }
     let Some(a) = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == screen) else { die(format!("no artboard {screen} on canvas {canvas}")) };
-    let mut out = json!({"id": screen, "canvas_id": canvas, "label": a["label"], "state": state,
-                         "briefs": call("GET", &format!("/api/canvas/{}/artboards/{}/brief", enc(canvas), enc(screen)), None, 15),
-                         "html_url": format!("{}{}", ensure(), a["src"].as_str().unwrap_or(""))});
+    let at = format!("/api/canvas/{}/artboards/{}", enc(canvas), enc(screen));
+    let mut out = call("POST", &format!("{at}/state"), Some(json!({"state": state})), 15);
+    if state != "developing" && state != "delivered" { return out; }
+    out["briefs"] = call("GET", &format!("{at}/brief"), None, 15);
+    if state == "delivered" { return out; }
+    out["html_url"] = json!(format!("{}{}", ensure(), a["src"].as_str().unwrap_or("")));
     match try_call("GET", &format!("/api/canvas/{}/changes?artboard={}", enc(canvas), enc(screen)), None, 60) {
         Ok(c) => out["changes"] = c["changes"].clone(),
         Err(e) => { out["changes"] = Value::Null; out["changes_error"] = json!(e); }
@@ -1357,6 +1364,24 @@ pub fn run(cli: Cli) {
             }
             out
         }
+        Verb::FlowFile { canvas, path, out, from, delete } => with_flow(&FlowAt { canvas: Some(canvas), flow: None }, |f| {
+            let Some(rel) = path else {
+                let list = crate::flow::files(&crate::flow::canon(f))?;
+                return Ok(json!({"files": list.into_iter().map(|(rel, p)| json!({"path": rel, "bytes": std::fs::metadata(p).map_or(0, |m| m.len())})).collect::<Vec<_>>()}));
+            };
+            crate::flow::check_rel(&rel)?;
+            let at = f.join(&rel);
+            let held = |e: std::io::Error| Error::Bad(format!("{rel}: {e}"));
+            if delete { std::fs::remove_file(&at).map_err(held)?; return Ok(json!({"path": rel, "deleted": true})); }
+            if let Some(src) = from {
+                let b = std::fs::read(&src).map_err(|e| Error::Bad(format!("cannot read {}: {e}", src.display())))?;
+                shelf::write_all(f, &[(rel.clone(), Some(b.clone()))])?;
+                return Ok(json!({"path": rel, "bytes": b.len()}));
+            }
+            let b = std::fs::read(&at).map_err(held)?;
+            if let Some(to) = out { std::fs::write(&to, &b)?; return Ok(json!({"path": rel, "bytes": b.len(), "file": to.to_string_lossy()})); }
+            Ok(json!({"path": rel, "text": String::from_utf8_lossy(&b)}))
+        }),
         Verb::FlowCheck { at } => with_flow(&at, |f| crate::flow::check(f)),
         Verb::FlowExtractParts { at } => with_flow(&at, |f| crate::flow::extract_parts(f)),
         Verb::FlowMigrate { flow: mut flows, linked, dry_run, backup } => {
