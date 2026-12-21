@@ -2217,9 +2217,17 @@ def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
     fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
     bb = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     rel = ((bb["x"] + bb["width"] / 2 - fb["x"]) / fb["width"], (bb["y"] + bb["height"] / 2 - fb["y"]) / fb["height"])
-    for _ in range(8):
+    page.mouse.move(5, 5)
+    page.reload()
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
+    _settle(page)
+    for _ in range(20):
+        if _scale(page) < 0.36:
+            break
         page.keyboard.press("Control+Minus")
-    expect(ifr).to_have_count(0, timeout=5000)
+        page.wait_for_timeout(250)
+    assert _scale(page) < 0.4
+    expect(ifr).to_have_count(0, timeout=8000)
     page.keyboard.press("KeyC")
     fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
     page.mouse.click(fb["x"] + rel[0] * fb["width"], fb["y"] + rel[1] * fb["height"])
