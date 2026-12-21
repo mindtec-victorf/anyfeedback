@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-static BODY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<body[\s>/]").unwrap());
+pub(crate) static BODY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<body[\s>/]").unwrap());
 static DATA_URI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(data:[^,"'\s)]*,)[^"'\s)]{200,}"#).unwrap());
 const ELIDED: &str = "…elided-";
 
@@ -179,19 +179,23 @@ pub fn node_json(html: &str, sel: &str) -> Result<Value> {
     Ok(json!({"selector": sel.trim(), "matches": count, "html": outer}))
 }
 
-const SKIP: [&str; 9] = ["head", "script", "style", "template", "noscript", "svg", "math", "iframe", "object"];
+pub(crate) const SKIP: [&str; 9] = ["head", "script", "style", "template", "noscript", "svg", "math", "iframe", "object"];
 const BLOCK: [&str; 15] = ["header", "nav", "main", "aside", "footer", "section", "article", "form", "dialog", "table", "ul", "ol", "figure", "fieldset", "details"];
 const CONTROL: [&str; 6] = ["a", "button", "input", "select", "textarea", "img"];
 
 #[derive(Default)]
-struct Node {
-    tag: String,
-    sel: String,
+pub(crate) struct Node {
+    pub tag: String,
+    pub sel: String,
+    pub attrs: Vec<(String, String)>,
+    pub runs: String,
+    pub at: usize,
+    pub open: usize,
+    pub end: usize,
+    pub kids: Vec<usize>,
     hint: String,
     text: String,
-    at: usize,
     skip: bool,
-    kids: Vec<usize>,
     counts: std::collections::HashMap<String, usize>,
 }
 
@@ -221,20 +225,23 @@ fn own_selector(attr: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 /// Read `html` into a light tree of its body: one node per element outside head, script, style, template, noscript, svg,
 /// math, iframe and object, each with its pin selector (built as `selectorOf` of anyfeedback-bridge.js builds it, with the
 /// `tbody:nth-of-type(1)` step the browser adds above a `tr` written straight inside a `table`), a hint
-/// (aria-label, role, alt, placeholder or name), its own text and the byte offset of its start tag. Node 0 is the body,
-/// explicit or implied. Fail with `Bad` when lol_html cannot parse the page unambiguously.
-fn tree(html: &str) -> Result<Vec<Node>> {
+/// (aria-label, role, alt, placeholder or name), its attributes, its own text (`runs` whole, with U+0001 where each child
+/// element stands, and `text` its first 200 bytes or so) and the byte range from its start tag to its end tag, or to the end of
+/// its start tag (`open`) when it has no end tag in the source. Node 0 is the body, explicit or implied. Fail with `Bad` when lol_html cannot parse the page unambiguously.
+pub(crate) fn tree(html: &str) -> Result<Vec<Node>> {
     let st = Rc::new(RefCell::new((vec![Node { tag: "body".into(), sel: "body".into(), ..Node::default() }], Vec::<usize>::new())));
     let (s1, s2) = (st.clone(), st.clone());
     let elements = ElementContentHandlers::default().element(move |el: &mut lol_html::html_content::Element| {
         let tag = el.tag_name();
         if tag == "html" { return Ok(()); }
-        let at = el.source_location().bytes().start;
+        let (at, end) = (el.source_location().bytes().start, el.source_location().bytes().end);
+        let attrs: Vec<(String, String)> = el.attributes().iter().map(|a| (a.name(), a.value())).collect();
         let idx = {
             let mut g = s1.borrow_mut();
             let (nodes, stack) = &mut *g;
             if tag == "body" {
                 nodes[0].at = at;
+                nodes[0].attrs = attrs;
                 stack.push(0);
                 0
             } else {
@@ -248,16 +255,21 @@ fn tree(html: &str) -> Result<Vec<Node>> {
                 };
                 let hint = ["aria-label", "role", "alt", "placeholder", "name"].iter().find_map(|k| attr(k).filter(|v| !v.trim().is_empty())).unwrap_or_default();
                 let idx = nodes.len();
-                nodes.push(Node { tag: tag.clone(), sel, hint, at, skip, ..Node::default() });
-                if !nodes[parent].skip { nodes[parent].kids.push(idx); }
+                nodes.push(Node { tag: tag.clone(), sel, hint, attrs, at, open: end, end, skip, ..Node::default() });
+                if !nodes[parent].skip {
+                    nodes[parent].kids.push(idx);
+                    nodes[parent].runs.push('\u{1}');
+                }
                 if el.can_have_content() && !el.is_self_closing() { stack.push(idx); }
                 idx
             }
         };
         let s = s1.clone();
         if let Some(h) = el.end_tag_handlers() {
-            h.push(Box::new(move |_: &mut lol_html::html_content::EndTag| {
-                let stack = &mut s.borrow_mut().1;
+            h.push(Box::new(move |close: &mut lol_html::html_content::EndTag| {
+                let mut g = s.borrow_mut();
+                let (nodes, stack) = &mut *g;
+                if close.name() == nodes[idx].tag { nodes[idx].end = close.source_location().bytes().end; }
                 if let Some(p) = stack.iter().rposition(|&i| i == idx) { stack.truncate(p); }
                 Ok(())
             }));
@@ -268,7 +280,10 @@ fn tree(html: &str) -> Result<Vec<Node>> {
         let mut g = s2.borrow_mut();
         let (nodes, stack) = &mut *g;
         let top = *stack.last().unwrap_or(&0);
-        if !nodes[top].skip && nodes[top].text.len() < 200 { nodes[top].text.push_str(t.as_str()); }
+        if !nodes[top].skip {
+            nodes[top].runs.push_str(t.as_str());
+            if nodes[top].text.len() < 200 { nodes[top].text.push_str(t.as_str()); }
+        }
         Ok(())
     });
     lol_html::rewrite_str(html, RewriteStrSettings {
@@ -282,13 +297,13 @@ fn tree(html: &str) -> Result<Vec<Node>> {
 
 /// Return `t` with its whitespace collapsed and HTML entities for quotes, angle brackets, ampersand and no-break space
 /// decoded.
-fn squash(t: &str) -> String {
+pub(crate) fn squash(t: &str) -> String {
     t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
         .split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Return the first `n` characters of `t`, with "…" when it was longer.
-fn cut(t: &str, n: usize) -> String {
+pub(crate) fn cut(t: &str, n: usize) -> String {
     if t.chars().count() <= n { t.to_string() } else { t.chars().take(n - 1).collect::<String>() + "…" }
 }
 

@@ -1171,6 +1171,43 @@
     ]
    }
   },
+  "/api/canvas/{id}/changes": {
+   "get": {
+    "summary": "What changed in a flow screen or variant since it was frozen from the running system: {screen, base, changes}, changes being [] when nothing changed.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown canvas or screen, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
   "/api/canvas/{id}/node": {
    "get": {
     "summary": "HTML of the element selector picks on an artboard (long data: URIs elided) and the number of matches; styles=1 adds its computed style from Chrome.",

@@ -131,14 +131,14 @@ pub fn check_rel(rel: &str) -> Result<()> {
 }
 
 /// Return the newest modification time in ns of the files under `root` (see `content`) that the screens share: every file
-/// other than flow.json and the HTML outside `root`/parts/ (so stylesheets, images, fonts and the HTML parts), or 0 when there
-/// are none.
+/// other than flow.json, the bases of `root`/base/ and the HTML outside `root`/parts/ (so stylesheets, images, fonts and the
+/// HTML parts), or 0 when there are none.
 fn assets_mtime(root: &Path) -> u128 {
     let parts = root.join("parts");
     content(root).unwrap_or_default().iter().filter(|p| {
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        (ext != "html" && ext != "htm" || p.starts_with(&parts)) && !name.starts_with("flow.json")
+        (ext != "html" && ext != "htm" || p.starts_with(&parts)) && !name.starts_with("flow.json") && !p.starts_with(root.join("base"))
     }).map(|p| mtime_ns(p)).max().unwrap_or(0)
 }
 
@@ -932,7 +932,10 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     }));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
     if let Some(w) = warned { entry["warnings"] = json!(w); }
-    done.map(|_| { entry["images"] = shared_images(&root); entry })
+    done?;
+    entry["images"] = shared_images(&root);
+    if matches!(html, Html::Url(_)) { report_base(&root, &[json!(id)], &mut entry); }
+    Ok(entry)
 }
 
 /// Freeze every page of `pages` ({id, label, url, width?, height?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
@@ -989,7 +992,96 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
         Ok(())
     });
     if done.is_err() { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } }
-    done.map(|_| { let images = shared_images(&root); json!({"imported": imported, "failed": failed, "images": images, "extracted": extracted(&root)}) })
+    done?;
+    let (images, parts) = (shared_images(&root), extracted(&root));
+    let ids: Vec<Value> = imported.iter().map(|e| e["id"].clone()).collect();
+    let mut out = json!({"imported": imported, "failed": failed, "images": images, "extracted": parts});
+    report_base(&root, &ids, &mut out);
+    Ok(out)
+}
+
+/// Return (path in the flow folder, text) of the stylesheet `href` of a page whose addresses start from the folder `dir` of the
+/// flow whose canonical folder is `root`; None when it is not a readable file inside the folder.
+fn stylesheet(root: &Path, dir: &Path, href: &str) -> Option<(String, String)> {
+    let p = canon(&dir.join(href.split(['?', '#']).next().unwrap_or(href)));
+    let rel = p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
+    Some((rel, std::fs::read_to_string(&p).ok()?))
+}
+
+/// Return the page of version file `file` of the flow whose canonical folder is `root` as the canvas shows it: its HTML with its
+/// parts placed (see `assemble`), its stylesheets and the range of each part in it.
+fn page_of(root: &Path, file: &Path) -> Result<crate::changes::Page> {
+    let src = std::fs::read_to_string(file)?;
+    let html = assemble(root, &src).0;
+    let parts = PART.captures_iter(&src).filter_map(|c| {
+        let m = c.get(0)?;
+        Some((assemble(root, &src[..m.start()]).0.len()..assemble(root, &src[..m.end()]).0.len(), c[1].to_string()))
+    }).collect();
+    Ok(crate::changes::Page { sheets: crate::changes::sheets(&html, &|h| stylesheet(root, file.parent()?, h)), html, parts })
+}
+
+/// Keep versions `ids` of the flow whose canonical folder is `root` as they are now as their base, what `changes` compares them
+/// with: each page, with its parts placed, goes to base/<first 16 hex digits of its SHA-256>.html and each stylesheet it links
+/// to base/<the same of the stylesheet>.css, which the page links instead, and the version's `base` in flow.json names the page.
+/// A file with that name is reused, so equal pages and stylesheets are kept once. A file of base/ that no version named, before
+/// or after this call, is deleted. Fail with `Bad` when the flow is invalid (see `load`) or base/ is a symbolic link or lies
+/// outside the folder.
+fn keep_base(root: &Path, ids: &[Value]) -> Result<()> {
+    if ids.is_empty() { return Ok(()); }
+    let hash = |t: &str| <sha2::Sha256 as sha2::Digest>::digest(t.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
+    let keep = |rel: &str, body: &str| -> Result<()> {
+        let dest = target(root, rel)?;
+        if dest.is_file() { Ok(()) } else { crate::images::put(&dest, body.as_bytes()) }
+    };
+    let named = |data: &Value| -> HashSet<String> {
+        items(data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))).filter_map(|v| v["base"].as_str().map(String::from)).collect()
+    };
+    edit(root, |data| {
+        let fl = load(root)?;
+        let mut used = named(data);
+        for id in ids.iter().filter_map(Value::as_str) {
+            let Some(file) = fl.files.get(id) else { continue };
+            let page = page_of(root, file)?;
+            for s in page.sheets.iter().filter(|s| s.file.is_some()) { keep(&format!("base/{}.css", hash(&s.css)), &s.css)?; }
+            let html = crate::changes::relink(&page.html, &|h| stylesheet(root, file.parent()?, h).map(|(_, css)| format!("{}.css", hash(&css))));
+            let rel = format!("base/{}.html", hash(&html));
+            keep(&rel, &html)?;
+            let (si, vi) = find(data, id)?;
+            match vi { Some(i) => data["screens"][si]["variants"][i]["base"] = json!(rel), None => data["screens"][si]["base"] = json!(rel) }
+        }
+        used.extend(named(data));
+        let pages: Vec<String> = used.iter().filter_map(|rel| std::fs::read_to_string(resolve(root, rel).ok()?).ok()).collect();
+        for e in std::fs::read_dir(root.join("base")).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ours = name.split_once('.').is_some_and(|(h, x)| h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()) && (x == "html" || x == "css"));
+            let kept = if name.ends_with(".css") { pages.iter().any(|h| h.contains(&name)) } else { used.contains(&format!("base/{name}")) };
+            if ours && !kept { let _ = std::fs::remove_file(e.path()); }
+        }
+        Ok(())
+    })
+}
+
+/// Keep versions `ids` as their base (see `keep_base`), putting {error} in `base` of the answer `out` when it fails.
+fn report_base(root: &Path, ids: &[Value], out: &mut Value) {
+    if let Err(e) = keep_base(root, ids) { out["base"] = json!({"error": e.to_string()}); }
+}
+
+/// Return {screen, base, changes}: what changed in version `id` of the flow in `folder` since it was last frozen from the
+/// running system, `base` being the file it is compared with (see `keep_base`; a variant without one is compared with the base
+/// of its screen) and `changes` the list of `crate::changes::between`, empty when nothing changed. Fail with `NotFound` when the
+/// flow has no version `id`, and with `Bad` when the flow is invalid (see `load`), the version has no base (it was added from a
+/// file, or no base was kept when it was frozen) or its base file is missing.
+pub fn changes(folder: &Path, id: &str) -> Result<Value> {
+    let root = canon(folder);
+    let fl = load(&root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
+    let data = read(&root)?;
+    let (si, vi) = find(&data, id)?;
+    let screen = &data["screens"][si];
+    let rel = vi.and_then(|i| screen["variants"][i]["base"].as_str()).or(screen["base"].as_str())
+        .ok_or_else(|| Error::Bad(format!("'{id}' has no base to compare with: flow-add-screen --url, flow-import and flow-refresh keep one when they freeze a page (flow-refresh overwrites the edits of the screen)")))?;
+    let html = std::fs::read_to_string(resolve(&root, rel).map_err(|_| Error::Bad(format!("the base of '{id}' is missing: {rel}")))?)?;
+    let base = crate::changes::Page { sheets: crate::changes::sheets(&html, &|h| stylesheet(&root, &root.join("base"), h)), html, parts: Vec::new() };
+    Ok(json!({"screen": id, "base": rel, "changes": crate::changes::between(&base, &page_of(&root, &fl.files[id])?)?}))
 }
 
 /// Return the result of `crate::images::extract_images` on the flow whose canonical folder is `root`, or {error} when it failed.
@@ -1020,7 +1112,7 @@ fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result
 }
 
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
-/// `only` when given), with the options it was first taken with and the session file `state` when given (see `session`), and
+/// `only` when given), with the options it was first taken with (keeping each as its new base, see `keep_base`) and the session file `state` when given (see `session`), and
 /// return {refreshed: [ids], failed: [{id, error}], warnings: [{id, warnings}] for each refreshed page with warnings (see `freeze`),
 /// images, extracted} in the order of flow.json, after moving the images repeated across the screens into shared/assets/
 /// (`images` is the result of `crate::images::extract_images`, or {error}) and the blocks repeated across
@@ -1077,7 +1169,8 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
         _ => None,
     };
     let images = shared_images(&root);
-    let mut out = json!({"refreshed": refreshed, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)});
+    let mut out = json!({"refreshed": &refreshed, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)});
+    report_base(&root, &refreshed, &mut out);
     if let Some(l) = linked { out["commit"] = l; }
     Ok(out)
 }
@@ -1425,7 +1518,7 @@ pub fn check(folder: &Path) -> Result<Value> {
     if !broken.is_empty() {
         return Err(Error::Bad(format!("invalid flow: {}", broken.join("; "))));
     }
-    let css = walk(&root).unwrap_or_default().into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")));
+    let css = walk(&root).unwrap_or_default().into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) && !p.starts_with(root.join("base")));
     let files: std::collections::BTreeSet<PathBuf> = fl.files.values().cloned().chain(css).collect();
     let mut warnings = Vec::new();
     for p in files {
@@ -1622,6 +1715,48 @@ mod tests {
         assert_eq!(errors.len(), 1, "{:?}", &errors[..errors.len().min(3)]);
         assert!(errors[0].contains("passes 20 MB") && html.contains("data-af-part-error"));
         assert!(html.len() as u64 <= MAX_HTML + 2048, "{}", html.len());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_base_is_kept_once_per_hash_and_only_real_edits_are_listed() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-base-{:016x}", rand::random::<u64>()));
+        init(&root, "Base").unwrap();
+        std::fs::create_dir_all(root.join("shared")).unwrap();
+        std::fs::write(root.join("shared/app.css"), "h1{color:red}").unwrap();
+        let img = format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [7u8; 3000]));
+        let src = root.join("page.src");
+        let html = |t: &str| format!("<html><head><link rel=\"stylesheet\" href=\"../shared/app.css\"></head><body><header><b>Menu</b></header><h1>{t}</h1><img src=\"{img}\"></body></html>");
+        let add = |id: &str, t: &str| { std::fs::write(&src, html(t)).unwrap(); add_version(&root, None, id, "S", (1440, 900), Html::File(&src)).unwrap(); };
+        let list = |id: &str| changes(&root, id).unwrap()["changes"].clone();
+        let bases = || std::fs::read_dir(root.join("base")).unwrap().count();
+        add("a", "One");
+        assert!(changes(&root, "a").unwrap_err().to_string().contains("no base"));
+        keep_base(&canon(&root), &[json!("a")]).unwrap();
+        add("b", "One");
+        keep_base(&canon(&root), &[json!("b")]).unwrap();
+        extract_parts(&root).unwrap();
+        let now = std::fs::read_to_string(root.join("screens/a.html")).unwrap();
+        assert!(now.contains("<af-part") && now.contains("shared/assets/"), "{now}");
+        assert_eq!((list("a"), list("b")), (json!([]), json!([])));
+        let rev = || load(&root).unwrap().data["screens"][0]["rev"].clone();
+        let before = rev();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::remove_dir_all(root.join("base")).unwrap();
+        keep_base(&canon(&root), &[json!("a"), json!("b")]).unwrap();
+        assert_eq!(rev(), before);
+        std::fs::write(root.join("parts/header.html"), "<header><b>Menu 2</b></header>").unwrap();
+        std::fs::write(root.join("shared/app.css"), "h1{color:blue}").unwrap();
+        assert_eq!(list("a"), json!([
+            {"change": "text", "selector": "body > header:nth-of-type(1) > b:nth-of-type(1)", "tag": "b", "part": "parts/header.html", "from": "Menu", "to": "Menu 2"},
+            {"change": "css", "selector": "h1", "file": "shared/app.css", "from": "color:red", "to": "color:blue"}]));
+        assert_eq!(list("a"), list("b"));
+        for _ in 0..3 {
+            std::fs::write(root.join("shared/app.css"), format!("h1{{color:{}}}", rand::random::<u32>())).unwrap();
+            keep_base(&canon(&root), &[json!("a"), json!("b")]).unwrap();
+            assert_eq!(list("a"), json!([]));
+        }
+        assert!(bases() <= 4, "{}", bases());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

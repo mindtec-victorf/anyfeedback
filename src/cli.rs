@@ -122,6 +122,8 @@ pub enum Verb {
     FlowExtractImages { #[arg(long)] flow: PathBuf, #[arg(long = "dry-run")] dry_run: bool },
     #[command(about = "Migrate older flow folders in one go: in each, flow-extract-images then flow-extract-parts, after a full copy of the folder into --backup (default <home>/backups/migrate-<time>) with its report.json; --flow (repeatable) names the folders, --linked takes every flow folder a canvas of this machine shows; --dry-run only lists, per folder, what would move; prints {dry_run, backup, flows}.")]
     FlowMigrate { #[arg(long)] flow: Vec<PathBuf>, #[arg(long)] linked: bool, #[arg(long = "dry-run")] dry_run: bool, #[arg(long)] backup: Option<PathBuf> },
+    #[command(about = "List what changed in a screen or variant of a flow folder since it was frozen from the running system: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with the selector outline prints and the part it comes from; [] when nothing changed; prints {screen, base, changes}, the same for the same files.")]
+    Changes { #[arg(long)] flow: PathBuf, #[arg(long, help = "screen or variant id")] screen: String },
     #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
     FlowCheck { #[arg(long)] flow: PathBuf },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
@@ -163,8 +165,8 @@ pub enum Verb {
         #[arg(long, default_value_t = 0.02)] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
-    #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence).")]
-    Mark { #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
+    #[command(about = "Mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). For a screen of a flow canvas give --canvas too: it only takes developing, which stores nothing and also returns changes, the list the changes verb prints (null when the screen has no base).")]
+    Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
     #[command(about = "List the pending comments of this chat without waiting.")]
     Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64 },
     #[command(about = "Claim a comment so no other agent works on it (409 when someone else has it).")]
@@ -1044,6 +1046,23 @@ fn verdict_of(q: &Value) -> &'static str {
     match last.trim().to_lowercase().as_str() { "accept" => "accepted", "refuse" => "refused", _ => "open" }
 }
 
+/// Return what to build screen `screen` of the flow canvas `canvas` from, `st` being the state of that canvas: {id, canvas_id,
+/// label, state, briefs {artboard, page, file}, html_url, changes}, `changes` being the list of `crate::flow::changes`, or null
+/// with the reason in `changes_error` when it cannot be made. Nothing is stored. Exit with an error when `state` is not
+/// developing, the only one a flow screen takes, or the canvas has no such screen.
+fn mark_screen(canvas: &str, st: &Value, screen: &str, state: &str) -> Value {
+    if state != "developing" { die("a flow screen only takes --state developing; its chosen version is set in flow.json"); }
+    let Some(a) = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == screen) else { die(format!("no artboard {screen} on canvas {canvas}")) };
+    let mut out = json!({"id": screen, "canvas_id": canvas, "label": a["label"], "state": state,
+                         "briefs": call("GET", &format!("/api/canvas/{}/artboards/{}/brief", enc(canvas), enc(screen)), None, 15),
+                         "html_url": format!("{}{}", ensure(), a["src"].as_str().unwrap_or(""))});
+    match try_call("GET", &format!("/api/canvas/{}/changes?artboard={}", enc(canvas), enc(screen)), None, 60) {
+        Ok(c) => out["changes"] = c["changes"].clone(),
+        Err(e) => { out["changes"] = Value::Null; out["changes_error"] = json!(e); }
+    }
+    out
+}
+
 /// Set the state of `artboard` and return it; developing adds its `briefs` {artboard, page, file} and `html_url`, the address
 /// of its HTML on the running server, and delivered adds its `briefs`. Delivered is refused, with the verify command line to
 /// run, until a verify against the approved artboard passes or the person accepts a divergence.
@@ -1161,6 +1180,7 @@ pub fn run(cli: Cli) {
             crate::flow::add_wire(&f, &from, &to, &label, step, id.as_deref(), color.as_deref()).unwrap_or_else(|e| die(e)),
         Verb::FlowAddStep { flow: f, title, text } => crate::flow::add_step(&f, &title, &text).unwrap_or_else(|e| die(e)),
         Verb::FlowRefresh { flow: f, id, state } => crate::flow::refresh(&f, id.as_deref(), state.as_deref()).unwrap_or_else(|e| die(e)),
+        Verb::Changes { flow: f, screen } => crate::flow::changes(&f, &screen).unwrap_or_else(|e| die(e)),
         Verb::FlowCheck { flow: f } => crate::flow::check(&f).unwrap_or_else(|e| die(e)),
         Verb::FlowExtractParts { flow: f } => crate::flow::extract_parts(&f).unwrap_or_else(|e| die(e)),
         Verb::FlowMigrate { flow: mut flows, linked, dry_run, backup } => {
@@ -1282,7 +1302,10 @@ pub fn run(cli: Cli) {
             let pairs: Vec<Value> = pair.iter().map(|p| { let (a, s) = p.split_once(':').unwrap_or((p, "")); json!({"artboard": a, "selector": s}) }).collect();
             call("POST", &format!("/api/canvas/{canvas}/links"), Some(json!({"key": key, "pairs": pairs})), 15)
         }
-        Verb::Mark { artboard, state } => mark(&artboard, &state),
+        Verb::Mark { canvas, artboard, state } => match canvas.map(|c| (call("GET", &format!("/api/canvas/{}", enc(&c)), None, 15), c)) {
+            Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state),
+            _ => mark(&artboard, &state),
+        },
         Verb::Phone { canvas, off } => phone(&canvas, off),
         Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),

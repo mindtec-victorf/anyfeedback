@@ -262,6 +262,15 @@ fn write_whole(path: &Path, text: &str) -> Result<()> {
 }
 
 impl App {
+    /// Answer `GET /api/canvas/<cid>/changes` for the screen `aid` of the flow canvas `cid`: what changed in it since it was
+    /// frozen from the running system, see `crate::flow::changes`. Fail with `Bad` for a canvas that shows no flow and as
+    /// `crate::flow::changes` fails.
+    fn read_changes(&self, cid: &str, aid: &str) -> Result<Value> {
+        let (_, _, flow) = self.store.artboard_source(cid, aid)?;
+        let (_, dir) = flow.ok_or_else(|| Error::Bad("only a screen of a flow canvas has changes to list".into()))?;
+        flow::changes(&dir, aid)
+    }
+
     /// Answer `GET /api/canvas/<cid>/outline` (`what` "outline") or `/node` ("node") for the artboard of query `artboard`, read
     /// as the canvas shows it: the outline of its blocks from the element of query `selector` down (the whole body when
     /// empty) in at most `budget` bytes (2048 by default), see `crate::node::outline`; or the element query `selector` picks
@@ -456,6 +465,7 @@ impl App {
             return Ok(js(200, &c));
         }
         if let Some(m) = route("cv", path) {
+            if m[1] == "changes" { return Ok(js(200, &self.read_changes(m[0], &param(q, "artboard"))?)); }
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }

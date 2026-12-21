@@ -1379,3 +1379,78 @@ def test_flow_refresh_links_each_refreshed_screen_to_the_commit_of_its_repositor
     assert json.loads((flow / "flow.json").read_text(encoding="utf-8"))["screens"][0]["links"] == [link]
     _run(env, "flow-refresh", "--flow", str(flow))
     assert json.loads((flow / "flow.json").read_text(encoding="utf-8"))["screens"][0]["links"] == [link]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
+def test_mark_developing_a_flow_screen_lists_what_changed_since_it_was_frozen(env, tmp_path, site):
+    root, base = site
+    page = '<html><head><style>h1{color:red}</style></head><body><header><b>Menu</b></header><h1>%s</h1><button class="btn">Go</button></body></html>'
+    for name in ("one", "two"):
+        (root / f"{name}.html").write_text(page % name, encoding="utf-8")
+    flow = tmp_path / "flow"
+    pages = tmp_path / "pages.json"
+    pages.write_text(json.dumps([{"id": n, "label": n, "url": f"{base}/{n}.html"} for n in ("one", "two")]), encoding="utf-8")
+    _run(env, "flow-init", "--flow", str(flow), "--title", "App")
+    _run(env, "flow-import", "--flow", str(flow), "--pages", str(pages))
+    c = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
+    develop = lambda s: cli(env, "mark", "--canvas", c, "--artboard", s, "--state", "developing")
+    assert (flow / "parts" / "header.html").exists() and develop("one")["changes"] == []
+    cli(env, "brief", "--canvas", c, "--artboard", "one", "--text", "desktop")
+    cli(env, "patch", "--canvas", c, "--artboard", "one", "--selector", "h1", "--text", "Pedidos")
+    cli(env, "patch", "--canvas", c, "--artboard", "one", "--selector", "button", "--attr", "class=btn wide")
+    cli(env, "patch", "--canvas", c, "--artboard", "one", "--selector", "header b", "--text", "Início")
+    got = develop("one")
+    assert [(x["change"], x["from"], x["to"], x.get("part")) for x in got["changes"]] == [
+        ("text", "Menu", "Início", "parts/header.html"), ("text", "one", "Pedidos", None), ("class", "btn", "btn wide", None)]
+    assert got["state"] == "developing" and got["briefs"]["artboard"] == "desktop"
+    assert "Pedidos" in urllib.request.urlopen(got["html_url"], timeout=10).read().decode()
+    assert got["changes"] == _run(env, "changes", "--flow", str(flow), "--screen", "one")["changes"]
+    assert [x["change"] for x in develop("two")["changes"]] == ["text"]
+    f = tmp_path / "new.html"
+    f.write_text("<p>new</p>", encoding="utf-8")
+    _run(env, "flow-add-screen", "--flow", str(flow), "--id", "new", "--label", "New", "--file", str(f))
+    assert develop("new")["changes"] is None and "no base" in develop("new")["changes_error"]
+    r = subprocess.run([*CMD, "mark", "--canvas", c, "--artboard", "one", "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode != 0 and "only takes --state developing" in r.stdout + r.stderr
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
+def test_named_states_annotations_and_the_changes_base_come_back_equal_in_another_home(env, anyfeedback_home, tmp_path, site):
+    import base64
+    root, base = site
+    (root / "login.html").write_text(
+        '<html><head><link rel="stylesheet" href="app.css"></head><body><h1>Login</h1><p id="err"></p>'
+        "<button id=\"go\" onclick=\"document.getElementById('err').textContent='Senha incorreta'\">Entrar</button></body></html>", encoding="utf-8")
+    (root / "app.css").write_text("h1{color:red}", encoding="utf-8")
+    flow = tmp_path / "flow"
+    _run(env, "flow-init", "--flow", str(flow), "--title", "Login")
+    _run(env, "flow-add-screen", "--flow", str(flow), "--id", "login", "--label", "Login", "--url", f"{base}/login.html")
+    _run(env, "flow-add-variant", "--flow", str(flow), "--screen", "login", "--id", "login-erro", "--label", "Erro de senha",
+         "--url", f"{base}/login.html", "--click", "#go")
+    c = cli(env, "open", "--flow", str(flow), "--chat", "chat-x")["id"]
+    cli(env, "brief", "--canvas", c, "--artboard", "login-erro", "--text", "erro", "--link", "https://github.com/acme/app")
+    cli(env, "patch", "--canvas", c, "--artboard", "login-erro", "--selector", "h1", "--text", "Entrar")
+    sheet = next((flow / "shared").glob("*.css"))
+    sheet.write_text(sheet.read_text(encoding="utf-8").replace("red", "blue"), encoding="utf-8")
+
+    def seen(e, folder, canvas):
+        states = json.loads((folder / "flow.json").read_text(encoding="utf-8"))["screens"]
+        return (states, [cli(e, "brief", "--canvas", canvas, "--artboard", s) for s in ("login", "login-erro")],
+                [_run(e, "changes", "--flow", str(folder), "--screen", s) for s in ("login", "login-erro")])
+
+    here = seen(env, flow, c)
+    assert [[x["change"] for x in r["changes"]] for r in here[2]] == [["css"], ["text", "css"]]
+    assert here[0][0]["variants"][0]["label"] == "Erro de senha"
+    file_id = _api(anyfeedback_home, "GET", f"/api/canvas/{c}", None)["file_id"]
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    packed = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/files/{file_id}/download", timeout=10).read()
+    home2 = tmp_path / "home2"
+    env2 = {**env, "ANYFEEDBACK_HOME": str(home2), "ANYFEEDBACK_PORT": str(_free_port())}
+    try:
+        cli(env2, "create-canvas", "--title", "Other", "--chat", "chat-y")
+        there = _api(home2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode(), "chat_id": "chat-y"})["flows"][0]
+        assert seen(env2, Path(there["flow_dir"]), there["canvas"]) == here
+    finally:
+        sj = home2 / "server.json"
+        if sj.exists():
+            os.kill(json.loads(sj.read_text())["pid"], signal.SIGTERM)

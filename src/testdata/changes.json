@@ -1,0 +1,89 @@
+{
+ "base": "<!doctype html><html lang=\"en\"><head><title>Orders</title><style>.btn{color:red}@media (max-width:600px){.btn{width:100%}}.old{top:0}</style></head><body><header><a href=\"/\">Home</a></header><main id=\"app\"><h1>Orders</h1><p>None <b>yet</b></p><button class=\"btn main\" style=\"color:red\">New</button><ul><li>One</li><li>Two</li></ul><aside>Help</aside><svg><path d=\"M0 0\"/></svg></main></body></html>",
+ "edited": "<!doctype html><html lang=\"pt-BR\"><head><title>Orders</title><style>.btn{color:blue}@media (max-width:600px){.btn{width:100%}}.new{top:1px}</style></head><body><header><a href=\"/\">Home</a></header><main id=\"app\"><h1>Pedidos</h1><p>None <b>yet</b></p><button class=\"btn wide\" style=\"color:blue\" disabled>New</button><ul><li>Zero</li><li>One</li><li>Two</li></ul><svg><path d=\"M1 1\"/></svg><footer>Fim</footer></main></body></html>",
+ "expected": [
+  {
+   "change": "attribute",
+   "selector": "html",
+   "tag": "html",
+   "from": "en",
+   "to": "pt-BR",
+   "name": "lang"
+  },
+  {
+   "change": "text",
+   "selector": "#app > h1:nth-of-type(1)",
+   "tag": "h1",
+   "from": "Orders",
+   "to": "Pedidos"
+  },
+  {
+   "change": "class",
+   "selector": "#app > button:nth-of-type(1)",
+   "tag": "button",
+   "from": "btn main",
+   "to": "btn wide"
+  },
+  {
+   "change": "attribute",
+   "selector": "#app > button:nth-of-type(1)",
+   "tag": "button",
+   "from": null,
+   "to": "",
+   "name": "disabled"
+  },
+  {
+   "change": "style",
+   "selector": "#app > button:nth-of-type(1)",
+   "tag": "button",
+   "from": "color: red",
+   "to": "color: blue"
+  },
+  {
+   "change": "added",
+   "selector": "#app > ul:nth-of-type(1) > li:nth-of-type(1)",
+   "tag": "li",
+   "parent": "#app > ul:nth-of-type(1)",
+   "html": "<li>Zero</li>"
+  },
+  {
+   "change": "removed",
+   "selector": "#app > aside:nth-of-type(1)",
+   "tag": "aside",
+   "parent": "#app",
+   "html": "<aside>Help</aside>"
+  },
+  {
+   "change": "content",
+   "selector": "#app > svg:nth-of-type(1)",
+   "tag": "svg",
+   "from": "<path d=\"M0 0\"/>",
+   "to": "<path d=\"M1 1\"/>"
+  },
+  {
+   "change": "added",
+   "selector": "#app > footer:nth-of-type(1)",
+   "tag": "footer",
+   "parent": "#app",
+   "html": "<footer>Fim</footer>"
+  },
+  {
+   "change": "css",
+   "selector": ".btn",
+   "from": "color:red",
+   "to": "color:blue"
+  },
+  {
+   "change": "css",
+   "selector": ".new",
+   "from": null,
+   "to": "top:1px"
+  },
+  {
+   "change": "css",
+   "selector": ".old",
+   "from": "top:0",
+   "to": null
+  }
+ ]
+}
