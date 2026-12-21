@@ -580,8 +580,7 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
     let new = match id { Some(i) => i.to_string(), None => free_id(root, label, &mut HashSet::new())? };
     edit(root, |data| {
         let file = if id.is_some() {
-            let (si, vi) = find(data, &new)?;
-            let v = match vi { Some(i) => &mut data["screens"][si]["variants"][i], None => &mut data["screens"][si] };
+            let v = version(data, &new)?;
             v["label"] = json!(label);
             if let Some(w) = size.0 { v["width"] = json!(w); }
             if let Some(h) = size.1 { v["height"] = json!(h); }
@@ -602,10 +601,7 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
 /// `refresh` does.
 pub fn recapture(folder: &Path, id: &str, src: Option<&Value>, state: Option<&str>) -> Result<Value> {
     if let Some(s) = src {
-        edit(&canon(folder), |data| {
-            match find(data, id)? { (si, Some(i)) => data["screens"][si]["variants"][i]["source"] = s.clone(), (si, None) => data["screens"][si]["source"] = s.clone() }
-            Ok(())
-        })?;
+        edit(&canon(folder), |data| { version(data, id)?["source"] = s.clone(); Ok(()) })?;
     }
     let mut out = refresh(folder, Some(id), state)?;
     if let Some(e) = out["failed"][0]["error"].as_str() { return Err(Error::Bad(e.into())); }
@@ -704,6 +700,11 @@ fn find(data: &Value, version_id: &str) -> Result<(usize, Option<usize>)> {
         }
     }
     Err(Error::NotFound(version_id.into()))
+}
+
+/// Return version `id` (see `find`) of the flow `data`, to change it.
+fn version<'a>(data: &'a mut Value, id: &str) -> Result<&'a mut Value> {
+    Ok(match find(data, id)? { (si, Some(i)) => &mut data["screens"][si]["variants"][i], (si, None) => &mut data["screens"][si] })
 }
 
 /// Remove `x` and `y` from the object `v` when it is one.
@@ -1165,36 +1166,45 @@ fn page_of(root: &Path, file: &Path) -> Result<crate::changes::Page> {
     Ok(crate::changes::Page { sheets: crate::changes::sheets(&html, &|h| stylesheet(root, file.parent()?, h)), html, parts })
 }
 
-/// Keep versions `ids` of the flow whose canonical folder is `root` as they are now as their base, what `changes` compares them
-/// with: each page, with its parts placed, goes to base/<first 16 hex digits of its SHA-256>.html and each stylesheet it links
-/// to base/<the same of the stylesheet>.css, which the page links instead, and the version's `base` in flow.json names the page.
-/// A file with that name is reused, so equal pages and stylesheets are kept once. A file of base/ that no version named, before
-/// or after this call, is deleted. Fail with `Bad` when the flow is invalid (see `load`) or base/ is a symbolic link or lies
-/// outside the folder.
-fn keep_base(root: &Path, ids: &[Value]) -> Result<()> {
-    if ids.is_empty() { return Ok(()); }
-    let hash = |t: &str| <sha2::Sha256 as sha2::Digest>::digest(t.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
+/// Write version file `file` of the flow whose canonical folder is `root`, as the canvas shows it now, to base/ and return its path
+/// in the flow: the page, with its parts placed, goes to base/<first 16 hex digits of its SHA-256>.html and each stylesheet it
+/// links to base/<the same of the stylesheet>.css, which the page links instead. A file with that name is reused, so equal pages
+/// and stylesheets are kept once. Fail with `Bad` when base/ is a symbolic link or lies outside the folder.
+fn keep_page(root: &Path, file: &Path) -> Result<String> {
+    let hash = |t: &str| shelf::sha(t.as_bytes())[..16].to_string();
     let keep = |rel: &str, body: &str| -> Result<()> {
         let dest = target(root, rel)?;
         if dest.is_file() { Ok(()) } else { crate::images::put(&dest, body.as_bytes()) }
     };
-    let named = |data: &Value| -> HashSet<String> {
-        items(data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))).filter_map(|v| v["base"].as_str().map(String::from)).collect()
-    };
+    let page = page_of(root, file)?;
+    for s in page.sheets.iter().filter(|s| s.file.is_some()) { keep(&format!("base/{}.css", hash(&s.css)), &s.css)?; }
+    let html = crate::changes::relink(&page.html, &|h| stylesheet(root, file.parent()?, h).map(|(_, css)| format!("{}.css", hash(&css))));
+    let rel = format!("base/{}.html", hash(&html));
+    keep(&rel, &html)?;
+    Ok(rel)
+}
+
+/// Return the pages of base/ that the versions of flow.json `data` name, as their base or in their history.
+fn kept_pages(data: &Value) -> HashSet<String> {
+    items(data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants")))
+        .flat_map(|v| std::iter::once(&v["base"]).chain(items(v, "history").iter().map(|h| &h["page"]))).filter_map(|p| p.as_str().map(String::from)).collect()
+}
+
+/// Keep versions `ids` of the flow whose canonical folder is `root` as they are now as their base, what `changes` compares them
+/// with (see `keep_page`): the version's `base` in flow.json names the page. A file of base/ that no version named (see
+/// `kept_pages`), before or after this call, is deleted. Fail with `Bad` when the flow is invalid (see `load`) and as `keep_page`
+/// does.
+fn keep_base(root: &Path, ids: &[Value]) -> Result<()> {
+    if ids.is_empty() { return Ok(()); }
     edit(root, |data| {
         let fl = load(root)?;
-        let mut used = named(data);
+        let mut used = kept_pages(data);
         for id in ids.iter().filter_map(Value::as_str) {
             let Some(file) = fl.files.get(id) else { continue };
-            let page = page_of(root, file)?;
-            for s in page.sheets.iter().filter(|s| s.file.is_some()) { keep(&format!("base/{}.css", hash(&s.css)), &s.css)?; }
-            let html = crate::changes::relink(&page.html, &|h| stylesheet(root, file.parent()?, h).map(|(_, css)| format!("{}.css", hash(&css))));
-            let rel = format!("base/{}.html", hash(&html));
-            keep(&rel, &html)?;
-            let (si, vi) = find(data, id)?;
-            match vi { Some(i) => data["screens"][si]["variants"][i]["base"] = json!(rel), None => data["screens"][si]["base"] = json!(rel) }
+            let rel = keep_page(root, file)?;
+            version(data, id)?["base"] = json!(rel);
         }
-        used.extend(named(data));
+        used.extend(kept_pages(data));
         let pages: Vec<String> = used.iter().filter_map(|rel| std::fs::read_to_string(resolve(root, rel).ok()?).ok()).collect();
         for e in std::fs::read_dir(root.join("base")).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -1204,6 +1214,40 @@ fn keep_base(root: &Path, ids: &[Value]) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// Keep in the history of each version `ids` of the flow whose canonical folder is `root` the page it shows now, when it was edited
+/// since it was frozen (see `changes`), and return [{id, page, changes}] for those: `page` is its file in base/ (see `keep_page`)
+/// and `changes` the list of `changes`. A version without a base, or unchanged, is left out.
+fn keep_edited(root: &Path, ids: &[&str]) -> Result<Vec<Value>> {
+    let fl = load(root)?;
+    let mut out = Vec::new();
+    for id in ids {
+        let Some(list) = changes(root, id).ok().map(|c| c["changes"].clone()).filter(|c| c.as_array().is_some_and(|l| !l.is_empty())) else { continue };
+        out.push(json!({"id": id, "page": keep_page(root, &fl.files[*id])?, "changes": list}));
+    }
+    Ok(out)
+}
+
+/// Add each page of `kept` (see `keep_edited`) to the `history` of its version in flow.json of the flow at `root`, as {page, at: the
+/// time now in ISO 8601, changes: how many}, oldest first.
+fn remember(root: &Path, kept: &[Value]) -> Result<()> {
+    if kept.is_empty() { return Ok(()); }
+    let at = crate::cli::iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+    edit(root, |data| {
+        for k in kept {
+            let v = version(data, k["id"].as_str().unwrap_or(""))?;
+            push(v, "history", json!({"page": k["page"], "at": at, "changes": k["changes"].as_array().map_or(0, Vec::len)}));
+        }
+        Ok(())
+    })
+}
+
+/// Return {screen, history} for version `id` of the flow at `folder`: the edited pages it had before each new capture replaced them
+/// (see `refresh`), [{page, at, changes}] oldest first. Fail with `NotFound` when the flow has no such version.
+pub fn history(folder: &Path, id: &str) -> Result<Value> {
+    let mut data = read(&canon(folder))?;
+    Ok(json!({"screen": id, "history": items(version(&mut data, id)?, "history")}))
 }
 
 /// Keep versions `ids` as their base (see `keep_base`), putting {error} in `base` of the answer `out` when it fails.
@@ -1258,7 +1302,9 @@ fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result
 
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
 /// `only` when given), with the options it was first taken with (keeping each as its new base, see `keep_base`) and the session file `state` when given (see `session`), and
-/// return {refreshed: [ids], failed: [{id, error}], warnings: [{id, warnings}] for each refreshed page with warnings (see `freeze`),
+/// return {refreshed: [ids], kept: [{id, page, changes}], failed: [{id, error}], warnings: [{id, warnings}] for each refreshed page with warnings (see `freeze`),
+/// where `kept` lists each refreshed version that was edited since it was last frozen: its edited page stays in its history (see
+/// `history`), with what the edits were,
 /// images, extracted} in the order of flow.json, after moving the images repeated across the screens into shared/assets/
 /// (`images` is the result of `crate::images::extract_images`, or {error}) and the blocks repeated across
 /// the screens into parts (`extracted` is the result of `extract_parts`, or {error}). A version is refused, and listed in `failed`,
@@ -1287,6 +1333,8 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             }
         }
     }
+    let drop_staged = |x: Error| { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } x };
+    let mut kept = keep_edited(&root, &todo.iter().filter(|t| t.1.is_ok()).map(|t| t.0).collect::<Vec<_>>()).map_err(drop_staged)?;
     let mut results = match freeze(&root, &jobs) {
         Ok(r) => r.into_iter().zip(jobs.iter().map(|(_, t)| t.clone())),
         Err(x) => { for (_, t) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
@@ -1309,12 +1357,14 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             Some(m) => failed.push(json!({"id": id, "error": m})),
         }
     }
+    kept.retain(|k| refreshed.contains(&k["id"]));
+    remember(&root, &kept)?;
     let linked = match commit_link(&root) {
         Some(link) if !refreshed.is_empty() => stamp(&root, &refreshed, &link).ok().map(|_| link),
         _ => None,
     };
     let images = shared_images(&root);
-    let mut out = json!({"refreshed": &refreshed, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)});
+    let mut out = json!({"refreshed": &refreshed, "kept": kept, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)});
     report_base(&root, &refreshed, &mut out);
     if let Some(l) = linked { out["commit"] = l; }
     Ok(out)
@@ -1709,6 +1759,31 @@ mod tests {
         for bad in ["git@github.com:acme/middle.git", "ssh://git@github.com/acme/middle", "file:///repo", "https://github.com", ""] {
             assert_eq!(web_remote(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn an_edited_page_stays_in_the_history_when_a_new_capture_replaces_it() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-history-{:016x}", rand::random::<u64>()));
+        shelf::write_all(&root, &[("flow.json".into(), Some(json!({"version": 1, "title": "T", "screens": [{"id": "a", "file": "screens/a.html"}, {"id": "b", "file": "screens/b.html"}]}).to_string().into_bytes())),
+            ("shared/app.css".into(), Some(b"h1{color:red}".to_vec())), ("screens/b.html".into(), Some(b"<h1>b</h1>".to_vec())),
+            ("screens/a.html".into(), Some(b"<link rel=\"stylesheet\" href=\"../shared/app.css\"><h1>one</h1>".to_vec()))]).unwrap();
+        let root = canon(&root);
+        keep_base(&root, &[json!("a"), json!("b")]).unwrap();
+        let text = std::fs::read_to_string(root.join("screens/a.html")).unwrap();
+        std::fs::write(root.join("screens/a.html"), text.replace("one", "edited")).unwrap();
+        let kept = keep_edited(&root, &["a", "b"]).unwrap();
+        assert_eq!((kept.len(), kept[0]["id"].clone(), kept[0]["changes"][0]["to"].clone()), (1, json!("a"), json!("edited")));
+        std::fs::write(root.join("screens/a.html"), text.replace("one", "captured")).unwrap();
+        std::fs::write(root.join("shared/app.css"), "h1{color:blue}").unwrap();
+        remember(&root, &kept).unwrap();
+        for _ in 0..2 { keep_base(&root, &[json!("a")]).unwrap(); }
+        let got = history(&root, "a").unwrap()["history"].clone();
+        assert_eq!((got.as_array().unwrap().len(), got[0]["changes"].clone()), (1, json!(1)));
+        let page = std::fs::read_to_string(root.join(got[0]["page"].as_str().unwrap())).unwrap();
+        let css = page.split("href=\"").nth(1).unwrap().split('"').next().unwrap();
+        assert!(page.contains("edited") && std::fs::read_to_string(root.join("base").join(css)).unwrap().contains("red"), "{page}");
+        assert_eq!(history(&root, "b").unwrap()["history"], json!([]));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

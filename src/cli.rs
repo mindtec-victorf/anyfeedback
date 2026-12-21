@@ -133,6 +133,8 @@ pub enum Verb {
     FlowMigrate { #[arg(long)] flow: Vec<PathBuf>, #[arg(long)] linked: bool, #[arg(long = "dry-run")] dry_run: bool, #[arg(long)] backup: Option<PathBuf> },
     #[command(about = "List what changed in a screen or variant of a flow folder since it was frozen from the running system: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with the selector outline prints and the part it comes from; [] when nothing changed; prints {screen, base, changes}, the same for the same files.")]
     Changes { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] screen: String },
+    #[command(about = "List the edited pages a screen or variant had before a new capture replaced each one (flow-refresh and publish --artboard keep them): {page, at, changes, html_url on a canvas}, oldest first.")]
+    History { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] artboard: String },
     #[command(about = "Validate a flow folder as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
     FlowCheck { #[command(flatten)] at: FlowAt },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
@@ -1114,7 +1116,7 @@ fn hook_user_prompt() -> Option<Value> {
 /// Run one AnyFeedback verb and print its JSON result on one line; `serve` runs the server until the process ends and `watch`
 /// prints one line per comment until a newer watch of its chat starts.
 /// Return the UTC time `secs` seconds after the Unix epoch as ISO 8601 text, to the second (2026-12-09T20:00:00+00:00).
-fn iso(secs: u64) -> String {
+pub(crate) fn iso(secs: u64) -> String {
     let (days, rest) = ((secs / 86400) as i64, secs % 86400);
     let z = days + 719468;
     let (era, doe) = (z.div_euclid(146097), z.rem_euclid(146097));
@@ -1348,6 +1350,13 @@ pub fn run(cli: Cli) {
         Verb::FlowAddStep { at, title, text } => with_flow(&at, |f| crate::flow::add_step(f, &title, &text)),
         Verb::FlowRefresh { at, id, state } => with_flow(&at, |f| crate::flow::refresh(f, id.as_deref(), state.as_deref())),
         Verb::Changes { at, screen } => with_flow(&at, |f| crate::flow::changes(f, &screen)),
+        Verb::History { at, artboard } => {
+            let mut out = with_flow(&at, |f| crate::flow::history(f, &artboard));
+            if let Some(c) = &at.canvas {
+                for h in out["history"].as_array_mut().into_iter().flatten() { h["html_url"] = json!(format!("{}/f/{c}/{}", ensure(), h["page"].as_str().unwrap_or(""))); }
+            }
+            out
+        }
         Verb::FlowCheck { at } => with_flow(&at, |f| crate::flow::check(f)),
         Verb::FlowExtractParts { at } => with_flow(&at, |f| crate::flow::extract_parts(f)),
         Verb::FlowMigrate { flow: mut flows, linked, dry_run, backup } => {

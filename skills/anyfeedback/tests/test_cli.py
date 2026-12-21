@@ -1507,7 +1507,11 @@ def test_a_flow_lives_in_the_app_from_open_title_to_the_last_verb(env, anyfeedba
     assert (a["id"], b["id"]) == ("pay-now", "done")
     assert _run(env, "flow-add-edge", "--canvas", c, "--from", "pay-now", "--to", "done", "--label", "Pay", "--selector", "a.go")["id"] == "pay-now-done"
     (root / "p.html").write_text("<html><body><h1>two</h1></body></html>", encoding="utf-8")
-    assert _run(env, "publish", "--canvas", c, "--artboard", "pay-now")["refreshed"] == ["pay-now"]
+    cli(env, "patch", "--canvas", c, "--artboard", "pay-now", "--selector", "h1", "--text", "mine")
+    again = _run(env, "publish", "--canvas", c, "--artboard", "pay-now")
+    assert again["refreshed"] == ["pay-now"] and [(k["id"], k["changes"][0]["to"]) for k in again["kept"]] == [("pay-now", "mine")]
+    [old] = _run(env, "history", "--canvas", c, "--artboard", "pay-now")["history"]
+    assert "mine" in urllib.request.urlopen(old["html_url"], timeout=10).read().decode()
     assert "two" in cli(env, "get-node", "--canvas", c, "--artboard", "pay-now", "--selector", "h1")["html"]
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     state = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())
