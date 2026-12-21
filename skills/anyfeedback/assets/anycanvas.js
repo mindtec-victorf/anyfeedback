@@ -134,8 +134,9 @@
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void}} opts
-   *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void, invUsers?: string}} opts
+   *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer; CSS selector of
+   *   the elements under the stage that size themselves by `--inv`, besides the edges (see `setInv`)
    * @returns {Object} canvas handle
    */
   const mount = (stage, opts) => {
@@ -174,18 +175,29 @@
      */
     const emit = (event, data) => { for (const fn of handlers[event] || []) fn(data); };
 
-    let inv = 1, invTimer = 0, invAt = 0, glide = null;
+    let inv = 1, stageInv = 1, invTimer = 0, invAt = 0, glide = null;
+
+    const INV_USERS = ".ac-edges, .ac-edge-label" + (opts.invUsers ? ", " + opts.invUsers : "");
 
     /**
-     * Write `--inv` (1 / scale) on the stage, which every element under it inherits, and note when.
+     * Write `--inv` (1 / scale) on the elements that size themselves by it (the edge layer, the edge labels and the elements
+     * matching `opts.invUsers`), and, when `all` is true, on the stage too, which every element under it inherits; note when.
+     * A write on the stage restyles the whole world, so while the camera moves only the users get it.
+     * @param {boolean} all whether the stage gets it too
      * @returns {void}
      */
-    const setInv = () => { invTimer = 0; inv = 1 / c.cam.s; invAt = performance.now(); stage.style.setProperty("--inv", String(inv)); };
+    const setInv = (all) => {
+      invTimer = 0;
+      inv = 1 / c.cam.s;
+      invAt = performance.now();
+      if (all) { stageInv = inv; stage.style.setProperty("--inv", String(inv)); }
+      for (const n of stage.querySelectorAll(INV_USERS)) n.style.setProperty("--inv", String(inv));
+    };
 
     /**
-     * Write the camera to the world transform and emit `camera`. Since every write of `--inv` restyles the whole world, it is
-     * written at once for an animated move, or when it is 10% or more off and was last written 150 ms or more ago; otherwise it
-     * is written 150 ms after the last move.
+     * Write the camera to the world transform and emit `camera`. `--inv` is written everywhere at once for an animated move and
+     * 150 ms after the last move; between, while the camera moves, it is written on its users alone (see `setInv`) when it is
+     * 10% or more off and was last written 150 ms or more ago.
      * @param {boolean} anim whether the move animates; the world carries the class `ac-anim` while it does
      * @returns {void}
      */
@@ -194,8 +206,11 @@
       world.style.transform = `translate(${c.cam.x}px, ${c.cam.y}px) scale(${c.cam.s})`;
       const want = 1 / c.cam.s;
       clearTimeout(invTimer);
-      if (anim || (Math.abs(want / inv - 1) >= 0.1 && performance.now() - invAt >= 150)) setInv();
-      else if (want !== inv) invTimer = setTimeout(setInv, 150);
+      if (anim) setInv(true);
+      else {
+        if (Math.abs(want / inv - 1) >= 0.1 && performance.now() - invAt >= 150) setInv(false);
+        if (want !== stageInv) invTimer = setTimeout(() => setInv(true), 150);
+      }
       emit("camera", { x: c.cam.x, y: c.cam.y, s: c.cam.s });
     };
 

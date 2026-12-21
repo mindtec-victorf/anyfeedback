@@ -1209,7 +1209,7 @@ fn verify(k: Check) -> Value {
     let mut res = json!({"mode": k.mode, "canvas": canvas, "artboard": artboard, "approved_version": r["rev"], "url": k.url});
     let mut did = String::new();
     if !structure {
-        let shoot = |url: &str, name: &str| crate::shot::shot(&home(), url, w as u32, h as u32, 1.0, &out.join(name), false, &[]);
+        let shoot = |url: &str, name: &str| crate::shot::shot(&home(), url, w as u32, h as u32, 1.0, &out.join(name), false, false, &[]);
         let approved = r["src"].as_str().map(str::to_string).unwrap_or_else(|| format!("/a/{artboard}"));
         shoot(&format!("{base}{approved}?r={}", r["rev"].to_string().trim_matches('"')), "approved.png").unwrap_or_else(|e| die(e));
         if cv["flow"] == json!(true) {
@@ -1621,7 +1621,7 @@ pub fn run(cli: Cli) {
                 json!({"file": out.display().to_string(), "width": w, "height": h})
             } else {
                 let cookies = state.map(|s| std::fs::read_to_string(&s).map_err(|e| crate::Error::Bad(format!("{s}: {e}"))).and_then(|t| crate::shot::cookies(&t)).unwrap_or_else(|e| die(e))).unwrap_or_default();
-                crate::shot::shot(&home(), url.as_deref().unwrap_or(""), width, height, 1.0, &out, true, &cookies).unwrap_or_else(|e| die(e));
+                crate::shot::shot(&home(), url.as_deref().unwrap_or(""), width, height, 1.0, &out, true, false, &cookies).unwrap_or_else(|e| die(e));
                 json!({"file": out.display().to_string()})
             }
         }
