@@ -1617,3 +1617,12 @@ def test_into_app_turns_loose_artboards_into_a_flow_with_their_ids_comments_and_
     image = [p for p in flow_files(anyfeedback_home, c["id"]) if p.startswith("shared/assets/")]
     assert len(image) == 1 and get(f"/f/{c['id']}/{image[0]}").startswith(b"\x89PNG")
     assert "lives in the app" in run("--backup", str(tmp_path / "again"))[0]["skipped"]
+
+
+def test_skills_teach_one_kind_of_canvas():
+    skills = CLI.parents[2]
+    text = "".join((skills / s / "SKILL.md").read_text(encoding="utf-8") for s in ("anyfeedback", "flow"))
+    for old in ("create-canvas", "publish-many", "flow-init", "--generating", "flows/import"):
+        assert old not in text, old
+    for verb in ("open --title", "part-patch", "part-extract", "flow-file", "edit --canvas", "history --canvas"):
+        assert f"$RF {verb}" in text, verb

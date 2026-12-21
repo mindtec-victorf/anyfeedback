@@ -129,9 +129,11 @@ pending, so nothing is lost across `/clear` or a restart.
 
 ## Flows
 
-The `flow` skill (formerly AnyFlow) keeps a user flow in the repo: `flows/<name>/flow.json`, one HTML file
-per artboard and version, and arrows with their condition. The canvas reads the folder live, so people comment
-on artboards and arrows while the agent edits the files. Ask for it in plain words ("map the import flow").
+Every canvas is a flow kept in the app: its artboards and their versions, the parts they share (a header, a card, a
+button), the arrows between them with their condition, and their stylesheets. Change a part once and every artboard
+that shows it follows. `edit` opens an artboard in your own editor, and each save goes back to the canvas. A canvas
+leaves and comes back as one `.anyc` file, and a flow folder made elsewhere can be imported. Ask for it in plain words
+("map the import flow"); the `flow` skill (formerly AnyFlow) has the details.
 
 ## Works with other agents
 

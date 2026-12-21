@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **One kind of canvas:** the artboards of a canvas, their versions, the parts they share, the arrows and the stylesheets
+  live in the app's database, with no folder on disk. `open --title` starts one; `open --flow <dir>` copies a flow folder
+  into it once; every `flow-*` verb, `publish`, `finish`, `outline`, `get-node`, `patch` and `changes` take `--canvas`.
+  An artboard of a flow is approved, rejected, hidden, marked delivered and deleted like any other. `flow-file` reads and
+  writes one file of a flow. Canvases shown from a folder, and loose artboards, stay as they are until
+  `python skills/anyfeedback/scripts/into_app.py --file <file id> --backup <dir>` converts the file they are in.
+- **Parts of any size, inside one another:** `part-list` lists the parts of a canvas and suggests smaller components the
+  artboards repeat, `part-get` reads one, `part-extract` makes a part of any element, `part-patch` changes it on every
+  artboard and `part-detach` frees one artboard. A part may hold other parts, each use with its own `<af-set>`; parts that
+  hold each other in a circle are an error naming them.
+- **`edit`:** opens an artboard in your editor; each save goes back to the app and the canvas reloads.
+- **A new capture keeps the edited page:** `flow-refresh` and `publish --artboard <id>` keep the page they replace when it
+  was edited; `history` lists those pages.
+- **A capture of a local system links its commit:** the artboard's brief gets the link of the commit checked out in the
+  folder the capture runs from.
 - **`changes`, what to take back to the system:** a flow screen frozen from a URL keeps that page as its base (`base/`,
   one file per hash, travels in the `.anyc`). `changes --flow <dir> --screen <id>` prints only what differs from it, as
   JSON in a fixed order: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with
