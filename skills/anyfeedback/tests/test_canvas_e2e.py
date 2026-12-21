@@ -915,7 +915,7 @@ def _drag_artboard(page, a, dy):
     page.wait_for_timeout(150)
 
 
-def _settled(page, selector):
+def _settled(page: "playwright.sync_api.Page", selector: str) -> None:
     """Wait until the element of `selector` shows and no animation of it runs, one that was cancelled or replaced included."""
     page.wait_for_function("(s) => { const e = document.querySelector(s); return e && e.getAnimations().every((x) => x.playState !== 'running'); }", arg=selector)
 

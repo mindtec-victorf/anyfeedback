@@ -257,7 +257,7 @@ def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
 
 
 @pytest.mark.parametrize("name", ["f.woff2", "f.woff", "f.ttf", "f.otf"])
-def test_the_sandboxed_screens_may_read_the_fonts_of_the_flow_folder_and_nothing_else(base, flow_dir, name):
+def test_the_sandboxed_screens_may_read_the_fonts_of_the_flow_folder_and_nothing_else(base: str, flow_dir: Path, name: str) -> None:
     """A font of any format answers with Access-Control-Allow-Origin, a 304 included; a picture, a stylesheet, a screen and the API do not."""
     import urllib.error
     import urllib.request

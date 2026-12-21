@@ -1876,7 +1876,8 @@ SITE_PAGE = """<!doctype html><html><head><meta charset=utf-8><link rel="stylesh
 
 
 @needs_rust_and_chrome
-def test_a_page_with_its_own_font_a_vh_class_a_phone_and_images_looks_the_same_on_every_path(env, anyfeedback_home, tmp_path, site, monkeypatch):
+def test_a_page_with_its_own_font_a_vh_class_a_phone_and_images_looks_the_same_on_every_path(
+        env: dict[str, str], anyfeedback_home: Path, tmp_path: Path, site: tuple[Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
     """The picture of the real page equals, pixel for pixel, the one of its artboard: imported in a flow, published loose, verified and
     in a copy of the .anyc; the canvas loads the font of the page and the text keeps the phone."""
     import http.server
