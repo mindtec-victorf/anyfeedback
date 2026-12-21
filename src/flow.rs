@@ -1092,10 +1092,10 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)]) -> Result<Vec<st
         std::fs::create_dir_all(&d)?;
         if !canon(&d).starts_with(root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
     }
-    let mut out: Vec<std::result::Result<Vec<String>, String>> = jobs.iter().map(|(s, _)| refused(s).map_or(Ok(Vec::new()), Err)).collect();
+    let mut out: Vec<std::result::Result<Vec<String>, String>> = jobs.iter().map(|(s, ..)| refused(s).map_or(Ok(Vec::new()), Err)).collect();
     let run: Vec<usize> = (0..jobs.len()).filter(|i| out[*i].is_ok()).collect();
     if !run.is_empty() {
-        let specs: Vec<Value> = run.iter().map(|&i| { let (s, o) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
+        let specs: Vec<Value> = run.iter().map(|&i| { let (s, o, _) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
             "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "assetDir": shared.join("assets").to_string_lossy(), "state": s["state"],
             "before": s.get("before").cloned().unwrap_or(json!([])), "steps": steps_of(s)}) }).collect();
         for (&i, r) in run.iter().zip(crate::cli::snapshot_batch(&specs)) {
@@ -1110,7 +1110,7 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)]) -> Result<Vec<st
             };
         }
     }
-    for (o, (_, p)) in out.iter().zip(jobs) {
+    for (o, (_, p, _)) in out.iter().zip(jobs) {
         if o.is_err() { let _ = std::fs::remove_file(p); }
     }
     Ok(out)
