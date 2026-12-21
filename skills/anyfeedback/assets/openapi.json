@@ -3301,7 +3301,7 @@
   },
   "/api/canvas/{id}/artboards/{artboard}/verify": {
    "get": {
-    "summary": "Whether an artboard of a page is approved and its latest verify.",
+    "summary": "Whether an artboard of a page is approved, its latest verify, the proof that lets it count as delivered (null when none) and the chat that builds it, {approved, latest, proof, builder}.",
     "tags": [
      "artboards"
     ],

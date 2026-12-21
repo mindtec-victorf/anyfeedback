@@ -1624,7 +1624,7 @@ def test_skills_teach_one_kind_of_canvas():
     text = "".join((skills / s / "SKILL.md").read_text(encoding="utf-8") for s in ("anyfeedback", "flow"))
     for old in ("create-canvas", "publish-many", "flow-init", "--generating", "flows/import"):
         assert old not in text, old
-    for verb in ("open --title", "part-patch", "part-extract", "flow-file", "edit --canvas", "history --canvas"):
+    for verb in ("open --title", "part-patch", "part-extract", "flow-file", "edit --canvas", "history --canvas", "verify --canvas", "coverage --canvas", "release --canvas"):
         assert f"$RF {verb}" in text, verb
 
 

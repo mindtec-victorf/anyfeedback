@@ -17,6 +17,14 @@
   was edited; `history` lists those pages.
 - **A capture of a local system links its commit:** the artboard's brief gets the link of the commit checked out in the
   folder the capture runs from.
+- **The delivery follows the artboard:** `start` on a release, `mark --state developing` and `contract` return the layout
+  contract of an artboard: its container (modal, panel, popover or page) with size and place, its components without text and
+  its actions, with the rule that the artboard wins over any text.
+- **`verify` compares layouts by default:** a side panel does not pass for an approved modal, and other texts, images and
+  records do not fail a page. An accepted divergence settles the item it names. `--mode pixel` compares pictures as before.
+  A verify counts only when another chat than the builder runs it (`--chat`, by default the Claude session).
+- **`coverage`:** tells which released artboards are verified, accepted, failed or never checked, and which comments are open.
+- **`release --card <board>/<card id>`:** adds to an AnyBoard card one `check:` reference per released artboard.
 - **`changes`, what to take back to the system:** a flow screen frozen from a URL keeps that page as its base (`base/`,
   one file per hash, travels in the `.anyc`). `changes --flow <dir> --screen <id>` prints only what differs from it, as
   JSON in a fixed order: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with
