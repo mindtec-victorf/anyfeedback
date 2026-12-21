@@ -51,12 +51,12 @@ fn copy_flow(root: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Return the folder of every canvas not in the trash that the AnyFeedback database `db` links to a flow folder, sorted and
+/// Return the folder of every canvas not in the trash that the AnyFeedback database `db` binds to a flow folder on disk, sorted and
 /// without repeats, read through a read-only connection. Fail with `Bad` when the database cannot be read.
 pub fn linked(db: &Path) -> Result<Vec<PathBuf>> {
     let c = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| Error::Bad(format!("cannot read {}: {e}", db.display())))?;
-    let mut st = c.prepare("SELECT DISTINCT flow_dir FROM canvases WHERE flow_dir IS NOT NULL AND deleted_at IS NULL ORDER BY flow_dir")
+    let mut st = c.prepare("SELECT DISTINCT flow_dir FROM canvases WHERE flow_dir IS NOT NULL AND flow_dir<>'app:' AND deleted_at IS NULL ORDER BY flow_dir")
         .map_err(|e| Error::Bad(e.to_string()))?;
     let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(|e| Error::Bad(e.to_string()))?;
     Ok(rows.filter_map(|r| r.ok()).map(PathBuf::from).collect())
@@ -106,7 +106,7 @@ mod tests {
         for i in 0..3 {
             let f = root.join("x.src");
             std::fs::write(&f, "<p></p>").unwrap();
-            add_version(&root, None, &format!("s{i}"), "S", (1440, 900), Html::File(&f)).unwrap();
+            add_version(&root, None, &format!("s{i}"), "S", (1440, 900), None, Html::File(&f)).unwrap();
             std::fs::remove_file(&f).unwrap();
         }
         for i in 0..3 {

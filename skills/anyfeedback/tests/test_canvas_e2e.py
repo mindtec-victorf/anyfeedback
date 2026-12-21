@@ -1,8 +1,9 @@
 import re
 import time
+from collections.abc import Callable
 
 import pytest
-from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
+from playwright.sync_api import APIResponse, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
 from conftest import api, live as _live
@@ -462,7 +463,7 @@ FAKE_APP = """if (window.top === window) {
 }"""
 
 
-def _open_with_picture(page, url):
+def _open_with_picture(page: Page, url: str) -> None:
     """Open the canvas at `url` and wait until the server has answered with the first picture of an artboard, up to 60 s, since it
     starts a browser for it; fail with the server's answer when it has no picture."""
     with page.expect_response(lambda r: "/api/shot" in r.url and "only=1" not in r.url, timeout=60000) as shot:
@@ -1208,7 +1209,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page.close()
 
 
-def _steady_frames(page, frame, seconds, label, midway=None):
+def _steady_frames(page: Page, frame: Locator, seconds: float, label: str, midway: Callable[[], None] | None = None) -> None:
     """Take pictures of `frame` for `seconds`, and on until there are 5 of them, and fail when one is mostly white or its brightness
     or saturation jumps from the one before; `midway` is called once, half way through the time."""
     import base64
@@ -1275,14 +1276,14 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     page.close()
 
 
-def _hold_state(page, c):
+def _hold_state(page: Page, c: str) -> list[tuple[Route, APIResponse]]:
     """Hold every answer to the page's GET of canvas `c`, read from the server when asked, and return the list of held (route, answer)."""
     held = []
     page.route(f"**/api/canvas/{c}", lambda route: held.append((route, route.fetch())))
     return held
 
 
-def _next_held(page, held, n):
+def _next_held(page: Page, held: list[tuple[Route, APIResponse]], n: int) -> None:
     """Wait up to 5 s until `held` has `n` answers."""
     end = time.time() + 5
     while len(held) < n and time.time() < end:

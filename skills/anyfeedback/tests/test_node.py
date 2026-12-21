@@ -1,11 +1,14 @@
 import json
+import os
 import subprocess
 import sys
 import time
 import urllib.request
 
-from conftest import live
-from test_cli import CMD, cli
+import pytest
+
+from conftest import live, open_canvas
+from test_cli import CMD, cli, flow_files
 
 PAGE = ('<!doctype html><html><head><title>t</title></head><body>\n<div id="app"><header><a href="/">Home</a><a href="/b">Blog</a></header>\n'
         '<main><section class="card"><h2>Orders</h2><p>None yet</p></section>'
@@ -44,25 +47,25 @@ def test_outline_get_node_and_patch_change_only_the_element_on_a_published_artbo
     assert cli(env, "get-node", "--canvas", c, "--artboard", a, "--selector", CARD)["html"].startswith('<section class="card" data-tone="warm">')
 
 
-def test_patch_on_a_flow_screen_writes_only_that_element_and_a_part_element_into_its_part(env, tmp_path):
+def test_patch_on_a_flow_screen_writes_only_that_element_and_a_part_element_into_its_part(env, anyfeedback_home, tmp_path):
     root = tmp_path / "flow"
     (root / "screens").mkdir(parents=True)
     (root / "parts").mkdir()
     screen = '<body><af-part src="parts/nav.html"></af-part>\n<main id="m"><h1>Hello</h1><p class="lead">Old lead</p></main></body>'
     part = '<nav id="nav"><a href="/">Menu</a><a href="/x">Other</a></nav>\n'
-    (root / "screens" / "s1.html").write_text(screen, encoding="utf-8")
-    (root / "parts" / "nav.html").write_text(part, encoding="utf-8")
+    (root / "screens" / "s1.html").write_text(screen, encoding="utf-8", newline="\n")
+    (root / "parts" / "nav.html").write_text(part, encoding="utf-8", newline="\n")
     (root / "flow.json").write_text(json.dumps({"version": 1, "title": "F", "screens": [{"id": "s1", "label": "One", "file": "screens/s1.html", "width": 800, "height": 600}]}), encoding="utf-8")
     c = cli(env, "open", "--flow", str(root), "--chat", "node-flow")["id"]
     out = cli(env, "outline", "--canvas", c, "--artboard", "s1")["outline"]
     assert "#nav nav" in out and "#m main" in out
     r = cli(env, "patch", "--canvas", c, "--artboard", "s1", "--selector", "#m > p:nth-of-type(1)", "--html", '<p class="lead">New lead</p>')
     assert r["file"] == "screens/s1.html"
-    assert (root / "screens" / "s1.html").read_text(encoding="utf-8") == screen.replace("Old lead", "New lead")
+    assert flow_files(anyfeedback_home, c)["screens/s1.html"] == screen.replace("Old lead", "New lead")
     r = cli(env, "patch", "--canvas", c, "--artboard", "s1", "--selector", "#nav > a:nth-of-type(1)", "--text", "Start")
     assert r["file"] == "parts/nav.html"
-    assert (root / "parts" / "nav.html").read_text(encoding="utf-8") == part.replace(">Menu<", ">Start<")
-    assert (root / "screens" / "s1.html").read_text(encoding="utf-8") == screen.replace("Old lead", "New lead")
+    assert flow_files(anyfeedback_home, c)["parts/nav.html"] == part.replace(">Menu<", ">Start<")
+    assert flow_files(anyfeedback_home, c)["screens/s1.html"] == screen.replace("Old lead", "New lead")
 
 
 def test_mcp_answers_outline_get_node_and_patch_like_the_cli(env, tmp_path):
@@ -126,3 +129,31 @@ def test_pin_on_text_then_outline_and_patch_on_its_container_updates_the_canvas(
         expect(view.locator("section.card").nth(1)).to_have_attribute("style", "outline:4px solid rgb(255, 0, 0)", timeout=8000)
         page.screenshot(path=str(tmp_path / "patched.png"))
         b.close()
+
+
+def test_delete_on_an_artboard_of_a_flow_removes_it_from_the_app_after_the_undo_window(env, anyfeedback_home, tmp_path):
+    from playwright.sync_api import expect, sync_playwright
+    if not os.environ.get("ANYFEEDBACK_BIN"):
+        pytest.skip("flows kept in the app are in the Rust engine")
+    (tmp_path / "p.html").write_text(PAGE, encoding="utf-8")
+    c = cli(env, "open", "--title", "Orders", "--chat", "designer", "--label", "orders")["id"]
+    a, b = (cli(env, "publish", "--canvas", c, "--label", n, "--file", str(tmp_path / "p.html"))["id"] for n in ("List", "Detail"))
+    port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
+    shots = os.environ.get("ANYFEEDBACK_E2E_SHOTS")
+    with sync_playwright() as p:
+        chrome = p.chromium.launch()
+        page = chrome.new_page(viewport={"width": 1600, "height": 900})
+        open_canvas(page, f"http://127.0.0.1:{port}/c/{c}")
+        delete = page.locator(f'.ab[data-id="{a}"] .vd .del')
+        delete.hover()
+        if shots:
+            page.wait_for_timeout(800)
+            page.screenshot(path=os.path.join(shots, "flow-delete.png"))
+        delete.click()
+        expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
+        expect(page.locator(f'.ab[data-id="{b}"]')).to_have_count(1)
+        if shots:
+            page.screenshot(path=os.path.join(shots, "flow-delete-undo.png"))
+        page.wait_for_timeout(5800)
+        chrome.close()
+    assert [x["id"] for x in _get(anyfeedback_home, f"/api/canvas/{c}")["artboards"]] == [b]

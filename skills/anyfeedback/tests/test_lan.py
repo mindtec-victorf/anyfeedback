@@ -84,8 +84,8 @@ def test_phone_gets_the_styles_a_screen_loads_from_localhost(base, tmp_path):
         assert css.decode() == f"body{{color:rgb(1,2,3)}} .x{{background:url(/lh/{port}/img.png)}}"
         assert get(f"{lan}/lh/{port}/img.png")[2] == b"PNG"
         assert f"localhost:{port}" in urllib.request.urlopen(f"{base}/f/{c}/s.html").read().decode()
-        a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": html})["id"]
-        frozen = get(f"{lan}/a/{a}")[2].decode()
+        a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": html})["src"]
+        frozen = get(f"{lan}{a}")[2].decode()
         assert "<style data-frozen>body{color:rgb(1,2,3)}" in frozen and f":{port}/" not in frozen
     finally:
         site.shutdown()

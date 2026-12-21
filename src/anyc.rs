@@ -13,14 +13,14 @@ CREATE TABLE canvases (id TEXT PRIMARY KEY, title TEXT, chat_label TEXT, created
 CREATE TABLE blobs (sha TEXT PRIMARY KEY, data BLOB);
 CREATE TABLE assets (sha TEXT PRIMARY KEY, mime TEXT, data BLOB);
 CREATE TABLE artboards (id TEXT PRIMARY KEY, canvas_id TEXT, label TEXT, state TEXT, rev INTEGER, width INTEGER, height INTEGER,
-  pos INTEGER, x REAL, y REAL, updated_at REAL, html_sha TEXT);
+  pos INTEGER, x REAL, y REAL, updated_at REAL, view_h REAL, html_sha TEXT);
 CREATE TABLE links (canvas_id TEXT, key TEXT, artboard_id TEXT, selector TEXT);
 CREATE TABLE comments (id INTEGER PRIMARY KEY, canvas_id TEXT, artboard_id TEXT, parent_id INTEGER, number INTEGER, anchor TEXT,
   text TEXT, author TEXT, files TEXT, state TEXT, reason TEXT, created_at REAL, meta TEXT);
 CREATE TABLE flow_files (canvas_id TEXT, path TEXT, sha TEXT);
 ";
 pub const CANVASES: [&str; 6] = ["id", "title", "chat_label", "created_at", "flow_dir", "next_number"];
-pub const ARTBOARDS: [&str; 11] = ["id", "canvas_id", "label", "state", "rev", "width", "height", "pos", "x", "y", "updated_at"];
+pub const ARTBOARDS: [&str; 12] = ["id", "canvas_id", "label", "state", "rev", "width", "height", "pos", "x", "y", "updated_at", "view_h"];
 pub const FLOW_FILES: [&str; 3] = ["canvas_id", "path", "sha"];
 pub const LINKS: [&str; 4] = ["canvas_id", "key", "artboard_id", "selector"];
 pub const COMMENTS: [&str; 13] = ["id", "canvas_id", "artboard_id", "parent_id", "number", "anchor", "text", "author", "files", "state", "reason",
@@ -123,7 +123,7 @@ pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links:
 }
 
 /// Read the bytes of an .anyc file and return its parts: `meta` as text values, the other tables as lists of objects with the
-/// keys of their column lists, each artboard with its `html` text, comments in id order, artboards in `pos` order and the
+/// keys of their column lists, each artboard with its `html` text and a null `view_h` when the file does not say it, comments in id order, artboards in `pos` order and the
 /// embedded files of `assets` (none in a version 1 file), the `flow_files` rows in rowid order (none before version 3) and the
 /// file's `version`. Fail with `Bad` when `data` is larger than MAX_ANYC, does not start with the SQLite header or is not a
 /// readable SQLite database, lacks the application_id APP_ID or has a user_version outside 1 to VERSION.
@@ -158,7 +158,8 @@ pub fn unpack(data: &[u8]) -> Result<Unpacked> {
         let canvases = all(&format!("SELECT {} FROM canvases ORDER BY rowid", CANVASES.join(",")))?;
         let links = all(&format!("SELECT {} FROM links ORDER BY rowid", LINKS.join(",")))?;
         let comments = all(&format!("SELECT {} FROM comments ORDER BY id", COMMENTS.join(",")))?;
-        let cols: Vec<String> = ARTBOARDS.iter().map(|c| format!("a.{c}")).collect();
+        let has = !all("SELECT 1 FROM pragma_table_info('artboards') WHERE name='view_h'")?.is_empty();
+        let cols: Vec<String> = ARTBOARDS.iter().map(|c| if *c == "view_h" && !has { "NULL AS view_h".into() } else { format!("a.{c}") }).collect();
         let artboards = all(&format!("SELECT {}, b.data AS html FROM artboards a LEFT JOIN blobs b ON b.sha=a.html_sha ORDER BY a.pos, a.rowid", cols.join(",")))?
             .into_iter().map(|mut a| { if a["html"].is_null() { a.insert("html".into(), Value::String(String::new())); } a }).collect();
         let assets = if ver == 1 { Vec::new() } else {

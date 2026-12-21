@@ -58,6 +58,15 @@ jobs:
         run: chmod +x "$ANYFEEDBACK_BIN"
       - id: ready
         uses: ./.github/actions/browsers
+      - shell: bash
+        run: |
+          name=devboard-1.11.0-x86_64-${{ runner.os == 'Windows' && 'pc-windows-msvc.exe' || 'unknown-linux-musl' }}
+          sum=${{ runner.os == 'Windows' && '3476cfb45b94cfde7c34d9f7e6a5cfbf1b94855c024e9b514708219f4f1d6f1f' || '29903a0a1c8d6e75225f1cc4efc53c39e0e3fe5d8e3a94631a1a6494a08c4bc4' }}
+          bin="${RUNNER_TEMP//\\//}/devboard${{ runner.os == 'Windows' && '.exe' || '' }}"
+          curl -fsSL -o "$bin" "https://github.com/mindtec-victorf/anyboard/releases/download/v1.11.0/$name"
+          echo "$sum *$bin" | sha256sum -c -
+          chmod +x "$bin"
+          echo "DEVBOARD_BINARY=$bin" >> "$GITHUB_ENV"
       - run: python -m pytest skills/anyfeedback/tests hooks/tests -q -p parts
         env:
           PYTHONPATH: .github/suite

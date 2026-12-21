@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import signal
@@ -159,7 +160,8 @@ def test_open_comment_on_an_arrow_and_choose_a_variant(env, tmp_path, pages):
     _api(env, "POST", f"/api/canvas/{canvas['id']}/comments", {"artboard_id": None, "text": "only managers?", "author": "Ana",
          "anchor": {"kind": "edge", "edge": "list-new", "t": 0.5, "from": "list", "to": "new", "x": 0, "y": 0}})
     _api(env, "POST", f"/api/canvas/{canvas['id']}/choose", {"artboard_id": "new-b"})
-    assert json.loads((flow / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new-b"
+    saved = base64.b64decode(_api(env, "GET", f"/api/canvas/{canvas['id']}/files")["files"]["flow.json"]) if BIN else (flow / "flow.json").read_bytes()
+    assert json.loads(saved)["screens"][1]["chosen"] == "new-b"
     inbox = _api(env, "GET", "/api/inbox?chat=chat-flow")
     assert [(i["anchor"]["kind"], i["anchor"]["edge"]) for i in inbox] == [("edge", "list-new")]
     assert run(env, "check", "--flow", flow)["ok"]

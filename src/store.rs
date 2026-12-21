@@ -1,6 +1,7 @@
 use crate::anyc::{self, row_map, Rows};
 use crate::blob::{self, Blob};
 use crate::flow::{self, Flow};
+use crate::shelf;
 use crate::{Error, Result};
 use rand::Rng;
 use sha2::Digest;
@@ -179,6 +180,7 @@ impl Store {
         st.wal = st.db()?.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m == "wal");
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
+        db.execute_batch(shelf::SCHEMA)?;
         let cols = |t: &str| -> Result<Vec<String>> {
             let mut q = db.prepare(&format!("PRAGMA table_info({t})"))?;
             let names = q.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -351,6 +353,112 @@ impl Store {
         Ok(json!({"id": cid, "title": title, "chat_id": chat_id, "chat_label": chat_label, "file_id": fid}))
     }
 
+    /// Return the root of the flow of canvas `canvas_id`, whose `flow_dir` is `dir`: the folder on disk, or its place in this
+    /// database (see `shelf::root`) for a flow kept in the app.
+    fn at(&self, canvas_id: &str, dir: &str) -> String {
+        if dir == shelf::APP { shelf::root(&self.path, canvas_id).to_string_lossy().into_owned() } else { dir.to_string() }
+    }
+
+    /// Create a canvas whose flow lives in the app, holding the files `files` ((path inside the flow, bytes)) or, when there are
+    /// none, a flow titled `title` with no screens, in the file chosen by `file_for(chat_id, file, name, new_file)` (`name` as in
+    /// `create_canvas`), and return {id, title, chat_id, chat_label, file_id, imported: true}. `from`, when not empty, names the
+    /// folder the files were read from: the canvas already made from it (or bound to it) is returned instead, unchanged and with
+    /// `imported` false, moved to `chat_id` when it belongs to another chat. Fail with `Bad` when a path is refused (see
+    /// `flow::check_rel`) or the files are not a valid flow (see `flow::load`), creating nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_app(&self, title: &str, from: &str, files: Vec<shelf::Change>, chat_id: &str, chat_label: &str, file: &str, new_file: bool) -> Result<Value> {
+        if !from.is_empty() {
+            if !self.all("SELECT id FROM canvases WHERE flow_dir=?", params![from])?.is_empty() {
+                let mut c = self.open_flow(from, chat_id, chat_label, file, new_file)?;
+                c["imported"] = json!(false);
+                return Ok(c);
+            }
+            let known = self.all("SELECT c.id, c.chat_id FROM canvases c JOIN meta m ON m.k='flow-from:'||c.id WHERE m.v=? AND c.deleted_at IS NULL ORDER BY c.created_at", params![from])?;
+            if let Some(r) = known.first() {
+                let cid = s(r, "id");
+                if s(r, "chat_id") != chat_id { self.adopt(&cid, chat_id, chat_label)?; }
+                let mut c = Value::Object(self.one("SELECT id, title, chat_id, chat_label, file_id FROM canvases WHERE id=?", params![cid], &cid)?);
+                c["imported"] = json!(false);
+                return Ok(c);
+            }
+        }
+        let cid = new_id();
+        self.write("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, deleted_at) VALUES (?,?,?,?,?,?)", params![cid, title, chat_id, chat_label, now(), now()])?;
+        let files = if files.is_empty() { vec![("flow.json".to_string(), Some(flow::blank(title).into_bytes()))] } else { files };
+        if let Err(e) = self.into_app(&cid, files) {
+            self.write("DELETE FROM canvases WHERE id=?", params![cid])?;
+            return Err(e);
+        }
+        let ftitle = s(&self.one("SELECT title FROM canvases WHERE id=?", params![cid], &cid)?, "title");
+        let fid = self.file_for(chat_id, file, if chat_label.is_empty() || new_file { &ftitle } else { chat_label }, new_file)?;
+        self.write("UPDATE canvases SET file_id=?, deleted_at=NULL WHERE id=?", params![fid, cid])?;
+        if !from.is_empty() { self.write("INSERT OR REPLACE INTO meta VALUES (?,?)", params![format!("flow-from:{cid}"), from])?; }
+        Ok(json!({"id": cid, "title": ftitle, "chat_id": chat_id, "chat_label": chat_label, "file_id": fid, "imported": true}))
+    }
+
+    /// Keep the flow made of `files` ((path inside the flow, bytes)) in the app as the flow of canvas `canvas_id`, in place of its
+    /// flow folder or of its published artboards, and return {id, title, artboards: how many versions the flow holds, replaced: how
+    /// many published artboards it took the place of}. Comments stay on the artboards with the same ids. Fail with `NotFound`
+    /// for an unknown canvas and with `Bad`, changing nothing, when a path is refused (see `flow::check_rel`), the files are not
+    /// a valid flow (see `flow::load`), its flow already lives in the app, or a published artboard has no version with its id.
+    pub fn into_app(&self, canvas_id: &str, files: Vec<shelf::Change>) -> Result<Value> {
+        let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        if c["flow_dir"] == shelf::APP { return Err(Error::Bad(format!("the flow of canvas {canvas_id} already lives in the app"))); }
+        for (rel, _) in &files { flow::check_rel(rel)?; }
+        let root = shelf::root(&self.path, canvas_id);
+        let made = (|| -> Result<(String, usize, usize)> {
+            shelf::write_all(&root, &files)?;
+            let fl = flow::load(&root).map_err(|e| Error::Bad(format!("not a valid flow: {e}")))?;
+            let old: Vec<String> = self.all("SELECT id FROM artboards WHERE canvas_id=?", params![canvas_id])?.iter().map(|r| s(r, "id")).collect();
+            if let Some(a) = old.iter().find(|a| !fl.files.contains_key(*a)) { return Err(Error::Bad(format!("the flow has no version '{a}', an artboard of the canvas"))); }
+            let title = fl.data["title"].as_str().unwrap_or("").to_string();
+            let mut db = self.db()?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute("UPDATE canvases SET flow_dir=?, title=? WHERE id=?", params![shelf::APP, title, canvas_id])?;
+            tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?)", params![canvas_id])?;
+            for (a, kind) in old.iter().flat_map(|a| [(a, "approved"), (a, "verify"), (a, "built")]) {
+                tx.execute("UPDATE meta SET k=? WHERE k=?", params![format!("{kind}:{canvas_id}/{a}"), format!("{kind}:{a}")])?;
+            }
+            tx.execute("DELETE FROM artboards WHERE canvas_id=?", params![canvas_id])?;
+            tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
+            tx.commit()?;
+            Ok((title, fl.files.len(), old.len()))
+        })();
+        match made {
+            Ok((title, n, old)) => Ok(json!({"id": canvas_id, "title": title, "artboards": n, "replaced": old})),
+            Err(e) => {
+                let gone: Vec<shelf::Change> = files.into_iter().map(|(rel, _)| (rel, None)).collect();
+                shelf::write_all(&root, &gone)?;
+                Err(e)
+            }
+        }
+    }
+
+    /// Return the files of the flow of canvas `canvas_id` as (their (path, bytes), whether the canvas has no flow yet): every file
+    /// `flow::files` lists, or, for a canvas with neither a flow nor published artboards, the flow.json of a flow with no screens
+    /// titled like it. Fail with `NotFound` for an unknown canvas and `Bad` when it holds published artboards.
+    pub fn flow_files(&self, canvas_id: &str) -> Result<(Vec<(String, Vec<u8>)>, bool)> {
+        let c = self.one("SELECT title, flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let Some(dir) = c.get("flow_dir").and_then(Value::as_str) else {
+            if !self.all("SELECT id FROM artboards WHERE canvas_id=? LIMIT 1", params![canvas_id])?.is_empty() {
+                return Err(Error::Bad(format!("canvas {canvas_id} holds loose artboards, not a flow; open a new canvas for the flow (open --title)")));
+            }
+            return Ok((vec![("flow.json".into(), flow::blank(&s(&c, "title")).into_bytes())], true));
+        };
+        let list = flow::files(Path::new(&self.at(canvas_id, dir)))?;
+        Ok((list.into_iter().map(|(rel, p)| Ok((rel, shelf::read(&p)?))).collect::<Result<_>>()?, false))
+    }
+
+    /// Write the files `changes` made on a copy of the flow of canvas `canvas_id` (see `flow::apply` for `base` and `flow`), or
+    /// make them its flow (see `into_app`) when it has none, and return {id}.
+    pub fn apply_files(&self, canvas_id: &str, base: &Value, flow: &Value, changes: Vec<shelf::Change>) -> Result<Value> {
+        match self.flow_dir(canvas_id)? {
+            Some(d) => flow::apply(Path::new(&d), base, flow, changes)?,
+            None => { self.into_app(canvas_id, changes)?; }
+        }
+        Ok(json!({"id": canvas_id}))
+    }
+
     /// Return the canvas bound to the flow folder `folder` (by its resolved path, the oldest when several are), with its title
     /// set to the flow's title, creating it with that title in the file chosen by `file_for(chat_id, file, name, new_file)` (`name`
     /// as in `create_canvas`) when none exists and binding it to
@@ -381,9 +489,11 @@ impl Store {
     /// Bind the canvas `canvas_id` to the flow folder `folder` (by its resolved path) and return {id, flow_dir}, so a canvas whose
     /// folder is not on this machine (moved, deleted, or saved on another machine) shows the flow of `folder` again, its comments
     /// pinned to the screens with the same ids. Fail with `NotFound` for an unknown canvas and with `Bad` when `folder` holds no
-    /// valid flow.json or the canvas holds published artboards (it is not a flow canvas).
+    /// valid flow.json, the flow of the canvas lives in the app or the canvas holds published artboards (it is not a flow canvas).
     pub fn relink_flow(&self, canvas_id: &str, folder: &str) -> Result<Value> {
-        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        if self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?["flow_dir"] == shelf::APP {
+            return Err(Error::Bad(format!("the flow of canvas {canvas_id} lives in the app, not in a folder")));
+        }
         let root = flow::canon(Path::new(folder)).to_string_lossy().into_owned();
         let fl = flow::load(Path::new(&root)).map_err(|e| Error::Bad(format!("{root} is not a flow folder: {e}")))?;
         if !self.all("SELECT id FROM artboards WHERE canvas_id=? LIMIT 1", params![canvas_id])?.is_empty() {
@@ -418,18 +528,22 @@ impl Store {
 
     /// Return (canvas id, folder) for every canvas bound to a flow folder.
     pub fn flow_canvases(&self) -> Result<Vec<(String, String)>> {
-        Ok(self.all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL", [])?.iter().map(|r| (s(r, "id"), s(r, "flow_dir"))).collect())
+        Ok(self.all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL", [])?.iter().map(|r| (s(r, "id"), self.at(&s(r, "id"), &s(r, "flow_dir")))).collect())
     }
 
-    /// Return (path, screen id, folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the screen or
-    /// variant id when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
+    /// Return (path, (screen id, viewport height), folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the
+    /// screen or variant id and the height its `vh` lengths are shown with (see `flow::window_height`) when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
     /// image), and the flow folder itself; fail with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
-    pub fn flow_file(&self, canvas_id: &str, rel: &str) -> Result<(PathBuf, Option<String>, PathBuf)> {
+    pub fn flow_file(&self, canvas_id: &str, rel: &str) -> Result<(PathBuf, Option<(String, f64)>, PathBuf)> {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
-        let dir = c.get("flow_dir").and_then(Value::as_str).ok_or_else(|| Error::NotFound(canvas_id.into()))?.to_string();
+        let dir = self.at(canvas_id, c.get("flow_dir").and_then(Value::as_str).ok_or_else(|| Error::NotFound(canvas_id.into()))?);
         let path = flow::resolve(Path::new(&dir), rel)?;
         let (fl, _) = self.flow_of(canvas_id, &dir);
-        let screen = fl.and_then(|f| f.files.iter().find(|(_, p)| **p == path).map(|(k, _)| k.clone()));
+        let screen = fl.and_then(|f| {
+            let id = f.files.iter().find(|(_, p)| **p == path)?.0.clone();
+            let v = f.data["screens"].as_array()?.iter().find(|v| v["id"] == id.as_str())?;
+            Some((id, flow::window_height(v["view_h"].as_f64(), v["width"].as_i64().unwrap_or(1440))))
+        });
         Ok((path, screen, PathBuf::from(dir)))
     }
 
@@ -438,14 +552,14 @@ impl Store {
     /// published HTML for any other. Fail with `NotFound` when the canvas has no such artboard.
     pub fn artboard_source(&self, canvas_id: &str, aid: &str) -> Result<(String, String, Option<(PathBuf, PathBuf)>)> {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
-        if let Some(dir) = c.get("flow_dir").and_then(Value::as_str).map(str::to_string) {
+        if let Some(dir) = c.get("flow_dir").and_then(Value::as_str).map(|d| self.at(canvas_id, d)) {
             let (fl, _) = self.flow_of(canvas_id, &dir);
             let fl = fl.ok_or_else(|| Error::NotFound(format!("{aid}: the flow of canvas {canvas_id} cannot be read")))?;
             let path = fl.files.get(aid).cloned().ok_or_else(|| Error::NotFound(format!("artboard {aid} on canvas {canvas_id}")))?;
             let label = fl.data["screens"].as_array().into_iter().flatten()
                 .flat_map(|s| std::iter::once(s).chain(s["variants"].as_array().into_iter().flatten()))
                 .find(|s| s["id"] == aid).and_then(|s| s["label"].as_str()).unwrap_or(aid).to_string();
-            return Ok((std::fs::read_to_string(&path)?, label, Some((path, PathBuf::from(dir)))));
+            return Ok((shelf::text(&path)?, label, Some((path, PathBuf::from(dir)))));
         }
         let a = self.artboard(aid)?;
         if a["canvas_id"] != canvas_id { return Err(Error::NotFound(format!("artboard {aid} on canvas {canvas_id}"))); }
@@ -458,12 +572,10 @@ impl Store {
     }
 
     /// Return the published HTML of artboard `aid` (empty while generating) and the viewport height its `vh` lengths are shown
-    /// with: its own `view_h` when set (0 keeps `vh` as it is), else 844 for an artboard narrower than 768 px and 900 for the
-    /// others; fail with `NotFound` when missing.
+    /// with (see `flow::window_height`); fail with `NotFound` when missing.
     pub fn artboard_html(&self, aid: &str) -> Result<(String, f64)> {
         let r = self.one("SELECT html, width, view_h FROM artboards WHERE id=?", params![aid], aid)?;
-        let narrow = r["width"].as_i64().unwrap_or(1100) < 768;
-        Ok((s(&r, "html"), r["view_h"].as_f64().unwrap_or(if narrow { 844.0 } else { 900.0 })))
+        Ok((s(&r, "html"), flow::window_height(r["view_h"].as_f64(), r["width"].as_i64().unwrap_or(1100))))
     }
 
     /// Convert a comments row into its JSON form, with `anchor`, `files` and `meta` decoded from their JSON text and its
@@ -490,17 +602,18 @@ impl Store {
     /// `missing_flow`), with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
-    /// `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
+    /// `flow` tells whether the canvas shows a flow. `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let (mut edges, mut decisions, mut flow_error, mut flow_limit, mut backend) = (json!([]), json!([]), String::new(), Value::Null, Value::Null);
-        let arts: Vec<Value> = if let Some(dir) = c.get("flow_dir").and_then(Value::as_str) {
+        let flow_at = c.get("flow_dir").and_then(Value::as_str).map(|d| self.at(canvas_id, d));
+        let arts: Vec<Value> = if let Some(dir) = flow_at.as_deref() {
             let (fl, err) = self.flow_of(canvas_id, dir);
             if let Some(e) = err {
                 flow_limit = e.limit();
-                flow_error = if Path::new(dir).exists() { e.to_string() } else { Store::missing_flow(canvas_id, dir) };
+                flow_error = if shelf::place(Path::new(dir)).is_some() || Path::new(dir).exists() { e.to_string() } else { Store::missing_flow(canvas_id, dir) };
             }
             match fl {
                 Some(f) => {
@@ -519,7 +632,7 @@ impl Store {
                 None => Vec::new(),
             }
         } else {
-            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, (COALESCE(brief, '')<>'' OR COALESCE(links, '[]') NOT IN ('', '[]')) noted \
+            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, view_h, (COALESCE(brief, '')<>'' OR COALESCE(links, '[]') NOT IN ('', '[]')) noted \
                       FROM artboards WHERE canvas_id=? ORDER BY pos", params![canvas_id])?
                 .into_iter().map(|mut r| {
                     let src = format!("/a/{}", s(&r, "id"));
@@ -551,7 +664,7 @@ impl Store {
         Ok(json!({
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host,
             "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "shapes": self.shapes(canvas_id)?,
-            "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
+            "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
         }))
@@ -567,10 +680,18 @@ impl Store {
     /// [`blob::MIN_BLOB`] characters in `html` is stored once in `blobs` and replaced by its `/b/<sha>` address (see
     /// [`blob::extract`]); the artboard's `refs` become the stored blobs its HTML names, and blobs no artboard names are deleted.
     /// Given HTML, any saved freeze-source (see `set_source`) is cleared, since the page the artboard now shows did not come from it.
+    /// On a flow canvas the HTML becomes that version of the flow, or a new screen (see `flow::publish`); fail with `Bad` without HTML.
     #[allow(clippy::too_many_arguments)]
     pub fn publish(&self, canvas_id: &str, label: &str, html: Option<&str>, artboard_id: Option<&str>, width: Option<i64>, height: Option<i64>,
                    x: Option<f64>, y: Option<f64>, view_h: Option<f64>) -> Result<Value> {
-        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        if let Some(d) = self.flow_dir(canvas_id)? {
+            let h = html.ok_or_else(|| Error::Bad("an artboard of a flow is published with its HTML".into()))?;
+            let id = flow::publish(Path::new(&d), artboard_id, label, (width, height), view_h, h)?;
+            if let (Some(x), Some(y)) = (x, y) { flow::place(Path::new(&d), &id, &json!(x), &json!(y))?; }
+            let c = self.get_canvas(canvas_id)?;
+            return c["artboards"].as_array().and_then(|l| l.iter().find(|a| a["id"] == id.as_str())).cloned()
+                .ok_or_else(|| Error::Bad(format!("invalid flow: {}", c["flow_error"].as_str().unwrap_or(""))));
+        }
         let state = if html.is_none() { "generating" } else { "active" };
         if let Some(aid) = artboard_id {
             self.one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", params![aid, canvas_id], aid)?;
@@ -721,8 +842,8 @@ impl Store {
     }
 
     /// Return the flow folder of canvas `canvas_id`, None for a canvas without one; fail with `NotFound` for an unknown canvas.
-    fn flow_dir(&self, canvas_id: &str) -> Result<Option<String>> {
-        Ok(self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?.get("flow_dir").and_then(Value::as_str).map(str::to_string))
+    pub fn flow_dir(&self, canvas_id: &str) -> Result<Option<String>> {
+        Ok(self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?.get("flow_dir").and_then(Value::as_str).map(|d| self.at(canvas_id, d)))
     }
 
     /// Place artboard `artboard_id` of canvas `canvas_id` at world position (`x`, `y`) and return {id, x, y}: written into
@@ -793,7 +914,30 @@ impl Store {
         Ok(json!({"id": artboard_id}))
     }
 
-    /// Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and delivered
+    /// Return the name the states, verdicts and verifies of artboard `artboard_id` of canvas `canvas_id` go by: its id or, for a
+    /// version of a flow, whose ids are unique only inside it, "<canvas>/<id>". Fail with `NotFound` for an unknown canvas or
+    /// when the canvas has no such artboard.
+    pub fn ref_of(&self, canvas_id: &str, artboard_id: &str) -> Result<String> {
+        Ok(match self.flow_dir(canvas_id)? {
+            Some(d) => { flow::annotation(Path::new(&d), artboard_id)?; format!("{canvas_id}/{artboard_id}") }
+            None => { self.one("SELECT id FROM artboards WHERE id=? AND canvas_id=?", params![artboard_id, canvas_id], artboard_id)?; artboard_id.into() }
+        })
+    }
+
+    /// Return (the root of its flow, its id) when `art` (see `ref_of`) names a version of a flow, and None for a loose artboard.
+    fn in_flow<'a>(&self, art: &'a str) -> Result<Option<(PathBuf, &'a str)>> {
+        let Some((cid, id)) = art.split_once('/') else { return Ok(None) };
+        Ok(Some((self.flow_dir(cid)?.ok_or_else(|| Error::NotFound(cid.into()))?.into(), id)))
+    }
+
+    /// Return whether a person approved or chose artboard `art` (see `ref_of`) by the state it is in now.
+    fn decided(&self, art: &str) -> Result<bool> {
+        if let Some((d, id)) = self.in_flow(art)? { return flow::decided(&d, id); }
+        let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![art], art)?, "state");
+        Ok(st == "approved" || st == "chosen")
+    }
+
+    /// Set the display state of artboard `artboard_id` (see `ref_of`) and return it with `approved` (see `approved`); developing and delivered
     /// keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state drops
     /// that kept approval. Delivered needs a delivery proof (see `delivery_proof`). Fail with `Bad` for a state other than
     /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without proof, and
@@ -802,16 +946,25 @@ impl Store {
         if !["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"].contains(&state) {
             return Err(Error::Bad(state.into()));
         }
-        let was = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
+        let was = self.decided(artboard_id)?;
         if state == "delivered" { self.require_delivery(Some(artboard_id), &format!("artboard {artboard_id}"))?; }
         let key = format!("approved:{artboard_id}");
         if !["developing", "delivered"].contains(&state) {
             self.write("DELETE FROM meta WHERE k=?", params![key])?;
-        } else if was == "approved" || was == "chosen" {
-            self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, was])?;
+        } else if was {
+            self.write("INSERT OR REPLACE INTO meta VALUES (?, 'approved')", params![key])?;
         }
-        self.write("UPDATE artboards SET state=? WHERE id=?", params![state, artboard_id])?;
-        let mut a = self.artboard(artboard_id)?;
+        let mut a = match self.in_flow(artboard_id)? {
+            Some((d, id)) => {
+                flow::set_state(&d, id, state)?;
+                let c = self.get_canvas(artboard_id.split('/').next().unwrap_or(""))?;
+                c["artboards"].as_array().and_then(|l| l.iter().find(|a| a["id"] == id)).cloned().ok_or_else(|| Error::NotFound(id.into()))?
+            }
+            None => {
+                self.write("UPDATE artboards SET state=? WHERE id=?", params![state, artboard_id])?;
+                self.artboard(artboard_id)?
+            }
+        };
         a["approved"] = json!(self.approved(artboard_id)?);
         Ok(a)
     }
@@ -819,17 +972,35 @@ impl Store {
     /// Return whether artboard `artboard_id` is approved: its state is approved or chosen, or it was when it went into
     /// development (developing or delivered); fail with `NotFound` for an unknown artboard.
     pub fn approved(&self, artboard_id: &str) -> Result<bool> {
-        let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![artboard_id], artboard_id)?, "state");
-        Ok(st == "approved" || st == "chosen" || !self.all("SELECT 1 FROM meta WHERE k=?", params![format!("approved:{artboard_id}")])?.is_empty())
+        Ok(self.decided(artboard_id)? || !self.all("SELECT 1 FROM meta WHERE k=?", params![format!("approved:{artboard_id}")])?.is_empty())
+    }
+
+    /// Keep `chat_id` as the chat that builds artboard `art` (see `ref_of`), the one whose own verify does not prove it.
+    pub fn set_builder(&self, art: &str, chat_id: &str) -> Result<()> {
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("built:{art}"), chat_id])?;
+        Ok(())
+    }
+
+    /// Return the chat that builds artboard `art` (see `ref_of`): the one kept by `set_builder`, else the chat of its canvas; fail
+    /// with `NotFound` for an unknown artboard.
+    pub fn builder(&self, art: &str) -> Result<String> {
+        if let Some(r) = self.all("SELECT v FROM meta WHERE k=?", params![format!("built:{art}")])?.first() { return Ok(s(r, "v")); }
+        let r = match art.split_once('/') {
+            Some((cid, _)) => self.one("SELECT chat_id FROM canvases WHERE id=?", params![cid], cid)?,
+            None => self.one("SELECT v.chat_id FROM artboards a JOIN canvases v ON v.id=a.canvas_id WHERE a.id=?", params![art], art)?,
+        };
+        Ok(s(&r, "chat_id"))
     }
 
     /// Return what lets artboard `artboard_id` count as delivered, or null: a passing verify kept for it, either as the approved
-    /// reference or as the artboard that verify republished, else {"divergence": id} for a divergence on it, on its reference or
+    /// reference or as the artboard that verify republished, unless it says it was run by the chat that builds it (see `builder`), else {"divergence": id} for a divergence on it, on its reference or
     /// on its republished copy that the person accepted (their latest reply is Accept).
     pub fn delivery_proof(&self, artboard_id: &str) -> Result<Value> {
         let runs: Vec<(String, Value)> = self.all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'", params![])?.into_iter()
             .map(|r| (s(&r, "k")["verify:".len()..].to_string(), serde_json::from_str(&s(&r, "v")).unwrap_or(Value::Null))).collect();
-        if let Some((_, v)) = runs.iter().find(|(r, v)| v["ok"] == true && (r == artboard_id || v["delivered_artboard"] == artboard_id)) { return Ok(v.clone()); }
+        for (r, v) in runs.iter().filter(|(r, v)| v["ok"] == true && (r == artboard_id || v["delivered_artboard"] == artboard_id)) {
+            if v["chat"].as_str().is_none_or(|c| self.builder(r).map_or(true, |b| b != c)) { return Ok(v.clone()); }
+        }
         let mut linked = vec![artboard_id.to_string()];
         for (r, v) in &runs {
             if v["delivered_artboard"] == artboard_id { linked.push(r.clone()); }
@@ -837,7 +1008,8 @@ impl Store {
         }
         let marks = vec!["?"; linked.len()].join(",");
         let args: Vec<Sql> = linked.into_iter().map(Sql::Text).collect();
-        for q in self.all(&format!("SELECT id FROM comments WHERE parent_id IS NULL AND artboard_id IN ({marks}) AND meta LIKE '%\"divergence\"%'"), params_from_iter(args))? {
+        let name = if artboard_id.contains('/') { "canvas_id||'/'||artboard_id" } else { "artboard_id" };
+        for q in self.all(&format!("SELECT id FROM comments WHERE parent_id IS NULL AND {name} IN ({marks}) AND meta LIKE '%\"divergence\"%'"), params_from_iter(args))? {
             let id = q["id"].as_i64().unwrap_or(0);
             let said: Vec<String> = self.thread(id)?.as_array().cloned().unwrap_or_default().into_iter()
                 .filter(|t| t["author"] != "agent").filter_map(|t| t["text"].as_str().map(str::to_string)).collect();
@@ -852,8 +1024,11 @@ impl Store {
         if let Some(a) = artboard_id { if !self.delivery_proof(a)?.is_null() { return Ok(()); } }
         let cmd = match artboard_id {
             Some(a) => {
-                let cid = s(&self.one("SELECT canvas_id FROM artboards WHERE id=?", params![a], a)?, "canvas_id");
-                let reference = if self.approved(a)? { a.to_string() } else { "<approved artboard>".into() };
+                let (cid, id) = match a.split_once('/') {
+                    Some((c, i)) => (c.to_string(), i),
+                    None => (s(&self.one("SELECT canvas_id FROM artboards WHERE id=?", params![a], a)?, "canvas_id"), a),
+                };
+                let reference = if self.approved(a)? { id.to_string() } else { "<approved artboard>".into() };
                 format!("`anyfeedback verify --canvas {cid} --artboard {reference} --url <page of the running app>`")
             }
             None => "`anyfeedback verify`".into(),
@@ -888,6 +1063,28 @@ impl Store {
     pub fn last_verify(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("verify:{artboard_id}")])?;
         Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
+    }
+
+    /// Take artboard `artboard_id` out of canvas `canvas_id` for good, with its comments: a loose one as `delete_artboard` does, a
+    /// version of a flow with what `flow::remove` takes along. Return {id, canvas_id}; fail with `NotFound` for an unknown canvas or
+    /// when the canvas has no such artboard.
+    pub fn drop_artboard(&self, canvas_id: &str, artboard_id: &str) -> Result<Value> {
+        let art = self.ref_of(canvas_id, artboard_id)?;
+        let Some((d, id)) = self.in_flow(&art)? else { return self.delete_artboard(artboard_id) };
+        let gone = flow::remove(&d, id)?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for g in &gone {
+            let mine = "SELECT id FROM comments WHERE canvas_id=?1 AND artboard_id=?2";
+            tx.execute(&format!("DELETE FROM refs WHERE artboard_id IN (SELECT 'c:'||id FROM comments WHERE id IN ({mine}) OR parent_id IN ({mine}))"), params![canvas_id, g])?;
+            tx.execute(&format!("DELETE FROM comments WHERE parent_id IN ({mine})"), params![canvas_id, g])?;
+            tx.execute("DELETE FROM comments WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
+            tx.execute("DELETE FROM links WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
+            for kind in ["approved", "verify", "built"] { tx.execute("DELETE FROM meta WHERE k=?", params![format!("{kind}:{canvas_id}/{g}")])?; }
+        }
+        tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
+        tx.commit()?;
+        Ok(json!({"id": artboard_id, "canvas_id": canvas_id}))
     }
 
     /// Delete artboard `artboard_id` for good with its comments and their replies, its shared-component links and the blobs
@@ -938,6 +1135,8 @@ impl Store {
                 .ok_or_else(|| Error::Bad(format!("verdict must be approved, rejected or active: {}", anchor["verdict"])))?;
             Some((artboard_id.ok_or_else(|| Error::Bad("a verdict needs an artboard".into()))?, v))
         } else { None };
+        let root = if verdict.is_some() { self.flow_dir(canvas_id)? } else { None };
+        if let (Some((aid, v)), Some(d)) = (verdict, &root) { flow::set_state(Path::new(d), aid, v)?; }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let n: i64 = tx.query_row("SELECT next_number FROM canvases WHERE id=?", params![canvas_id], |r| r.get(0)).optional()?
@@ -950,7 +1149,8 @@ impl Store {
         let cid = tx.last_insert_rowid();
         if let Some((aid, v)) = verdict {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
-            tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{aid}")])?;
+            let art = if root.is_some() { format!("{canvas_id}/{aid}") } else { aid.to_string() };
+            tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?;
         }
         self.attach_rows(&tx, cid, imgs)?;
         tx.commit()?;
@@ -1191,7 +1391,10 @@ impl Store {
         if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id}: state must be doing, delivered or review")));
         }
-        if state == "delivered" { self.require_delivery(c["artboard_id"].as_str(), &format!("comment {comment_id}"))?; }
+        if state == "delivered" {
+            let art = c["artboard_id"].as_str().map(|a| self.ref_of(c["canvas_id"].as_str().unwrap_or(""), a)).transpose()?;
+            self.require_delivery(art.as_deref(), &format!("comment {comment_id}"))?;
+        }
         if !text.is_empty() { self.reply(comment_id, text, &[])?; }
         self.write("UPDATE comments SET state=? WHERE id=?", params![state, comment_id])?;
         self.comment(comment_id)
@@ -1357,15 +1560,15 @@ impl Store {
 
     /// Return {src, width, height, rev} of the first artboard of canvas `canvas_id` (the first of its flow folder, or its first
     /// published artboard), or null when it has none that can be shown; `rev` changes whenever that artboard does (its revision,
-    /// or the modification time of its flow file), so a picture of it can be cached under it.
+    /// or the `flow::revision` of its flow file), so a picture of it can be cached under it.
     fn cover(&self, canvas_id: &str, flow_dir: Option<&str>) -> Result<Value> {
-        if let Some(d) = flow_dir {
-            let data: Value = std::fs::read_to_string(Path::new(d).join("flow.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        if let Some(d) = flow_dir.map(|d| self.at(canvas_id, d)) {
+            let data: Value = shelf::text(&Path::new(&d).join("flow.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
             return Ok(data["screens"].get(0).and_then(|s| s["file"].as_str().map(|f| (s, f.replace('\\', "/"))))
                 .map(|(s, f)| {
                     let f = f.trim_start_matches("./").to_string();
-                    let rev = std::fs::metadata(Path::new(d).join(&f)).and_then(|m| m.modified()).ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|t| t.as_millis().to_string()).unwrap_or_default();
+                    let view_h = flow::window_height(s["viewport_height"].as_f64(), s["width"].as_i64().unwrap_or(1440));
+                    let rev = shelf::stat(&Path::new(&d).join(&f)).map(|m| flow::revision(m.ns, view_h).to_string()).unwrap_or_default();
                     json!({"src": format!("/f/{canvas_id}/{f}"), "width": s.get("width").cloned().unwrap_or(json!(1440)),
                            "height": s.get("height").cloned().unwrap_or(json!(900)), "rev": rev})
                 })
@@ -1545,8 +1748,7 @@ impl Store {
     pub fn rename_canvas(&self, canvas_id: &str, title: &str) -> Result<Value> {
         let title: String = title.trim().chars().take(200).collect();
         if title.is_empty() { return Err(Error::Bad("title is empty".into())); }
-        let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
-        if let Some(dir) = c.get("flow_dir").and_then(Value::as_str) { flow::retitle(Path::new(dir), &title)?; }
+        if let Some(dir) = self.flow_dir(canvas_id)? { flow::retitle(Path::new(&dir), &title)?; }
         self.write("UPDATE canvases SET title=? WHERE id=?", params![title, canvas_id])?;
         Ok(json!({"id": canvas_id, "title": title}))
     }
@@ -1853,9 +2055,9 @@ impl Store {
     }
 
     /// Return (title, bytes) of file `file_id` packed as .anyc: its canvases, their artboards with HTML and the blobs it names,
-    /// links and comments with replies and the images attached to them. A canvas bound to a flow folder carries every file of the
-    /// folder (see [`flow::files`]) as `flow_files` rows sorted by path, each file's bytes stored once per sha among the assets,
-    /// and only the folder's name as its `flow_dir`. Fail with `NotFound` for an unknown file, with `Bad` when a flow folder
+    /// links and comments with replies and the images attached to them. A flow canvas carries every file of its flow, in the app
+    /// or in its folder (see [`flow::files`]), as `flow_files` rows sorted by path, each file's bytes stored once per sha among the
+    /// assets, and only the folder's name ("flow" for one in the app) as its `flow_dir`. Fail with `NotFound` for an unknown file, with `Bad` when a flow folder
     /// is missing, is a symlink rather than a real folder, cannot be resolved or read, or the file's flow folders hold more than [`MAX_FLOW_FILES`] files, and with a `Limit` of kind
     /// "file_bytes" when the flow files, each counted as at least [`MIN_FLOW_FILE_BYTES`], add up to more than
     /// [`crate::MAX_FILE_BYTES`].
@@ -1864,7 +2066,7 @@ impl Store {
         let mut canvases = self.all("SELECT id, title, chat_label, created_at, flow_dir, next_number FROM canvases WHERE file_id=? ORDER BY created_at", params![file_id])?;
         let ids: Vec<Sql> = canvases.iter().map(|c| Sql::Text(s(c, "id"))).collect();
         let q = if ids.is_empty() { "''".to_string() } else { vec!["?"; ids.len()].join(",") };
-        let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
+        let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, view_h, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
         let links = self.all(&format!("SELECT canvas_id, key, artboard_id, selector FROM links WHERE canvas_id IN ({q}) ORDER BY rowid"), params_from_iter(ids.clone()))?;
         let comments = self.all(&format!("SELECT id, canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, meta \
                                           FROM comments WHERE canvas_id IN ({q}) ORDER BY id"), params_from_iter(ids.clone()))?;
@@ -1886,8 +2088,9 @@ impl Store {
         let mut packed: std::collections::HashSet<String> = assets.iter().map(|b| b.sha.clone()).collect();
         let (mut flow_files, mut total) = (Rows::new(), 0u64);
         for c in canvases.iter_mut() {
-            let Some(dir) = c.get("flow_dir").and_then(Value::as_str).map(PathBuf::from) else { continue };
-            let real = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) && std::fs::canonicalize(&dir).is_ok();
+            let Some(dir) = c.get("flow_dir").and_then(Value::as_str).map(|d| PathBuf::from(self.at(&s(c, "id"), d))) else { continue };
+            let app = shelf::place(&dir).is_some();
+            let real = app || std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) && std::fs::canonicalize(&dir).is_ok();
             if !real {
                 return Err(Error::Bad(format!("canvas {}: flow folder {} is missing or is not a real folder", s(c, "id"), dir.display())));
             }
@@ -1896,16 +2099,16 @@ impl Store {
                 return Err(Error::Bad(format!("the flow folders of this file hold more than {MAX_FLOW_FILES} files")));
             }
             for (rel, path) in list {
-                total = total.saturating_add(std::fs::metadata(&path)?.len().max(MIN_FLOW_FILE_BYTES));
+                total = total.saturating_add(shelf::stat(&path).map_or(0, |m| m.len).max(MIN_FLOW_FILE_BYTES));
                 if total > crate::MAX_FILE_BYTES {
                     return Err(Error::Limit { kind: "file_bytes", max: crate::MAX_FILE_BYTES, value: total });
                 }
-                let data = std::fs::read(&path)?;
-                let sha = format!("{:x}", sha2::Sha256::digest(&data));
+                let data = shelf::read(&path)?;
+                let sha = shelf::sha(&data);
                 flow_files.push(json!({"canvas_id": s(c, "id"), "path": rel, "sha": sha}).as_object().cloned().unwrap_or_default());
                 if packed.insert(sha.clone()) { assets.push(Blob { sha, mime: "application/octet-stream".into(), data }); }
             }
-            let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = if app { "flow".into() } else { dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
             c.insert("flow_dir".into(), json!(name));
         }
         let title = s(&f, "title");
@@ -1921,9 +2124,8 @@ impl Store {
 
     /// Load the .anyc bytes `data` as a new file with new canvas, artboard and comment ids, bound to `chat_id` ("" for none),
     /// titled `title` or the title stored in the file, and return {id, title, canvases, flows, warnings}; comments claimed when the file was
-    /// saved come back open. The `flow_files` of each canvas are written, each with a new file that never replaces an existing
-    /// one, to a new folder `flows/<new canvas id>` beside the database, the canvas is bound to it and `flows` lists
-    /// {canvas, flow_dir} for those canvases. Any other canvas has no folder: the folder path a version 1 or 2 file was saved
+    /// saved come back open. The `flow_files` of each canvas become its flow, kept in the app (see [`shelf`]), and `flows` lists
+    /// {canvas} for those canvases. Any other canvas has no folder: the folder path a version 1 or 2 file was saved
     /// with is ignored, and `warnings` names each canvas that came without its flow folder that way. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
     /// their SHA-256 are stored too, each artboard's `refs` are the blobs its HTML names, and each comment gets back the images
     /// the file lists for it under the meta key `comment_images`. Fail with `Bad` when `data` is not
@@ -1931,7 +2133,7 @@ impl Store {
     /// to no canvas of the file or has no matching asset, or the file holds more than [`MAX_FLOW_FILES`] flow files, writing
     /// nothing then; with the `Limit` of [`crate::check_page`] when one of its canvases fails it, and with a `Limit` of kind
     /// "file_bytes" when its screens' HTML and distinct blobs plus its flow files, each counted as at least
-    /// [`MIN_FLOW_FILE_BYTES`], pass [`crate::MAX_FILE_BYTES`]. A failure after the folders are written removes them.
+    /// [`MIN_FLOW_FILE_BYTES`], pass [`crate::MAX_FILE_BYTES`].
     pub fn import_file(&self, data: &[u8], chat_id: &str, title: &str) -> Result<Value> {
         let mut d = anyc::unpack(data)?;
         let mut assets: HashMap<String, Blob> = std::mem::take(&mut d.assets).into_iter()
@@ -1984,26 +2186,7 @@ impl Store {
         let stored = d.meta.get("title").and_then(Value::as_str).unwrap_or("");
         let title: String = (if !title.is_empty() { title } else if !stored.is_empty() { stored } else { "Imported" }).trim().chars().take(200).collect();
         let amap: HashMap<String, String> = d.artboards.iter().map(|a| (s(a, "id"), new_id())).collect();
-        let flows_root = self.path.parent().unwrap_or(Path::new(".")).join("flows");
-        let mut dirs: HashMap<String, String> = HashMap::new();
-        let made = (|| -> Result<()> {
-            for (cid, list) in &tree {
-                std::fs::create_dir_all(&flows_root)?;
-                let dir = flows_root.join(cid);
-                std::fs::create_dir(&dir)?;
-                dirs.insert(cid.clone(), flow::canon(&dir).to_string_lossy().into_owned());
-                for (rel, b) in list {
-                    let p = dir.join(rel);
-                    if let Some(up) = p.parent() { std::fs::create_dir_all(up)?; }
-                    std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?, &b.data)?;
-                }
-            }
-            Ok(())
-        })();
-        let undo = |dirs: &HashMap<String, String>| for cid in dirs.keys() { let _ = std::fs::remove_dir_all(flows_root.join(cid)); };
-        if let Err(e) = made { undo(&dirs); return Err(e); }
-        let saved = self.import_rows(&d, chat_id, &title, &cmap, &amap, &refs, &assets, &dirs);
-        let (fid, mmap) = match saved { Ok(v) => v, Err(e) => { undo(&dirs); return Err(e); } };
+        let (fid, mmap) = self.import_rows(&d, chat_id, &title, &cmap, &amap, &refs, &assets, &tree)?;
         let pics: Map<String, Value> = d.meta.get("comment_images").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         for (old, shas) in &pics {
             let Some(new) = old.parse::<i64>().ok().and_then(|o| mmap.get(&o)) else { continue };
@@ -2013,7 +2196,7 @@ impl Store {
         }
         let notes: Map<String, Value> = d.meta.get("briefs").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         self.restore_notes(&fid, &notes, &cmap, &amap)?;
-        let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; dirs.get(cid).map(|dir| json!({"canvas": cid, "flow_dir": dir})) }).collect();
+        let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; tree.contains_key(cid).then(|| json!({"canvas": cid})) }).collect();
         let warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
             .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {} --flow <folder>", cmap[&s(c, "id")], cmap[&s(c, "id")])).collect();
         Ok(json!({"id": fid, "title": title, "canvases": cmap.len(), "flows": flows, "warnings": warnings}))
@@ -2059,12 +2242,12 @@ impl Store {
     }
 
     /// Insert, in one transaction, the file of the unpacked .anyc `d` titled `title` for `chat_id` with its canvases (new ids in
-    /// `cmap`, bound to the folders of `dirs` and to no folder when they are not in it),
+    /// `cmap`, each with the files `tree` holds for its new id as its flow, and with no flow when it holds none),
     /// artboards (new ids in `amap`, their blobs of `refs` taken from `assets`), links and comments; return the new file id and
     /// the map from old to new comment ids.
     #[allow(clippy::too_many_arguments)]
     fn import_rows(&self, d: &anyc::Unpacked, chat_id: &str, title: &str, cmap: &HashMap<String, String>, amap: &HashMap<String, String>,
-                   refs: &HashMap<String, Vec<(String, u64)>>, assets: &HashMap<String, Blob>, dirs: &HashMap<String, String>) -> Result<(String, HashMap<i64, i64>)> {
+                   refs: &HashMap<String, Vec<(String, u64)>>, assets: &HashMap<String, Blob>, tree: &HashMap<String, Vec<(String, &Blob)>>) -> Result<(String, HashMap<i64, i64>)> {
         let fid = new_id();
         let mut mmap: HashMap<i64, i64> = HashMap::new();
         let art = |v: &Value| -> Sql { v.as_str().map(|a| Sql::Text(amap.get(a).cloned().unwrap_or_else(|| a.to_string()))).unwrap_or(Sql::Null) };
@@ -2075,14 +2258,16 @@ impl Store {
         for c in &d.canvases {
             tx.execute("INSERT INTO canvases (id, title, chat_id, chat_label, created_at, flow_dir, next_number, file_id) VALUES (?,?,?,?,?,?,?,?)",
                        params![cmap[&s(c, "id")], c["title"].as_str(), chat_id, s(c, "chat_label"), or_now(&c["created_at"]),
-                               dirs.get(&cmap[&s(c, "id")]),
+                               tree.get(&cmap[&s(c, "id")]).map(|_| shelf::APP),
                                c["next_number"].as_i64().filter(|n| *n != 0).unwrap_or(1), fid])?;
+            let files: Vec<shelf::Change> = tree.get(&cmap[&s(c, "id")]).into_iter().flatten().map(|(rel, b)| (rel.clone(), Some(b.data.clone()))).collect();
+            shelf::put(&tx, &cmap[&s(c, "id")], &files)?;
         }
         for a in &d.artboards {
             let Some(cid) = cmap.get(&s(a, "canvas_id")) else { continue };
-            tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y, view_h) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        params![amap[&s(a, "id")], cid, a["label"].as_str(), s(a, "html"), a["state"].as_str(), a["rev"].as_i64().filter(|n| *n != 0).unwrap_or(1),
-                               a["width"].as_i64(), a["height"].as_i64(), a["pos"].as_i64(), or_now(&a["updated_at"]), a["x"].as_f64(), a["y"].as_f64()])?;
+                               a["width"].as_i64(), a["height"].as_i64(), a["pos"].as_i64(), or_now(&a["updated_at"]), a["x"].as_f64(), a["y"].as_f64(), a["view_h"].as_f64()])?;
             for (sha, _) in &refs[&s(a, "id")] {
                 if let Some(b) = assets.get(sha) { tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?; }
                 tx.execute("INSERT OR IGNORE INTO refs VALUES (?,?)", params![amap[&s(a, "id")], sha])?;
@@ -2468,7 +2653,7 @@ mod tests {
     }
 
     #[test]
-    fn a_flow_folder_travels_inside_the_anyc_and_comes_back_in_a_new_folder() {
+    fn a_flow_folder_travels_inside_the_anyc_and_comes_back_in_the_app() {
         let dir = std::env::temp_dir().join(format!("anyfeedback-flowpack-{}", rand::random::<u64>()));
         let src = dir.join("work").join("flow");
         sample_flow(&src, 5);
@@ -2498,19 +2683,97 @@ mod tests {
         let other = Store::open(&dir.join("b/anyfeedback.db")).unwrap();
         let one = other.import_file(&packed, "", "").unwrap();
         let two = other.import_file(&packed, "", "").unwrap();
-        let place = |r: &Value| (r["flows"][0]["canvas"].as_str().unwrap().to_string(), PathBuf::from(r["flows"][0]["flow_dir"].as_str().unwrap()));
+        let place = |r: &Value| { let c = r["flows"][0]["canvas"].as_str().unwrap().to_string(); let d = PathBuf::from(other.flow_dir(&c).unwrap().unwrap()); (c, d) };
         let ((c1, d1), (c2, d2)) = (place(&one), place(&two));
         assert_ne!(d1, d2);
-        assert_eq!(d1, flow::canon(&dir.join("b/flows").join(&c1)));
+        assert!(!dir.join("b/flows").exists());
+        assert_eq!(flow::files(&d1).unwrap().len(), rows.len());
         for (i, (p, _)) in rows.iter().enumerate() {
-            assert_eq!(std::fs::read(d1.join(p)).unwrap(), before[i]);
+            assert_eq!(shelf::read(&d1.join(p)).unwrap(), before[i]);
         }
-        assert!(!d1.join(".flow.lock").exists() && !d1.join(".git").exists());
         assert_eq!(other.get_canvas(&c1).unwrap()["artboards"].as_array().unwrap().len(), 5);
         assert_eq!(comments(&other, &c1), old_comments);
-        std::fs::write(d1.join("shared/app.css"), "changed").unwrap();
-        assert_eq!(std::fs::read(d2.join("shared/app.css")).unwrap(), *before.last().unwrap());
+        shelf::write(&d1.join("shared/app.css"), b"changed").unwrap();
+        assert_eq!(shelf::read(&d2.join("shared/app.css")).unwrap(), *before.last().unwrap());
         assert_eq!(other.get_canvas(&c2).unwrap()["artboards"].as_array().unwrap().len(), 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_flow_is_created_read_and_assembled_in_the_app_with_no_folder_on_disk() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-appflow-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let cid = st.open_app("Checkout", "", Vec::new(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(st.get_canvas(&cid).unwrap()["title"], json!("Checkout"));
+        let root = PathBuf::from(st.flow_dir(&cid).unwrap().unwrap());
+        shelf::write(&root.join("parts/nav.html"), b"<nav>Menu</nav>").unwrap();
+        let page = r#"<body><af-part src="parts/nav.html"><af-set from="Menu" to="Start"></af-set></af-part><h1>Pay</h1></body>"#;
+        let a = st.publish(&cid, "Pay now", Some(page), None, Some(800), None, Some(10.0), Some(20.0), None).unwrap();
+        assert_eq!((a["id"].clone(), a["width"].clone(), a["x"].clone()), (json!("pay-now"), json!(800), json!(10.0)));
+        let (src, _, at) = st.artboard_source(&cid, "pay-now").unwrap();
+        assert_eq!(flow::assemble(&at.unwrap().1, &src).0, "<body><nav>Start</nav><h1>Pay</h1></body>");
+        assert_eq!(st.publish(&cid, "Pay now", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"], json!("pay-now-2"));
+        let again = st.publish(&cid, "Pay", Some("<p>v2</p>"), Some("pay-now"), None, None, None, None, None).unwrap();
+        assert!(again["rev"].as_u64() > a["rev"].as_u64());
+        assert_eq!((again["label"].clone(), again["width"].clone()), (json!("Pay"), json!(800)));
+        st.rename_canvas(&cid, "Orders").unwrap();
+        assert_eq!(st.get_canvas(&cid).unwrap()["title"], json!("Orders"));
+        let on_disk: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(on_disk.is_empty(), "{on_disk:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_artboard_of_a_flow_is_approved_built_delivered_hidden_and_deleted_like_a_loose_one() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-appstate-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let cid = st.open_app("Orders", "", Vec::new(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        for l in ["List", "New"] { st.publish(&cid, l, Some("<h1>x</h1>"), None, None, None, None, None, None).unwrap(); }
+        let root = PathBuf::from(st.flow_dir(&cid).unwrap().unwrap());
+        flow::add_edge(&root, "list", "new", "go", None, None, None, None).unwrap();
+        let art = st.ref_of(&cid, "list").unwrap();
+        let state = || st.get_canvas(&cid).unwrap()["artboards"][0]["state"].clone();
+        assert!(!st.approved(&art).unwrap());
+        let verdict = |v: &str| st.add_comment(&cid, Some("list"), &json!({"kind": "verdict", "verdict": v}), v, "V", false, &json!({})).unwrap();
+        let c = verdict("approved");
+        assert_eq!((state(), st.approved(&art).unwrap()), (json!("approved"), true));
+        assert_eq!(st.set_artboard_state(&art, "developing").unwrap()["approved"], json!(true));
+        let e = st.set_artboard_state(&art, "delivered").unwrap_err().to_string();
+        assert!(e.contains(&format!("verify --canvas {cid} --artboard list")), "{e}");
+        assert!(st.set_comment_state(c["id"].as_i64().unwrap(), "delivered", "").is_err());
+        st.record_verify(&art, &json!({"ok": true})).unwrap();
+        assert_eq!(st.set_artboard_state(&art, "delivered").unwrap()["state"], json!("delivered"));
+        st.set_comment_state(c["id"].as_i64().unwrap(), "delivered", "").unwrap();
+        verdict("rejected");
+        assert_eq!((state(), st.approved(&art).unwrap()), (json!("rejected"), false));
+        st.set_artboard_state(&art, "archived").unwrap();
+        assert_eq!(state(), json!("archived"));
+        st.set_artboard_state(&art, "active").unwrap();
+        assert_eq!(state(), json!("active"));
+        assert!(st.set_artboard_state(&art, "generating").is_err() && st.ref_of(&cid, "nope").is_err());
+        st.drop_artboard(&cid, "list").unwrap();
+        let v = st.get_canvas(&cid).unwrap();
+        assert_eq!((v["artboards"].as_array().unwrap().len(), v["edges"].clone(), v["comments"].clone(), v["flow_error"].clone()), (1, json!([]), json!([]), json!("")));
+        assert!(!st.flow_files(&cid).unwrap().0.iter().any(|(rel, _)| rel == "screens/list.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_flow_opened_from_a_folder_is_a_copy_and_opens_once() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-appcopy-{}", rand::random::<u64>()));
+        sample_flow(&dir.join("flow"), 2);
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let files = || flow::files(&dir.join("flow")).unwrap().into_iter().map(|(rel, p)| (rel, Some(std::fs::read(p).unwrap()))).collect::<Vec<_>>();
+        let c = st.open_app("", "/work/flow", files(), "chat", "lbl", "", true).unwrap();
+        let cid = c["id"].as_str().unwrap().to_string();
+        let page = files();
+        std::fs::remove_dir_all(dir.join("flow")).unwrap();
+        assert_eq!(st.get_canvas(&cid).unwrap()["artboards"].as_array().unwrap().len(), 2);
+        let again = st.open_app("", "/work/flow", page, "other", "lbl", "", true).unwrap();
+        assert_eq!((again["id"].clone(), again["imported"].clone(), again["chat_id"].clone()), (json!(cid), json!(false), json!("other")));
+        let bad = vec![("flow.json".to_string(), Some(b"nope".to_vec()))];
+        assert!(matches!(st.open_app("", "", bad, "chat", "lbl", "", true), Err(Error::Bad(_))));
+        assert_eq!(st.all("SELECT id FROM canvases", []).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2670,9 +2933,10 @@ mod tests {
         let st = Store::open(&dir.join("home/anyfeedback.db")).unwrap();
         sample_flow(&dir.join("flow"), 1);
         let fid = st.open_flow(dir.join("flow").to_str().unwrap(), "chat", "lbl", "", false).unwrap()["file_id"].as_str().unwrap().to_string();
-        let taken = st.import_file(&st.export_file(&fid).unwrap().1, "", "").unwrap()["flows"][0]["flow_dir"].as_str().unwrap().to_string();
+        let taken = flow::canon(&dir.join("flow")).to_string_lossy().into_owned();
+        st.import_file(&st.export_file(&fid).unwrap().1, "", "").unwrap();
         let sneaky = format!("{}/../../secret", dir.join("home/flows/ghost").display());
-        for target in [flow::canon(&secret).to_string_lossy().into_owned(), taken.clone(), sneaky] {
+        for target in [flow::canon(&secret).to_string_lossy().into_owned(), taken.clone(), sneaky, shelf::APP.to_string()] {
             let hostile = edited(include_bytes!("testdata/v2-flow.anyc"), &format!("UPDATE canvases SET flow_dir='{}'", target.replace('\'', "''")));
             let r = st.import_file(&hostile, "", "").unwrap();
             assert_eq!(r["flows"], json!([]));

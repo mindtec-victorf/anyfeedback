@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **One kind of canvas:** the artboards of a canvas, their versions, the parts they share, the arrows and the stylesheets
+  live in the app's database, with no folder on disk. `open --title` starts one; `open --flow <dir>` copies a flow folder
+  into it once; every `flow-*` verb, `publish`, `finish`, `outline`, `get-node`, `patch` and `changes` take `--canvas`.
+  An artboard of a flow is approved, rejected, hidden, marked delivered and deleted like any other. `flow-file` reads and
+  writes one file of a flow. Canvases shown from a folder, and loose artboards, stay as they are until
+  `python skills/anyfeedback/scripts/into_app.py --file <file id> --backup <dir>` converts the file they are in.
+- **Parts of any size, inside one another:** `part-list` lists the parts of a canvas and suggests smaller components the
+  artboards repeat, `part-get` reads one, `part-extract` makes a part of any element, `part-patch` changes it on every
+  artboard and `part-detach` frees one artboard. A part may hold other parts, each use with its own `<af-set>`; parts that
+  hold each other in a circle are an error naming them.
+- **`vh` on an artboard of a flow:** shown with the artboard's own viewport height, kept as `viewport_height` in flow.json,
+  else 844 px below 768 px wide and 900 px for the others, in the page and in the stylesheets it shares with others. Phone
+  screens of flows used 900 px before. `--viewport-height` and `--keep-vh` work on any canvas, and the `.anyc` carries the height.
+- **Flow folders on `\\wsl.localhost`:** a command that finds the lock folder of the last one still being deleted waits for it
+  instead of failing with "Access is denied".
+- **`edit`:** opens an artboard in your editor; each save goes back to the app and the canvas reloads.
+- **A new capture keeps the edited page:** `flow-refresh` and `publish --artboard <id>` keep the page they replace when it
+  was edited; `history` lists those pages.
+- **A capture of a local system links its commit:** the artboard's brief gets the link of the commit checked out in the
+  folder the capture runs from.
+- **The delivery follows the artboard:** `start` on a release, `mark --state developing` and `contract` return the layout
+  contract of an artboard: its container (modal, panel, popover or page) with size and place, its components without text and
+  its actions, with the rule that the artboard wins over any text.
+- **`verify` compares layouts by default:** a side panel does not pass for an approved modal, and other texts, images and
+  records do not fail a page. An accepted divergence settles the item it names. `--mode pixel` compares pictures as before.
+  A verify counts only when another chat than the builder runs it (`--chat`, by default the Claude session).
+- **`coverage`:** tells which released artboards are verified, accepted, failed or never checked, and which comments are open.
+- **`release --card <board>/<card id>`:** adds to an AnyBoard card one `check:` reference per released artboard.
 - **`changes`, what to take back to the system:** a flow screen frozen from a URL keeps that page as its base (`base/`,
   one file per hash, travels in the `.anyc`). `changes --flow <dir> --screen <id>` prints only what differs from it, as
   JSON in a fixed order: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with

@@ -557,6 +557,7 @@ def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_th
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="flow folders travel inside the .anyc of the Rust engine")
 def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, tmp_path):
     import base64
+    import hashlib
     import shutil
     import urllib.request
     from conftest import rust_server
@@ -582,8 +583,8 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
     with rust_server(home2) as base2:
         got = api(base2, "POST", "/api/files/import", {"data": base64.b64encode(packed).decode()})
         [fl] = got["flows"]
-        folder = Path(fl["flow_dir"])
-        assert folder.parent == (home2 / "flows").resolve() and (folder / "shared" / "app.css").exists() and (folder / "shared" / "assets" / "dot.png").exists()
+        files = api(base2, "GET", f"/api/canvas/{fl['canvas']}/files")["files"]
+        assert not (home2 / "flows").exists() and {"shared/app.css", "shared/assets/dot.png", "parts/nav.html"} <= set(files)
         canvas = api(base2, "GET", f"/api/canvas/{fl['canvas']}")
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{base2}/f/{fl['canvas']}/shared/assets/f.woff2", timeout=10) as r:
             assert r.headers["Access-Control-Allow-Origin"] == "*"
@@ -601,7 +602,8 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
         live(view, "s0")
         view.frame_locator('iframe[data-artboard="s0"]').locator("a.go").wait_for(timeout=10000)
         time.sleep(0.05)
-        (folder / "screens" / "s0.html").write_text(page.replace("Next", '<span id="v2">second</span>'), encoding="utf-8")
+        api(base2, "POST", f"/api/canvas/{fl['canvas']}/files", {"base": {"screens/s0.html": hashlib.sha256(page.encode()).hexdigest()}, "flow": None,
+            "files": {"screens/s0.html": base64.b64encode(page.replace("Next", '<span id="v2">second</span>').encode()).decode()}})
         view.frame_locator('iframe[data-artboard="s0"]').locator("#v2").wait_for(timeout=10000)
         view.close()
 

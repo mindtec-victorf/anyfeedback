@@ -1,5 +1,5 @@
 use crate::store::{now, Store};
-use crate::{flow, home, Error, Result};
+use crate::{flow, home, shelf, Error, Result};
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, Method, Response};
@@ -94,15 +94,42 @@ const PINCH_GUARD: &str = "<script>addEventListener('wheel',e=>{if(e.ctrlKey||e.
 /// page can be painted before the bridge script at its end arrives.
 const OVERSCROLL_AUTO: &str = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>";
 
-/// Return `html` with `fixed_vh` at viewport height `view_h` applied to the content of its <style> elements and its style
-/// attributes, `PINCH_GUARD` and `OVERSCROLL_AUTO` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
+/// Return the address `addr` of a stylesheet with `vh=<view_h>` in its query, which makes this server answer that file for a
+/// viewport `view_h` px tall; one that is not relative to its page is returned as it is.
+fn sized(addr: &str, view_h: f64) -> String {
+    if addr.is_empty() || addr.starts_with(['/', '#']) || addr.contains(':') { return addr.to_string(); }
+    let (path, frag) = addr.split_at(addr.find('#').unwrap_or(addr.len()));
+    format!("{path}{}vh={view_h}{frag}", if path.contains('?') { '&' } else { '?' })
+}
+
+/// Return the stylesheet text `css` as a viewport `view_h` px tall shows it: see `fixed_vh`, with the stylesheets it imports
+/// asked for that height (see `sized`) when it is not VIEW_H, the one a file is answered for without a height.
+fn sheet(css: &str, view_h: f64) -> String {
+    static IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(@import\s+(?:url\(\s*)?["']?)([^"')\s;]+)"#).unwrap());
+    let css = fixed_vh(css, view_h);
+    if view_h == VIEW_H { return css; }
+    IMPORT.replace_all(&css, |c: &regex::Captures| format!("{}{}", &c[1], sized(&c[2], view_h))).into_owned()
+}
+
+/// Return the page `html` as a viewport `view_h` px tall shows it, however tall its frame is: `sheet` applied to the content of
+/// its <style> elements, `fixed_vh` to its style attributes, and the stylesheets it links asked for that height (see `sized`)
+/// when it is not VIEW_H.
+pub(crate) fn at_height(html: &str, view_h: f64) -> String {
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<link\b[^>]*\bstylesheet\b[^>]*>").unwrap());
+    static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(\shref\s*=\s*["']?)([^"'\s>]+)"#).unwrap());
+    let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
+        Some(open) => format!("{}{}{}", open.as_str(), sheet(&c[2], view_h), &c[3]),
+        None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
+    });
+    if view_h == VIEW_H { return html.into_owned(); }
+    LINK.replace_all(&html, |c: &regex::Captures| HREF.replace(&c[0], |h: &regex::Captures| format!("{}{}", &h[1], sized(&h[2], view_h))).into_owned()).into_owned()
+}
+
+/// Return `html` as `at_height` shows it at viewport height `view_h`, with `PINCH_GUARD` and `OVERSCROLL_AUTO` placed right after its leading doctype, <html> and <head> tags (at the start when it has none),
 /// and the bridge script tag for `artboard_id` placed before the last </body>, or appended when there is none.
 fn inject(html: &str, artboard_id: &str, view_h: f64) -> String {
-    static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')"#).unwrap());
-    let html = BLOCK.replace_all(html, |c: &regex::Captures| match c.get(1) {
-        Some(open) => format!("{}{}{}", open.as_str(), fixed_vh(&c[2], view_h), &c[3]),
-        None => format!("{}{}", &c[4], fixed_vh(&c[5], view_h)),
-    }).into_owned();
+    let html = at_height(html, view_h);
     static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)^(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?").unwrap());
     let at = LEAD.find(&html).map_or(0, |m| m.end());
     let html = format!("{}{PINCH_GUARD}{OVERSCROLL_AUTO}{}", &html[..at], &html[at..]);
@@ -229,6 +256,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
+     ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|delete)$"),
      ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
@@ -252,16 +280,52 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
     Ok((html, src))
 }
 
-/// Write `text` to `path` through a temporary file beside it, so a reader never sees it half written.
-fn write_whole(path: &Path, text: &str) -> Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.af-tmp"));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+/// Return the files of the JSON object `v`, {path: base64 bytes, or null for a deleted file}, as changes of a flow; fail with
+/// `Bad` when one is not base64.
+fn sent_files(v: &Value) -> Result<Vec<shelf::Change>> {
+    v.as_object().into_iter().flatten().map(|(rel, b)| Ok((rel.clone(), match b.as_str() {
+        Some(t) => Some(base64::engine::general_purpose::STANDARD.decode(t).map_err(|e| Error::Bad(format!("{rel} is not base64: {e}")))?),
+        None => None,
+    }))).collect()
+}
+
+/// Return the change the body `b` of a patch asks for: exactly one of `html`, `text` and `attr` ("name=value" sets it, a bare
+/// "name" removes it); fail with `Bad` otherwise.
+fn op_of(b: &Value) -> Result<crate::node::Op> {
+    let given: Vec<&str> = ["html", "text", "attr"].into_iter().filter(|k| b.get(*k).is_some_and(|v| !v.is_null())).collect();
+    if given.len() != 1 { return Err(Error::Bad("give exactly one of html, text or attr".into())); }
+    Ok(match given[0] {
+        "html" => crate::node::Op::Html(text(b, "html")),
+        "text" => crate::node::Op::Text(text(b, "text")),
+        _ => {
+            let a = text(b, "attr");
+            match a.split_once('=') { Some((k, v)) => crate::node::Op::Attr(k.trim().to_string(), Some(v.to_string())), None => crate::node::Op::Attr(a.trim().to_string(), None) }
+        }
+    })
 }
 
 impl App {
+    /// Return the root of the flow of canvas `cid`; fail with `Bad` when it shows no flow.
+    fn root_of(&self, cid: &str) -> Result<std::path::PathBuf> {
+        self.store.flow_dir(cid)?.map(Into::into).ok_or_else(|| Error::Bad(format!("canvas {cid} shows no flow, so it has no parts")))
+    }
+
+    /// Answer `POST /api/canvas/<cid>/parts`, where `do` is extract ({artboard, selector, name?}, see `crate::parts::extract`), patch
+    /// ({file, selector?} and one change, see `op_of` and `crate::parts::patch`) or detach ({artboard, file}, see
+    /// `crate::parts::detach`), one at a time. Fail with `Bad` for any other `do` and as those fail.
+    fn change_part(&self, cid: &str, b: &Value) -> Result<Value> {
+        let root = self.root_of(cid)?;
+        let _g = flow::lock();
+        let r = match text(b, "do").as_str() {
+            "extract" => crate::parts::extract(&root, &need(b, "artboard")?, &need(b, "selector")?, some(b, "name").as_deref())?,
+            "patch" => crate::parts::patch(&root, &need(b, "file")?, some(b, "selector").as_deref(), &op_of(b)?)?,
+            "detach" => crate::parts::detach(&root, &need(b, "artboard")?, &need(b, "file")?)?,
+            _ => return Err(Error::Bad("do is extract, patch or detach".into())),
+        };
+        self.emit(cid, "artboard");
+        Ok(r)
+    }
+
     /// Answer `GET /api/canvas/<cid>/changes` for the screen `aid` of the flow canvas `cid`: what changed in it since it was
     /// frozen from the running system, see `crate::flow::changes`. Fail with `Bad` for a canvas that shows no flow and as
     /// `crate::flow::changes` fails.
@@ -312,16 +376,8 @@ impl App {
     fn patch_node(&self, cid: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
         let (aid, sel) = (need(b, "artboard")?, need(b, "selector")?);
-        let given: Vec<&str> = ["html", "text", "attr"].into_iter().filter(|k| b.get(*k).is_some_and(|v| !v.is_null())).collect();
-        if given.len() != 1 { return Err(Error::Bad("give exactly one of html, text or attr".into())); }
-        let op = match given[0] {
-            "html" => crate::node::Op::Html(text(b, "html")),
-            "text" => crate::node::Op::Text(text(b, "text")),
-            _ => {
-                let a = text(b, "attr");
-                match a.split_once('=') { Some((k, v)) => crate::node::Op::Attr(k.trim().to_string(), Some(v.to_string())), None => crate::node::Op::Attr(a.trim().to_string(), None) }
-            }
-        };
+        let op = op_of(b)?;
+        let _g = flow::lock();
         let (html, (src, label, flow)) = shown(st, cid, &aid)?;
         let (page, old, new, n) = crate::node::patch(&html, &sel, &op)?;
         let file = match flow {
@@ -332,16 +388,15 @@ impl App {
             Some((path, dir)) => {
                 let (target, body) = if html == src { (path, page) } else if src.matches(&old).count() == 1 { (path, src.replacen(&old, &new, 1)) } else {
                     let mut hits = Vec::new();
-                    for e in std::fs::read_dir(dir.join("parts")).into_iter().flatten().flatten() {
-                        let p = e.path();
-                        if let Ok(t) = std::fs::read_to_string(&p) { if t.matches(&old).count() == 1 { hits.push((p, t)); } }
+                    for (p, _) in shelf::list(&dir.join("parts")).unwrap_or_default() {
+                        if let Ok(t) = shelf::text(&p) { if t.matches(&old).count() == 1 { hits.push((p, t)); } }
                     }
                     if hits.len() != 1 { return Err(Error::Bad(format!("the element {:?} picks is not written once in the screen file or in one part: edit the file by hand", sel.trim()))); }
                     let (p, t) = hits.remove(0);
                     let body = t.replacen(&old, &new, 1);
                     (p, body)
                 };
-                write_whole(&target, &body)?;
+                shelf::write(&target, body.as_bytes())?;
                 json!(target.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| target.to_string_lossy().into_owned()))
             }
         };
@@ -401,6 +456,10 @@ impl App {
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.brief_of(brief_kind(m[0]), m[1])?)); }
         if let Some(m) = route("sbrief", path) { return Ok(js(200, &self.store.screen_brief(m[0], m[1])?)); }
+        if let Some(m) = route("cart", path).filter(|m| m[2] == "verify") {
+            let art = self.store.ref_of(m[0], m[1])?;
+            return Ok(js(200, &json!({"approved": self.store.approved(&art)?, "latest": self.store.last_verify(&art)?, "proof": self.store.delivery_proof(&art)?, "builder": self.store.builder(&art)?})));
+        }
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
         if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
@@ -447,13 +506,14 @@ impl App {
         if let Some(m) = route("flowfile", path) {
             let rel = percent_encoding::percent_decode_str(m[1]).decode_utf8_lossy().into_owned();
             let (p, screen, dir) = self.store.flow_file(m[0], &rel)?;
-            if let Some(sid) = screen {
-                let (html, _) = flow::assemble(&dir, &std::fs::read_to_string(&p)?);
-                return Ok(by_revision(send(200, inject(&html, &sid, VIEW_H), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+            if let Some((sid, view_h)) = screen {
+                let (html, _) = flow::assemble(&dir, &shelf::text(&p)?);
+                return Ok(by_revision(send(200, inject(&html, &sid, view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
             }
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
-            let body = if mime == "text/css" { fixed_vh(&std::fs::read_to_string(&p)?, VIEW_H).into_bytes() } else { std::fs::read(&p)? };
+            let view_h = param(q, "vh").parse::<f64>().ok().filter(|h| h.is_finite() && *h >= 0.0).unwrap_or(VIEW_H);
+            let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { shelf::read(&p)? };
             let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
             if mime.starts_with("font/") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
@@ -469,6 +529,15 @@ impl App {
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
+            if m[1] == "parts" {
+                let (root, file) = (self.root_of(m[0])?, param(q, "file"));
+                return Ok(js(200, &if file.is_empty() { crate::parts::list(&root)? } else { crate::parts::get(&root, &file)? }));
+            }
+            if m[1] == "files" {
+                let (files, new) = self.store.flow_files(m[0])?;
+                let files: serde_json::Map<String, Value> = files.into_iter().map(|(rel, b)| (rel, json!(base64::engine::general_purpose::STANDARD.encode(b)))).collect();
+                return Ok(js(200, &json!({"files": files, "new": new})));
+            }
         }
         if let Some(m) = route("comment", path) {
             return Ok(js(200, &self.store.comment(m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?)?));
@@ -528,6 +597,20 @@ impl App {
             self.emit(m[0], "artboard");
             return Ok(out);
         }
+        if let Some(m) = route("cart", path) {
+            let art = st.ref_of(m[0], m[1])?;
+            let out = match m[2] {
+                "verify" => st.record_verify(&art, b)?,
+                "delete" => st.drop_artboard(m[0], m[1])?,
+                _ => {
+                    let a = st.set_artboard_state(&art, &need(b, "state")?)?;
+                    if let (Some(chat), "developing") = (some(b, "chat_id"), text(b, "state").as_str()) { st.set_builder(&art, &chat)?; }
+                    a
+                }
+            };
+            self.emit(m[0], "artboard");
+            return Ok(out);
+        }
         if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
         if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
         if path == "/api/shot" {
@@ -539,8 +622,11 @@ impl App {
         if path == "/api/canvas" || path == "/api/flows" {
             let mut r = if path == "/api/canvas" {
                 st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
-            } else {
+            } else if b.get("dir").is_some() {
                 st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
+            } else {
+                let title = if b["files"].is_object() { text(b, "title") } else { need(b, "title")? };
+                st.open_app(&title, &text(b, "from"), sent_files(&b["files"])?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             };
             r["folder_id"] = st.file_to_folder(r["file_id"].as_str().unwrap_or(""), &text(b, "folder"))?;
             return Ok(r);
@@ -563,7 +649,11 @@ impl App {
                 "unarchive" => st.archive_file(m[0], false), _ => st.purge_file(m[0]) };
         }
         if let Some(m) = route("abstate", path) {
-            let r = if m[1] == "delete" { st.delete_artboard(m[0])? } else { st.set_artboard_state(m[0], &need(b, "state")?)? };
+            let r = if m[1] == "delete" { st.delete_artboard(m[0])? } else {
+                let a = st.set_artboard_state(m[0], &need(b, "state")?)?;
+                if let (Some(chat), "developing") = (some(b, "chat_id"), text(b, "state").as_str()) { st.set_builder(m[0], &chat)?; }
+                a
+            };
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
             return Ok(r);
         }
@@ -592,6 +682,7 @@ impl App {
         let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
         let (id, verb) = (m[0], m[1]);
         if verb == "patch" { return self.patch_node(id, b); }
+        if verb == "parts" { return self.change_part(id, b); }
         let (r, ev) = match verb {
             "artboards" => {
                 let (html, warnings) = match b.get("html").and_then(Value::as_str) {
@@ -667,6 +758,10 @@ impl App {
             }
             "adopt" => (st.adopt(id, &need(b, "chat_id")?, &text(b, "chat_label"))?, "comment"),
             "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
+            "files" => {
+                let files = sent_files(b.get("files").ok_or_else(|| Error::Bad("missing files".into()))?)?;
+                (if b["app"] == true { st.into_app(id, files)? } else { st.apply_files(id, &b["base"], &b["flow"], files)? }, "artboard")
+            }
             "relink" => (st.relink_flow(id, &need(b, "dir")?)?, "artboard"),
             "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
             "trash" => (st.trash_canvas(id)?, "artboard"),
@@ -747,7 +842,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
         if !parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
             return js(415, &json!({"error": "application/json required"}));
         }
-        let limit = if path == "/api/files/import" { MAX_IMPORT } else { MAX_BODY };
+        let limit = if path == "/api/files/import" || path == "/api/flows" || (path.starts_with("/api/canvas/") && path.ends_with("/files")) { MAX_IMPORT } else { MAX_BODY };
         if parts.headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > limit) {
             return fail(Error::TooLarge);
         }
@@ -1131,5 +1226,13 @@ mod pinch_guard_tests {
         let out = inject("<!DOCTYPE html><html lang=pt><head><title>x</title></head><body>a</body></html>", "ab", 900.0);
         assert!(out.starts_with(&format!("<!DOCTYPE html><html lang=pt><head>{PINCH_GUARD}{OVERSCROLL_AUTO}<title>")));
         assert!(inject("<p>a</p>", "ab", 900.0).starts_with(PINCH_GUARD));
+    }
+
+    #[test]
+    fn a_page_asks_its_local_stylesheets_for_its_own_viewport_height() {
+        let page = r#"<link rel="stylesheet" href="../shared/a.css"><link rel="stylesheet" href="https://example.com/b.css"><link rel="icon" href="i.png"><style>@import url("c.css");p{height:50vh}</style>"#;
+        let out = at_height(page, 844.0);
+        for part in [r#""../shared/a.css?vh=844""#, r#""https://example.com/b.css""#, r#""i.png""#, r#"url("c.css?vh=844")"#, "height:422px"] { assert!(out.contains(part), "{part}: {out}"); }
+        assert!(at_height(page, 900.0).contains(r#""../shared/a.css""#) && at_height(page, 0.0).contains("height:50vh"));
     }
 }

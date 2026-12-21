@@ -2,13 +2,16 @@ pub mod anyc;
 pub mod changes;
 pub mod blob;
 pub mod cli;
+pub mod contract;
 pub mod flow;
 pub mod freeze;
 pub mod images;
 pub mod mcp;
 pub mod migrate;
 pub mod node;
+pub mod parts;
 pub mod server;
+pub mod shelf;
 pub mod shot;
 pub mod store;
 
