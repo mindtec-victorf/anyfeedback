@@ -36,6 +36,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Open and close Chrome once
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          $took = Measure-Command {
+            $p = Start-Process $chrome -PassThru -ArgumentList '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:RUNNER_TEMP\chrome-first", "--screenshot=$env:RUNNER_TEMP\first.png", 'about:blank'
+            if (-not $p.WaitForExit(240000)) { $p.Kill($true) }
+          }
+          "Chrome took {0:n1} s; picture made: {1}" -f $took.TotalSeconds, (Test-Path "$env:RUNNER_TEMP\first.png")
       - run: cargo test --release --locked
 
   suite:
