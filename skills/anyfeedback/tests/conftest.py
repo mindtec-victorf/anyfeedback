@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -42,6 +43,20 @@ def free_port():
     p = s.getsockname()[1]
     s.close()
     return p
+
+
+@pytest.fixture
+def env(anyfeedback_home, monkeypatch):
+    """Give the environment of the test with a free port for the server its commands start, and stop that server at the end."""
+    port = free_port()
+    monkeypatch.setenv("ANYFEEDBACK_PORT", str(port))
+    yield dict(os.environ)
+    sj = anyfeedback_home / "server.json"
+    if sj.exists():
+        try:
+            os.kill(json.loads(sj.read_text())["pid"], signal.SIGTERM)
+        except OSError:
+            pass
 
 
 @contextmanager

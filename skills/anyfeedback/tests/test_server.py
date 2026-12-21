@@ -345,7 +345,7 @@ def test_step_label_and_archive_routes(base):
     assert api(base, "POST", f"/api/files/{f}/unarchive", {})["archived_at"] is None
 
 
-def test_mcp_over_http_answers_on_the_local_address_only(base):
+def test_mcp_over_http_answers_on_the_local_address_only(base, env):
     op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def rpc(msg, origin=None):

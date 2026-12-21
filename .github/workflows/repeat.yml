@@ -1,0 +1,42 @@
+name: Repeat a test
+
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: Tests to run, as in pytest -k
+        type: string
+        required: true
+      times:
+        description: How many times
+        type: number
+        default: 20
+      os:
+        description: System
+        type: choice
+        options: [windows-latest, ubuntu-latest]
+
+jobs:
+  repeat:
+    runs-on: ${{ inputs.os }}
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/target/release/anyfeedback${{ startsWith(inputs.os, 'windows') && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - uses: ./.github/actions/browsers
+      - shell: bash
+        env:
+          FILTER: ${{ inputs.filter }}
+          TIMES: ${{ inputs.times }}
+        run: |
+          test "$TIMES" -gt 0
+          bad=0
+          for ((i = 1; i <= TIMES; i++)); do
+            echo "::group::run $i of $TIMES"
+            python -m pytest skills/anyfeedback/tests hooks/tests -q -k "$FILTER" || bad=$((bad + 1))
+            echo "::endgroup::"
+          done
+          echo "$bad of $TIMES runs failed: $FILTER" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$bad" = 0
