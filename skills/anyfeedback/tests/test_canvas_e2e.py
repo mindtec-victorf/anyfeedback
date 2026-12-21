@@ -915,6 +915,11 @@ def _drag_artboard(page, a, dy):
     page.wait_for_timeout(150)
 
 
+def _settled(page, selector):
+    """Wait until the element of `selector` shows and no animation of it runs, one that was cancelled or replaced included."""
+    page.wait_for_function("(s) => { const e = document.querySelector(s); return e && e.getAnimations().every((x) => x.playState !== 'running'); }", arg=selector)
+
+
 def test_dragging_carries_pins_and_the_open_thread(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "Come along")
@@ -922,7 +927,7 @@ def test_dragging_carries_pins_and_the_open_thread(setup):
     page.keyboard.press("Escape")
     page.locator(".pin").first.click()
     page.locator(".thread").wait_for()
-    page.evaluate("Promise.all(document.querySelector('.thread').getAnimations().map((x) => x.finished))")
+    _settled(page, ".thread")
     pin0, th0 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
     _drag_artboard(page, a, 150)
     pin1, th1 = page.locator(".pin").bounding_box(), page.locator(".thread").bounding_box()
@@ -935,7 +940,7 @@ def test_dragging_carries_the_open_composer(setup):
     page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").wait_for()
-    page.evaluate("Promise.all(document.querySelector('.composer').getAnimations().map((x) => x.finished))")
+    _settled(page, ".composer")
     box0 = page.locator(".composer").bounding_box()
     _drag_artboard(page, a, 120)
     box1 = page.locator(".composer").bounding_box()
