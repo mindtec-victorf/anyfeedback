@@ -43,6 +43,7 @@ skills/anyfeedback/assets/
   canvas.html             the canvas
   style.css               colors, text sizes, buttons, fields, pins, top bar and toolbar of every page
   ui.js                   the icon set and the light that follows the mouse
+  waves.js                the wave over an artboard that changed and the light of one being worked on
   anyfeedback-bridge.js   injected into each artboard: picking, anchors, layers
 docs/media/make/hero.py             records the README GIF
 ```

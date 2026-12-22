@@ -821,6 +821,20 @@ impl Store {
         self.artboard(&aid)
     }
 
+    /// Copy artboard `artboard_id` of canvas `canvas_id` into a new draft labelled "<label> copy" at (`x`, `y`), with its HTML,
+    /// size, viewport height, brief and links, and without its comments, approval or release; return it as `publish` does.
+    /// Fails with `Bad` for a flow canvas or an artboard still generating, with `NotFound` when the canvas has no such artboard,
+    /// and as `publish` does when the canvas or its file has no room.
+    pub fn duplicate_artboard(&self, canvas_id: &str, artboard_id: &str, x: Option<f64>, y: Option<f64>) -> Result<Value> {
+        if self.flow_dir(canvas_id)?.is_some() { return Err(Error::Bad("a screen of a flow cannot be duplicated".into())); }
+        let r = self.one("SELECT label, html, state, width, height, view_h FROM artboards WHERE id=? AND canvas_id=?", params![artboard_id, canvas_id], artboard_id)?;
+        if s(&r, "state") == "generating" { return Err(Error::Bad("a generating artboard cannot be duplicated".into())); }
+        let new = self.publish(canvas_id, &format!("{} copy", s(&r, "label")), Some(&s(&r, "html")), None, r["width"].as_i64(), r["height"].as_i64(), x, y, r["view_h"].as_f64())?;
+        self.write("UPDATE artboards SET (brief, links) = (SELECT brief, links FROM artboards WHERE id=?1) WHERE id=?2",
+                   params![artboard_id, new["id"].as_str().unwrap_or("")])?;
+        Ok(new)
+    }
+
     /// Decode `list`, the images attached to one message as `data:<type>;base64,<bytes>` URLs, into blobs in the same order: at
     /// most 5, each a PNG, JPEG, WebP or GIF of at most 5 MiB once decoded; fail with `Bad` for anything else.
     pub fn images(list: &[Value]) -> Result<Vec<blob::Blob>> {
@@ -2613,6 +2627,19 @@ mod tests {
         assert!(st.blob(got[0]["sha"].as_str().unwrap()).is_ok());
         st.delete(c2["id"].as_i64().unwrap()).unwrap();
         assert!(st.blob(got[0]["sha"].as_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_duplicate_is_a_draft_with_the_page_size_and_brief() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-dup-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("T", "chat", "l", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let a = st.publish(&c, "List", Some("<p>x</p>"), None, Some(800), Some(600), None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        st.set_brief("artboard", &a, "orders").unwrap();
+        st.set_artboard_state(&a, "approved").unwrap();
+        let d = st.duplicate_artboard(&c, &a, Some(900.0), Some(0.0)).unwrap();
+        assert_eq!((d["label"].as_str(), d["state"].as_str(), d["width"].as_i64()), (Some("List copy"), Some("active"), Some(800)));
+        assert_eq!(st.briefs("artboard", d["id"].as_str().unwrap()).unwrap()["artboard"], "orders");
     }
 
     #[test]

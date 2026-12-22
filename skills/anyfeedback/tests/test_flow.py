@@ -816,7 +816,7 @@ window.__watch = () => {
 
 
 def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path, **context: object) -> tuple["playwright.sync_api.Page", list[str], list[str]]:
-    """Open a flow of 18 screens in 3 rows that share a header, with red fake stills that turn blue once edited, and touch screen s8.
+    """Open a flow of 18 screens in 3 rows that share a header, with the waves off and red fake stills that turn blue once edited, and touch screen s8.
 
     Args:
         browser: Playwright browser.
@@ -833,6 +833,7 @@ def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: P
         api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": i, "x": n % 6 * 460 + [0, 37, 111][n // 6], "y": n // 6 * 420})
     page = browser.new_page(viewport={"width": 1600, "height": 900}, **context)
     page.add_init_script(FAKE_SHOTS)
+    page.add_init_script("localStorage.setItem('anyfeedback.effects', 'off')")
     open_canvas(page, f"{base}/c/{c}")
     if not page.locator(".board-gl").count():
         page.close()
@@ -929,11 +930,11 @@ def test_the_screens_out_of_view_wait_for_the_ones_in_view_and_skip_the_revision
 
 
 @NEEDS_BIN
-def test_with_reduced_motion_the_pictures_of_a_part_edit_change_without_a_fade(browser, base, flow_dir):
+def test_with_reduced_motion_the_pictures_of_a_part_edit_only_fade(browser, base, flow_dir):
     page, near, out = _open_cascade(browser, base, flow_dir, reduced_motion="reduce")
     seen = _edit_header(page, flow_dir, near)
     _never_blank(seen)
-    assert not [p for i in near if i in seen for p in seen[i] if 8 < p[3] < 195]
+    assert [p for i in near if i in seen for p in seen[i] if 8 < p[3] < 195] and not page.locator(".wave").count()
     page.close()
 
 
