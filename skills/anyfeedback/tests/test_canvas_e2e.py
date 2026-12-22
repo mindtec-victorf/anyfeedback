@@ -2953,7 +2953,7 @@ def test_app_frame_pages_fade_in_and_survive_the_history_and_a_download(browser,
     with page.expect_download():
         card.locator('a[href$="/download"]').click()
     expect(card).to_be_visible()
-    assert body.evaluate("(b) => getComputedStyle(b).opacity") == "1"
+    expect(body).to_have_css("opacity", "1")
     card.click(position={"x": 20, "y": 20})
     page.wait_for_function(at, arg=f"/c/{c}")
     chrome.close()
