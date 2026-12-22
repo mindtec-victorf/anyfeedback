@@ -505,7 +505,7 @@ html, body { overscroll-behavior: none; }
 .touch .thread, .touch .composer { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; translate: none !important; bottom: var(--kb, 0px) !important; width: auto !important; max-height: calc(85dvh - var(--kb, 0px)); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -12px 40px var(--sh2); font-size: 15px; animation: sheetIn .3s cubic-bezier(.2,.9,.3,1) both; will-change: transform; }
 .touch .thread::before, .touch .composer::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .22; margin: 8px auto 4px; }
 .scrim { position: absolute; inset: 0; background: var(--sh3); pointer-events: auto; animation: scrimIn .25s ease-out both; }
-.touch .composer kbd, .touch .thread kbd { display: none; }
+.touch .composer kbd, .touch .thread kbd, .touch .thread .keys { display: none; }
 @keyframes sheetIn { from { transform: translateY(100%); } }
 @keyframes scrimIn { from { opacity: 0; } }
 .touch-only { display: none !important; }
@@ -631,13 +631,8 @@ body.be #t-width, body.be #t-arch { display: none; }
 .phone .thread.asked .opts { padding: 0; }
 .phone .thread.asked .opts button { display: flex; align-items: center; width: 100%; padding: 0 14px; border: 1px solid var(--line2); background: var(--s2); color: var(--text); font-weight: 550; }
 .phone .thread.asked .opts small { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); opacity: 1; }
-.phone .thread.asked .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; }
-.phone .thread.asked .answer .btns { display: contents; }
+.phone .thread.asked .answer { margin: 10px 0 0; padding: 0; border: 0; }
 .phone .thread.asked .answer .save { display: none; }
-.phone .thread.asked .answer textarea { flex: 1; min-width: 0; width: auto; order: 1; }
-.phone .thread.asked .answer .send { order: 2; width: 44px; padding: 0; display: grid; place-items: center; }
-.phone .thread.asked .answer .btns > :first-child { order: 0; }
-.phone .thread.asked .answer > :not(textarea, .btns) { flex-basis: 100%; order: 3; }
 .phone .ph-head { display: flex; position: fixed; inset: 0 0 auto; z-index: 50; height: calc(56px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 8px 0; align-items: center; gap: 4px; background: var(--s1); border-bottom: 1px solid var(--line); }
 .phone .ph-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px var(--f); }
 .phone .ph-head button, .phone .ph-head a { width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text); }
@@ -3133,12 +3128,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     th.append(ans);
     if (document.body.classList.contains("phone") && c.state === "asking") {
       th.classList.add("asked");
-      hd.replaceChildren(el("i", "q-mark", "?"), el("b", "", L.questionForYou), x);
-      meta.remove();
+      hd.replaceChildren(el("i", "q-mark", "?"), el("b", "", L.questionForYou), hd.querySelector(".th-x"));
       msgs.replaceWith(el("p", "q-text", c.text));
       ta.placeholder = L.anotherAnswer;
-      send.innerHTML = UI.icon("send");
-      send.setAttribute("aria-label", L.sendNow);
     }
     ov.append(th);
     const p = wasId !== String(c.id) && pos.get(c.id);
@@ -4808,6 +4800,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("tl").addEventListener("focusin", (e) => { const b = e.target.closest(".tl-mk"); if (b && b.matches(":focus-visible")) tipLine(b); });
   $("tl").addEventListener("focusout", () => tipLine(null));
   new ResizeObserver(drawTimeline).observe($("tl"));
+  new ResizeObserver(() => follow()).observe(stage);
   setInterval(drawTimeline, 30000);
 
   /**
@@ -4926,6 +4919,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Add to the pending group the element at viewport point (`cx`, `cy`) of the artboard `id` whose page is not live: the page
+   * loads and is kept (`forceLive`), and the point is picked on it once it is ready.
+   * @param {string} id artboard id
+   * @param {number} cx viewport x
+   * @param {number} cy viewport y
+   * @returns {void}
+   */
+  const groupStill = (id, cx, cy) => {
+    const f = frames.get(id), a = S.artboards.find((x) => x.id === id);
+    if (!f || !a) return;
+    const r = f.fr.getBoundingClientRect(), aim = { type: "tap", shift: true, x: (cx - r.left) / cv.cam.s, y: (cy - r.top) / cv.cam.s };
+    forceLive.add(id);
+    if (f.iframe && f.ready) { post(f, aim); return; }
+    f.aim = aim;
+    if (!f.iframe) drawArtboard(a, f.sec);
+  };
+
+  /**
    * Handle Escape, one layer at a time: close the context menu; or keep the open composer's text as a held draft on its pin (an
    * empty composer just closes); or drop the Shift group; or close the open conversation card. Comment mode stays as it is.
    * @returns {void}
@@ -4941,10 +4952,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Drop the targets gathered with Shift and their provisional marks.
+   * Drop the targets gathered with Shift, their provisional marks and the ones still being found (see `groupStill`).
    * @returns {void}
    */
-  const clearGroup = () => { for (const g of group) g.mark.remove(); group = []; };
+  const clearGroup = () => { for (const g of group) g.mark.remove(); for (const f of frames.values()) f.aim = null; group = []; };
 
   /**
    * Add a target picked with Shift held to the pending group and mark it with its order number.
@@ -4970,10 +4981,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Open the composer for the gathered group when Shift is released: one target is a plain comment, several become one grouped comment.
+   * It waits for the targets still being found.
    * @returns {void}
    */
   const commitGroup = () => {
-    if (!group.length || composer) return;
+    if (!group.length || composer || [...frames.values()].some((f) => f.aim)) return;
     const g = group.slice();
     if (g.length === 1) { clearGroup(); openComposer(g[0].id, g[0].t); return; }
     openComposer(g[0].id, g[0].t, g);
@@ -6051,6 +6063,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (m.height && m.height !== f.h) { measured(id, f, m.height); render(); }
       post(f, { type: "pick", on: picking });
       post(f, { type: "text", on: texting });
+      if (f.aim) { post(f, f.aim); f.aim = null; }
       if (composer && composer.pending && composer.id === id) post(f, { type: "tap", x: composer.pending.x, y: composer.pending.y });
       sendLinks(id);
       askPositions(id);
@@ -7046,7 +7059,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     closeCtx();
     const still = picking && !composer && e.target.closest && e.target.closest(".frame");
     const sn = still && still.closest(".ac-node");
-    if (sn && frames.has(sn.dataset.id)) { pickStill(sn.dataset.id, e.clientX, e.clientY); return; }
+    if (sn && frames.has(sn.dataset.id)) { (e.shiftKey ? groupStill : pickStill)(sn.dataset.id, e.clientX, e.clientY); return; }
     if (texting && (e.target === stage || e.target === world) && mode !== "backend" && !editingAtDown) {
       const { x, y } = cv.toWorld(e.clientX, e.clientY);
       addShape("text", x, y);
