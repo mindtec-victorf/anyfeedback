@@ -1711,10 +1711,12 @@ def test_home_lists_files_searches_and_opens_a_canvas(setup):
     page.locator("#menu button", has_text="Approved").click()
     expect(proto.locator(".st.approved")).to_have_text("Approved")
     assert next(f for f in api(base, "GET", "/api/files") if f["title"] == "proto")["status"] == "approved"
-    page.locator("#q").fill("coupon")
-    expect(cards).to_have_count(1)
-    expect(cards.first.locator(".t")).to_have_text("shop")
-    page.locator("#q").fill("")
+    page.keyboard.press("Control+k")
+    expect(page.locator("#q")).to_be_focused()
+    page.keyboard.type("coupon")
+    expect(page.locator(".rs")).to_have_count(1)
+    expect(page.locator(".rs mark")).to_have_text("coupon")
+    page.keyboard.press("Escape")
     expect(cards).to_have_count(2)
     proto.click()
     page.wait_for_url(f"**/c/{c}")
@@ -1985,6 +1987,21 @@ def test_a_browser_that_kept_the_light_theme_opens_dark_without_errors(setup, pa
     assert errors == []
 
 
+def test_home_saves_shortcuts_and_effects_that_the_canvas_reads(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator('#side [data-view="settings"] .nm').click()
+    page.locator(".kb[data-id=com]").click()
+    page.keyboard.press("m")
+    expect(page.locator(".kb[data-id=com] kbd")).to_have_text("M")
+    page.locator(".seg button", has_text="Off").click()
+    assert page.evaluate("JSON.parse(localStorage.getItem('anyfeedback.keys')).com.code") == "KeyM"
+    assert page.evaluate("localStorage.getItem('anyfeedback.effects')") == "off"
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#t-com")).to_have_attribute("data-tip", re.compile(r"  M$"))
+    assert page.evaluate("document.documentElement.dataset.effects") == "off"
+
+
 def test_every_button_of_the_bars_has_one_icon(setup):
     page, base, c, a = setup
     bare = page.evaluate("""() => [...document.querySelectorAll('.top button, .dock > button')]
@@ -2095,7 +2112,7 @@ def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash
     page.goto(base + "/")
     cards = page.locator("#grid .card")
     expect(cards).to_have_count(2)
-    expect(page.locator("#trash-tab")).to_be_hidden()
+    expect(page.locator("#tn")).to_have_text("")
     card = cards.filter(has_text="shop")
     card.hover()
     card.locator('button[aria-label="Move to trash"]').click()
@@ -2112,7 +2129,7 @@ def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash
     expect(cards.first).to_contain_text("deleted for good in 14 days")
     cards.first.hover()
     cards.first.locator('button[aria-label="Restore"]').click()
-    expect(page.locator("#trash-tab")).to_be_hidden(timeout=4000)
+    expect(page.locator("#tn")).to_have_text("", timeout=4000)
     expect(cards).to_have_count(2)
 
 
