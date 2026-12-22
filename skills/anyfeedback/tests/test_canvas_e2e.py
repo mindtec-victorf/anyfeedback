@@ -2041,6 +2041,7 @@ def test_home_offers_the_settings_of_this_computer_only_inside_the_app(setup):
     expect(home.locator(".sr", has_text="Your files")).to_contain_text("2.4 GB")
     home.locator(".sr button", has_text="Open folder").click()
     home.locator(".sr button", has_text="Check for updates").click()
+    page.wait_for_function("window.asked.includes('update')")
     assert page.evaluate("window.asked.slice(-3)") == ["autostart", "folder", "update"]
 
 
@@ -2060,7 +2061,7 @@ def test_home_moves_between_sections_and_stands_still_with_effects_off(setup):
     running = "document.getAnimations().filter((x) => x.effect.target.id === 'main').length"
     page.locator('#side [data-view="all"] .nm').click()
     assert page.evaluate(running) == 1
-    page.evaluate("UI.effects('off')")
+    page.evaluate("UI.effects('off'); document.getAnimations().forEach((x) => x.cancel())")
     page.locator('#side [data-view="drafts"] .nm').click()
     assert page.evaluate(running) == 0
 

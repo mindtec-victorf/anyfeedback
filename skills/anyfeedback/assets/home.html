@@ -7,7 +7,6 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;550;600;650;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 <style>
-@view-transition { navigation: auto; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
@@ -166,6 +165,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   .peek { display: none; }
 }
 </style>
+<script>
+  if (window === top) document.head.append(Object.assign(document.createElement("style"), { textContent: "@view-transition { navigation: auto; }" }));
+</script>
 </head>
 <body>
 <header class="top">
