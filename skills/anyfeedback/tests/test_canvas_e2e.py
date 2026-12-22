@@ -116,6 +116,12 @@ def test_the_screens_of_a_running_import_wait_in_place_and_say_why_one_failed(br
     expect(page.locator(".ab .sk")).to_have_count(3)
     place = "[...document.querySelectorAll('.ab')].map((x) => [x.dataset.id, x.offsetLeft, x.offsetTop, x.querySelector('.frame').offsetWidth])"
     before = page.evaluate(place)
+    _settle(page)
+    box = page.locator('.ab[data-id="a"] .frame').bounding_box()
+    y = box["y"] + box["height"] - 40
+    spots = [(box["x"] + 40, y), (box["x"] - 3, y), (box["x"] - 50, y)]
+    page_, shadow, empty = _board_pixels(page, spots)
+    assert page_ == shadow == empty, "the board drew the page or the shadow of a waiting screen"
     api(base, "POST", f"/api/canvas/{c}/arrivals", {"failed": [{"id": "b", "error": "the page did not load"}]})
     expect(page.locator('.ab[data-id="b"] .sk.stopped p')).to_have_text("the page did not load")
     files = {"flow.json": json.dumps({"version": 1, "title": "Import", "edges": [], "screens": [{"id": "a", "label": "A", "file": "screens/a.html", "width": 390, "height": 700}]}), "screens/a.html": PAGE_A}
@@ -123,6 +129,8 @@ def test_the_screens_of_a_running_import_wait_in_place_and_say_why_one_failed(br
     expect(page.locator('.ab[data-id="a"] .sk')).to_have_count(0, timeout=15000)
     expect(page.locator('.ab[data-id="c"] .sk:not(.stopped)')).to_have_count(1)
     assert page.evaluate(place) == before
+    page_, shadow, empty = _board_pixels(page, spots)
+    assert page_ == [255, 255, 255] and sum(shadow) < sum(empty)
     page.close()
 
 

@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **Imported screens hold their place:** `flow-import` shows every screen at once, in its final place and size, waiting. Each
-  turns into its page when it arrives, and one that fails, or an import that stops, says so. Nothing moves afterwards.
+  turns into its page when it arrives, and one that fails, or an import that stops, says so. Nothing moves afterwards, and a
+  waiting screen, its border and its shadow move as one piece while you zoom.
 - **Imported pages show one by one:** `flow-import` puts each page on the canvas as soon as AnySnap reports it, and its picture
   is drawn while the next pages are captured. With an AnySnap that knows `--as-ready`, a slow page no longer holds the ones
   after it. It waited for the whole batch before. When the capture stops halfway, the
