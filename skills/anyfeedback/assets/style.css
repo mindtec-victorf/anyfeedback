@@ -114,7 +114,7 @@ kbd { font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); border: 1px solid
 .wave.light .past { position: absolute; inset: 0; overflow: hidden; }
 .wave.light canvas { display: block; width: 100%; height: 100%; }
 .wave.light .lit { position: absolute; inset: 0; box-shadow: calc(-1 * var(--fr)) calc(5px * var(--k, 1)) calc(24px * var(--k, 1)) calc(-1 * var(--fr)) #3d8bff, var(--fr) calc(5px * var(--k, 1)) calc(24px * var(--k, 1)) calc(-1 * var(--fr)) #ffb347; }
-.wave.light .lit::after { content: ""; position: absolute; inset: 0; --c: calc(110px * var(--k, 1)); background: radial-gradient(circle var(--c) at 0 100%, #fff6e8, #5aa7ff99 24%, transparent), radial-gradient(circle var(--c) at 100% 100%, #fff6e8, #ffb34799 24%, transparent), radial-gradient(circle var(--c) at 0 0, #fff6e8cc, #a24dff80 24%, transparent), radial-gradient(circle var(--c) at 100% 0, #fff6e8cc, #ff5c8a80 24%, transparent); }
+.wave.light .lit::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle var(--c) at 0 100%, #fff6e8, #5aa7ff99 24%, transparent), radial-gradient(circle var(--c) at 100% 100%, #fff6e8, #ffb34799 24%, transparent), radial-gradient(circle var(--c) at 0 0, #fff6e8cc, #a24dff80 24%, transparent), radial-gradient(circle var(--c) at 100% 0, #fff6e8cc, #ff5c8a80 24%, transparent); }
 .wave.light .band { position: absolute; inset: 0; overflow: hidden; }
 .wave.light .band i { position: absolute; inset: 0; background: linear-gradient(to top, transparent 10%, #5aa7ff55 34%, #a24dff66 42%, #ff5c8a80 48%, #fff6e8e6 51%, transparent 56%); }
 

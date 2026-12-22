@@ -1,5 +1,5 @@
 window.Waves = (() => {
-  const FULL_MS = 2400, LIGHT_MS = 900, SOFT_MS = 80, BLEED = 28, BUDGET = 3, REST_MS = 3000, WAIT_MS = 1500, SIDE_MAX = 2048, SIDE_MIN = 24;
+  const FULL_MS = 2400, LIGHT_MS = 900, SOFT_MS = 80, BLEED = 28, BUDGET = 3, REST_MS = 3000, WAIT_MS = 1500, SIDE_MAX = 2048, SIDE_MIN = 24, CORNER = 110;
   const GAP_MS = 680, GAP_MIN = 120, SPREAD_MS = 4000, SLOW_MS = 25, SAMPLES = 45, SAMPLES_MIN = 12, NOTICE_MS = 15000;
   const SWITCHED = "anyfeedback.effects.switched";
 
@@ -294,8 +294,9 @@ void main() {
   };
 
   /**
-   * Run the light wave over `node`: the old picture leaves from the bottom up behind a band of color, with the corners lit. Only
-   * transforms and opacity move, so the browser draws it without scripts.
+   * Run the light wave over `node`: the old picture leaves from the bottom up behind a band of color, with the corners lit.
+   * The light of a corner reaches CORNER px on screen, or 30% of the short side of the frame when that is less. Only transforms and
+   * opacity move, so the browser draws it without scripts.
    * @param {HTMLElement} node artboard frame
    * @param {number} scale screen px per px of the frame
    * @param {HTMLCanvasElement} old picture shown until now
@@ -305,6 +306,7 @@ void main() {
   const runLight = (node, scale, old, { swap }) => {
     const past = make("div", "past", old), band = make("i", ""), light = make("div", "lit", make("div", "band", band)), box = make("div", "wave light", past, light);
     box.style.setProperty("--k", 1 / scale);
+    box.style.setProperty("--c", Math.min(CORNER / scale, Math.min(node.offsetWidth, node.offsetHeight) * 0.3) + "px");
     box.setAttribute("aria-hidden", "true");
     node.append(box);
     const time = { duration: LIGHT_MS, easing: "cubic-bezier(.35,.05,.25,1)", fill: "both" };

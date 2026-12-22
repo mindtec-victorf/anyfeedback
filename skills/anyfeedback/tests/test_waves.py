@@ -129,6 +129,12 @@ def test_no_wave_runs_and_the_caller_changes_the_page_itself(page, how):
     assert page.evaluate("[swaps.length, document.querySelectorAll('.wave').length]") == [0, 0]
 
 
+def test_the_lit_corners_of_the_light_wave_stay_small_on_a_small_frame(page):
+    page.evaluate("UI.effects('light'); Object.assign(frame('small', 20, 60).style, { width: '100px', height: '60px' }); frame('large', 200, 60).style.cssText += 'width: 900px; height: 600px'")
+    page.evaluate("change('small'); change('large')")
+    assert page.evaluate("['small', 'large'].map((id) => document.querySelector(`#${id} > .wave`).style.getPropertyValue('--c'))") == ["18px", "110px"]
+
+
 def test_a_wave_ends_when_its_frame_leaves_the_view(page):
     _frames(page, 1)
     assert page.evaluate("STEP = 0, change('f0')")
