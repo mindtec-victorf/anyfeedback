@@ -134,7 +134,7 @@
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void, invUsers?: string}} opts
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void, invUsers?: string, extra?: function(): Array<{x: number, y: number, w: number, h: number}>}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer; CSS selector of
    *   the elements under the stage that size themselves by `--inv`, besides the edges (see `setInv`)
    * @returns {Object} canvas handle
@@ -797,7 +797,7 @@
     const fit = () => {
       if (glide) { cancelAnimationFrame(glide.raf); glide = null; }
       if (!nodes.length) return;
-      const all = nodes.map((n) => boxes.get(n.id));
+      const all = nodes.map((n) => boxes.get(n.id)).concat(opts.extra ? opts.extra() : []);
       const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
       const w = Math.max(...all.map((b) => b.x + b.w)) - x0, h = Math.max(...all.map((b) => b.y + b.h + labelHeight)) - y0;
       const W = stage.clientWidth, H = stage.clientHeight;

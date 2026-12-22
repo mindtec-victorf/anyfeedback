@@ -482,6 +482,21 @@
   addEventListener("click", (e) => { if (picking || texting) { e.preventDefault(); e.stopPropagation(); } }, true);
 
   /**
+   * Return the name the right-click list shows for `el`: its data-rf, else its aria-label, else its title or the caption,
+   * legend or figcaption directly inside it, else its visible text when 34 characters or fewer; empty when it has none, so the
+   * list shows the tag alone.
+   * @param {Element} el element
+   * @returns {string} name
+   */
+  const titleOf = (el) => {
+    const cap = el.querySelector(":scope > caption, :scope > legend, :scope > figcaption");
+    const named = el.getAttribute("data-rf") || el.getAttribute("aria-label") || el.getAttribute("title") || (cap && cap.textContent);
+    if (named) return named.replace(/\s+/g, " ").trim().slice(0, 34);
+    const text = String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+    return text.length <= 34 ? text : "";
+  };
+
+  /**
    * Describe `el` as one entry of the right-click list, `depth` levels above the element under the pointer (negative below
    * it): label, name, size, anchor and the point a pin on it takes (the pointer for the element under it, the centre for the
    * others, the top-left corner for the body, which stands for the whole artboard and has `board` set).
@@ -495,7 +510,7 @@
     const r = el.getBoundingClientRect();
     if (el === document.body) return { depth, board: true, label: "artboard", name: "", size: `${Math.round(r.width)}×${Math.round(r.height)}`, anchor: anchorOf(el, 0, 0), x: 14, y: 14 };
     const cx = el === t ? e.clientX : r.left + r.width / 2, cy = el === t ? e.clientY : r.top + r.height / 2;
-    return { depth, label: labelOf(el), name: el.getAttribute("data-rf") || textOf(el, 34) || labelOf(el), size: `${Math.round(r.width)}×${Math.round(r.height)}`,
+    return { depth, label: labelOf(el), name: titleOf(el), size: `${Math.round(r.width)}×${Math.round(r.height)}`,
       anchor: anchorOf(el, cx, cy), x: Math.round(cx), y: Math.round(cy) };
   };
 
@@ -504,7 +519,7 @@
     if (!t) return;
     e.preventDefault();
     e.stopPropagation();
-    const layers = [];
+    let layers = [];
     let depth = 0;
     for (let el = t; el && el !== document.body && depth < 8; el = el.parentElement) layers.push(layerOf(el, depth++, e, t));
     layers.push(layerOf(document.body, depth, e, t));
@@ -514,6 +529,7 @@
       if (!cur) break;
       layers.push(layerOf(cur, d, e, t));
     }
+    layers = layers.filter((l, i) => !i || l.name || l.board || !layers[i + 1] || l.size !== layers[i + 1].size);
     send("context", { x: e.clientX, y: e.clientY, layers, picking });
   }, true);
 

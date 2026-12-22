@@ -383,7 +383,9 @@ def test_resize_preset_keeps_area_proportional(setup):
     expect(page.locator(".area")).to_have_count(1, timeout=3000)
     time.sleep(1.5)
     w0 = page.evaluate("parseFloat(document.querySelector('.area').style.width)")
-    page.locator(f'.ab[data-id="{a}"] [data-w="390"]').click()
+    _width_menu_of(page, a)
+    page.locator('.ctx [data-w="390"]').click()
+    page.keyboard.press("Escape")
     time.sleep(1.5)
     iw = page.evaluate(f"document.querySelector('iframe[data-artboard=\\'{a}\\']').offsetWidth")
     assert iw == 390
@@ -598,10 +600,12 @@ def test_size_chip_on_a_label_resizes_only_that_artboard_and_the_toolbar_resizes
     fb = page.locator(f'.ab[data-id="{b}"] .frame')
     fb.wait_for()
     width = lambda i: page.locator(f'.ab[data-id="{i}"] .frame').evaluate("n => n.style.width")
-    page.locator(f'.ab[data-id="{a}"] .presets button[data-w="390"]').click()
+    _width_menu_of(page, a)
+    page.locator('.ctx [data-w="390"]').click()
+    page.keyboard.press("Escape")
     expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_css("width", "390px")
     assert width(b) == "1440px"
-    page.locator('[data-dev="768"]').click()
+    _device(page, 768)
     assert (width(a), width(b)) == ("768px", "768px")
 
 
@@ -873,7 +877,7 @@ def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     page.wait_for_timeout(800)
     h = lambda: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{a}\"]').offsetHeight")
     h0 = h()
-    page.locator('[data-dev="390"]').click()
+    _device(page, 390)
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
     assert abs(picture() - p0) < 4
@@ -1182,7 +1186,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     snap("2-after-drag")
 
     for w in (1920, 1440, 768, 390):
-        page.locator(f'[data-dev="{w}"]').click()
+        _device(page, w)
         expect(frame).to_have_css("width", f"{w}px")
         expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=8000)
         _settled_board(page)
@@ -1193,7 +1197,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
         _until_red(page, (b["x"] + b["width"] / 2, b["y"] + 15))
         snap(f"3-width-{w}")
 
-    page.locator('[data-dev="1440"]').click()
+    _device(page, 1440)
     expect(frame).to_have_css("width", "1440px")
     _settled_board(page)
     grip = page.locator(f'.ab[data-id="{a}"] .frame .grip')
@@ -1269,7 +1273,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     w = frame.evaluate("n => parseInt(n.style.width)")
     assert w < 1300
     one_picture(w, "grip-released")
-    page.locator('[data-dev="768"]').click()
+    _device(page, 768)
     expect(frame).to_have_css("width", "768px")
     one_picture(768, "width-768")
     page.unroute("**/api/shot**")
@@ -1352,11 +1356,22 @@ def _steady_frames(page: Page, frame: Locator, seconds: float, label: str, midwa
             assert abs(sat - stats[i - 1][1]) < 30, f"{label}: saturation jumps between frames {i - 1} and {i}: {stats}"
 
 
+def _device(page, w):
+    page.locator("#t-width").click()
+    page.locator(f'.ctx [data-dev="{w}"]').click()
+
+
+def _width_menu_of(page, a):
+    page.click(f'.ab[data-id="{a}"] .ab-lab b')
+    page.locator("#t-width").click()
+
+
 def _type_width(page, a, text):
-    page.hover(f'.ab[data-id="{a}"] .ab-lab b')
-    page.click(f'.ab[data-id="{a}"] .cw')
+    _width_menu_of(page, a)
+    page.click(".ctx .cw")
     page.keyboard.type(text)
     page.keyboard.press("Enter")
+    page.keyboard.press("Escape")
 
 
 def test_typing_a_width_changes_only_that_screen(browser, base):
@@ -1373,10 +1388,11 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1280, 1100)
     assert [x["width"] for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [1280, 1100]
-    page.locator('[data-dev="1920"]').click()
+    _device(page, 1920)
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1920, 1920)
-    assert page.locator('[data-dev="1920"]').evaluate("b => b.classList.contains('on')")
+    page.locator("#t-width").click()
+    assert page.locator('.ctx [data-dev="1920"]').evaluate("b => b.classList.contains('on')")
     page.close()
 
 
@@ -2561,3 +2577,15 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
     expect(page.locator(".bp-send .err")).to_have_count(0)
     expect(box).to_have_value("")
+
+
+def test_layer_list_uses_the_element_name_and_the_compare_key_starts_comparing(setup):
+    page, base, c, a = setup
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').evaluate(
+        "e => { e.removeAttribute('data-rf'); e.setAttribute('aria-label', 'Export report'); }")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click(button="right")
+    expect(page.locator(".ctx .layer", has_text="Export report")).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.locator(f'.ab[data-id="{a}"] .ab-lab b').click()
+    page.keyboard.press("KeyD")
+    expect(page.locator("#stage.comparing")).to_have_count(1)
