@@ -377,7 +377,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
 .ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / max(1, var(--inv, 1))); height: 30px; margin-top: 8px; scale: max(1, var(--inv, 1)); transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
-.ab-ft button[hidden], .ab > .ab-ft[hidden], .ab:has(> .ab-note) > .ab-ft { display: none; }
+.ab-ft button[hidden], .ab > .ab-ft[hidden], .ab:has(> .ab-note) > .ab-ft, .ab.ft-off > .ab-ft { display: none; }
 .ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
 .ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); }
 .ab-ft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -2345,9 +2345,36 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * loaded (`lazyCheck`) is checked at most every 150 ms. The open thread follows its pin through `follow`.
    * @returns {void}
    */
+  const FOOT_ZOOM = 0.25, FOOT_ROOM = 70;
+
+  /**
+   * Keep in each frame entry of `arts` the free height, in canvas px, between the artboard and the nearest artboard below it
+   * that shares part of its width (Infinity when none does).
+   * @param {Object[]} arts artboards drawn on the canvas
+   * @returns {void}
+   */
+  const footGaps = (arts) => {
+    const boxes = arts.map((a) => cv.box(a.id));
+    arts.forEach((a, i) => {
+      const b = boxes[i], f = frames.get(a.id);
+      if (!b || !f) return;
+      f.gap = Math.min(Infinity, ...boxes.filter((o) => o && o !== b && o.y >= b.y + b.h && o.x < b.x + b.w && o.x + o.w > b.x).map((o) => o.y - b.y - b.h));
+    });
+  };
+
+  /**
+   * Hide the strip under every artboard while the zoom is under `FOOT_ZOOM`, and under each artboard whose free height below
+   * holds less than `FOOT_ROOM` screen px, the room of the strip and the next artboard's name.
+   * @returns {void}
+   */
+  const fitFeet = () => {
+    for (const f of frames.values()) f.sec.classList.toggle("ft-off", cv.cam.s < FOOT_ZOOM || f.gap * cv.cam.s < FOOT_ROOM);
+  };
+
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
     stage.classList.toggle("far", cv.cam.s < LIVE_ZOOM);
+    fitFeet();
     kickBoard();
     if (cv.cam.s !== zoomS) {
       zoomS = cv.cam.s;
@@ -4311,6 +4338,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (mode === "backend") cv.set(backView());
     else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
       .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
+    footGaps(arts);
+    fitFeet();
     phoneHead();
     keepCache = { key: "", ids: new Set() };
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
