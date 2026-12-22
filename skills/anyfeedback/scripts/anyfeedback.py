@@ -340,7 +340,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--option", action="append", default=[], help="an answer the person can pick with one click; repeat for each (up to 6)")
     s.add_argument("--suggest", type=int, help="number (from 1) of the --option you recommend")
     s = sub.add_parser("link", help="link the same element across artboards under one key, so a comment on one shows on all"); s.add_argument("--canvas", required=True); s.add_argument("--key", required=True); s.add_argument("--pair", action="append", required=True)
-    s = sub.add_parser("verify", help="freeze the real page beside the approved artboard, compare their pictures pixel by pixel and print one JSON line; exit 0 when ok, 1 otherwise")
+    s = sub.add_parser("verify", help="freeze the real page, compare its picture with the approved artboard pixel by pixel and print one JSON line; exit 0 when ok, 1 otherwise")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the approved artboard"); s.add_argument("--url", required=True, help="the real page")
     s.add_argument("--out", help="folder for side-by-side.png and report.html (default: a temp folder)"); s.add_argument("--max-diff", type=float, default=0.02)
     s.add_argument("--width", type=int); s.add_argument("--height", type=int)
@@ -612,14 +612,50 @@ def main(argv: list[str] | None = None) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
+def _shown(snap: dict, ref: dict, out: Path) -> str:
+    """Write the page AnySnap froze as `snap` to `out`, its `vh` lengths fixed to the viewport height of the artboard `ref` as they
+    are for the artboards on the canvas, and return its file address."""
+    import server
+    view_h = server.VIEW_H if ref.get("view_h") is None else ref["view_h"]
+    out.write_text(server.at_height(Path(snap["file"]).read_text(encoding="utf-8"), view_h), encoding="utf-8")
+    return out.resolve().as_uri()
+
+
+def _look(canvas: str, ref: dict, url: str, w: int, h: int, approved: Path) -> dict:
+    """Keep the two pictures the person compares, `approved` of the artboard `ref` and one of the page `url` frozen again with its
+    personal data replaced, in place of the ones of the check before, and return {"pictures": True}; return {"unseen": reason},
+    keeping none, when the page cannot be frozen that way."""
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="anyfeedback-look-") as d:
+        page = Path(d) / "page.png"
+        try:
+            snap = snapshot.snapshot(url, Path(d) / "page.html", width=w, seed=ref["id"])
+            shot.shot(home(), _shown(snap, ref, Path(d) / "shown.html"), w, h, page)
+        except (SystemExit, OSError, RuntimeError) as e:
+            return {"unseen": str(e)}
+        for name, file in (("approved", approved), ("page", page)):
+            to = shot.kept(home(), f"/a/check/{canvas}/{ref['id']}", name, 1, 1)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, to)
+    return {"pictures": True}
+
+
+def _tell(path: str, body: dict) -> None:
+    """POST `body` to `path` of the server, going on when the server refuses it."""
+    try:
+        call("POST", path, body)
+    except SystemExit:
+        pass
+
+
 def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: float, width: int | None, height: int | None) -> dict:
-    """Check the real page `url` against the approved artboard `artboard` of `canvas`: freeze it with AnySnap and publish it beside
-    that artboard as "<label> · Delivered" (republishing the delivered artboard of the last verify when it is still there), take
+    """Check the real page `url` against the approved artboard `artboard` of `canvas`: freeze it with AnySnap, take
     pictures of both at the approved artboard's size (or `width` x `height`), write `side-by-side.png` (approved left, delivered
-    right, differing pixels red) and `report.html` into `out_dir` (a new temp folder when None), record the result on the server,
-    mark the delivered artboard delivered and return {ok, canvas, artboard, approved_version, delivered_artboard, diff, max_diff,
-    image, report, compare_url, brief, divergences, at}; ok is true when the reference is approved and the share of differing
-    pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on either artboard) never change ok."""
+    right, differing pixels red) and `report.html` into `out_dir` (a new temp folder when None), record the result on the server
+    with the picture the person sees of the page (see `_look`), mark the artboard delivered when it passes with no pixel different and return {ok, canvas, artboard, approved_version, delivered_artboard, diff, max_diff,
+    image, report, compare_url, brief, divergences, at}, where delivered_artboard is the approved artboard itself and compare_url opens the page there; ok is true when the reference is approved and the share of differing
+    pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on it or on the copy an older verify published) never change ok."""
     import datetime
     import html as h
     import tempfile
@@ -629,37 +665,39 @@ def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: 
         raise SystemExit(f"anyfeedback: no artboard {artboard} on canvas {canvas}")
     info = call("GET", f"/api/artboards/{artboard}/verify")
     w, hh = width or ref["width"] or 1100, height or ref["height"] or 900
-    prev = (info["latest"] or {}).get("delivered_artboard")
-    did = prev if any(x["id"] == prev for x in cv["artboards"]) else None
-    snap = snapshot.snapshot(url, home() / "snapshots" / canvas / f"{artboard}-delivered.html", width=w)
-    body = {"label": ref["label"] + " · Delivered", "html": Path(snap["file"]).read_text(encoding="utf-8"), "artboard_id": did, "width": w, "height": hh, "base": url}
-    if not did and ref.get("x") is not None:
-        body.update(x=ref["x"] + w + 80, y=ref.get("y") or 0)
-    pub = call("POST", f"/api/canvas/{canvas}/artboards", body, timeout=60)
-    did = pub["id"]
+    copy = (info["latest"] or {}).get("delivered_artboard")
+    now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    check = f"/api/canvas/{canvas}/artboards/{artboard}/check"
+    _tell(check, {"running": now()})
+    try:
+        snap = snapshot.snapshot(url, home() / "snapshots" / canvas / f"{artboard}-delivered.html", width=w)
+    except SystemExit as e:
+        _tell(check, {"at": now(), "url": url, "approved_version": ref["rev"], "error": str(e)})
+        raise
     out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="anyfeedback-verify-"))
     out.mkdir(parents=True, exist_ok=True)
     base = ensure()
     shot.shot(home(), f"{base}/a/{artboard}?r={ref['rev']}", w, hh, out / "approved.png")
-    shot.shot(home(), f"{base}/a/{did}?r={pub['rev']}", w, hh, out / "delivered.png")
+    shot.shot(home(), _shown(snap, ref, out / "page.html"), w, hh, out / "delivered.png")
     diff = round(shot.compare((out / "approved.png").read_bytes(), (out / "delivered.png").read_bytes(), out / "side-by-side.png"), 6)
     ok = bool(info["approved"]) and diff <= max_diff
     brief = call("GET", f"/api/artboards/{artboard}/brief")
-    at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    at = now()
     divergences = [{"id": x["id"], "text": x["text"], "state": verdict_of(x)} for x in cv["comments"]
-                   if (x.get("meta") or {}).get("kind") == "divergence" and x.get("artboard_id") in (artboard, did)]
+                   if (x.get("meta") or {}).get("kind") == "divergence" and x.get("artboard_id") in (artboard, copy)]
     rows = "".join(f"<li><b>{k}</b>: {h.escape(v)}</li>" for k, v in brief.items())
     (out / "report.html").write_text(
         f"<!doctype html><meta charset=utf-8><title>Verify {h.escape(ref['label'])}</title><body style='font:14px system-ui;margin:24px'>"
         f"<h1>{'OK' if ok else 'Not OK'}: {h.escape(ref['label'])}</h1><p>{diff:.2%} of the pixels differ (max {max_diff:.2%}); "
         f"reference {'approved' if info['approved'] else 'NOT approved'}, version {ref['rev']}; {at}</p><ul>{rows}</ul>"
         "<p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p></body>", encoding="utf-8")
-    call("POST", f"/api/artboards/{artboard}/verify", {"delivered_artboard": did, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at, "url": url, "approved_version": ref["rev"]})
-    if ok or any(d["state"] == "accepted" for d in divergences):
-        call("POST", f"/api/artboards/{did}/state", {"state": "delivered"})
-    return {"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": ref["rev"], "delivered_artboard": did, "diff": diff,
+    _tell(check, {"at": at, "url": url, "approved_version": ref["rev"], **_look(canvas, ref, url, w, hh, out / "approved.png")})
+    call("POST", f"/api/artboards/{artboard}/verify", {"delivered_artboard": artboard, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at, "url": url, "approved_version": ref["rev"]})
+    if ok and diff == 0:
+        _tell(f"/api/artboards/{artboard}/state", {"state": "delivered"})
+    return {"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": ref["rev"], "delivered_artboard": artboard, "diff": diff,
             "max_diff": max_diff, "image": str((out / "side-by-side.png").resolve()), "report": str((out / "report.html").resolve()),
-            "compare_url": f"{base}/c/{canvas}?compare={artboard},{did}&mode=diff", "brief": brief, "divergences": divergences, "at": at}
+            "compare_url": f"{base}/c/{canvas}?compare={artboard}&mode=diff", "brief": brief, "divergences": divergences, "at": at}
 
 
 def publish_many(canvas: str, pages: list[dict], before: list[str], state: str | None) -> list[dict]:

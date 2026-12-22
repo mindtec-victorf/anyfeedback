@@ -629,7 +629,7 @@ body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
 .nav .row .dots { display: flex; gap: 3px; margin-left: auto; }
 .nav .row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; }
 .nav .row .dot.sel { background: var(--sel); }
-.nav .row .dot.ok { background: var(--ok); }
+.nav .row .dot.ok { background: var(--ok); } .nav .row .dot.ask { background: var(--ask); }
 .nav .row .dot.bad { background: var(--bad); }
 .dock .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); margin-right: 4px; }
 .dock .seg button { width: auto; height: 28px; padding: 0 10px; font: 500 11px var(--f); white-space: nowrap; color: var(--muted); }
@@ -4873,7 +4873,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         loadBrief();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
+        if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -6978,7 +6978,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("nav-boards-l").textContent = L.boardsIn.replace("{page}", S.title);
     $("nav-boards-n").textContent = String(arts.length);
     slide(() => box.replaceChildren(...arts.map((a) => {
-      const [dot, word] = boardState(a);
+      const check = Checks.foot(a), [dot, word] = check && check.open ? ["ask", check.text] : boardState(a);
       const b = el("button", a.id === briefArt ? "row brd on" : "row brd");
       b.type = "button";
       b.dataset.board = a.id;

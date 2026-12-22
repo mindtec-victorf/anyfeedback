@@ -3551,7 +3551,7 @@
   },
   "/api/canvas/{id}/artboards/{artboard}/check": {
    "post": {
-    "summary": "Keep the picture and the differences the latest verify of an artboard found, one by one, or what the person said of one of them. Only the binary answers it.",
+    "summary": "Keep the picture and the differences the latest verify of an artboard found, one by one, or what the person said of one of them.",
     "tags": [
      "artboards"
     ],

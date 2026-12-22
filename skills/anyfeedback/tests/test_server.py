@@ -380,12 +380,13 @@ def test_a_release_is_refused_when_the_artboards_changed_since_the_plan(base):
 def test_openapi_describes_the_routes_the_server_answers(base):
     doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
     assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40
+    paths = {re.sub(r"\{\w+\}", "{id}", p) for p in doc["paths"]}
     src = (Path(__file__).resolve().parents[1] / "scripts" / "server.py").read_text(encoding="utf-8")
     for raw in re.findall(r'"(/api/[^"]+)"', src):
         route = re.sub(r"\(?\[a-z0-9\]\+\)?|\(?\\d\+\)?", "{id}", raw)
         m = re.search(r"\(([a-z|]+)\)", route)
         for one in [route[:m.start()] + v + route[m.end():] for v in m[1].split("|")] if m else [route]:
-            assert one in doc["paths"], one
+            assert one in paths, one
 
 
 def test_step_label_and_archive_routes(base):

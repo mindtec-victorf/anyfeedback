@@ -102,13 +102,18 @@ def fixed_vh(css: str, view_h: float = VIEW_H) -> str:
 OVERSCROLL_AUTO = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>"
 
 
+def at_height(html: str, view_h: float = VIEW_H) -> str:
+    """Return the page `html` as a viewport `view_h` px tall shows it: fixed_vh applied to the content of its <style> elements and
+    to its style attributes."""
+    return re.sub(r"""(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')""",
+                  lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + m[5][0] + fixed_vh(m[5][1:-1], view_h) + m[5][0], html)
+
+
 def _inject(html: str, artboard_id: str, view_h: float = VIEW_H) -> str:
-    """Return `html` with fixed_vh at viewport height `view_h` applied to the content of its <style> elements and its style
-    attributes, OVERSCROLL_AUTO placed right after its leading doctype, <html> and <head> tags (at the start when it has none), so
+    """Return `html` with `at_height` at viewport height `view_h` applied, OVERSCROLL_AUTO placed right after its leading doctype, <html> and <head> tags (at the start when it has none), so
     the root has `overscroll-behavior: auto` before the first paint (in Chromium any other value can send the renderer into an
     endless loop before the bridge arrives), and the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
-    html = re.sub(r"""(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')""",
-                  lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + m[5][0] + fixed_vh(m[5][1:-1], view_h) + m[5][0], html)
+    html = at_height(html, view_h)
     at = re.match(r"(?is)(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?", html).end()
     html = html[:at] + OVERSCROLL_AUTO + html[at:]
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
@@ -403,6 +408,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 b = self._body(MAX_IMPORT if p == "/api/files/import" else MAX_BODY)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/source", p):
                     return self._json(200, store.set_source(m[1], b))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards/([a-z0-9]+)/check", p):
+                    r = store.record_check(m[2], b)
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/verify", p):
                     store.approved(m[1])
                     return self._json(200, store.record_verify(m[1], b))

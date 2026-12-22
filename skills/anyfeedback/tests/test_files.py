@@ -460,6 +460,41 @@ def test_pin_states_doing_delivered_and_review_stay_until_changed_and_count_for_
         store.set_comment_state(c, "done", "")
 
 
+def test_a_delivery_waits_for_an_answer_to_every_difference_of_the_latest_check(store):
+    c = store.create_canvas("Shell", "chat-x", "ds")["id"]
+    ab = store.publish(c, "Home", "<p>x</p>", width=800, height=600)["id"]
+    pin = store.add_comment(c, ab, {"selector": "p"}, "bigger", "Ana")["id"]
+
+    def refused(why):
+        with pytest.raises(ValueError, match=why):
+            store.set_artboard_state(ab, "delivered")
+
+    check = lambda at, n: store.record_check(ab, {"at": at, "found": {"total": n, "list": [{"t": "gone"} for _ in range(n)]}})
+    say = lambda i, answer: store.record_check(ab, {"at": "1", "index": i, "answer": answer})
+    store.record_verify(ab, {"ok": True, "at": "1", "delivered_artboard": ab})
+    check("1", 3)
+    refused("3 of 3 differences")
+    with pytest.raises(ValueError, match="3 of 3 differences"):
+        store.set_comment_state(pin, "delivered", "")
+    say(0, "keep")
+    say(1, "fix")
+    refused("1 of 3 differences")
+    say(2, "keep")
+    refused("fix 1 difference:")
+    say(1, "keep")
+    assert store.set_artboard_state(ab, "delivered")["state"] == "delivered"
+    with pytest.raises(ValueError):
+        say(3, "keep")
+    store.record_check(ab, {"at": "2", "error": "no page"})
+    refused("did not open")
+    check("3", 0)
+    assert store.set_artboard_state(ab, "delivered")["state"] == "delivered"
+    check("4", 1)
+    store.record_verify(ab, {"ok": True, "at": "5"})
+    assert store.set_artboard_state(ab, "delivered")["state"] == "delivered"
+    assert "found" not in store.get_canvas(c)["checks"][ab]
+
+
 def test_a_pin_or_an_artboard_is_delivered_only_with_a_passing_verify_or_an_accepted_divergence(store):
     a = store.create_canvas("Shell", "chat-x", "ds")["id"]
     ab = store.publish(a, "Home", "<p>x</p>", width=800, height=600)["id"]
