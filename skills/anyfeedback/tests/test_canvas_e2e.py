@@ -2954,4 +2954,3 @@ def test_comments_kept_for_an_absent_agent_show_the_banner(browser, base):
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
     expect(page.locator("#avs")).to_contain_text("Your comment is saved", timeout=15000)
     page.close()
-
