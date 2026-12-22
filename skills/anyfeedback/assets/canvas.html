@@ -3567,7 +3567,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return Boolean(res && res.ok);
   };
   let panelForced = false, panelPicked = false, chatFail = false, seenOpen = false, drawnTab = "";
-  const RECENT = 72 * 3600;
+  const RECENT = 72 * 3600, YOU_MAX = 5;
   const briefBox = Object.assign(el("div", "brief"), { id: "brief" });
 
   /**
@@ -3580,8 +3580,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Return what the For you tab lists: the questions that wait for an answer, the work the agent finished and the person has not
    * accepted (state review), and the replies the person has not seen (see `unseen`), each with its time, split in
-   * `fresh` (the last 72 hours, questions first, then finished work, then replies, newest first in each) and `old` (everything
-   * older, and the questions already answered).
+   * `fresh` (the first YOU_MAX of the last 72 hours, questions first, then finished work, then replies, newest first in each) and
+   * `old` (everything else, and the questions already answered).
    * @returns {{fresh: Object[], old: Object[]}} entries {c, kind, at}, kind being ask, done, new or answered
    */
   const forYou = () => {
@@ -3592,7 +3592,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const all = [...newest(qs.filter((c) => c.state === "asking").map(entry("ask"))), ...newest(done.map(entry("done"))),
       ...newest(unseen().filter((c) => !done.includes(c)).map(entry("new")))];
     const recent = (e) => !e.at || Date.now() / 1000 - e.at < RECENT;
-    return { fresh: all.filter(recent), old: [...all.filter((e) => !recent(e)), ...qs.filter((c) => c.state !== "asking").map(entry("answered"))] };
+    const fresh = all.filter(recent).slice(0, YOU_MAX);
+    return { fresh, old: [...all.filter((e) => !fresh.includes(e)), ...qs.filter((c) => c.state !== "asking").map(entry("answered"))] };
   };
 
   /**

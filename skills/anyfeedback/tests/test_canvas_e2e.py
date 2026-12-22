@@ -2375,6 +2375,18 @@ def test_for_you_folds_what_is_older_than_72_hours_under_seen(setup):
     expect(page.locator("#bp .bp-q.asking")).to_contain_text("Keep the export button?")
 
 
+def test_for_you_shows_at_most_five_and_folds_the_rest(setup):
+    page, base, c, a = setup
+    for n in range(7):
+        api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": f"Question {n}?"})
+    page.reload()
+    page.locator('#bp [data-tab="you"]').click()
+    expect(page.locator("#bp .bp-q.asking")).to_have_count(5)
+    expect(page.locator("#bp .bp-seen b")).to_have_text("2")
+    page.goto(base + "/")
+    expect(page.locator(".bn button", has_text="Older, 2")).to_be_visible()
+
+
 def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})
