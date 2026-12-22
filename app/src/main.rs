@@ -94,13 +94,14 @@ fn main() {
 /// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
 /// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
 /// fails), taken through the DevTools protocol of the webview without a debugging port; a web message holding
-/// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol. Other web messages are
-/// left to Tauri.
+/// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol; a web message holding
+/// `{"anyfeedback": "computer", "op": <operation>}` runs `computer`. Other web messages are left to Tauri.
 #[cfg(windows)]
 fn capture(win: &tauri::WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
     use windows::core::{HSTRING, PWSTR};
-    let _ = win.with_webview(|wv| unsafe {
+    let app = win.app_handle().clone();
+    let _ = win.with_webview(move |wv| unsafe {
         let Ok(core) = wv.controller().CoreWebView2() else { return };
         let me = core.clone();
         let mut token = 0;
@@ -118,6 +119,10 @@ fn capture(win: &tauri::WebviewWindow) {
                         &HSTRING::from(r#"{"pageScaleFactor":1}"#),
                         &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
                     );
+                }
+                if msg["anyfeedback"] == "computer" {
+                    computer(&app, msg["op"].as_str().unwrap_or(""));
+                    return Ok(());
                 }
                 if msg["anyfeedback"] != "capture" {
                     return Ok(());
@@ -138,6 +143,55 @@ fn capture(win: &tauri::WebviewWindow) {
             &mut token,
         );
     });
+}
+
+/// Runs operation `op` of the settings page on this computer: `autostart` turns starting with the system on or off (and
+/// keeps the check mark of the tray in step), `folder` opens the state directory, `update` looks for a newer release and
+/// installs it (see `install`), answering `looking` and then `latest`, `downloading` or `error`. Every call then answers
+/// `{"auto": <starts with the system>, "size": <bytes of the database>}` (see `tell`).
+#[cfg(windows)]
+fn computer(app: &AppHandle, op: &str) {
+    match op {
+        "autostart" => {
+            let l = app.autolaunch();
+            let on = l.is_enabled().unwrap_or(false);
+            let _ = if on { l.disable() } else { l.enable() };
+            if let Some(i) = app.try_state::<CheckMenuItem<tauri::Wry>>() {
+                let _ = i.set_checked(l.is_enabled().unwrap_or(!on));
+            }
+        }
+        "folder" => open_browser(&anyfeedback::home().to_string_lossy()),
+        "update" => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let say = |s: &str| tell(&app, serde_json::json!({"update": s}));
+                say("looking");
+                match newer_release() {
+                    Ok(None) => say("latest"),
+                    Ok(Some(tag)) => {
+                        say("downloading");
+                        if install(&app, &tag).is_err() {
+                            say("error");
+                        }
+                    }
+                    Err(_) => say("error"),
+                }
+            });
+        }
+        _ => {}
+    }
+    let dir = anyfeedback::home();
+    let size: u64 = ["anyfeedback.db", "anyfeedback.db-wal"].iter().filter_map(|f| std::fs::metadata(dir.join(f)).ok()).map(|m| m.len()).sum();
+    tell(app, serde_json::json!({"auto": app.autolaunch().is_enabled().unwrap_or(false), "size": size}));
+}
+
+/// Posts `message`, marked `"anyfeedback": "computer"`, to the page shown inside the frame page of the window.
+#[cfg(windows)]
+fn tell(app: &AppHandle, mut message: serde_json::Value) {
+    message["anyfeedback"] = "computer".into();
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval(format!("document.getElementById('page')?.contentWindow.postMessage({message}, location.origin)"));
+    }
 }
 
 /// Brings the window `win` back to the AnyFeedback server when a page of it fails to load (the server stopped, or moved to
@@ -472,6 +526,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let auto = CheckMenuItem::with_id(app, "autostart", auto_l, true, at_login, None::<&str>)?;
     let upd = MenuItem::with_id(app, "update", update_l, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit_l, true, None::<&str>)?;
+    app.manage(auto.clone());
     let menu = Menu::with_items(app, &[&open, &auto, &upd, &PredefinedMenuItem::separator(app)?, &quit])?;
     TrayIconBuilder::with_id("main")
         .tooltip("AnyFeedback")
