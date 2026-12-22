@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Imported pages show one by one:** `flow-import` puts each page on the canvas as soon as AnySnap reports it, and its picture
+  is drawn while the next pages are captured. It waited for the whole batch before. When the capture stops halfway, the
+  pages already shown stay and the others come back in `failed`; before, nothing was imported.
+- **Only what changed is drawn again:** the revision of an artboard kept in the app comes from what it draws, not from the
+  time of its files. Moving images and blocks to shared files keeps the pictures, and editing a part redraws only the
+  artboards that hold it. The pictures made by older versions are drawn once more.
+- **Fonts and images of a flow load faster:** the server no longer reads the whole flow for each file a page asks for.
 - **AnySnap starts without npm:** an installed AnySnap of at least the pinned version is recognized by its package.json, and the
   pinned one is installed once in the state folder when there is none. Before, every command that froze a page ran npx.
 - **A frozen page keeps its data:** every command that freezes a page copies the data it shows, personal data included. It was

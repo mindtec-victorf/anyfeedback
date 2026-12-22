@@ -310,7 +310,12 @@ pub fn window_height(own: Option<f64>, width: i64) -> f64 {
 /// shown with a viewport `view_h` px tall: the time in milliseconds, plus the height and 1 unless it is 900, so another height
 /// is another revision and no picture or page kept for the old one is shown.
 pub fn revision(ns: u128, view_h: f64) -> u64 {
-    ((ns / 1_000_000) as u64).saturating_add(if view_h == 900.0 { 0 } else { (view_h.ceil() as u64).saturating_add(1) })
+    at_height((ns / 1_000_000) as u64, view_h)
+}
+
+/// Return the revision `rev` of a page as the one it has with a viewport `view_h` px tall (see `revision`).
+fn at_height(rev: u64, view_h: f64) -> u64 {
+    rev.saturating_add(if view_h == 900.0 { 0 } else { (view_h.ceil() as u64).saturating_add(1) })
 }
 
 /// Return `value` as text of at most `limit` characters, "" when it is missing or null; numbers and booleans become their text.
@@ -406,8 +411,9 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 /// and `y` the position set in flow.json, or null to let the canvas lay it out; a variant has `group` set to its screen id and
 /// takes the screen's size and viewport height unless it sets its own; in a screen with variants the version named by `chosen` (the screen itself
 /// when absent) is "chosen" and the others "archived", and a screen without variants is "active", unless the version has a
-/// `state` of its own (see `set_state`); `rev` is the `revision` of the newest
-/// modification time of the screen's file and of the folder's other files. `decisions` lists the points where
+/// `state` of its own (see `set_state`); `rev` changes when what the screen draws does: in a flow kept in the app it is made of
+/// the content the screen draws (see `crate::looks::looks`), and in a folder it is the `revision` of the newest modification
+/// time of the screen's file and of the folder's other files. `decisions` lists the points where
 /// the flow splits as {id, label, from, from_selector, x, y}: a question (`label`, up to 120 characters) asked after screen
 /// `from`, which the canvas draws as a diamond; its id shares the namespace of the screens. `edges` lists {id, from, to, label,
 /// logic, from_selector} between screens and decisions: first, for each decision, the edge "d:<decision>" from its screen
@@ -425,7 +431,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
     }
     let mut seen = HashSet::new();
     let (mut screens, mut files, mut heads) = (Vec::new(), BTreeMap::new(), HashSet::new());
-    let assets = assets_mtime(&root);
+    let assets = if shelf::place(&root).is_some() { 0 } else { assets_mtime(&root) };
     for s in items(&data, "screens") {
         let sid = check_id(s.get("id"), &mut seen, "screen")?;
         heads.insert(sid.clone());
@@ -453,6 +459,12 @@ pub fn load(folder: &Path) -> Result<Flow> {
                                 "state": state, "rev": rev,
                                 "noted": v["brief"].as_str().is_some_and(|b| !b.is_empty()) || v["links"].as_array().is_some_and(|l| !l.is_empty())}));
             files.insert(vid, f);
+        }
+    }
+    if let Some(looks) = crate::looks::looks(&root, &screens.iter().filter_map(|s| s["path"].as_str().map(String::from)).collect()) {
+        for s in screens.iter_mut() {
+            let view_h = window_height(s["view_h"].as_f64(), s["width"].as_i64().unwrap_or(1440));
+            if let Some(rev) = s["path"].as_str().and_then(|p| looks.get(p)) { s["rev"] = json!(at_height(*rev, view_h)); }
         }
     }
     let area = screens.iter().map(|s| s["width"].as_u64().unwrap_or(0).saturating_mul(s["height"].as_u64().unwrap_or(0))).fold(0, u64::saturating_add);
@@ -931,6 +943,14 @@ pub fn remove(folder: &Path, id: &str) -> Result<Vec<String>> {
     Ok(gone)
 }
 
+/// Return whether the file `rel` of the flow in `folder` can be one of its screens: flow.json names a file with its name, in any
+/// folder and case, or cannot be read.
+pub(crate) fn may_show(folder: &Path, rel: &str) -> bool {
+    let last = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or(p).to_lowercase();
+    read(folder).map_or(true, |data| items(&data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants")))
+        .any(|v| v["file"].as_str().is_some_and(|f| last(f) == last(rel))))
+}
+
 /// Return (newest modification time in ns, file count) over the files under `folder` without the working files of `scratch`,
 /// so any change to the flow, its screens or their shared assets shows as a different value and the lock or a staged file
 /// does not; (0, 0) when the folder cannot be read.
@@ -944,12 +964,13 @@ pub fn signature(folder: &Path) -> (u128, usize) {
 /// Return the http(s) addresses that the page or stylesheet `text` still loads from the network, in order of appearance:
 /// stylesheet and icon links, the sources of images, media and inputs, CSS `url()` and `@import`.
 pub fn remote(text: &str) -> Vec<String> {
-    let rel = Regex::new(r#"(?i)\brel\s*=\s*["']?[^"'>]*\b(stylesheet|icon)\b"#).unwrap();
-    let href = Regex::new(r#"(?i)\bhref\s*=\s*["']?(https?://[^"'\s>]+)"#).unwrap();
-    let mut out: Vec<String> = Regex::new(r"(?is)<link\b[^>]*>").unwrap().find_iter(text).map(|t| t.as_str()).filter(|t| rel.is_match(t))
-        .flat_map(|t| href.captures_iter(t).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
-    let media = Regex::new(r#"(?i)<(?:img|source|video|image|input)\b[^>]*?\s(?:src|poster|href)\s*=\s*["']?(https?://[^"'\s>]+)|url\(\s*["']?(https?://[^"')\s]+)|@import\s+["'](https?://[^"'\s]+)"#).unwrap();
-    out.extend(media.captures_iter(text).filter_map(|c| c.get(1).or(c.get(2)).or(c.get(3)).map(|m| m.as_str().to_string())));
+    static REL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\brel\s*=\s*["']?[^"'>]*\b(stylesheet|icon)\b"#).unwrap());
+    static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\bhref\s*=\s*["']?(https?://[^"'\s>]+)"#).unwrap());
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<link\b[^>]*>").unwrap());
+    static MEDIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)<(?:img|source|video|image|input)\b[^>]*?\s(?:src|poster|href)\s*=\s*["']?(https?://[^"'\s>]+)|url\(\s*["']?(https?://[^"')\s]+)|@import\s+["'](https?://[^"'\s]+)"#).unwrap());
+    let mut out: Vec<String> = LINK.find_iter(text).map(|t| t.as_str()).filter(|t| REL.is_match(t))
+        .flat_map(|t| HREF.captures_iter(t).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
+    out.extend(MEDIA.captures_iter(text).filter_map(|c| c.get(1).or(c.get(2)).or(c.get(3)).map(|m| m.as_str().to_string())));
     out
 }
 
@@ -1087,8 +1108,8 @@ pub fn steps_of(v: &Value) -> Vec<Value> {
 /// whose canonical folder is `root` and each font and image the page loads to its own file in shared/assets/, linked by
 /// relative path, and return in order the warnings of a page frozen into its out file (see `crate::cli::snap_warnings`, read
 /// from the page and the stylesheets AnySnap wrote for it) or why the page was refused or failed, whose out file is removed. Fail with `Bad`, freezing nothing, when shared/ or shared/assets/ is a symbolic link or resolves
-/// outside `root`.
-fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)]) -> Result<Vec<std::result::Result<Vec<String>, String>>> {
+/// outside `root`. `each` is called with the index in `jobs` and the answer of each page as soon as AnySnap reports it.
+fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)], each: &mut dyn FnMut(usize, &std::result::Result<Vec<String>, String>)) -> Result<Vec<std::result::Result<Vec<String>, String>>> {
     let shared = root.join("shared");
     for (d, name) in [(shared.clone(), "shared"), (shared.join("assets"), "shared/assets")] {
         if is_link(&d) { return Err(Error::Bad(format!("{name} is a symbolic link"))); }
@@ -1101,7 +1122,8 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)]) -> Result<Vec<st
         let specs: Vec<Value> = run.iter().map(|&i| { let (s, o, _) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
             "maxAssetKb": 2048, "cssDir": shared.to_string_lossy(), "assetDir": shared.join("assets").to_string_lossy(), "state": s["state"],
             "before": s.get("before").cloned().unwrap_or(json!([])), "steps": steps_of(s)}) }).collect();
-        for (&i, r) in run.iter().zip(crate::cli::snapshot_batch(&specs)) {
+        crate::cli::snapshot_batch(&specs, &mut |n, r| {
+            let i = run[n];
             out[i] = if !r["error"].is_null() {
                 Err(r["message"].as_str().or(r["error"].as_str()).unwrap_or("the page could not be frozen").to_string())
             } else {
@@ -1109,9 +1131,10 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)]) -> Result<Vec<st
                 for c in r["css"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     text += &format!("<style>{}</style>", std::fs::read_to_string(c).unwrap_or_default());
                 }
-                Ok(crate::cli::snap_warnings(&r, &text, jobs[i].0["url"].as_str().unwrap_or(""), jobs[i].2))
+                Ok(crate::cli::snap_warnings(r, &text, jobs[i].0["url"].as_str().unwrap_or(""), jobs[i].2))
             };
-        }
+            each(i, &out[i]);
+        });
     }
     for (o, (_, p, _)) in out.iter().zip(jobs) {
         if o.is_err() { let _ = std::fs::remove_file(p); }
@@ -1153,7 +1176,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     let mut warned = None;
     let filled = match &html {
         Html::File(f) => std::fs::copy(f, &tmp).map(|_| ()).map_err(Error::from),
-        Html::Url(src) => match freeze(&root, &[(src, tmp.clone(), view_h)]) {
+        Html::Url(src) => match freeze(&root, &[(src, tmp.clone(), view_h)], &mut |_, _| {}) {
             Ok(r) => match r.into_iter().next().unwrap_or(Ok(Vec::new())) { Err(e) => Err(Error::Bad(e)), Ok(w) => { entry["source"] = src.clone(); warned = Some(w); Ok(()) } },
             Err(e) => Err(e),
         },
@@ -1187,14 +1210,17 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// Freeze every page of `pages` ({id, label, url, width?, height?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
-/// size, and its `source` kept for `refresh`. Then move the images repeated across the screens into shared/assets/ (see
+/// size, its `source` kept for `refresh` and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
+/// AnySnap reports it, and `shown` is then called with `Some` the paths of its screen file and of its base. Once every page was
+/// reported, `shown` is called with None, and only then move the images repeated across the screens into shared/assets/ (see
 /// `crate::images::extract_images`) and the blocks repeated across them into parts (see `extract_parts`).
 /// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], images: the
 /// result of `extract_images` or {error}, extracted: the
-/// result of `extract_parts` or {error}, commit: the commit link the screens got, when they got one (see `link_commit`)}; a page that failed is left out. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
+/// result of `extract_parts` or {error}, base: {error} when the base of a page could not be kept, commit: the commit link the screens got, when they got one (see `link_commit`)}; a page that failed is left out, and the ones
+/// before it stay. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
 /// symbolic link or lies outside the folder.
-pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>) -> Result<Value> {
+pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>, shown: &mut dyn FnMut(Option<&[String]>)) -> Result<Value> {
     let root = canon(folder);
     let data = read(&root)?;
     let list = pages.as_array().filter(|a| a.iter().all(|p| p["id"].is_string() && p["label"].is_string() && p["url"].is_string()))
@@ -1218,31 +1244,45 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
             Err(x) => { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
         }
     }
-    let errors = match freeze(&root, &jobs) {
+    let (mut lost, mut unkept) = (BTreeMap::new(), None);
+    let frozen = freeze(&root, &jobs, &mut |i, got| {
+        if got.is_err() { return; }
+        let (e, tmp, dest, file) = (&entries[i], &jobs[i].1, &dests[i], entries[i]["file"].as_str().unwrap_or(""));
+        let mut paths = vec![file.to_string()];
+        let landed = edit(&root, |data| {
+            let id = e["id"].as_str().unwrap_or("");
+            if taken(data, id) { return Err(Error::Bad(format!("id '{id}' is taken"))); }
+            if is_link(dest) { return Err(Error::Bad(format!("{file} is a symbolic link"))); }
+            std::fs::rename(tmp, dest)?;
+            let mut entry = e.clone();
+            match keep_page(&root, dest) {
+                Ok(rel) => { entry["base"] = json!(rel); paths.push(rel); }
+                Err(x) => unkept = Some(x.to_string()),
+            }
+            push(data, "screens", entry);
+            Ok(())
+        });
+        match landed {
+            Ok(()) => shown(Some(&paths)),
+            Err(x) => { let _ = std::fs::remove_file(tmp); lost.insert(i, x.to_string()); }
+        }
+    });
+    let frozen = match frozen {
         Ok(r) => r,
         Err(x) => { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
     };
     let (mut imported, mut failed) = (Vec::new(), Vec::new());
-    let done = edit(&root, |data| {
-        for (((e, (_, tmp, _)), dest), err) in entries.iter().zip(&jobs).zip(&dests).zip(errors) {
-            let id = e["id"].as_str().unwrap_or("");
-            let (err, warned) = match err { Ok(w) => (None, w), Err(m) => (Some(m), Vec::new()) };
-            let err = err.or_else(|| taken(data, id).then(|| format!("id '{id}' is taken")))
-                .or_else(|| is_link(dest).then(|| format!("{} is a symbolic link", e["file"].as_str().unwrap_or(""))))
-                .or_else(|| std::fs::rename(tmp, dest).err().map(|x| x.to_string()));
-            match err {
-                None => { push(data, "screens", e.clone()); let mut shown = e.clone(); shown["warnings"] = json!(warned); imported.push(shown); }
-                Some(m) => { let _ = std::fs::remove_file(tmp); failed.push(json!({"id": id, "error": m})); }
-            }
+    for (i, (e, got)) in entries.iter().zip(frozen).enumerate() {
+        match (got, lost.remove(&i)) {
+            (Ok(w), None) => { let mut shown = e.clone(); shown["warnings"] = json!(w); imported.push(shown); }
+            (Err(m), _) | (_, Some(m)) => failed.push(json!({"id": e["id"], "error": m})),
         }
-        Ok(())
-    });
-    if done.is_err() { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } }
-    done?;
+    }
+    shown(None);
     let (images, parts) = (shared_images(&root), extracted(&root));
     let ids: Vec<Value> = imported.iter().map(|e| e["id"].clone()).collect();
     let mut out = json!({"imported": imported, "failed": failed, "images": images, "extracted": parts});
-    report_base(&root, &ids, &mut out);
+    if let Some(e) = unkept { out["base"] = json!({"error": e}); }
     if let Some(l) = link_commit(&root, &cwd(), &ids) { out["commit"] = l; }
     Ok(out)
 }
@@ -1440,7 +1480,7 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
     }
     let drop_staged = |x: Error| { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } x };
     let mut kept = keep_edited(&root, &todo.iter().filter(|t| t.1.is_ok()).map(|t| t.0).collect::<Vec<_>>()).map_err(drop_staged)?;
-    let mut results = match freeze(&root, &jobs) {
+    let mut results = match freeze(&root, &jobs, &mut |_, _| {}) {
         Ok(r) => r.into_iter().zip(jobs.iter().map(|(_, t, _)| t.clone())),
         Err(x) => { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
     };

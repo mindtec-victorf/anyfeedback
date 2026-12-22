@@ -136,6 +136,17 @@ pub fn list(root: &Path) -> std::io::Result<Vec<(PathBuf, Stat)>> {
     Ok(out)
 }
 
+/// Return the SHA-256 of each file of the flow at `root` by its path inside the flow, or None for a folder on disk and when the
+/// database cannot be read.
+pub fn shas(root: &Path) -> Option<std::collections::BTreeMap<String, String>> {
+    let (db, cid, _) = place(root)?;
+    with(&db, |c| {
+        let mut st = c.prepare("SELECT path, sha FROM flow_files WHERE canvas_id=?")?;
+        let rows = st.query_map(params![cid], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
+        rows
+    }).ok()
+}
+
 /// Return the SHA-256 of `data` as lowercase hex.
 pub fn sha(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))

@@ -533,12 +533,12 @@ impl Store {
 
     /// Return (path, (screen id, viewport height), folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the
     /// screen or variant id and the height its `vh` lengths are shown with (see `flow::window_height`) when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
-    /// image), and the flow folder itself; fail with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
+    /// image), and the flow folder itself. The flow is read only for a file that can be a screen (see `flow::may_show`). Fail with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
     pub fn flow_file(&self, canvas_id: &str, rel: &str) -> Result<(PathBuf, Option<(String, f64)>, PathBuf)> {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let dir = self.at(canvas_id, c.get("flow_dir").and_then(Value::as_str).ok_or_else(|| Error::NotFound(canvas_id.into()))?);
         let path = flow::resolve(Path::new(&dir), rel)?;
-        let (fl, _) = self.flow_of(canvas_id, &dir);
+        let fl = if flow::may_show(Path::new(&dir), rel) { self.flow_of(canvas_id, &dir).0 } else { None };
         let screen = fl.and_then(|f| {
             let id = f.files.iter().find(|(_, p)| **p == path)?.0.clone();
             let v = f.data["screens"].as_array()?.iter().find(|v| v["id"] == id.as_str())?;
