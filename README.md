@@ -108,8 +108,8 @@ You open the link and comment:
 | Leave comment mode | **V**, or the arrow in the toolbar (right-click the button to change the key) |
 | Arrange every artboard again | the grid button in the toolbar |
 
-The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
-between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
+The toolbar also switches every artboard between desktop, tablet (768) and phone (390).
+Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
 
 Only pages served by AnyFeedback itself may write to its API. To let a tool of your own write too (a browser
 extension, for example), list its exact origins in `ANYFEEDBACK_ORIGINS`, separated by commas:

@@ -1,0 +1,86 @@
+window.UI = (() => {
+  const PATHS = {
+    move: "M4 3l12 5-5 2-2 6z", com: "M3 17v-7a7 7 0 1 1 7 7z", text: "M4 6V4h12v2M10 4v12M8 16h4",
+    sec: "M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4", mon: "M3 4h14v9H3zM7 17h6M10 13v4", lap: "M4 4h12v9H4zM2 16h16",
+    tab: "M5 2h10v16H5zM9 15.5h2", pho: "M6.5 2h7v16h-7zM9.3 15.5h1.4", eye: "M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5zM10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4",
+    grid: "M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z", left: "M3 4h14v12H3zM8 4v12", right: "M3 4h14v12H3zM12 4v12",
+    doc: "M5 2h7l3 3v13H5zM8 9h4M8 12h4", rocket: "M8 12c0-5 4-9 9-9 0 5-4 9-9 9zM8 12l-4-1 3-3M9 13l1 4 3-3M5 14c-1 1-1 3-1 3s2 0 3-1", send: "M17 3L3 9l5 2 2 5zM8 11l4-4",
+    save: "M5 3h10v14l-5-4-5 4z", frame: "M6 2v16M14 2v16M2 6h16M2 14h16", ok: "M4 10l4 4 8-8",
+    no: "M5 5l10 10M15 5L5 15", del: "M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11", clip: "M13 6l-5 5a2 2 0 0 0 3 3l5-5a3.5 3.5 0 0 0-5-5l-5 5a5 5 0 0 0 7 7l4-4",
+    search: "M9 3a6 6 0 1 0 0 12A6 6 0 0 0 9 3zM13.5 13.5L17 17", cmp: "M3 4h6v12H3zM11 4h6v12h-6z", curtain: "M3 4h14v12H3zM10 2v16M7 8l-2 2 2 2M13 8l2 2-2 2",
+    diff: "M3 3h9v9H3zM8 8h9v9H8z", back: "M12 4l-6 6 6 6", down: "M5 8l5 5 5-5",
+    next: "M8 4l6 6-6 6", folder: "M3 5h5l2 2h7v9H3z", clock: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM10 6v4l3 2",
+    inbox: "M3 11l2-7h10l2 7v5H3zM3 11h4l1 2h4l1-2h4", people: "M7 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2 17c0-3 2-5 5-5s5 2 5 5M13 4.5a3 3 0 0 1 0 5.5M14.5 12.5c2 .5 3.5 2 3.5 4.5", plus: "M10 4v12M4 10h12",
+    up: "M10 13V3M6 7l4-4 4 4M3 13v4h14v-4", cloud: "M6 15a4 4 0 0 1 0-8 5 5 0 0 1 9.5 1.5A3.3 3.3 0 0 1 15 15z", more: "M5 10h.01M10 10h.01M15 10h.01",
+    drag: "M8 5h.01M12 5h.01M8 10h.01M12 10h.01M8 15h.01M12 15h.01", link: "M8 12l4-4M9 6l2-2a3.5 3.5 0 0 1 5 5l-2 2M11 14l-2 2a3.5 3.5 0 0 1-5-5l2-2", ask: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM8 8a2 2 0 1 1 2.5 2c-.4.2-.5.5-.5 1M10 14h.01",
+    redo: "M15 6a6 6 0 1 0 1 6M15 2v4h-4", stop: "M5 5h10v10H5z", gear: "M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.2 2.2M13.5 13.5l2.2 2.2M4.3 15.7l2.2-2.2M13.5 6.5l2.2-2.2",
+    page: "M4 3h12v14H4zM4 7h12", warn: "M10 3l8 14H2zM10 8v4M10 14.5h.01", eyeOff: "M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5zM4 16L16 4",
+    box: "M3 3h14v5H3zM4.5 8v9h11V8M8 11.5h4", arrow: "M3 15c6 0 5-10 12-10M12 2l3.5 3L12 8", time: "M3 14h14M6 14v-3M10 14V8M14 14V5",
+    center: "M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4", many: "M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM14 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM10 11.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z", pen: "M4 16h3l9-9-3-3-9 9z",
+    dl: "M10 3v10M6 9l4 4 4-4M3 13v4h14v-4",
+  };
+
+  /**
+   * Return the markup of the line icon `name`, drawn on a 20 × 20 grid in the text color and sized by the `.i` rule.
+   * @param {string} name icon name, a key of PATHS
+   * @returns {string} SVG markup
+   */
+  const icon = (name) => `<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;
+
+  /**
+   * Return the width class of a button that holds `text` and an icon: the narrowest of the five button widths it fits in.
+   * @param {string} text button label
+   * @returns {string} w1 to w5
+   */
+  const width = (text) => "w" + ([8, 12, 17, 23].filter((n) => text.length > n).length + 1);
+
+  /**
+   * Make the light of `node` follow the mouse with a delay: the CSS variables `--mx` and `--my` hold the position of the light in
+   * px inside the node and `--n` how close the mouse is, from 0 at `reach` px away to 1 over it. The light fades out when the
+   * mouse leaves the page or enters a frame, holds still while a mouse button is down, and stays off for touch and with reduced
+   * motion. Nothing runs between movements.
+   * @param {HTMLElement} node lit element
+   * @param {{reach: number, lag: number, fade: number, pull?: boolean}} o distance in px, delays in ms of the position and of the
+   *   strength, and whether the node also leans up to a few px toward the mouse (`--tx`, `--ty`)
+   * @returns {void}
+   */
+  const follow = (node, { reach, lag, fade, pull }) => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const at = { x: 0, y: 0, n: 0 }, to = { x: 0, y: 0, n: 0 };
+    let frame = 0, last = 0;
+    const step = (now) => {
+      const dt = Math.min(50, now - last), k = 1 - Math.exp(-dt / lag), m = 1 - Math.exp(-dt / fade);
+      last = now;
+      at.x += (to.x - at.x) * k;
+      at.y += (to.y - at.y) * k;
+      at.n += (to.n - at.n) * m;
+      const more = Math.abs(to.n - at.n) > 0.004 || (to.n > 0 && Math.abs(to.x - at.x) + Math.abs(to.y - at.y) > 0.5);
+      if (!more) at.n = to.n;
+      const put = (key, v) => node.style.setProperty(key, v);
+      put("--mx", at.x.toFixed(1) + "px");
+      put("--my", at.y.toFixed(1) + "px");
+      put("--n", at.n.toFixed(3));
+      if (pull) {
+        put("--tx", ((at.x / node.offsetWidth - 0.5) * 7 * at.n).toFixed(2) + "px");
+        put("--ty", ((at.y / node.offsetHeight - 0.5) * 4 * at.n).toFixed(2) + "px");
+      }
+      frame = more ? requestAnimationFrame(step) : 0;
+    };
+    const run = () => { if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); } };
+    const off = () => { if (to.n) { to.n = 0; run(); } };
+    addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch" || e.buttons) return;
+      const b = node.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+      const n = b.width && !node.disabled ? Math.max(0, 1 - Math.hypot(Math.max(-x, 0, x - b.width), Math.max(-y, 0, y - b.height)) / reach) : 0;
+      if (!n) { off(); return; }
+      if (at.n < 0.01) Object.assign(at, { x, y });
+      Object.assign(to, { x, y, n });
+      run();
+    }, { passive: true });
+    addEventListener("pointerover", (e) => { if (e.target.tagName === "IFRAME") off(); }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", off);
+  };
+
+  for (const n of document.querySelectorAll("[data-icon]")) n.insertAdjacentHTML("afterbegin", icon(n.dataset.icon));
+  return { icon, width, follow };
+})();

@@ -1966,11 +1966,41 @@ def test_phone_eye_hold_offers_hide_all_archived_and_timeline(phone):
     expect(page.locator("#dock")).to_have_class(re.compile("rul"))
 
 
-def test_phone_more_button_switches_to_dark_mode(phone):
+def test_phone_more_button_centers_and_arranges(phone):
     page, base, c, a = phone
     page.locator("#t-more").tap()
-    page.locator(".radial .r-opt", has_text="Dark mode").click()
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    expect(page.locator(".radial .r-opt")).to_have_text(["Center", "Auto-arrange"])
+
+
+@pytest.mark.parametrize("path", ["/", "/c/{c}"])
+def test_a_browser_that_kept_the_light_theme_opens_dark_without_errors(setup, path):
+    page, base, c, a = setup
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.evaluate("localStorage.setItem('anyfeedback.theme', 'light')")
+    page.goto(base + path.format(c=c))
+    page.wait_for_function("document.querySelector('.card, .ab') !== null")
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(11, 12, 14)"
+    assert page.locator("#theme, #t-theme").count() == 0
+    assert errors == []
+
+
+def test_every_button_of_the_bars_has_one_icon(setup):
+    page, base, c, a = setup
+    bare = page.evaluate("""() => [...document.querySelectorAll('.top button, .dock > button')]
+        .filter((b) => b.id !== 't-zoom' && b.id !== 't-send' && b.querySelectorAll('svg.i').length !== 1).map((b) => b.id || b.dataset.dev)""")
+    assert bare == []
+
+
+def test_the_toolbar_light_follows_the_mouse_late_and_goes_out_over_a_screen(setup):
+    page, base, c, a = setup
+    near = lambda: page.evaluate("parseFloat(document.getElementById('dock').style.getPropertyValue('--n') || 0)")
+    box = page.locator("#dock").bounding_box()
+    page.mouse.move(box["x"] + 30, box["y"] + 20)
+    assert near() < 0.9
+    page.wait_for_function("parseFloat(document.getElementById('dock').style.getPropertyValue('--n')) > 0.95", timeout=5000)
+    page.mouse.move(box["x"] + 30, 200)
+    page.wait_for_function("parseFloat(document.getElementById('dock').style.getPropertyValue('--n')) === 0", timeout=5000)
 
 
 DRAG = """async ([sel, ys, gap]) => {
