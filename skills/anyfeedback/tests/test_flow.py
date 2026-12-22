@@ -911,7 +911,7 @@ def test_a_slow_or_failed_picture_keeps_the_old_one_and_does_not_hold_the_cascad
 @NEEDS_BIN
 def test_the_screens_out_of_view_wait_for_the_ones_in_view_and_skip_the_revision_a_newer_edit_replaced(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path) -> None:
     page, near, out = _open_cascade(browser, base, flow_dir)
-    page.evaluate("(i) => { window.__t.delay[i] = 2500; }", near[0])
+    page.evaluate("(i) => { window.__t.delay[i] = 12000; }", near[0])
     header = flow_dir / "parts" / "header.html"
     header.write_text(HEADER.replace("Acme v1", "Acme v2"), encoding="utf-8")
     page.wait_for_function("(n) => window.__t.asked.length === n", arg=len(near) + 1, timeout=8000)
