@@ -145,7 +145,69 @@ window.UI = (() => {
     return v;
   };
 
+  /**
+   * Build an empty or error state: an icon, what happened, what to do and its buttons side by side.
+   * @param {string} name icon name
+   * @param {string} title what happened
+   * @param {string} text what to do
+   * @param {{label: string, icon: string, act: Function, go: (boolean|undefined)}[]} buttons one or two; `go` marks the main one
+   * @returns {HTMLDivElement} the `.em` block
+   */
+  const state = (name, title, text, buttons) => {
+    const box = document.createElement("div");
+    box.className = "em";
+    box.innerHTML = `<i class="em-ic">${icon(name)}</i><h1></h1><p></p><div class="act"></div>`;
+    box.querySelector("h1").textContent = title;
+    box.querySelector("p").textContent = text;
+    for (const b of buttons) {
+      const n = document.createElement("button");
+      n.type = "button";
+      n.className = "b w3" + (b.go ? " go" : "");
+      n.innerHTML = icon(b.icon);
+      n.append(b.label);
+      n.addEventListener("click", b.act);
+      box.querySelector(".act").append(n);
+    }
+    return box;
+  };
+
+  /**
+   * Watch the server of this page by reading `/api/config` every 5 seconds, every second after a failure. After two reads in a
+   * row without an answer the stopped state covers the page; when the server answers again the state leaves and `back` runs.
+   * @param {{title: string, text: string, retry: string}} words the texts of the stopped state
+   * @param {Function} [back] called when the server answers again
+   * @returns {void}
+   */
+  const alive = (words, back) => {
+    let missed = 0, veil = null, timer = 0;
+    const look = async () => {
+      clearTimeout(timer);
+      let ok = true;
+      try { await fetch("/api/config", { cache: "no-store", signal: AbortSignal.timeout(8000) }); } catch (e) { ok = false; }
+      missed = ok ? 0 : missed + 1;
+      if (ok && veil) {
+        const gone = veil;
+        veil = null;
+        gone.classList.add("out");
+        setTimeout(() => gone.remove(), 120);
+        if (back) back();
+      }
+      if (missed > 1 && !veil) {
+        veil = document.createElement("div");
+        veil.className = "stopped-page";
+        veil.setAttribute("role", "alert");
+        veil.append(state("warn", words.title, words.text, [{ label: words.retry, icon: "redo", act: look, go: true }]));
+        veil.insertAdjacentHTML("afterbegin", '<i class="mk"></i>');
+        document.body.append(veil);
+        veil.querySelector("button").focus();
+      }
+      clearTimeout(timer);
+      timer = setTimeout(look, missed ? 1000 : 5000);
+    };
+    timer = setTimeout(look, 5000);
+  };
+
   effects();
   for (const n of document.querySelectorAll("[data-icon]")) n.insertAdjacentHTML("afterbegin", icon(n.dataset.icon));
-  return { icon, width, follow, resizer, effects };
+  return { icon, width, follow, resizer, effects, state, alive };
 })();
