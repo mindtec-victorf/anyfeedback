@@ -230,13 +230,13 @@ fn live_browser(exe: &Path, home: &Path, gpu: bool) -> Result<(u16, String)> {
 /// when another ends), ten rounds at most; then waits two frames for the result to be drawn. The scripts this server adds to
 /// a page (`data-af`, and the bridge) do not count as its own.
 pub fn settle() -> &'static str {
-    r#"(async () => {
+    r"(async () => {
   const two = (f) => requestAnimationFrame(() => requestAnimationFrame(f)), drawn = () => new Promise(two);
   const moves = () => document.getAnimations().length > 0 || document.fonts.status === 'loading';
   const wait = () => new Promise((ok) => { let n = 0; const round = () => { let left = 0; for (const a of document.getAnimations()) { if (a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations !== Infinity) { left++; try { a.finish(); } catch (e) {} } } if (left && ++n < 10) two(round); else two(ok); }; setTimeout(round, 300); });
   const alive = () => [...document.scripts].some((s) => !s.hasAttribute('data-af') && s.getAttribute('src') !== '/bridge.js')
-    || document.querySelector('iframe,frame,video,audio,canvas,object,embed,marquee,animate,animateTransform,animateMotion,set,[loading=lazy],img[src*=".gif" i],img[src^="data:image/gif" i]')
-    || document.evaluate("boolean(//@*[starts-with(name(), 'on')])", document, null, XPathResult.BOOLEAN_TYPE, null).booleanValue;
+    || document.querySelector(`iframe,frame,video,audio,canvas,object,embed,marquee,animate,animateTransform,animateMotion,set,[loading=lazy],img[src*='.gif' i],img[src^='data:image/gif' i]`)
+    || [...document.querySelectorAll('*')].some((e) => e.getAttributeNames().some((n) => n.startsWith('on')));
   try {
     if (alive() || !document.body) return await wait();
     document.body.getBoundingClientRect();
@@ -247,7 +247,7 @@ pub fn settle() -> &'static str {
     await drawn();
     if (moves()) await wait();
   } catch (e) { await wait(); }
-})()"#
+})()"
 }
 
 /// A tab kept open between pictures: the WebSocket path of its browser, its id and its DevTools connection.
