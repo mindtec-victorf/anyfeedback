@@ -270,6 +270,13 @@ def test_static_files_come_back_as_304_when_unchanged(base):
     assert urllib.request.urlopen(req, timeout=5).status == 200
 
 
+@pytest.mark.parametrize("path, ctype", [("/style.css", "text/css; charset=utf-8"), ("/ui.js", "text/javascript; charset=utf-8")])
+def test_home_and_canvas_share_the_style_sheet_and_the_icons(base, path, ctype):
+    with urllib.request.urlopen(base + path, timeout=5) as r:
+        assert r.headers["Content-Type"] == ctype and r.headers["ETag"] and len(r.read()) > 1000
+    assert f'"{path}"' in _get(base, "/") and f'"{path}"' in _get(base, f"/c/{_canvas(base)}")
+
+
 def test_agents_list_one_entry_per_chat_with_questions_first(base):
     from conftest import api
     a = api(base, "POST", "/api/canvas", {"title": "Login", "chat_id": "chat-a", "chat_label": "Builder"})["id"]

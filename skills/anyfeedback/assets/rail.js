@@ -26,32 +26,32 @@ const mountRail = () => {
   const css = document.createElement("style");
   css.textContent = `
 :root { --rail: 44px; }
-.af-rail { view-transition-name: af-rail; position: fixed; left: 0; top: 0; bottom: 0; width: 44px; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0; box-sizing: border-box; background: var(--panel, #fff); border-right: 1px solid var(--line, #e6e6e6); overflow-y: auto; scrollbar-width: none; }
-.af-rail .af-dot { position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; font: 600 11px system-ui, sans-serif; color: #fff; background: var(--c); transition: opacity .3s, transform .15s; }
+.af-rail { view-transition-name: af-rail; position: fixed; left: 0; top: 0; bottom: 0; width: 44px; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0; box-sizing: border-box; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
+.af-rail .af-dot { position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; font: 600 11px var(--f); color: var(--paper); background: var(--c); transition: opacity .3s, transform .15s; }
 .af-rail .af-dot:hover { transform: scale(1.08); }
-.af-rail .af-dot.idle { background: #9ca3af; opacity: .45; }
+.af-rail .af-dot.idle { background: var(--line2); opacity: .45; }
 .af-rail .af-dot.idle:hover { opacity: .8; }
-.af-rail .af-dot.asking { box-shadow: 0 0 0 2px var(--panel, #fff), 0 0 0 4px var(--c); }
+.af-rail .af-dot.asking { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--c); }
 .af-rail .af-dot.asking::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 35%, transparent); pointer-events: none; animation: af-ring 1.6s ease-in-out infinite; }
-.af-rail .af-dot.pic { background: #fff; box-shadow: inset 0 0 0 1.5px var(--c); }
+.af-rail .af-dot.pic { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--c); }
 .af-rail .af-dot img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
-.af-rail .af-dot b { position: absolute; right: -4px; top: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: #e5484d; color: #fff; font: 700 9px/11px system-ui, sans-serif; border: 1.5px solid var(--panel, #fff); }
-.af-rail .af-dot b.af-n { background: #0d99ff; }
-.af-rail .af-dot i { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; background: #0bb37a; border: 1.5px solid var(--panel, #fff); }
+.af-rail .af-dot b { position: absolute; right: -4px; top: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--ask); color: var(--on-ask); font: 700 9px/11px var(--f); border: 1.5px solid var(--panel); }
+.af-rail .af-dot b.af-n { background: var(--sel); color: var(--on-sel); }
+.af-rail .af-dot i { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); border: 1.5px solid var(--panel); }
 @keyframes af-ring { 0%, 100% { transform: scale(1); opacity: 0; } 50% { transform: scale(1.11); opacity: 1; } }
-.af-card, .af-menu { position: fixed; z-index: 120; background: var(--panel, #fff); color: var(--text, #1e1e1e); border: 1px solid var(--line, #e6e6e6); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.22); font: 12px system-ui, sans-serif; }
+.af-card, .af-menu { position: fixed; z-index: 120; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); font: 12px var(--f); }
 .af-card { width: 280px; padding: 12px 14px; box-sizing: border-box; }
-.af-card h4 { margin: 0 0 6px; font: 600 13px system-ui, sans-serif; }
-.af-card .af-sub { color: var(--muted, #8c8c8c); margin-bottom: 4px; }
+.af-card h4 { margin: 0 0 6px; font: 600 13px var(--f); }
+.af-card .af-sub { color: var(--muted); margin-bottom: 4px; }
 .af-card .af-q { font-weight: 600; line-height: 1.4; margin-bottom: 10px; }
-.af-card input { width: 100%; box-sizing: border-box; border: 1px solid var(--line, #e6e6e6); background: var(--bgc, #f5f5f5); color: inherit; border-radius: 8px; padding: 8px 10px; font: inherit; outline: none; }
+.af-card input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bgc); color: inherit; border-radius: 8px; padding: 8px 10px; font: inherit; outline: none; }
 .af-card a { display: block; color: inherit; text-decoration: none; padding: 5px 6px; margin: 0 -6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.af-card a:hover, .af-menu button:hover { background: var(--hover, #f0f0f0); }
+.af-card a:hover, .af-menu button:hover { background: var(--hover); }
 .af-card .af-p { display: flex; align-items: flex-start; gap: 6px; margin: 0 -6px; }
 .af-card .af-p a { flex: 1; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
-.af-card .af-p a small { color: var(--muted, #8c8c8c); }
-.af-card .af-p button { flex: none; width: 24px; height: 24px; margin-top: 2px; border: 1px solid var(--line, #e6e6e6); border-radius: 50%; background: none; color: var(--muted, #8c8c8c); cursor: pointer; font: 600 12px system-ui, sans-serif; }
-.af-card .af-p button:hover { background: #0bb37a; border-color: #0bb37a; color: #fff; }
+.af-card .af-p a small { color: var(--muted); }
+.af-card .af-p button { flex: none; width: 24px; height: 24px; margin-top: 2px; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--muted); cursor: pointer; font: 600 12px var(--f); }
+.af-card .af-p button:hover { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
 .af-card .af-list { max-height: 260px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
 .af-card .af-sub + .af-sub, .af-card .af-list + .af-sub, .af-card input + .af-sub { margin-top: 10px; }
 .af-menu { padding: 4px; min-width: 200px; }
