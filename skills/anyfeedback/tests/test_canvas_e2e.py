@@ -721,6 +721,21 @@ def test_a_question_is_answered_with_its_number(setup):
     expect(page.locator(".thread .m .tx").last).to_have_text("Blue", timeout=3000)
 
 
+def test_a_number_leaves_the_question_of_the_panel_alone_while_another_comment_is_open(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
+    _comment_on_button(page, a, "Bigger")
+    if page.locator("#bp").is_hidden():
+        page.locator("#t-q").click()
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+    expect(page.locator(".thread .opts")).to_have_count(0)
+    expect(page.locator(".thread")).to_have_count(1)
+    page.locator(".thread textarea").evaluate("(n) => n.blur()")
+    page.keyboard.press("2")
+    page.wait_for_timeout(500)
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+
+
 def test_finished_work_is_accepted_or_sent_back_from_the_card(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "Bigger")
@@ -771,6 +786,20 @@ def test_shift_with_one_target_is_a_plain_comment(setup):
         items = api(base, "GET", "/api/inbox?chat=chat-x")
         time.sleep(0.1)
     assert items[0]["meta"]["via"] == "click"
+
+
+def test_shift_groups_an_artboard_that_still_shows_its_picture(setup):
+    page, base, c, a = setup
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    expect(page.locator(f'.ab[data-id="{b}"] .frame')).to_be_visible(timeout=5000)
+    page.keyboard.press("KeyC")
+    page.keyboard.down("Shift")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    r = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
+    page.evaluate("([id, x, y]) => document.querySelector(`.ab[data-id='${id}'] .frame`).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, clientX: x, clientY: y }))", [b, r["x"] + 30, r["y"] + 30])
+    expect(page.locator(".pick-mark")).to_have_count(2, timeout=10000)
+    page.keyboard.up("Shift")
+    expect(page.locator(".composer .spot")).to_have_text(["1", "2"])
 
 
 def test_escape_drops_the_pending_group(setup):
@@ -1852,6 +1881,16 @@ def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
     ctx.close()
+
+
+def test_phone_opens_the_question_of_the_agent_as_a_sheet_with_its_answers(phone):
+    page, base, c, a = phone
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"], "suggest": 1})
+    page.goto(f"{base}/c/{c}?comment={q['id']}")
+    expect(page.locator(".thread.asked .th-hd b")).to_have_text("Question for you", timeout=10000)
+    expect(page.locator(".thread.asked .opts button")).to_have_count(2)
+    page.locator(".thread .th-x").click()
+    expect(page.locator(".thread")).to_have_count(0)
 
 
 def _touch(page, *steps):
