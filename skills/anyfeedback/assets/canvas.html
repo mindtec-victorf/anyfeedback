@@ -406,7 +406,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .full nav button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 16px; background: none; color: inherit; cursor: pointer; }
 .full nav button:hover { background: var(--s3); }
 .full nav button.letter[aria-pressed="true"] { background: var(--s3); outline: 1px solid var(--sel); }
-.full nav button.keep { width: auto; padding: 0 14px; background: var(--s3); white-space: nowrap; }
+.full nav button.keep { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 14px; background: var(--s3); white-space: nowrap; }
 .full nav button:active, .ab-ft .ft-keep:active { scale: .97; }
 .ab-lab .pick:hover { background: var(--accent); color: var(--on-sel); }
 .tag.rej { background: var(--bad-soft); color: var(--bad); }
@@ -4172,7 +4172,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     bar.append(btn("no", L.backL, () => closeFull()), name, count, btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
     if (vg) {
-      const keep = el("button", "keep", L.keepThis);
+      const keep = el("button", "keep");
+      keep.innerHTML = UI.icon("ok") + esc(L.keepThis);
       keep.type = "button";
       keep.addEventListener("click", () => { const v = list[at].id; closeFull(); keepVersion(v); });
       bar.append(...letters, keep);
@@ -4446,7 +4447,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawFootNav(foot.children[2], stacked ? vg[1] : [], at);
     const keep = foot.querySelector(".ft-keep");
     put(keep, "hidden", !vg || stacked || a.state === "chosen" || a.state === "generating");
-    put(keep, "textContent", L.keepThis);
+    put(keep, "innerHTML", UI.icon("ok") + esc(L.keepThis));
     put(foot.lastChild, "innerHTML", UI.icon("cmp") + esc(L.compareL));
     put(foot.lastChild, "hidden", a.state !== "approved");
     put(full, "title", L.fullL);
