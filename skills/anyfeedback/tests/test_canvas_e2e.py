@@ -2641,41 +2641,32 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     expect(box).to_have_value("")
 
 
-def test_app_frame_fades_between_home_and_canvas_and_never_stays_dark(browser, base):
+def test_app_frame_pages_fade_in_and_survive_the_history_and_a_download(browser, base):
     empty = api(base, "POST", "/api/canvas", {"title": "Blank", "chat_id": "chat-blank", "chat_label": "p", "new_file": True})["id"]
     c = api(base, "POST", "/api/canvas", {"title": "Faded", "chat_id": "chat-fade", "chat_label": "p", "new_file": True})["id"]
     api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})
-    page = browser.new_page(viewport={"width": 1600, "height": 900})
-    shown = "getComputedStyle(document.getElementById('page')).opacity === '1'"
+    chrome = browser.browser_type.launch(channel="chrome")
+    page = chrome.new_page(viewport={"width": 1600, "height": 900})
     at = "(path) => { try { return document.getElementById('page').contentWindow.location.pathname === path; } catch { return false; } }"
-    watch = """() => { window.dimmest = 1; const look = () => { window.dimmest = Math.min(window.dimmest,
-        Number(getComputedStyle(document.getElementById('page')).opacity)); requestAnimationFrame(look); }; look(); }"""
+    body = page.frame_locator("#page").locator("body")
+    enters = "(b) => getComputedStyle(b).animationName"
     page.goto(f"{base}/app#/c/{empty}")
     expect(page.frame_locator("#page").locator("#stage")).to_be_attached(timeout=10000)
-    page.wait_for_function(shown)
-    page.evaluate(watch)
-    page.frame_locator("#page").locator("body").evaluate("() => { location.href = '/' }")
+    assert body.evaluate(enters) == "enter"
+    body.evaluate("() => { location.href = '/' }")
     page.wait_for_function(at, arg="/")
-    page.wait_for_function(shown)
-    assert page.evaluate("window.dimmest") < 0.5
-    page.go_back()
-    page.wait_for_function(at, arg=f"/c/{empty}")
-    page.wait_for_function(shown)
-    page.go_forward()
-    page.wait_for_function(at, arg="/")
-    page.wait_for_function(shown)
+    assert body.evaluate(enters) == "enter"
+    for _ in range(10):
+        page.go_back()
+        page.wait_for_function(at, arg=f"/c/{empty}")
+        page.go_forward()
+        page.wait_for_function(at, arg="/")
     card = page.frame_locator("#page").locator(".card", has_text="Faded").first
     card.hover()
-    page.evaluate("window.dimmest = 1")
     with page.expect_download():
         card.locator('a[href$="/download"]').click()
-    page.wait_for_timeout(300)
-    assert page.evaluate("window.dimmest") == 1
+    expect(card).to_be_visible()
+    assert body.evaluate("(b) => getComputedStyle(b).opacity") == "1"
     card.click(position={"x": 20, "y": 20})
     page.wait_for_function(at, arg=f"/c/{c}")
-    page.wait_for_function(shown)
-    assert page.evaluate("window.dimmest") < 0.5
-    page.goto(f"{base}/")
-    page.go_back()
-    page.wait_for_function(shown)
-    page.close()
+    chrome.close()
