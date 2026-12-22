@@ -88,14 +88,15 @@
 
   /**
    * Fade the page out when the frame goes to another document of this server. A link or a script navigation waits for the
-   * 120 ms fade and is then carried out; a step in the history or a reload goes at once.
+   * 120 ms fade and is then carried out; a step in the history or a reload goes at once. A download, a form and an `/api/`
+   * address leave the page on screen.
    * @param {NavigateEvent} e
    * @returns {void}
    */
   const leave = (e) => {
-    const to = e.destination.url;
+    const to = e.destination.url, at = new URL(to);
     if (to === leaving) { leaving = ""; return; }
-    if (e.destination.sameDocument || e.downloadRequest !== null || e.formData || new URL(to).origin !== location.origin) return;
+    if (e.destination.sameDocument || e.downloadRequest !== null || e.formData || at.origin !== location.origin || at.pathname.startsWith("/api/")) return;
     const w = page.contentWindow, old = w.document, how = e.navigationType;
     if (!e.cancelable || (how !== "push" && how !== "replace")) {
       fade(0, 120).catch(() => {});

@@ -2658,8 +2658,20 @@ def test_app_frame_fades_between_home_and_canvas_and_never_stays_dark(browser, b
     page.wait_for_function(at, arg="/")
     page.wait_for_function(shown)
     assert page.evaluate("window.dimmest") < 0.5
+    page.go_back()
+    page.wait_for_function(at, arg=f"/c/{empty}")
+    page.wait_for_function(shown)
+    page.go_forward()
+    page.wait_for_function(at, arg="/")
+    page.wait_for_function(shown)
+    card = page.frame_locator("#page").locator(".card", has_text="Faded").first
+    card.hover()
     page.evaluate("window.dimmest = 1")
-    page.frame_locator("#page").locator(".card", has_text="Faded").first.click()
+    with page.expect_download():
+        card.locator('a[href$="/download"]').click()
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.dimmest") == 1
+    card.click(position={"x": 20, "y": 20})
     page.wait_for_function(at, arg=f"/c/{c}")
     page.wait_for_function(shown)
     assert page.evaluate("window.dimmest") < 0.5
