@@ -1015,18 +1015,23 @@ def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(brows
     c = api(base, "POST", "/api/canvas", {"title": "Q", "chat_id": "chat-q", "chat_label": "p"})["id"]
     ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})["id"] for i in range(12)]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.add_init_script("performance.setResourceTimingBufferSize(10000)")
-    open_ = {}
-    page.on("request", lambda r: open_.__setitem__(id(r), r.url) if "/api/shot" in r.url or "/api/render" in r.url else None)
-    for ev in ("requestfinished", "requestfailed"):
-        page.on(ev, lambda r: open_.pop(id(r), None))
+    page.add_init_script("""(() => { performance.setResourceTimingBufferSize(10000);
+        const ask = window.fetch, read = Response.prototype.blob, mine = new WeakSet();
+        window.shotsOpen = 0; window.mostShots = 0;
+        window.fetch = async (url, ...rest) => {
+            if (!/\\/api\\/(shot|render)/.test(String(url))) return ask(url, ...rest);
+            window.mostShots = Math.max(window.mostShots, ++window.shotsOpen);
+            try { const res = await ask(url, ...rest); mine.add(res); return res; } catch (e) { window.shotsOpen--; throw e; }
+        };
+        Response.prototype.blob = async function () { try { return await read.call(this); } finally { if (mine.delete(this)) window.shotsOpen--; } };
+        })()""")
     page.goto(f"{base}/c/{c}")
-    most, waits = 0, []
+    waits = []
     for n in range(8):
         deadline = time.time() + 20
-        while len(open_) < 3 and time.time() < deadline:
+        while page.evaluate("window.shotsOpen") < 3 and time.time() < deadline:
             page.wait_for_timeout(20)
-        if len(open_) < 3:
+        if page.evaluate("window.shotsOpen") < 3:
             break
         waits.append(page.evaluate("""async ([c, a, n]) => {
             const r = await fetch(`/api/canvas/${c}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1034,9 +1039,8 @@ def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(brows
             await r.text();
             const t = performance.getEntriesByType('resource').filter((e) => e.name.includes('/comments')).pop();
             return Math.round(t.requestStart - t.startTime); }""", [c, ids[0], n]))
-        most = max(most, len(open_))
     assert len(waits) >= 3, waits
-    assert most <= 4, most
+    assert 3 <= page.evaluate("window.mostShots") <= 4
     assert max(waits) < 150, waits
     page.close()
 
