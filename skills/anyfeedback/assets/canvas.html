@@ -270,10 +270,10 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 
 .roster { display: flex; align-items: center; gap: 6px; }
 .roster:empty { display: none; }
-.roster .who { display: flex; align-items: center; gap: 7px; background: var(--panel); border: 1.5px solid var(--c); border-radius: 99px; padding: 4px 11px 4px 5px; font: 600 12px var(--f); max-width: 230px; animation: pop .25s ease-out both; }
-.roster .who i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: var(--paper); font: 800 10.5px/20px var(--f); text-align: center; font-style: normal; flex: none; }
-.roster .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 500; }
-.roster .who b { color: var(--ink); }
+.roster .who { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 260px; padding: 0 var(--g2); font: var(--fs-help) var(--f); color: var(--t2); animation: pop .25s ease-out both; }
+.roster .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster .who b { color: var(--t1); font-weight: 600; }
+.roster:not(:empty) + .chip { display: none; }
 .shapes { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .be .shapes { display: none; }
 .shape { position: absolute; box-sizing: border-box; }
@@ -313,9 +313,6 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); font-size: 15px; }
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
-.roster .who { background: var(--panel); border-width: 1px; font: 500 11px var(--f); padding: 2px 8px 2px 3px; }
-.roster .who i { width: 16px; height: 16px; font: 700 9px/16px var(--f); }
-.roster .who b { color: var(--text); }
 .stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
 .ab-lab { font: 400 11px var(--f); color: var(--muted); margin: 0 0 6px 0; height: 18px; gap: 6px; }
 .ab-lab b { color: var(--muted); font-weight: 500; }
@@ -716,6 +713,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   </div>
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
+  <button id="t-search" class="q" type="button" data-icon="search"></button>
   <button id="t-phone" class="q" type="button" data-icon="pho" hidden></button>
   <button id="t-brief" class="b no brief-btn" type="button" data-icon="doc" aria-pressed="false" aria-controls="brief"><span id="t-brief-l">Brief</span><span class="bd"></span></button>
   <button id="t-release" class="b go release" type="button" hidden></button>
@@ -4398,10 +4396,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const roster = $("roster");
     roster.replaceChildren(...list.map((d) => {
       const w = el("div", "who");
-      w.style.setProperty("--c", d.color);
       const t = el("span");
-      t.append(el("b", "", d.agent), document.createTextNode(d.text ? " · " + d.text : ""));
-      w.append(el("i", "", d.agent.slice(0, 1).toUpperCase()), t);
+      t.append(el("b", "", d.agent), document.createTextNode(d.text ? " " + d.text : ""));
+      w.append(el("i", "orb"), t);
       return w;
     }));
     for (const [name, p] of agents) if (!seen.has(name)) {
@@ -5885,6 +5882,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
 
   /**
+   * Open the left menu and put the cursor in its search field.
+   * @returns {void}
+   */
+  const findInFile = () => {
+    setNav(true);
+    $("nav-find").select();
+  };
+  $("t-search").addEventListener("click", findInFile);
+  addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyK" || TOUCH) return;
+    e.preventDefault();
+    findInFile();
+  });
+
+  /**
    * On a phone (touch screen narrower than 700 px), turn the tools bar into the only menu: a bottom sheet with a grab bar that,
    * pulled up or tapped, covers the screen with the page title, its status, the release button and two tabs, the file's pages
    * and the comment panel; pulled down, tapped again or left by opening a page, it goes back to the tools bar. The "?" tool
@@ -6196,6 +6208,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("t-arrange").dataset.tip = L.arrange;
     $("t-arrange").setAttribute("aria-label", L.arrange);
     $("t-nav").setAttribute("aria-label", L.canvases);
+    $("t-search").title = `${L.findFile}  ${MAC ? "⌘K" : "Ctrl+K"}`;
+    $("t-search").setAttribute("aria-label", L.findFile);
     $("nav-find").placeholder = L.findFile;
     $("nav-find").setAttribute("aria-label", L.findFile);
     $("nav-pages-l").textContent = L.canvases;
