@@ -169,6 +169,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .lv.waitline { color: var(--t2); }
 .lv.reason { border-color: var(--bad); }
 .lv.reason::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--bad); }
+.thread .opts button.sug:not(:hover) { border-color: var(--line2); background: var(--s2); color: var(--t1); }
 .thread .opts { display: grid; gap: 6px; padding: 0 14px 12px; }
 .thread .opts button { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 7px 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--t1); font: inherit; text-align: left; }
 .thread .opts button:hover { background: var(--s3); }
@@ -620,8 +621,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
 .bp-open .stage { right: var(--bp-w, 348px); }
 .tl-open .stage { bottom: 232px; }
-.tl-open .dock { visibility: hidden; }
-.tl-open :is(.notice, .log, .undo) { bottom: 250px; }
+.tl-open .dock { translate: calc((var(--in-l, 0px) - var(--in-r, 0px)) / 2) -232px; }
+.tl-open :is(.log, .undo) { bottom: 298px; }
 .tl { position: fixed; left: 0; right: 0; bottom: 0; height: 232px; z-index: 55; display: grid; grid-template-rows: 44px 26px 1fr; background: var(--s1); border-top: 1px solid var(--line2); color: var(--t1); font: 400 var(--fs-ui)/1.45 var(--f); transition: translate var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
 .nav-open .tl { left: var(--nav-w, 264px); }
 .bp-open .tl { right: var(--bp-w, 348px); }
@@ -868,7 +869,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           since: "since {d}", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
-          node: "Block", wire: "Wire", general: "General", suggested: "suggested", unseen: "Replies", goTo: "Open #{n} on the canvas →", tabChat: "Chat", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", chatPlaceholder: "Message the agent", agentName: "Agent", otherAnswer: "Another answer… (Enter sends)",
+          node: "Block", wire: "Wire", general: "General", suggested: "recommended", unseen: "Replies", goTo: "Open #{n} on the canvas →", tabChat: "Chat", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", chatPlaceholder: "Message the agent", agentName: "Agent", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
           release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
           relNotice: "Released for development", relText: "Released for development: {list}",
@@ -887,7 +888,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           since: "desde {d}", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
-          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", unseen: "Retornos", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", otherAnswer: "Outra resposta… (Enter envia)",
+          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "recomendada", unseen: "Retornos", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
           release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
@@ -3056,7 +3057,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const act = el("div", "act"), post = (verb) => () => fetch(`/api/comments/${c.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
       const ask = () => { replying = c.id; ans.hidden = false; ta.focus(); };
       act.append(ended ? actButton("main", "ok", L.accept, "", post("resolve")) : actButton("main", "redo", L.tryAgain, "", post("reopen")),
-        actButton("", ended ? "pen" : "back", ended ? L.askChange : L.reply, "", ask));
+        actButton("", ended ? "redo" : "com", ended ? L.askChange : L.reply, "", ask));
       th.append(act);
       ans.hidden = replying !== c.id && !draft && !pics.length;
     }
@@ -4528,7 +4529,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fill the open timeline: one row per artboard, with its current version, plus one for the comments of the canvas when it has
-   * any, and on each row the comments with their pin and the replies as dots, placed by time from the first one to now. Marks
+   * any, those with comments first, and on each row the comments with their pin and the replies as dots, placed by time from the first one to now. Marks
    * too close to tell apart move aside. Resolved comments show only with the switch on, which is there when some are resolved.
    * A mark takes the canvas to its comment. Nothing is redrawn while nothing changed within the minute.
    * @returns {void}
@@ -4588,7 +4589,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       rows.append(ln);
     };
     const loose = list.filter((c) => !c.artboard_id);
-    for (const a of boards) row(a.label, S.flow || !a.rev ? "" : "v" + a.rev, list.filter((c) => c.artboard_id === a.id));
+    const busy = new Set(list.map((c) => c.artboard_id));
+    for (const a of [...boards.filter((b) => busy.has(b.id)), ...boards.filter((b) => !busy.has(b.id))]) row(a.label, S.flow || !a.rev ? "" : "v" + a.rev, list.filter((c) => c.artboard_id === a.id));
     if (loose.length) row(L.canvas, "", loose);
     box.setAttribute("aria-label", L.eyeTime);
     box.replaceChildren(hd, ax, rows);
@@ -4599,7 +4601,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Open or close the timeline, the panel under the canvas that shows when each comment was made; the canvas keeps the room
-   * above it and the toolbar gives it its place.
+   * above it and the toolbar moves up with it.
    * @param {boolean} on whether it shows
    * @returns {void}
    */
