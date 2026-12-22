@@ -5165,7 +5165,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Open the comment composer for a picked target: element, chosen layer or area; the checkbox decides between sending now and holding.
+   * Open the comment composer for a picked target, closing the open conversation: element, chosen layer or area; the checkbox decides between sending now and holding.
    * A target with `pending` set is still being found (see `pickStill`): the composer's `retarget` puts the found one in its place,
    * and sending waits for it.
    * @param {string} id artboard id
@@ -5175,6 +5175,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const openComposer = (id, t, many) => {
     if (composer) { composer.node.remove(); composer = null; }
+    if (openId != null) { openId = null; drawThread(); }
     if (!many) clearGroup();
     closeCtx();
     const f = frames.get(id);
