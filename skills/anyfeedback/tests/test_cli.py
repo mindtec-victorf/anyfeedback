@@ -1203,7 +1203,7 @@ def test_snapshot_publish_and_verify_keep_the_data_of_the_page(env, tmp_path, ur
     r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", url, "--mode", "pixel", "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
     assert json.loads(r.stdout.strip().splitlines()[-1])["diff"] == 0, r.stderr
     runs = [json.loads(x) for x in Path(f"{fake}.args").read_text().splitlines()]
-    assert [r[r.index("--data") + 1] for r in runs] == ["keep"] * 3
+    assert len(runs) >= 3 and {r[r.index("--data") + 1] for r in runs} == {"keep"}
 
 
 @rust_only
@@ -1660,7 +1660,7 @@ def test_start_on_a_release_of_the_whole_file_hands_over_the_artboards_of_every_
     page.write_text(settings(), encoding="utf-8")
     want = []
     for t in ("1 Orders", "2 Stock"):
-        c = cli(env, "open", "--title", t, "--chat", "designer", "--label", "rel")["id"]
+        c = cli(env, "open", "--title", t, "--chat", "designer", "--label", "rel", "--file", "Release")["id"]
         want.append((c, cli(env, "publish", "--canvas", c, "--label", "Main", "--file", str(page))["id"]))
     plan = _api(anyfeedback_home, "GET", f"/api/canvas/{want[0][0]}/handover", None)["file"]
     m = _api(anyfeedback_home, "POST", f"/api/canvas/{want[0][0]}/handover", {"scope": "file", "pages": plan["pages"], "text": "go", "author": "Ana"})

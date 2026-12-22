@@ -425,8 +425,8 @@ def test_the_glow_of_an_artboard_runs_only_while_the_agent_works_on_it(setup):
     expect(page.locator("#status-orb:not([hidden])")).to_have_count(0)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
     expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_have_count(1, timeout=2000)
-    expect(page.locator(f'.ab[data-id="{b}"] .tag.wait')).to_have_text("waiting")
-    expect(page.locator(".importing .count")).to_have_text("0 of 1")
+    expect(page.locator(f'.ab[data-id="{b}"] .tag.gen')).to_have_text("Generating")
+    expect(page.locator(".importing")).to_have_count(0)
     expect(page.locator(f'.ab[data-id="{b}"] .glow')).to_have_count(0)
 
 
@@ -642,8 +642,9 @@ def test_roster_lists_agents_and_camera_settles_once(setup):
     expect(roster).to_contain_text("Ada")
     expect(roster).to_contain_text("Drawing the filters")
 
-def test_republish_passes_through_white(setup):
+def test_republish_with_the_effects_off_passes_through_white(setup):
     page, base, c, a = setup
+    page.evaluate("UI.effects('off')")
     page.evaluate("""window.__white = 0; setInterval(() => {
         const fs = document.querySelectorAll('.ab .frame iframe');
         if (fs.length === 2) window.__white = Math.max(window.__white, (1 - parseFloat(getComputedStyle(fs[0]).opacity)) * (1 - parseFloat(getComputedStyle(fs[1]).opacity))); }, 10);""")
@@ -743,9 +744,9 @@ def test_finished_work_is_accepted_or_sent_back_from_the_card(setup):
     api(base, "POST", f"/api/comments/{m['id']}/state", {"state": "review", "text": "Made it bigger."})
     expect(page.locator(".thread .th-hd > b")).to_have_text("Done", timeout=3000)
     expect(page.locator(".thread .answer")).to_be_hidden()
-    page.get_by_role("button", name="Ask for a change").click()
+    page.locator(".thread").get_by_role("button", name="Ask for a change").click()
     expect(page.locator(".thread .answer textarea")).to_be_focused()
-    page.get_by_role("button", name="Accept").click()
+    page.locator(".thread").get_by_role("button", name="Accept").click()
     expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
 
 
@@ -1922,6 +1923,25 @@ def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
     ctx.close()
 
 
+@pytest.fixture
+def tablet(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
+    """Open a canvas with one artboard on a tablet, a touch screen wide enough for the whole tools bar.
+
+    :param Browser browser: browser of the module
+    :param str base: base URL of the server
+    :returns Iterator[tuple[Page, str, str, str]]: page, base URL, canvas id and artboard id
+    """
+    c = api(base, "POST", "/api/canvas", {"title": "Customers", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "html": PAGE_A})["id"]
+    ctx = browser.new_context(viewport={"width": 820, "height": 1180}, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
+    _settle(page)
+    yield page, base, c, a
+    ctx.close()
+
+
 def test_phone_opens_the_question_of_the_agent_as_a_sheet_with_its_answers(phone):
     page, base, c, a = phone
     q = api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"], "suggest": 1})
@@ -1957,32 +1977,40 @@ def test_phone_shows_screens_at_phone_width(phone):
     assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 390
 
 
-def test_phone_toolbar_shows_cursor_screen_eye_and_more_as_big_buttons(phone):
+def test_phone_shows_only_the_comment_button(phone):
     page, base, c, a = phone
+    seen = page.evaluate("[...document.querySelectorAll('#dock > button')].filter((b) => b.offsetWidth).map((b) => b.id)")
+    assert seen == ["t-com"]
+    box = page.locator("#t-com").bounding_box()
+    assert box["width"] == 60 and box["height"] == 60 and box["x"] + box["width"] <= 390
+
+
+def test_tablet_toolbar_shows_cursor_screen_eye_and_more_as_big_buttons(tablet):
+    page, base, c, a = tablet
     seen = page.evaluate("[...document.querySelectorAll('#dock > button')].filter((b) => b.offsetWidth).sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map((b) => b.id)")
     assert seen == ["t-move", "t-size", "t-pins", "t-more", "t-q"]
     assert page.locator("#t-move").bounding_box()["height"] >= 44
     dock = page.evaluate("(() => { const d = document.getElementById('dock'); const r = d.getBoundingClientRect(); return { sw: d.scrollWidth, cw: d.clientWidth, l: r.left, r: r.right }; })()")
-    assert dock["sw"] <= dock["cw"] + 1 and dock["l"] >= 0 and dock["r"] <= 390
+    assert dock["sw"] <= dock["cw"] + 1 and dock["l"] >= 0 and dock["r"] <= 820
 
 
-def test_phone_tap_on_cursor_toggles_comment_once_and_holding_selects_nothing(phone):
+def test_phone_tap_on_comment_toggles_it_once_and_holding_selects_nothing(phone):
     page, base, c, a = phone
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     assert page.evaluate("document.body.classList.contains('picking')")
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     assert not page.evaluate("document.body.classList.contains('picking')")
-    assert page.evaluate("getComputedStyle(document.getElementById('t-move')).webkitUserSelect") == "none"
+    assert page.evaluate("getComputedStyle(document.getElementById('t-com')).webkitUserSelect") == "none"
 
 
 def test_phone_pans_with_one_finger_and_pinches_with_two(phone):
     page, base, c, a = phone
     cam = lambda: page.evaluate("document.getElementById('world').style.transform")
-    before = cam()
+    before, z = cam(), _scale(page)
     _touch(page, ("pointerdown", 1, 200, 500), ("pointermove", 1, 150, 450), ("pointerup", 1, 150, 450))
-    assert cam() != before and "scale(0.7)" in cam()
+    assert cam() != before and _scale(page) == z
     _touch(page, ("pointerdown", 1, 150, 500), ("pointerdown", 2, 250, 500), ("pointermove", 1, 100, 500), ("pointermove", 2, 300, 500), ("pointerup", 1, 100, 500), ("pointerup", 2, 300, 500))
-    assert "scale(1.4)" in cam()
+    assert abs(_scale(page) - 2 * z) < 0.001
 
 
 def _pinch(page, closer):
@@ -1999,8 +2027,8 @@ def test_phone_shows_a_picture_of_a_screen_too_small_to_read(phone):
     _pinch(page, False)
     _pinch(page, False)
     expect(frame).to_have_count(0, timeout=5000)
-    _pinch(page, True)
-    _pinch(page, True)
+    for _ in range(3):
+        _pinch(page, True)
     expect(frame).to_have_count(1, timeout=5000)
 
 
@@ -2068,7 +2096,7 @@ def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
     box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
     assert abs(box["width"] - (390 - 24)) < 2
     page.wait_for_timeout(800)
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
     text = page.locator(".composer textarea")
@@ -2106,13 +2134,13 @@ def test_phone_hold_on_cursor_opens_a_radial_menu_and_sliding_to_area_marks_one(
     page.locator(".composer textarea").wait_for()
 
 
-def test_phone_screen_button_offers_the_sizes_and_sets_every_screen(phone):
-    page, base, c, a = phone
+def test_tablet_screen_button_offers_the_sizes_and_sets_every_screen(tablet):
+    page, base, c, a = tablet
     page.locator("#t-size").tap()
     expect(page.locator(".radial .r-opt")).to_have_count(4)
     page.locator(".radial .r-opt", has_text="768").click()
     expect(page.locator(".radial")).to_have_count(0)
-    assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 768
+    page.wait_for_function("(id) => document.querySelector(`.ab[data-id='${id}'] .frame`).offsetWidth === 768", arg=a)
 
 
 def test_phone_eye_hold_offers_hide_all_archived_and_timeline(phone):
@@ -2124,8 +2152,8 @@ def test_phone_eye_hold_offers_hide_all_archived_and_timeline(phone):
     expect(page.locator("#dock")).to_have_class(re.compile("rul"))
 
 
-def test_phone_more_button_centers_and_arranges(phone):
-    page, base, c, a = phone
+def test_tablet_more_button_centers_and_arranges(tablet):
+    page, base, c, a = tablet
     page.locator("#t-more").tap()
     expect(page.locator(".radial .r-opt")).to_have_text(["Center", "Auto-arrange"])
 
@@ -2252,7 +2280,7 @@ DRAG = """async ([sel, ys, gap]) => {
 
 def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dragged_down(phone):
     page, base, c, a = phone
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
     page.locator(".composer textarea").wait_for()

@@ -175,7 +175,7 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     cx, cy = page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]")
     assert 150 <= cx <= 170 and 40 + 40 <= cy <= 40 + 80
     assert page.locator('.ab[data-id="new"]').count() == 0
-    assert page.locator('.ab[data-id="new-b"] .vn').text_content() == "2/2"
+    assert page.locator('.ab[data-id="new-b"] .ft-nav span').text_content() == "2 of 2"
     assert page.locator('.ab[data-id="list"] .rev').text_content() == ""
     live(page, "list")
     (flow_dir / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
@@ -356,6 +356,7 @@ def test_choose_button_on_an_archived_version(browser, base, flow_dir):
     page.locator('.ab[data-id="new-b"]').hover()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
     page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
+    live(page, "new")
     page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
@@ -384,9 +385,11 @@ def test_a_stacked_screen_asks_only_for_the_page_of_its_top_version(browser, bas
     asked = []
     page.on("request", lambda r: asked.append(r.url))
     open_canvas(page, f"{base}/c/{c}")
+    live(page, "new-b")
     page.frame_locator('iframe[data-artboard="new-b"]').locator("a.go").wait_for(timeout=8000)
     assert not any(u.split("?")[0].endswith("/screens/new.html") for u in asked)
     page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
+    live(page, "new")
     page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for(timeout=8000)
     page.close()
 

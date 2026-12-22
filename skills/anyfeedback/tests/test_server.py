@@ -435,4 +435,3 @@ def test_a_duplicate_is_a_draft_without_comments_or_approval(base):
     data = api(base, "GET", f"/api/canvas/{c}")
     assert [m["artboard_id"] for m in data["comments"]] == [a]
     assert api(base, "GET", f"/api/artboards/{d['id']}/brief")["artboard"] == "orders"
-
