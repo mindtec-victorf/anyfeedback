@@ -342,7 +342,7 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep
     let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let part = out.with_extension(format!("{}-{turn}.part.png", std::process::id()));
     if keep || !cookies.is_empty() {
-        let mut slot = TURNS[turn % TURNS.len()].lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = TURNS.iter().find_map(|t| t.try_lock().ok()).unwrap_or_else(|| TURNS[turn % TURNS.len()].lock().unwrap_or_else(|e| e.into_inner()));
         match warm_shot(&exe, home, url, w, h, scale, cookies, reuse, &mut slot) {
             Ok(png) => {
                 std::fs::write(&part, png)?;

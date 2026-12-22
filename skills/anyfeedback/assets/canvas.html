@@ -1879,7 +1879,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
   };
 
-  let shotsOut = 0;
+  let shotsOut = 0, restTimer = 0;
   const shotWait = [];
 
   /**
@@ -1887,14 +1887,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * requests open at once: the others wait, and a free turn goes to the waiting frame first in `byRank`, so pictures keep the order of the
    * cascade. The browser opens six connections to one address and the live events hold one, so a comment or a page always
    * finds one free however many pictures are wanted. A response that is not a picture is dropped unread, which frees its connection.
+   * A request that `wanted` no longer answers true for when its turn comes is not sent.
    * @param {string} url picture address
    * @param {Object} f frame record the picture is for
-   * @returns {Promise<?Blob>} the picture, or null when the server has none or fails
+   * @param {function(): boolean} [wanted] whether the picture is still of use
+   * @returns {Promise<?Blob>} the picture, or null when the server has none or fails, or when it is not wanted anymore
    */
-  const shotFetch = async (url, f) => {
+  const shotFetch = async (url, f, wanted = () => true) => {
     if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f }));
     shotsOut++;
     try {
+      if (!wanted()) return null;
       const res = await fetch(url);
       if (res.ok) return await res.blob();
       res.body?.cancel();
@@ -1915,7 +1918,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * size. First every frame asks the server for the picture it has cached (`/api/shot?only=1`); then the frames still
    * without one get a picture, in the order of `byRank`; asks and pictures share the STILL_JOBS requests `shotFetch` keeps open, from the server with the
    * installed Chrome or Edge (`/api/shot`): a frame waits for the answer about the cached pictures of the ones before it. A
-   * frame keeps what it has when no picture can be had.
+   * frame out of view gets its picture only while none in view is being taken and the camera has rested 250 ms, with one
+   * job always left free, so an edit in view starts at once. A frame keeps what it has when no picture can be had.
    * @returns {void}
    */
   const pumpStills = () => {
@@ -1927,16 +1931,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       f.cacheTried = want.key;
       f.stillKey = want.key;
       const { a, key } = want, b = cv.box(id), src = a.src || "/a/" + a.id;
-      shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`, f)
+      shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`, f, () => f.stillWant === want)
         .then((blob) => {
           if (blob && f.stillWant === want) { f.stillWant = null; pumpStills(); return useStill(f, blob, key, b.w); }
           if (f.stillWant === want) want.miss = true;
           pumpStills();
         }, () => { if (f.stillWant === want) want.miss = true; pumpStills(); });
     }
-    for (const { f } of order) {
+    const busy = order.some(({ f, tier }) => tier < 2 && f.printing), rest = performance.now() - camAt;
+    for (const { f, tier } of order) {
       if (!f.stillWant) continue;
       if (stillRunning >= STILL_JOBS || !f.stillWant.miss) return;
+      if (tier === 2 && (busy || stillRunning >= STILL_JOBS - 1)) return;
+      if (tier === 2 && rest < 250) { clearTimeout(restTimer); restTimer = setTimeout(pumpStills, 260 - rest); return; }
       printStill(f);
     }
   };
@@ -1954,7 +1961,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     stillRunning++;
     try {
       const src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
-      const blob = await shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`, f);
+      const blob = await shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`, f, () => f.stillKey === key && !f.stillWant);
       if (blob) await useStill(f, blob, key, b.w);
     } catch {}
     stillRunning--;

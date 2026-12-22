@@ -909,6 +909,23 @@ def test_a_slow_or_failed_picture_keeps_the_old_one_and_does_not_hold_the_cascad
 
 
 @NEEDS_BIN
+def test_the_screens_out_of_view_wait_for_the_ones_in_view_and_skip_the_revision_a_newer_edit_replaced(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path) -> None:
+    page, near, out = _open_cascade(browser, base, flow_dir)
+    page.evaluate("(i) => { window.__t.delay[i] = 2500; }", near[0])
+    header = flow_dir / "parts" / "header.html"
+    header.write_text(HEADER.replace("Acme v1", "Acme v2"), encoding="utf-8")
+    page.wait_for_function("(n) => window.__t.asked.length === n", arg=len(near) + 1, timeout=8000)
+    page.wait_for_timeout(700)
+    assert page.evaluate("window.__t.asked") == ["s8", *near]
+    page.evaluate("(i) => { window.__t.delay[i] = 20; }", near[0])
+    header.write_text(HEADER.replace("Acme v1", "Acme v3"), encoding="utf-8")
+    page.wait_for_function("(ids) => ids.every((i) => window.__t.asked.includes(i))", arg=out, timeout=15000)
+    asked = page.evaluate("window.__t.asked")
+    assert [asked.count(i) for i in out] == [1] * len(out)
+    page.close()
+
+
+@NEEDS_BIN
 def test_with_reduced_motion_the_pictures_of_a_part_edit_change_without_a_fade(browser, base, flow_dir):
     page, near, out = _open_cascade(browser, base, flow_dir, reduced_motion="reduce")
     seen = _edit_header(page, flow_dir, near)
