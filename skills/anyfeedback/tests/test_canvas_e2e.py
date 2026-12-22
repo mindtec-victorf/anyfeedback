@@ -1058,7 +1058,8 @@ def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(brows
         pytest.skip("no Chrome or Edge to take the stills with")
     image, free = held_image
     c = api(base, "POST", "/api/canvas", {"title": "Q", "chat_id": "chat-q", "chat_label": "p"})["id"]
-    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "width": 320, "height": 240, "html": f'<main>screen {i}<img src="{image}?{i}"></main>'})["id"] for i in range(12)]
+    held = "<script>document.body.append(Object.assign(new Image(), { src: 'http:' + '%s' }))</script>" % image.removeprefix("http:")
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "width": 320, "height": 240, "html": f"<body><main>screen {i}</main>{held}</body>"})["id"] for i in range(12)]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.add_init_script("""(() => { performance.setResourceTimingBufferSize(10000);
         const ask = window.fetch, read = Response.prototype.blob, mine = new WeakMap();

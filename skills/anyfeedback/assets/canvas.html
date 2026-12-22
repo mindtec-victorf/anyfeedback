@@ -125,8 +125,8 @@ button { font: inherit; }
 .board-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gl-on .frame, .gl-on .frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
 .gl-on .frame img.still { display: none !important; }
-.gl-on .frame .sk { border-radius: 14px; box-shadow: 0 12.6px 21.2px 12.7px rgba(5,46,64,.13); }
-.gl-on .frame .sk.bare { box-shadow: none; }
+.gl-on .frame .sk { border-radius: 14px; }
+.gl-on .frame.held::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 14px; background: #fff; box-shadow: 0 12.6px 21.2px 12.7px rgba(5,46,64,.13); }
 .far .frame.has-still:not(.touched) iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
@@ -1384,7 +1384,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Take the placeholder of frame `f` away, if it still has one, now that its page or picture is there: it fades in 200 ms, or
-   * leaves at once with reduced motion. Its shadow passes to the board in the same step (see `drawBoard`), so the frame always has one.
+   * leaves at once with reduced motion. The page and shadow under it (class `held`) pass to the board in the same step (see `drawBoard`), so the frame always has one.
    * @param {Object} f frame record
    * @returns {void}
    */
@@ -1392,7 +1392,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const sk = f.sk;
     if (!sk || f.waits) return;
     f.sk = null;
-    sk.classList.add("bare");
+    f.fr.classList.remove("held");
     drawBoard();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) sk.remove();
     else sk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).onfinish = () => sk.remove();
@@ -1569,7 +1569,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Draw every artboard in view into the GPU canvas under the world, except those that still have a placeholder, which shows its own
+   * Draw every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
    * page and shadow and so moves as one piece: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
    * part printed at the resolution of the zoom (`sharp`) where it has them, each at the page size it was printed for and cut to
@@ -1843,7 +1843,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Make picture `blob` the still of frame `f` for wanted key `key` (revision and size), scaling a full-size PNG down to
    * STILL_SCALE of the frame's `w` CSS px first; nothing happens when the frame wants another key by then. A picture of another
    * revision than the one the frame shows waits for its turn in the cascade (see `cascade`); any other shows at once. A frame's first
-   * still unloads its page unless the artboard was touched (see `nearView`).
+   * still unloads its page unless the artboard was touched (see `nearView`), with the picture already on the board, so the frame never shows blank.
    * @param {Object} f frame record
    * @param {Blob} blob picture
    * @param {string} key revision and size the picture belongs to
@@ -1864,16 +1864,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         blob = await new Promise((ok) => c.toBlob(ok, "image/webp", 0.85));
       }
       if (blob && f.stillKey === key) {
-        const first = !f.still;
+        const tex = gl ? await glTexture(blob) : null, first = !f.still;
+        if (gl && !tex && !first) return;
+        if (f.stillKey !== key) { if (tex) gl.deleteTexture(tex.tex); return; }
         if (!first && f.shown.split(":")[0] !== key.split(":")[0]) {
-          const tex = gl ? await glTexture(blob) : null;
-          if (gl && !tex) return;
-          if (f.stillKey !== key) { if (tex) gl.deleteTexture(tex.tex); return; }
           dropFresh(f);
           f.fresh = { blob, key, tex, at: performance.now() };
           return;
         }
-        setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 }, key, 0);
+        setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 }, key, 0, tex);
         if (!f.iframe) f.fr.classList.add("stilled");
         if (first) { keepCache.key = ""; lazyCheck(); }
       }
@@ -2461,6 +2460,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         f.sk = el("div", "sk");
         for (const h of ["52px", "88px", ""]) { const d = el("div"); if (h) d.style.height = h; else d.style.flex = "1"; f.sk.append(d); }
         f.fr.append(f.sk);
+        f.fr.classList.add("held");
       }
       f.sk.classList.toggle("stopped", stopped);
       const why = f.sk.querySelector("p");
