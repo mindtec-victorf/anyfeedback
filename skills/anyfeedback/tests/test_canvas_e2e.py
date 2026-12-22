@@ -2002,6 +2002,57 @@ def test_home_saves_shortcuts_and_effects_that_the_canvas_reads(setup):
     assert page.evaluate("document.documentElement.dataset.effects") == "off"
 
 
+def test_home_creates_a_file_and_opens_its_canvas(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator("#new").click()
+    page.wait_for_url(re.compile(r"/c/[a-z0-9]+$"))
+    new = page.url.rsplit("/", 1)[1]
+    assert api(base, "GET", f"/api/canvas/{new}")["title"] == "Untitled"
+    assert [f["title"] for f in api(base, "GET", "/api/files")].count("Untitled") == 1
+
+
+def test_home_saves_the_language_that_the_canvas_reads(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator('#side [data-view="settings"] .nm').click()
+    page.locator(".seg button", has_text="Português").click()
+    expect(page.locator("#new")).to_have_text("Novo arquivo")
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#t-nav")).to_have_attribute("aria-label", "Páginas")
+
+
+def test_home_offers_the_settings_of_this_computer_only_inside_the_app(setup):
+    page, base, c, a = setup
+    page.goto(base + "/app#/")
+    home = page.frame_locator("#page")
+    home.locator('#side [data-view="settings"] .nm').click()
+    expect(home.locator(".kb[data-id=next] kbd")).to_have_text("N")
+    expect(home.locator(".sw")).to_have_count(0)
+    page.add_init_script("""if (window === top) { window.chrome = window.chrome || {}; window.chrome.webview = { postMessage: (s) => {
+        const op = JSON.parse(s).op; (window.asked = window.asked || []).push(op);
+        document.getElementById("page").contentWindow.postMessage({ anyfeedback: "computer", auto: window.asked.includes("autostart"), size: 2400000000 }, location.origin);
+    } }; }""")
+    page.reload()
+    home = page.frame_locator("#page")
+    home.locator('#side [data-view="settings"] .nm').click()
+    home.locator(".sw").click()
+    expect(home.locator(".sw")).to_have_attribute("aria-checked", "true")
+    expect(home.locator(".sr", has_text="Your files")).to_contain_text("2.4 GB")
+    home.locator(".sr button", has_text="Open folder").click()
+    home.locator(".sr button", has_text="Check for updates").click()
+    assert page.evaluate("window.asked.slice(-3)") == ["autostart", "folder", "update"]
+
+
+def test_home_keeps_a_question_older_than_72_hours_behind_older(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?"})
+    page.clock.set_fixed_time(time.time() * 1000 + 4 * 86400 * 1000)
+    page.goto(base + "/")
+    page.locator(".bn button", has_text="Older, 1").click()
+    expect(page.locator(".wl", has_text="Which region?")).to_be_visible()
+
+
 def test_every_button_of_the_bars_has_one_icon(setup):
     page, base, c, a = setup
     bare = page.evaluate("""() => [...document.querySelectorAll('.top button, .dock > button')]

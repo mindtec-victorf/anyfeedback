@@ -107,6 +107,11 @@ main.pad { padding: 24px 32px 60px; }
 .seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--t3); display: flex; gap: 6px; align-items: center; justify-content: center; font: 550 var(--fs-help) var(--f); cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--t1); }
 .seg button[aria-pressed="true"] { background: var(--s3); color: var(--t1); }
+.b.s.drp { padding: 0 8px 0 10px; }
+.sw { width: 34px; height: 20px; padding: 2px; border: 0; border-radius: 10px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--line2); flex: none; cursor: pointer; }
+.sw::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 8px; background: var(--t2); }
+.sw[aria-checked="true"] { background: var(--t1); }
+.sw[aria-checked="true"]::after { background: var(--bg); margin-left: auto; }
 .filters { display: flex; gap: 6px; margin-bottom: 18px; }
 .results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 32px; }
 .results h2 { font-size: var(--fs-group); font-weight: 600; margin: 22px 0 12px; }
@@ -168,6 +173,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   <label class="fld" data-icon="search"><input id="q" type="search" autocomplete="off"><kbd id="qk">Ctrl K</kbd></label>
   <span class="grow"></span>
   <button class="b w2" id="import" type="button" data-icon="up"><span id="import-l"></span></button>
+  <button class="b go w2" id="new" type="button" data-icon="plus"><span id="new-l"></span></button>
   <input id="pick" type="file" accept=".anyc" hidden>
 </header>
 <nav class="side" id="side"></nav>
@@ -197,7 +203,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       onScreen: "Text on screen", brief: "Brief", resolved: "Resolved", pending: "Waiting for the agent", waits: "Waits for you", rev: (n) => `Version ${n}`,
       you: "You", nameH: "Your name", nameHelp: "Shows on your comments", appearance: "Appearance", effects: "Effects", effectsHelp: "Light uses less of the graphics card",
       full: "Full", light: "Light", off: "Off", computer: "This computer", version: (v) => `Version ${v}`, shortcuts: "Shortcuts", reset: "Reset shortcuts", press: "Press a key",
-      change: (n, k) => `Change the shortcut for ${n}, now ${k}`, move: "Move", comment: "Comment", text: "Edit text", sec: "Section", find: "Search",
+      change: (n, k) => `Change the shortcut for ${n}, now ${k}`, move: "Move", comment: "Comment", text: "Edit text", sec: "Section", find: "Search", cmp: "Compare", next: "Next waiting for you",
+      newFile: "New file", untitledFile: "Untitled", language: "Language", autostart: "Open when the computer starts", yourFiles: "Your files", size: (s) => `On this computer, ${s}`, openFolder: "Open folder",
+      checkUpdates: "Check for updates", upd: { looking: "Looking for an update…", latest: "Up to date", downloading: "Downloading the update…", error: "Could not update" },
       twoSteps: "Two steps to your first file", step1: "Connect your agent", step1p: "Paste this in the chat. It installs the AnyFeedback skill. Works with Claude Code, Codex, Cursor and others.",
       cmd1: "Set up AnyFeedback in this agent. Follow the steps in github.com/mindtec-victorf/anyfeedback, then tell me when it is connected.",
       step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
@@ -220,7 +228,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       onScreen: "Texto na tela", brief: "Brief", resolved: "Resolvido", pending: "Esperando o agente", waits: "Espera você", rev: (n) => `Versão ${n}`,
       you: "Você", nameH: "Seu nome", nameHelp: "Aparece nos seus comentários", appearance: "Aparência", effects: "Efeitos", effectsHelp: "Leves usam menos a placa de vídeo",
       full: "Completos", light: "Leves", off: "Sem", computer: "Este computador", version: (v) => `Versão ${v}`, shortcuts: "Atalhos", reset: "Restaurar atalhos", press: "Aperte uma tecla",
-      change: (n, k) => `Mudar o atalho de ${n}, agora ${k}`, move: "Mover", comment: "Comentar", text: "Editar texto", sec: "Seção", find: "Buscar",
+      change: (n, k) => `Mudar o atalho de ${n}, agora ${k}`, move: "Mover", comment: "Comentar", text: "Editar texto", sec: "Seção", find: "Buscar", cmp: "Comparar", next: "Próximo esperando você",
+      newFile: "Novo arquivo", untitledFile: "Sem título", language: "Idioma", autostart: "Abrir junto com o computador", yourFiles: "Seus arquivos", size: (s) => `Neste computador, ${s}`, openFolder: "Abrir pasta",
+      checkUpdates: "Procurar atualização", upd: { looking: "Procurando atualização…", latest: "Na versão mais nova", downloading: "Baixando a atualização…", error: "Não deu para atualizar" },
       twoSteps: "Dois passos até o primeiro arquivo", step1: "Conecte o seu agente", step1p: "Cole isto no chat. Instala a skill do AnyFeedback. Funciona com Claude Code, Codex, Cursor e outros.",
       cmd1: "Configure o AnyFeedback neste agente. Siga os passos em github.com/mindtec-victorf/anyfeedback e me avise quando estiver conectado.",
       step2: "Peça a primeira tela", step2p: "O agente abre o arquivo aqui e você comenta nele.", cmd2: "Mostre a tela de pedidos no AnyFeedback",
@@ -233,7 +243,17 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
   const DRAG = "application/x-anyfeedback-file";
   const HUES = ["var(--folder-1)", "var(--folder-2)", "var(--folder-3)", "var(--folder-4)", "var(--folder-5)"];
-  const BINDS = { move: { code: "KeyV" }, com: { code: "KeyC" }, text: { code: "KeyT" }, sec: { code: "KeyS", shift: true }, find: { code: "KeyK", ctrl: true } };
+  const BINDS = { move: { code: "KeyV" }, com: { code: "KeyC" }, text: { code: "KeyT" }, sec: { code: "KeyS", shift: true }, find: { code: "KeyK", ctrl: true }, cmp: { code: "KeyD" }, next: { code: "KeyN" } };
+  let computer = null;
+
+  /**
+   * Ask the desktop app, through the frame page around this one, for operation `op` on this computer: `state`, `autostart`
+   * (turn starting with the computer on or off), `folder` (open the folder of the files) or `update`. Nothing happens
+   * outside a frame.
+   * @param {string} op operation
+   * @returns {void}
+   */
+  const ask = (op) => { if (parent !== window) parent.postMessage({ anyfeedback: "computer", op }, location.origin); };
   const keys = () => { try { return Object.assign({}, BINDS, JSON.parse(pref("anyfeedback.keys") || "{}")); } catch (e) { return Object.assign({}, BINDS); } };
   const caps = (k) => [k.ctrl && (MAC ? "⌘" : "Ctrl"), k.alt && (MAC ? "⌥" : "Alt"), k.shift && (MAC ? "⇧" : "Shift"), k.code.replace(/^(Key|Digit)/, "")].filter(Boolean);
   const isCombo = (e, k) => e.code === k.code && e.altKey === !!k.alt && e.shiftKey === !!k.shift && (e.ctrlKey || e.metaKey) === !!k.ctrl;
@@ -626,6 +646,13 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
+   * Build the small button that opens a list of choices: the text `label` with a down arrow after it.
+   * @param {string} label current choice
+   * @returns {HTMLButtonElement} button
+   */
+  const dropper = (label) => { const b = iconed("button", "b s no drp", "down", label); b.append(b.firstElementChild); return b; };
+
+  /**
    * Build a band with the title `title` followed by `extra` nodes.
    * @param {string} title heading
    * @param {...(Node|null)} extra nodes after the heading
@@ -703,10 +730,10 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const title = view === "recent" ? L.recent : view === "all" ? L.all : view === "drafts" ? L.drafts : folderOf(view).name;
     const n = el("small", "", String(list.length));
     n.id = "n";
-    const filter = iconed("button", "b s no", "down", statusFilter === null ? L.setStatus : statusFilter === "editing" ? L.editing : L.status[statusFilter]);
+    const filter = dropper(statusFilter === null ? L.setStatus : statusFilter === "editing" ? L.editing : L.status[statusFilter]);
     filter.addEventListener("click", () => popup(filter, [null, "doing", "approved", "delivered", "rejected", "abandoned", ""].map((k) => [
       k === null ? L.anyStatus : k ? L.status[k] : L.noStatus, () => { statusFilter = k; draw(); }])));
-    const sort = iconed("button", "b s no", "down", L[order]);
+    const sort = dropper(L[order]);
     sort.addEventListener("click", () => popup(sort, ["newest", "oldest", "name"].map((k) => [L[k], () => { order = k; draw(); }])));
     out.push(band(title, n, el("span", "grow"), filter, sort), gridOf(list, view === "recent" || view === "all" ? L.none : L.emptyFolder));
     return out;
@@ -830,7 +857,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       b.addEventListener("click", () => { kind = k; picked = 0; searchPage(q); });
       seg.append(b);
     }
-    const where = iconed("button", "b s no", "down", inFolder === null ? L.anyFolder : inFolder === "drafts" ? L.drafts : (folderOf(inFolder) || {}).name);
+    const where = dropper(inFolder === null ? L.anyFolder : inFolder === "drafts" ? L.drafts : (folderOf(inFolder) || {}).name);
     where.addEventListener("click", () => popup(where, [[null, L.anyFolder], ["drafts", L.drafts], ...folders.map((f) => [f.id, f.name])]
       .map(([id, name]) => [name, () => { inFolder = id; picked = 0; searchPage(q); }])));
     bar.append(seg, el("span", "grow"), where);
@@ -918,11 +945,36 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       });
       seg.append(b);
     }
-    one.append(group(L.you, row(L.name, L.nameHelp, name)), group(L.appearance, row(L.effects, L.effectsHelp, seg)));
-    if (version) one.append(group(L.computer, row(L.version(version))));
+    const tongue = el("span", "seg");
+    tongue.setAttribute("role", "group");
+    tongue.setAttribute("aria-label", L.language);
+    for (const [code, label] of [["en", "English"], ["pt-BR", "Português"]]) {
+      const b = el("button", "", label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(L === STR[code]));
+      b.addEventListener("click", async () => {
+        if (await post("/api/config", { lang: code })) location.reload();
+        else toast(L.failed);
+      });
+      tongue.append(b);
+    }
+    one.append(group(L.you, row(L.name, L.nameHelp, name)), group(L.appearance, row(L.language, "", tongue), row(L.effects, L.effectsHelp, seg)));
+    if (computer) {
+      const sw = el("button", "sw");
+      sw.type = "button";
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", String(!!computer.auto));
+      sw.setAttribute("aria-label", L.autostart);
+      sw.addEventListener("click", () => ask("autostart"));
+      const open = iconed("button", "b w1", "folder", L.openFolder), check = iconed("button", "b w1", "redo", L.checkUpdates);
+      open.addEventListener("click", () => ask("folder"));
+      check.addEventListener("click", () => ask("update"));
+      const size = computer.size >= 1e9 ? (computer.size / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(computer.size / 1e6)) + " MB";
+      one.append(group(L.computer, row(L.autostart, "", sw), row(L.yourFiles, L.size(size), open), row(L.version(version), L.upd[computer.update] || "", check)));
+    }
 
     const binds = keys();
-    const rows = [["move", L.move], ["com", L.comment], ["text", L.text], ["sec", L.sec], ["find", L.find]].map(([id, label]) => {
+    const rows = [["move", L.move], ["com", L.comment], ["text", L.text], ["sec", L.sec], ["cmp", L.cmp], ["next", L.next], ["find", L.find]].map(([id, label]) => {
       const b = el("button", "kb");
       b.type = "button";
       const paint = (list) => b.replaceChildren(...list.map((c) => el("kbd", "", c)));
@@ -943,7 +995,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       b.dataset.id = id;
       return row(label, "", b, " k");
     });
-    const reset = iconed("button", "b w3 s no", "redo", L.reset);
+    const reset = iconed("button", "b s no", "redo", L.reset);
     reset.addEventListener("click", () => { pref("anyfeedback.keys", "{}"); labels(); settingsPage(); });
     const foot = el("div", "sr");
     foot.append(reset);
@@ -1098,6 +1150,16 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (r) { toast(L.imported(r.title)); load(); } else toast(L.failed);
   };
 
+  $("new").addEventListener("click", async () => {
+    const r = await post("/api/canvas", { title: L.untitledFile, chat_id: "", new_file: true });
+    if (r) location.href = `/c/${r.id}`; else toast(L.failed);
+  });
+  addEventListener("message", (e) => {
+    if (e.source !== parent || parent === window || !e.data || e.data.anyfeedback !== "computer") return;
+    computer = Object.assign({}, computer, e.data);
+    if (view === "settings" && !$("q").value.trim()) settingsPage();
+  });
+
   const labels = () => { $("qk").textContent = caps(keys().find).join(" "); };
 
   addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) $("menu").hidden = true; }, true);
@@ -1144,6 +1206,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     $("q").placeholder = L.search;
     $("q").setAttribute("aria-label", L.search);
     $("import-l").textContent = L.import;
+    $("new-l").textContent = L.newFile;
+    ask("state");
     $("drop").textContent = L.drop;
     $("side").setAttribute("aria-label", L.foldersH);
     labels();
