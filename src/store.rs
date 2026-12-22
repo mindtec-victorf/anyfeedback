@@ -63,10 +63,6 @@ pub struct Store {
     arrivals: Mutex<HashMap<String, Arrivals>>,
 }
 
-/// The screens an import announced for one canvas, in order, each {id, label, width, height, error, in}: `error` is null while
-/// the screen waits, the reason once it failed, and "" when the import went silent; `in` is true once the screen was on the
-/// canvas or a person removed it, so it never waits again and only keeps the place of the others. Past `until`, in seconds since
-/// the epoch, the import counts as stopped.
 struct Arrivals {
     list: Vec<Value>,
     until: f64,
@@ -327,7 +323,9 @@ impl Store {
     /// most MAX_ARRIVALS; one with an invalid id is left out); `failed` [{id, error}] marks screens that will not come; `error` marks every screen still
     /// waiting; `done` true ends the import, forgetting the ones without an error. Each call keeps the import alive ARRIVAL_TTL
     /// seconds more. The canvas shows the announced screens (see `with_arrivals`) until they arrive; they are kept in memory
-    /// only. Fail with `NotFound` for an unknown canvas.
+    /// only, in order, each {id, label, width, height, error, in}: `error` is null while the screen waits, the reason once it
+    /// failed and "" when the import went silent, and `in` is true once the screen was on the canvas or a person removed it, so
+    /// it never waits again and only keeps the place of the others. Fail with `NotFound` for an unknown canvas.
     pub fn announce(&self, canvas_id: &str, b: &Value) -> Result<Value> {
         self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let mut all = self.arrivals.lock().unwrap_or_else(|e| e.into_inner());

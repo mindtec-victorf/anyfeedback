@@ -1147,13 +1147,9 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)], each: &mut dyn F
     Ok(out)
 }
 
-/// What `import` tells while it runs.
 pub enum Import<'a> {
-    /// A page was added to the flow: the paths of its screen file and of its base.
     Page(&'a [String]),
-    /// The page of the screen with this id could not be added, and why.
     Failed(&'a str, &'a str),
-    /// Every page was reported; the images and blocks they repeat are moved next.
     Captured,
 }
 
@@ -1226,7 +1222,8 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
 /// size, its `source` kept for `refresh` and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
-/// AnySnap reports it, and `told` hears of each step (see `Import`). Once every page was
+/// AnySnap reports it, and `told` hears of each step: `Page` with the paths of the screen file and the base of an added page, `Failed` with the id of a
+/// screen whose page could not be added and why, and `Captured` once every page was reported. Once every page was
 /// reported, move the images repeated across the screens into shared/assets/ (see
 /// `crate::images::extract_images`) and the blocks repeated across them into parts (see `extract_parts`).
 /// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], images: the

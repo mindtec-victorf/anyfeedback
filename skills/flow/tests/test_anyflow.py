@@ -39,7 +39,7 @@ def env(tmp_path):
             pass
 
 
-def run(env, *args, ok=True):
+def run(env: dict, *args: object, ok: bool = True) -> dict:
     """Run the AnyFlow verb `args[0]` with the other `args`: the binary's flow-<verb> (`open` and `changes` as they are) when ANYFEEDBACK_BIN is set,
     else anyflow.py; return its JSON answer, or {"error": stderr} for a binary verb that failed, after checking it succeeded
     exactly when `ok`."""
