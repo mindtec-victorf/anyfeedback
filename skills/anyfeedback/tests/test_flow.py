@@ -391,6 +391,21 @@ def test_a_stacked_screen_asks_only_for_the_page_of_its_top_version(browser, bas
     page.close()
 
 
+def test_keep_this_one_chooses_from_spread_versions_and_arrows_flip_a_stack(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"] .ab-lab b').click()
+    page.keyboard.press("ArrowRight")
+    page.locator('.ab[data-id="new"]').wait_for()
+    page.locator('.ab[data-id="new"] .ve').click()
+    page.locator('.ab[data-id="new"] .ft-keep').dispatch_event("click")
+    page.wait_for_function("document.querySelector('.ab[data-id=\\'new\\'] .ft-keep').hidden", timeout=10000)
+    assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
+    page.close()
+
+
 def test_resize_writes_the_width_to_flow_json_or_the_database(base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
