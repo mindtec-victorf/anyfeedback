@@ -946,12 +946,14 @@ def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, b
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="list"]').wait_for()
     assert page.locator('.ab[data-id="list"] .bi').is_hidden()
-    page.locator("#t-brief").click()
+    page.locator("#t-q").click()
+    page.locator('#bp [data-tab="brief"]').click()
     panel = page.locator("#brief")
     panel.locator("textarea").fill("<b>Fluxo de importação</b>")
     panel.locator(".h").first.click()
     expect(panel.locator("#brief-st")).to_have_text("Saved")
     assert api(base, "GET", f"/api/canvas/{c}/brief")["page"] == "<b>Fluxo de importação</b>"
+    panel.locator(".plus").click()
     panel.locator(".add input.u").fill("javascript:alert(1)")
     panel.locator(".add button").click()
     expect(panel.locator(".add")).to_have_class("add bad")
@@ -964,6 +966,7 @@ def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, b
     expect(link.locator("b")).to_have_text("<img src=x onerror=alert(1)>")
     assert link.get_attribute("href") == "https://github.com/acme/app/blob/main/List.tsx" and panel.locator("img").count() == 0
     assert "Herdado" in panel.locator(".up").text_content() or "From the Page" in panel.locator(".up").text_content()
+    panel.locator(".plus").click()
     panel.locator(".add input.u").fill("https://trello.com/c/abc")
     panel.locator(".add input.l").fill("Cartão")
     panel.locator(".add button").click()
