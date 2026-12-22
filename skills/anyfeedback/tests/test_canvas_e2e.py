@@ -411,20 +411,22 @@ def test_send_feedback_is_immediate_then_received(setup):
     expect(page.locator(".thread .live")).to_contain_text("Editing the button", timeout=2500)
 
 
-def test_dither_runs_only_while_loading(setup):
+def test_the_glow_of_an_artboard_runs_only_while_the_agent_works_on_it(setup):
     page, base, c, a = setup
-    expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(0)
+    glow = page.locator(f'.ab[data-id="{a}"] .glow')
+    expect(glow).to_have_count(0)
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
-    expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(1, timeout=2000)
+    expect(glow).to_have_count(1, timeout=2000)
     expect(page.locator("#status-dither.on")).to_have_count(1)
-    page.wait_for_function(f"""() => {{ const cv = document.querySelector('.ab[data-id="{a}"] canvas.dither');
-        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0;
-        for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n > 50; }}""", timeout=2000)
+    assert page.locator(".ab canvas.dither, .ab .wave").count() == 0
     api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
-    expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(0, timeout=2000)
+    expect(glow).to_have_count(0, timeout=2000)
+    expect(page.locator("#status-dither.on")).to_have_count(0)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
     expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_have_count(1, timeout=2000)
-    expect(page.locator(f'.ab[data-id="{b}"] canvas.dither.on')).to_have_count(0)
+    expect(page.locator(f'.ab[data-id="{b}"] .tag.wait')).to_have_text("waiting")
+    expect(page.locator(".importing .count")).to_have_text("0 of 1")
+    expect(page.locator(f'.ab[data-id="{b}"] .glow')).to_have_count(0)
 
 
 def test_republish_crossfades_without_blank(setup):
@@ -448,23 +450,6 @@ def test_a_new_revision_waits_until_the_camera_stops(setup):
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export")
     page.evaluate("window.__pan = false")
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("New label", timeout=4000)
-
-
-def test_dither_style_param(browser, base):
-    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "p"})["id"]
-    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
-    api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
-    for style in ("scan", "sonar", "rain"):
-        page = browser.new_page(viewport={"width": 1400, "height": 900})
-        page.goto(f"{base}/c/{c}?dither={style}")
-        expect(page.locator("canvas.dither.on")).to_have_count(1, timeout=3000)
-        time.sleep(0.6)
-        assert page.evaluate("window.__ditherStyle") == style
-        n = page.evaluate("""(() => { const cv = document.querySelector('canvas.dither.on');
-            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0;
-            for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; })()""")
-        assert n > 30, style
-        page.close()
 
 
 def test_agent_cursors_glide_to_elements(setup):
@@ -626,18 +611,20 @@ def test_zoom_in_a_browser_keeps_the_live_screens(setup):
     assert (stills, seen) == (0, "visible")
 
 
-def test_working_screen_breathes_white_under_scan(setup):
+def test_the_work_of_the_agent_ends_in_one_wave(setup):
     page, base, c, a = setup
-    expect(page.locator(f'.ab[data-id="{a}"] .breath')).to_have_count(0)
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=10000)
+    page.evaluate("""window.__waves = 0; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.classList && n.classList.contains('wave')) window.__waves++; })
+        .observe(document.getElementById('world'), { childList: true, subtree: true });""")
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
-    expect(page.locator(f'.ab.working[data-id="{a}"] canvas.dither.on')).to_have_count(1, timeout=2000)
-    assert page.evaluate("window.__ditherStyle") == "scan"
-    veil = page.evaluate(f"""new Promise((ok) => {{
-        const cv = document.querySelector('.ab[data-id="{a}"] canvas.dither'), seen = [];
-        const tick = setInterval(() => {{ const d = cv.getContext('2d').getImageData(0, 7, 1, 1).data; seen.push(d[3]); }}, 100);
-        setTimeout(() => {{ clearInterval(tick); ok(seen); }}, 4200);
-    }})""")
-    assert max(veil) > 90 and min(veil) < 30
+    expect(page.locator(f'.ab.working[data-id="{a}"] .glow')).to_have_count(1, timeout=2000)
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">New label<")})
+    page.wait_for_timeout(2500)
+    assert page.evaluate("window.__waves") == 0
+    api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
+    page.wait_for_function("window.__waves === 1", timeout=10000)
+    page.wait_for_timeout(3000)
+    assert page.evaluate("window.__waves") == 1
 
 
 def test_roster_lists_agents_and_camera_settles_once(setup):

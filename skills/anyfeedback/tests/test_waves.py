@@ -4,6 +4,8 @@ from collections.abc import Iterator
 import pytest
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 
+from conftest import api
+
 HTML = """<!doctype html><link rel="stylesheet" href="/style.css"><style>
 #view { position: fixed; inset: 0; overflow: hidden; } .f { position: absolute; width: 200px; height: 140px; background: #fff; }</style>
 <div id="view"></div><script src="/ui.js"></script><script src="/waves.js"></script><script>
@@ -11,7 +13,7 @@ const view = document.getElementById("view"), swaps = [];
 const picture = (color) => { const c = document.createElement("canvas"); c.width = 100; c.height = 70; const g = c.getContext("2d"); g.fillStyle = color; g.fillRect(0, 0, 100, 70); return c; };
 const frame = (id, x, y) => { const n = document.createElement("div"); n.className = "f"; n.id = id; n.style.left = x + "px"; n.style.top = y + "px"; view.append(n); return n; };
 const change = (id) => Waves.change(document.getElementById(id), { from: picture("#fff"), to: picture("#24a"), swap: () => swaps.push(id) });
-Waves.mount(view, () => ({ slow: "Effects are light now", back: "Go back" }));
+Waves.mount(view, () => ({ slow: "Effects are light now", back: "Go back", one: "Importing 1 page", many: "Importing {n} pages", count: "{a} of {n}" }));
 </script>"""
 
 CLOCK = """window.STEP = 16; let at = 1000;
@@ -51,6 +53,9 @@ def _full_wave(page: Page, frame: str) -> None:
 def test_the_waves_script_is_served(base):
     with urllib.request.urlopen(base + "/waves.js", timeout=5) as r:
         assert r.headers["Content-Type"] == "text/javascript; charset=utf-8" and r.headers["ETag"] and len(r.read()) > 1000
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "p"})["id"]
+    with urllib.request.urlopen(f"{base}/c/{c}", timeout=5) as r:
+        assert b'<script src="/waves.js"></script>' in r.read()
 
 
 def test_only_one_full_wave_runs_at_a_time(page):
@@ -161,3 +166,12 @@ def test_the_glow_of_a_frame_being_worked_on_moves_only_in_view(page):
     assert page.evaluate("getComputedStyle(document.querySelector('.glow i')).animationPlayState") == "paused"
     page.evaluate("Waves.glow(f0, false)")
     expect(glow).to_have_count(0)
+
+
+def test_the_import_bar_counts_the_pages_that_arrived_and_leaves_with_the_last(page):
+    page.evaluate("Waves.importing(['a', 'b', 'c'])")
+    expect(page.locator(".importing b")).to_have_text("Importing 3 pages")
+    page.evaluate("Waves.importing(['c'])")
+    expect(page.locator(".importing .count")).to_have_text("2 of 3")
+    page.evaluate("Waves.importing([])")
+    expect(page.locator(".importing")).to_have_count(0)

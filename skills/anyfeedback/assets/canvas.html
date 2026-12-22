@@ -9,7 +9,7 @@
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--canvas); font-family: var(--f); color: var(--ink); -webkit-font-smoothing: antialiased; }
-body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .ab.working .frame::after, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
+body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .glow::before, body.af-away .glow i, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
 button { font: inherit; }
 [hidden] { display: none !important; }
 .top { position: fixed; inset: 0 0 auto; z-index: 50; }
@@ -110,15 +110,13 @@ button { font: inherit; }
 .ab.shipped .frame::before { background: var(--ok); }
 @keyframes orbit { to { --ang: 360deg; } }
 @keyframes blinkb { 50% { opacity: .5; } }
-.ab.working .frame { box-shadow: 0 0 0 3px var(--rf), 0 0 0 10px var(--sel-soft), 0 18px 50px var(--sel-soft); }
-.ab.working .frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 14px var(--sel-soft); pointer-events: none; animation: breathe 1.6s ease-in-out infinite; }
-@keyframes breathe { 0%, 100% { transform: scale(1); opacity: 0; } 50% { transform: scale(1.015); opacity: 1; } }
-.dither { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; pointer-events: none; image-rendering: pixelated; opacity: 0; transition: opacity .35s; z-index: 6; }
-.dither.on { opacity: 1; }
 #status-dither { width: 72px; height: 10px; image-rendering: pixelated; border-radius: 2px; display: none; flex: none; }
 #status-dither.on { display: block; }
-.sk { position: absolute; inset: 0; padding: 26px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; content-visibility: auto; background: var(--s2); border-radius: 14px; }
-.sk div { border-radius: 10px; background: var(--s3); }
+.sk { position: absolute; inset: 0; overflow: hidden; content-visibility: auto; background: var(--s1); }
+.sk div { position: absolute; left: 6%; width: 88%; border-radius: calc(4px * var(--inv, 1)); background: var(--s3); }
+.sk div:nth-of-type(1) { top: 9%; width: 22%; height: 5%; }
+.sk div:nth-of-type(2) { top: 22%; height: 24%; }
+.sk div:nth-of-type(3) { top: 54%; height: 36%; }
 .sk::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, var(--hl1) 50%, transparent 70%); transform: translateX(-100%); animation: skl 1.6s linear infinite; }
 @keyframes skl { to { transform: translateX(100%); } }
 .sk.stopped::after { display: none; }
@@ -332,6 +330,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .tag.gen { background: var(--accent-soft); color: var(--accent); }
 .tag.win { background: var(--ok-soft); color: var(--ok); }
 .tag.arc { background: var(--hover); color: var(--muted); }
+.tag.wait { margin-left: auto; padding: 0; color: var(--t3); font: var(--fs-mono) var(--mono); }
 .ab-lab .pick { display: none; width: 18px; height: 18px; place-items: center; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0; cursor: pointer; }
 .ab.can-pick:hover .ab-lab .pick { display: inline-grid; }
 .ab-lab .pick svg { width: 12px; height: 12px; }
@@ -352,9 +351,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .tag.rej { background: var(--bad-soft); color: var(--bad); }
 .ab.rejected-s .frame { box-shadow: 0 0 0 2px var(--bad); }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px var(--hl1); }
-.frame iframe, .sk, .dither { border-radius: 0; }
+.frame iframe, .sk { border-radius: 0; }
 .picking .frame { box-shadow: 0 0 0 1px var(--accent); }
-.ab.working .frame { box-shadow: 0 0 0 2px var(--accent); animation: none; }
 .presets { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 1px; }
 .presets button { font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; display: inline-flex; align-items: center; gap: 3px; }
 .presets button svg { width: 12px; height: 12px; }
@@ -818,6 +816,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="log" id="log" aria-live="polite"></div>
 <div class="empty" id="empty" hidden></div>
 <script src="/ui.js"></script>
+<script src="/waves.js"></script>
 <script src="/anycanvas.js"></script>
 <script src="/local.js"></script>
 <script>
@@ -880,7 +879,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cancelAnimationFrame(boardFrame);
     drawBoard();
   }).observe(stage);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount }));
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -898,6 +898,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let group = [], shiftHeld = false;
   const TOUCH = matchMedia("(pointer: coarse)").matches;
   let S = null, prev = null, picking = false, texting = false, sectioning = false, composer = null, ctx = null, openId = null, camFrame = 0;
+  Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}" });
+  Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}" });
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -1318,6 +1320,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const setStill = (f, blob, box, key, ms, tex) => {
     const was = f.still, urls = [f.fullUrl, f.thumbUrl].filter(Boolean);
+    if (f.next && was && pageShows(f) && f.shown.split(":")[0] !== key.split(":")[0]) f.prior = Waves.copy(f.fr, was);
     const img = f.still = el("img", "still");
     img.alt = "";
     img.decoding = "async";
@@ -1326,6 +1329,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.thumbUrl = null;
     img.src = url;
     f.shown = key;
+    if (f.onStill) f.onStill(blob);
+    f.onStill = null;
     const drop = () => { if (was) was.remove(); for (const u of urls) URL.revokeObjectURL(u); };
     if (gl || !was) drop();
     else img.decode().catch(() => {}).then(() => { if (ms) was.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: "forwards" }).onfinish = drop; else drop(); });
@@ -1350,19 +1355,63 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Take the placeholder of frame `f` away, if it still has one, now that its page or picture is there: it fades in 200 ms, or
-   * leaves at once with reduced motion. The page and shadow under it (class `held`) pass to the board in the same step (see `drawBoard`), so the frame always has one.
+   * Take the placeholder of frame `f` away, if it still has one, now that its page or picture is there: in its turn, from the centre
+   * of the view outwards, with a wave (see `Waves.arrive`), or fading in 200 ms when there is none. The page and shadow under it (class
+   * `held`) pass to the board in the same step (see `drawBoard`), so the frame always has one.
    * @param {Object} f frame record
    * @returns {void}
    */
   const unveil = (f) => {
     const sk = f.sk;
-    if (!sk || f.waits) return;
-    f.sk = null;
-    f.fr.classList.remove("held");
-    drawBoard();
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) sk.remove();
-    else sk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).onfinish = () => sk.remove();
+    if (!sk || f.waits || f.leaving) return;
+    f.leaving = true;
+    Waves.arrive(f.fr, { from: sk, to: f.still || nextStill(f), swap: () => {
+      f.leaving = false;
+      if (f.sk !== sk || f.waits) return;
+      f.sk = null;
+      f.fr.classList.remove("held");
+      drawBoard();
+      if (f.fr.querySelector(":scope > .wave")) sk.remove();
+      else sk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).onfinish = () => sk.remove();
+      render();
+    } });
+  };
+
+  /**
+   * Resolve with the next picture frame `f` gets (see `setStill`).
+   * @param {Object} f frame record
+   * @returns {Promise<Blob>} picture
+   */
+  const nextStill = (f) => new Promise((ok) => { f.onStill = ok; });
+
+  /**
+   * Whether artboard `a` was announced by an import and its page has not arrived yet.
+   * @param {Object} a artboard
+   * @returns {boolean} whether it is still awaited
+   */
+  const awaited = (a) => a.state === "generating" && !a.rev && !a.src && a.error == null;
+
+  /**
+   * Change what frame `f` shows with a wave (see `Waves.change`), unless the agent is still working on it: then the change is
+   * plain, and the wave comes once, when the work ends (see `finish`).
+   * @param {Object} f frame record
+   * @param {Object} o options of `Waves.change`
+   * @returns {boolean} whether a wave started
+   */
+  const wave = (f, o) => {
+    if (f.sec.classList.contains("working")) return false;
+    f.finale = false;
+    return Waves.change(f.fr, o);
+  };
+
+  /**
+   * Run the wave that closes the agent's work on artboard `a` in frame `f`, over the page it left, once that page and its picture are both shown.
+   * @param {Object} f frame record
+   * @param {Object} a artboard
+   * @returns {void}
+   */
+  const finish = (f, a) => {
+    if (f.finale && f.still && !f.next && !f.fresh && f.shown.split(":")[0] === String(a.rev) && (!f.iframe || f.rev0 === a.rev)) wave(f, { from: f.still });
   };
 
   /**
@@ -1720,12 +1769,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * picture for SWAP_MS and starts SWAP_GAP after the frame that first drew the one before; one out of view or under its live page changes at once. A picture
    * waits for the earlier ones that arrived and are being made ready (`f.readying`), and at most SWAP_WAIT for the earlier ones still
    * being taken or loaded; those are late from then on and hold nobody again, so a slow or failed one costs the others one wait at
-   * most. With reduced motion, or in a hidden tab, the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
+   * most. Each change comes with a wave where one runs (see `wave`), and fades otherwise. In a hidden tab the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
    * @returns {void}
    */
   const cascade = () => {
     clearTimeout(swapTimer);
-    const calm = document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = document.hidden;
     if (swapped && !calm) return;
     for (;;) {
       const order = byRank(), now = performance.now();
@@ -1740,7 +1789,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (wait > 0) { swapTimer = setTimeout(cascade, wait); return; }
       for (const o of held) o.f.late = true;
       f.fresh = null;
-      setStill(f, n.blob, { x: 0, y: 0, w: 1, h: 1 }, n.key, plain ? 0 : SWAP_MS, n.tex);
+      const put = (ms) => setStill(f, n.blob, { x: 0, y: 0, w: 1, h: 1 }, n.key, ms, n.tex);
+      if (plain) put(0);
+      else if (!wave(f, { from: f.still, to: n.blob, swap: () => put(0) })) put(SWAP_MS);
       if (plain) continue;
       swapAt = now;
       if (gl) { swapped = f; return; }
@@ -2356,9 +2407,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         editInPlace(name, (v) => relabel(a.id, v));
       });
       const fr = el("div", "frame");
-      const dither = el("canvas", "dither");
-      dither.setAttribute("aria-hidden", "true");
-      fr.append(dither);
       const handles = el("div", "ab-hd");
       handles.setAttribute("aria-hidden", "true");
       for (const at of ["0 0", "50% 0", "100% 0", "0 50%", "100% 50%", "0 100%", "50% 100%", "100% 100%"]) {
@@ -2391,7 +2439,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdCmp, vdMore, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdCmp, vdMore, fr, pre, wl, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       f.bi = bi;
       frames.set(a.id, f);
       if (verIn && verIn.id === a.id) {
@@ -2442,14 +2490,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       put(b, "title", on ? yes : no);
       put(b, "@aria-label", on ? yes : no);
     }
-    const working = (S.status.artboards || []).includes(a.id);
+    const working = (S.status.artboards || []).includes(a.id), worked = f.sec.classList.contains("working");
     f.sec.classList.toggle("working", working);
+    if (working && !worked) f.from = a.rev;
+    if (worked && !working && a.rev !== f.from) f.finale = true;
+    const coming = awaited(a), opening = !!f.sk && a.state !== "generating";
+    Waves.glow(f.fr, working || opening);
     const rel = releaseOf(a.id);
     f.sec.classList.toggle("dev", rel === "dev" || a.state === "developing");
     f.sec.classList.toggle("shipped", rel === "done" || a.state === "delivered");
-    Dither.set(f.dither, working ? ditherStyle : null);
     const stopped = a.state === "generating" && a.error != null;
-    const tags = { generating: stopped ? ["rej", L.failed] : ["gen", L.generating], delivered: ["win", L.delivered], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
+    const tags = opening ? ["wait", L.impOpen] : coming ? ["wait", L.impWait] : { generating: stopped ? ["rej", L.failed] : ["gen", L.generating], delivered: ["win", L.delivered], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
     put(f.tag, "className", "tag" + (tags ? " show " + tags[0] : ""));
     put(f.tag, "innerHTML", a.state === "archived" && !vg ? UI.icon("box") : esc(tags ? tags[1] : ""));
     put(f.tag, "title", a.state === "archived" && !vg ? L.archived : "");
@@ -2457,7 +2508,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (f.waits) {
       if (!f.sk) {
         f.sk = el("div", "sk");
-        for (const h of ["52px", "88px", ""]) { const d = el("div"); if (h) d.style.height = h; else d.style.flex = "1"; f.sk.append(d); }
+        f.sk.append(el("div"), el("div"), el("div"));
         f.fr.append(f.sk);
         f.fr.classList.add("held");
       }
@@ -2468,6 +2519,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       return;
     }
     shotStill(f, a);
+    finish(f, a);
     if (!f.iframe && !nearView(a.id)) return;
     if (!f.iframe) {
       f.iframe = el("iframe");
@@ -2904,136 +2956,45 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     followFrame = requestAnimationFrame(step);
   };
 
-  const DITHER_STYLES = ["scan", "sonar", "rain"];
-  let ditherStyle = "scan";
   const Dither = (() => {
     const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
       3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21].map((v) => (v + 0.5) / 64);
-    const GREEN = (150 << 24) | (255 << 16) | (153 << 8) | 13;
-    const live = new Map();
+    const COLOR = (150 << 24) | (255 << 16) | (153 << 8) | 13, FRAME_MS = 50;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0, last = 0;
+    let on = null, raf = 0, last = 0;
 
     /**
-     * Return the brightness (0..1) of one dither cell for a mode at time t: a soft band sweeping down for "scan", a travelling pulse for "bar".
-     * @param {string} mode effect mode
-     * @param {number} u x in 0..1
-     * @param {number} v y in 0..1
-     * @param {number} t time in seconds
-     * @returns {number} brightness
-     */
-    const hash = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
-    const field = (mode, u, v, t) => {
-      if (mode === "sonar") {
-        const dx = (u - 0.5) * 1.5, dy = v - 0.42, d = Math.sqrt(dx * dx + dy * dy);
-        let s = 0;
-        for (let k = 0; k < 3; k++) {
-          const r = ((t * 0.5 + k / 3) % 1) * 1.15;
-          s += Math.exp(-((d - r) ** 2) * 340) * (1 - r / 1.15);
-        }
-        return s * 1.1;
-      }
-      if (mode === "rain") {
-        const col = Math.floor(u * 70), sp = 0.25 * (1 + Math.floor(hash(col + 1) * 2.7)), head = ((t * sp + hash(col * 7.13)) % 1) * 1.5 - 0.25;
-        return v <= head ? Math.exp(-(head - v) * 7) * (0.55 + 0.45 * hash(col * 3.7)) : 0;
-      }
-      if (mode === "scan") {
-        const band = ((t * 0.325) % 1.3) - 0.15;
-        const d = v - band;
-        return Math.exp(-d * d * 260) * 0.8 * (0.75 + 0.25 * Math.sin(u * 18 + t * Math.PI));
-      }
-      const p = (t * 0.9) % 1.4 - 0.2;
-      return Math.exp(-((u - p) ** 2) * 40) + 0.18;
-    };
-
-    const FPS = 20, LOOP = 4, FRAMES = FPS * LOOP;
-    const sprites = new Map();
-
-    /**
-     * Return a W × H canvas with the ordered (Bayer 8x8) dithering of `mode` at time `t`.
-     * @param {number} W width in dots
-     * @param {number} H height in dots
-     * @param {string} mode effect mode
-     * @param {number} t time in seconds
-     * @param {HTMLCanvasElement} [into] canvas to paint into instead of a new one
-     * @returns {HTMLCanvasElement} the painted canvas
-     */
-    const paint = (W, H, mode, t, into) => {
-      const c = into || document.createElement("canvas");
-      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-      const g = c.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer);
-      for (let y = 0; y < H; y++) {
-        const v = y / H, row = (y & 7) << 3;
-        for (let x = 0; x < W; x++) {
-          const b = field(mode, x / W, v, t), th = BAYER[row | (x & 7)];
-          px[y * W + x] = b > th ? GREEN : 0;
-        }
-      }
-      g.putImageData(img, 0, 0);
-      return c;
-    };
-
-    /**
-     * Return frame `i` of the 4-second loop of `mode` (240 × 150 dots, or 120 × 240 for a portrait screen), painting it the first
-     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens. Every mode
-     * also breathes: a white veil under the dots rises to half opacity and back once per loop, the sign that the screen is being
-     * worked on.
-     * @param {string} mode effect mode
-     * @param {boolean} portrait whether the screen is taller than wide
-     * @param {number} i frame index, 0 to FRAMES - 1
-     * @returns {HTMLCanvasElement} the frame
-     */
-    const sprite = (mode, portrait, i) => {
-      const key = mode + (portrait ? ":p" : ":l");
-      if (!sprites.has(key)) sprites.set(key, []);
-      const frames = sprites.get(key);
-      if (frames[i]) return frames[i];
-      const c = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS);
-      const g = c.getContext("2d");
-      g.globalCompositeOperation = "destination-over";
-      g.fillStyle = `rgba(255,255,255,${(0.25 - 0.25 * Math.cos(2 * Math.PI * i / FRAMES)).toFixed(3)})`;
-      g.fillRect(0, 0, c.width, c.height);
-      return (frames[i] = c);
-    };
-
-    /**
-     * Show the current frame on every active dither canvas, 20 times a second: screens copy the shared frame of their effect, and
-     * the status bar paints its own small strip.
+     * Paint a pulse of dots that travels along the strip `on`, 20 times a second while it is on, or once with reduced motion.
      * @param {number} now animation timestamp in ms
      * @returns {void}
      */
     const frame = (now) => {
       raf = 0;
-      if (now - last < 1000 / FPS && !still) { raf = requestAnimationFrame(frame); return; }
-      last = now;
-      const i = Math.floor(now / 1000 * FPS) % FRAMES;
-      for (const [el, mode] of live) {
-        if (mode === "bar") { paint(el.width, el.height, mode, now / 1000, el); continue; }
-        const src = sprite(mode, el.clientHeight > el.clientWidth, i);
-        if (el.width !== src.width || el.height !== src.height) { el.width = src.width; el.height = src.height; }
-        const g = el.getContext("2d");
-        g.clearRect(0, 0, el.width, el.height);
-        g.drawImage(src, 0, 0);
+      if (!on) return;
+      if (now - last >= FRAME_MS || still) {
+        last = now;
+        const { width: W, height: H } = on, g = on.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer), p = (now / 1000 * 0.9) % 1.4 - 0.2;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px[y * W + x] = Math.exp(-((x / W - p) ** 2) * 40) + 0.18 > BAYER[((y & 7) << 3) | (x & 7)] ? COLOR : 0;
+        g.putImageData(img, 0, 0);
       }
-      if (live.size && !still) raf = requestAnimationFrame(frame);
+      if (!still) raf = requestAnimationFrame(frame);
     };
 
     return {
       /**
-       * Start a dither effect on a canvas, or stop it with mode null; the shared loop runs only while at least one effect is active.
-       * @param {HTMLCanvasElement} cv target canvas
-       * @param {(string|null)} mode "scan", "bar" or null
+       * Turn the strip of dots of the status on or off.
+       * @param {HTMLCanvasElement} cv strip
+       * @param {boolean} show whether it is on
        * @returns {void}
        */
-      set(cv, mode) {
-        if (!cv) return;
-        if (!mode) { live.delete(cv); cv.classList.remove("on"); return; }
-        live.set(cv, mode);
-        cv.classList.add("on");
-        if (!raf) raf = requestAnimationFrame(frame);
+      set(cv, show) {
+        cv.classList.toggle("on", show);
+        on = show ? cv : null;
+        if (show && !raf) raf = requestAnimationFrame(frame);
       },
     };
   })();
+
 
   /**
    * Log what changed between the previous and the current canvas state: deliveries, claims, resolutions, failures and new revisions.
@@ -3852,7 +3813,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     $("status").classList.toggle("note", !busy && !!(S.flow_error || unplaced));
     $("status-text").title = !busy && S.flow_error ? S.flow_error : "";
-    Dither.set($("status-dither"), busy ? "bar" : null);
+    Dither.set($("status-dither"), busy);
+    Waves.importing(S.artboards.filter(awaited).map((a) => a.id));
     if (mode === "backend" && !S.backend) mode = "wire";
     document.body.classList.toggle("be", mode === "backend");
     $("t-mode").hidden = !S.backend;
@@ -4559,7 +4521,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
-   * Halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
+   * It comes with a wave where one runs (see `wave`). Otherwise, halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
    * @param {string} id artboard id
    * @param {Object} m ready message from the new frame
    * @returns {void}
@@ -4567,6 +4529,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const crossfade = (id, m) => {
     const f = frames.get(id), next = f.next, old = f.iframe;
     if (!next) return;
+    const shows = pageShows(f);
     f.next = null;
     f.fr.classList.remove("waiting");
     old.removeAttribute("data-artboard");
@@ -4578,9 +4541,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     post(f, { type: "pick", on: picking });
     sendLinks(id);
     askPositions(id);
+    const a = S.artboards.find((x) => x.id === id), has = !!f.still && !!a && f.shown.split(":")[0] === String(a.rev), prior = has ? f.prior : f.still;
+    f.prior = null;
+    const settle = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; };
+    if (prior && shows && wave(f, { from: prior, to: has ? f.still : nextStill(f), swap: settle, soft: true })) return;
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
     const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });
-    fade.onfinish = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); };
+    fade.onfinish = () => { settle(); fade.cancel(); if (a) finish(f, a); };
   };
 
   /**
@@ -6585,9 +6552,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("nav-trash-l").textContent = L.trashL;
     for (const k of ["nav", "bp"]) $("rz-" + k).setAttribute("aria-label", L[k === "nav" ? "resizeL" : "resizeR"]);
     setNav(getPref("anyfeedback.nav", "0") === "1");
-    const want = new URLSearchParams(location.search).get("dither") || cfg.dither;
-    ditherStyle = DITHER_STYLES.includes(want) ? want : "scan";
-    window.__ditherStyle = ditherStyle;
     document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
     $("t-com-l").textContent = L.comment;
     $("t-brief-l").textContent = L.brief;
