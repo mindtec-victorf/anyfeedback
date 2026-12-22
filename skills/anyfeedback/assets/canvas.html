@@ -1017,6 +1017,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount }));
   const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-pile, .ab-ft, .ab-note, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  stage.addEventListener("scroll", () => {
+    const x = stage.scrollLeft, y = stage.scrollTop;
+    if (!x && !y) return;
+    stage.scrollTo(0, 0);
+    cv.panBy(-x, -y);
+  });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {

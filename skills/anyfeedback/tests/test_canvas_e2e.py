@@ -2999,3 +2999,13 @@ def test_a_canvas_from_an_engine_without_releases_opens(setup):
     expect(page.locator(f'.ab[data-id="{a}"]')).to_be_visible(timeout=10000)
     expect(page.locator("#loader")).to_be_hidden()
     assert errors == []
+
+
+def test_a_stage_scrolled_by_the_browser_moves_the_camera_instead(setup):
+    page, base, c, a = setup
+    page.evaluate("document.getElementById('world').append(Object.assign(document.createElement('i'), { style: 'position:absolute;left:0;top:9000px;width:1px;height:1px' }))")
+    before = page.locator(f'.ab[data-id="{a}"]').bounding_box()
+    page.evaluate("document.getElementById('stage').scrollTop = 300")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.getElementById('stage').scrollTop") == 0
+    assert abs(before["y"] - 300 - page.locator(f'.ab[data-id="{a}"]').bounding_box()["y"]) < 2
