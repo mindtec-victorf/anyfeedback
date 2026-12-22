@@ -12,6 +12,8 @@
   artboards that hold it. The pictures made by older versions are drawn once more.
 - **What is in view is drawn first:** a screen out of view gets its picture only while none in view is being drawn and the
   camera is still. A picture an edit already replaced is no longer drawn when its turn comes.
+- **Pictures are ready sooner:** a page with nothing left to change on its own is drawn as soon as its fonts and images are ready,
+  not 300 ms later. A page with a script, an animation or media of its own keeps that time.
 - **Fonts and images of a flow load faster:** the server no longer reads the whole flow for each file a page asks for.
 - **AnySnap starts without npm:** an installed AnySnap of at least the pinned version is recognized by its package.json, and the
   pinned one is installed once in the state folder when there is none. Before, every command that froze a page ran npx.

@@ -112,7 +112,7 @@ def test_the_screens_of_a_running_import_wait_in_place_and_say_why_one_failed(br
     page.goto(f"{base}/c/{c}")
     expect(page.locator("#loader")).to_be_hidden(timeout=5000)
     expect(page.locator(".ab .sk")).to_have_count(3)
-    place = "[...document.querySelectorAll('.ab')].map((x) => [x.dataset.id, x.offsetLeft, x.offsetTop, x.offsetWidth])"
+    place = "[...document.querySelectorAll('.ab')].map((x) => [x.dataset.id, x.offsetLeft, x.offsetTop, x.querySelector('.frame').offsetWidth])"
     before = page.evaluate(place)
     api(base, "POST", f"/api/canvas/{c}/arrivals", {"failed": [{"id": "b", "error": "the page did not load"}]})
     expect(page.locator('.ab[data-id="b"] .sk.stopped p')).to_have_text("the page did not load")
@@ -410,7 +410,8 @@ def test_dither_runs_only_while_loading(setup):
     api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
     expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(0, timeout=2000)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
-    expect(page.locator(f'.ab[data-id="{b}"] canvas.dither.on')).to_have_count(1, timeout=2000)
+    expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_have_count(1, timeout=2000)
+    expect(page.locator(f'.ab[data-id="{b}"] canvas.dither.on')).to_have_count(0)
 
 
 def test_republish_crossfades_without_blank(setup):

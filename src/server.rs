@@ -100,12 +100,12 @@ fn fixed_vh(css: &str, view_h: f64) -> String {
 
 /// Inline script that cancels every Ctrl or Cmd wheel event of the page, a touchpad pinch included, from the first moment the
 /// page parses, so a pinch over an artboard that is still loading never scales the window around it.
-const PINCH_GUARD: &str = "<script>addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false,capture:true})</script>";
+const PINCH_GUARD: &str = "<script data-af>addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false,capture:true})</script>";
 
 /// Inline script that forces `overscroll-behavior: auto` on the root of the page before its first paint. In Chromium, a root with
 /// any other value, over a body with overflow hidden and a filtered nested svg, sends the renderer into an endless loop, and the
 /// page can be painted before the bridge script at its end arrives.
-const OVERSCROLL_AUTO: &str = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>";
+const OVERSCROLL_AUTO: &str = "<script data-af>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>";
 
 /// Return the address `addr` of a stylesheet with `vh=<view_h>` in its query, which makes this server answer that file for a
 /// viewport `view_h` px tall; one that is not relative to its page is returned as it is.
