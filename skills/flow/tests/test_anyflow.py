@@ -5,6 +5,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 from typing import Iterator
@@ -578,10 +579,10 @@ def _import_held_after_the_first_page(env: dict, tmp_path: Path, **more: str) ->
     try:
         for _ in range(300):
             arts = _api(env, "GET", f"/api/canvas/{c}")["artboards"]
-            if arts or p.poll() is not None:
+            if any(a["state"] != "generating" for a in arts) or p.poll() is not None:
                 break
             time.sleep(0.1)
-        assert [a["id"] for a in arts] == ["a"] and p.poll() is None
+        assert [(a["id"], a["state"]) for a in arts] == [("a", "active"), ("b", "generating"), ("c", "generating")] and p.poll() is None
         assert set(_api(env, "GET", f"/api/canvas/{c}/files")["files"]) >= {"screens/a.html", "shared/0.css"}
     finally:
         go.write_text("")
@@ -607,7 +608,10 @@ def test_an_import_that_loses_anysnap_keeps_the_pages_already_shown(env: dict, t
     out = json.loads(r.stdout.splitlines()[-1])
     assert [e["id"] for e in out["imported"]] == ["a"], r.stderr
     assert [f["id"] for f in out["failed"]] == ["b", "c"] and "the browser went away" in out["failed"][0]["error"]
-    assert [a["id"] for a in _api(env, "GET", f"/api/canvas/{c}")["artboards"]] == ["a"]
+    arts = _api(env, "GET", f"/api/canvas/{c}")["artboards"]
+    assert [(a["id"], "the browser went away" in (a.get("error") or "")) for a in arts] == [("a", False), ("b", True), ("c", True)]
+    assert _api(env, "POST", f"/api/canvas/{c}/artboards/b/delete", {})["id"] == "b"
+    assert [a["id"] for a in _api(env, "GET", f"/api/canvas/{c}")["artboards"]] == ["a", "c"]
 
 
 REAL_SNAP = os.environ.get("ANYFEEDBACK_ANYSNAP")

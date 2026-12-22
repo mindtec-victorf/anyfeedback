@@ -193,7 +193,7 @@ mod tests {
         std::fs::write(copy.join("flow.json"), data.to_string()).unwrap();
         send(&copy, &app);
         assert_eq!(revs(&app)[..2], first[..]);
-        std::fs::remove_dir_all(copy.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(copy.parent().unwrap());
     }
 
     #[test]
@@ -219,7 +219,7 @@ mod tests {
         step("shared/assets/bg.png", "two", [true; 3]);
         step("shared/app.css", "a{color:red;background:url(assets/bg.png)}", [true; 3]);
         step("shared/data.txt", "read by no name", [true; 3]);
-        std::fs::remove_dir_all(copy.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(copy.parent().unwrap());
     }
 
     #[test]
@@ -230,6 +230,6 @@ mod tests {
             std::fs::write(copy.join(rel), body).unwrap();
         }
         assert_eq!(needs(&flow::canon(&copy), "screens/s0.html").unwrap().into_iter().collect::<Vec<_>>(), ["screens/s0.html", "shared/app.css", "shared/assets/a.png", "shared/assets/f.woff2"]);
-        std::fs::remove_dir_all(copy.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(copy.parent().unwrap());
     }
 }

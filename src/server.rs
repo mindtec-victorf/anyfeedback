@@ -611,6 +611,10 @@ impl App {
             self.emit(m[0], "artboard");
             return Ok(out);
         }
+        if let Some(m) = route("cart", path).filter(|m| m[2] == "delete" && st.forget_arrival(m[0], m[1])) {
+            self.emit(m[0], "artboard");
+            return Ok(json!({"id": m[1], "canvas_id": m[0]}));
+        }
         if let Some(m) = route("cart", path) {
             let art = st.ref_of(m[0], m[1])?;
             let out = match m[2] {
@@ -714,6 +718,11 @@ impl App {
                 let (x, y) = (num(b, "x")?, num(b, "y")?);
                 if x.is_none() || y.is_none() { return Err(Error::Bad("x and y are required".into())); }
                 (st.move_to(id, &need(b, "artboard_id")?, &b["x"], &b["y"])?, "artboard")
+            }
+            "arrivals" => {
+                let r = st.announce(id, b)?;
+                if ["screens", "failed", "error", "done"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
+                (r, "artboard")
             }
             "arrange" => (st.arrange(id)?, "artboard"),
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
@@ -1096,7 +1105,8 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
     Err(last.unwrap_or_else(|| std::io::Error::other("no free port")))
 }
 
-/// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event, and every
+/// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event,
+/// the screens of an import that went silent stop waiting and their canvases get a live artboard event, and every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
 /// first time while watched) gets a live artboard event; a canvas no page watches is not walked.
 fn background(app: Arc<App>) {
@@ -1108,6 +1118,7 @@ fn background(app: Arc<App>) {
             if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || b.store.expire_claims()).await {
                 for c in changed { a.emit(&c, "comment"); }
             }
+            for c in a.store.expire_arrivals() { a.emit(&c, "artboard"); }
         }
     });
     tokio::spawn(async move {

@@ -7,8 +7,11 @@ use regex::Regex;
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use crate::flow::Import;
 use std::time::{Duration, Instant};
 
+static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+const BEAT: Duration = Duration::from_secs(5);
 const PINNED: &str = "github:mindtec-victorf/anysnap#v1.9.1";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
@@ -101,7 +104,7 @@ pub enum Verb {
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
-    #[command(about = "Freeze several pages of a running app into a flow in one browser, four at a time, each as a new screen; --pages is a JSON list of {id, label, url, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints {imported, failed}.")]
+    #[command(about = "Freeze several pages of a running app into a flow in one browser, four at a time, each as a new screen that waits in its place on the canvas from the start and shows as soon as it is frozen; --pages is a JSON list of {id, label, url, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints {imported, failed}.")]
     FlowImport { #[command(flatten)] at: FlowAt, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Add an arrow between two screens or decisions of a flow; --selector is the element it leaves from, --logic the condition shown on hover.")]
     FlowAddEdge {
@@ -306,9 +309,12 @@ fn die(msg: impl std::fmt::Display) -> ! {
 }
 
 /// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":code,"message":msg}`
-/// as one JSON line to stdout, so a caller that parses stdout always gets JSON.
+/// as one JSON line to stdout, so a caller that parses stdout always gets JSON. The screens a running import still waits for show
+/// `msg` on the canvas (see `announce`).
 fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     let msg = msg.to_string();
+    let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(url) = waiting { hear(&url, &json!({"error": msg})); }
     eprintln!("anyfeedback: {msg}");
     println!("{}", json!({"error": code, "message": msg}));
     std::process::exit(1)
@@ -998,37 +1004,71 @@ fn with_flow(at: &FlowAt, f: impl FnOnce(&Path) -> crate::Result<Value>) -> Valu
 
 /// Import `pages` into the flow that `at` names (see `crate::flow::import`), each page showing on its canvas as soon as it is
 /// frozen, and return the answer. End the process with the error of the import or of the server; the pages already shown stay.
+/// The screens to come show on the canvas at once (see `announce`).
 fn flow_import(at: &FlowAt, pages: &Value, before: &[String], state: Option<&str>) -> Value {
-    with_live_flow(at, |dir, shown| crate::flow::import(dir, pages, before, state, shown))
+    if let Some(c) = &at.canvas { announce(c, pages); }
+    with_live_flow(at, |dir, told| crate::flow::import(dir, pages, before, state, told))
+}
+
+/// Tell canvas `canvas` which screens an import is about to bring, `pages` ({id, label, width?, height?}), so it shows each in its
+/// place, waiting, and keep telling it every BEAT that the import runs, until `with_live_flow` or `fail` ends it; an import that
+/// is killed goes silent and the canvas shows its screens as stopped. Does nothing when `pages` is not a list.
+fn announce(canvas: &str, pages: &Value) {
+    let Some(list) = pages.as_array() else { return };
+    let url = format!("{}/api/canvas/{}/arrivals", ensure(), enc(canvas));
+    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"]})).collect();
+    hear(&url, &json!({"screens": screens}));
+    *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+    std::thread::spawn(|| loop {
+        std::thread::sleep(BEAT);
+        let Some(url) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+        hear(&url, &json!({}));
+    });
+}
+
+/// Send `body` to the arrivals address `url` of a canvas (see `crate::store::Store::announce`), ignoring any failure: the canvas
+/// then shows the import with less detail, and the import goes on.
+fn hear(url: &str, body: &Value) {
+    let _ = agent(5).post(url).set("Content-Type", "application/json").send_string(&body.to_string());
 }
 
 /// Run `f` as `with_flow` does, giving it a function that sends to the canvas, before `f` ends, the pages at the paths it is
-/// called with (see `on_copy`); on a folder that function does nothing.
-fn with_live_flow(at: &FlowAt, f: impl FnOnce(&Path, &mut dyn FnMut(Option<&[String]>)) -> crate::Result<Value>) -> Value {
+/// called with (see `on_copy`); on a folder that function does nothing. Ends the import `announce` started, the screens of the
+/// answer's `failed` showing why they did not come.
+fn with_live_flow(at: &FlowAt, f: impl FnOnce(&Path, &mut dyn FnMut(Import)) -> crate::Result<Value>) -> Value {
     let Some(c) = &at.canvas else { return f(at.flow.as_deref().unwrap_or(Path::new(".")), &mut |_| {}).unwrap_or_else(|e| die(e)) };
     let dir = std::env::temp_dir().join(format!("anyfeedback-flow-{:016x}", rand::random::<u64>()));
     let out = on_copy(c, &dir, f);
     let _ = std::fs::remove_dir_all(&dir);
-    out.unwrap_or_else(|e| die(e))
+    let out = out.unwrap_or_else(|e| die(e));
+    let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(url) = waiting { hear(&url, &json!({"failed": out["failed"], "done": true})); }
+    out
 }
 
 /// Write the flow of canvas `canvas` to the new folder `dir`, run `f` on it and, when `f` changed any file, send the changed and
-/// deleted ones back to the canvas; return the answer of `f`. `f` gets a function too: called with the paths of new pages, it sends
-/// them to the canvas at once, with flow.json and the files they need (see `crate::looks::needs`); called with None, it brings to
-/// `dir` what changed on the canvas since, when everything was sent. A page it could not send goes with the next one or at the
+/// deleted ones back to the canvas; return the answer of `f`. `f` gets a function too, which hears of each step of an import (see `Import`): it sends
+/// a new page to the canvas at once, with flow.json and the files it needs (see `crate::looks::needs`), tells the canvas which page
+/// failed, and, once every page was captured, brings to `dir` what changed on the canvas since, when everything was sent. A page it could not send goes with the next one or at the
 /// end. Fail with the error of the server or of `f`, or with `Bad` when `f`
 /// leaves an invalid flow, sending nothing more.
-fn on_copy(canvas: &str, dir: &Path, f: impl FnOnce(&Path, &mut dyn FnMut(Option<&[String]>)) -> crate::Result<Value>) -> crate::Result<Value> {
+fn on_copy(canvas: &str, dir: &Path, f: impl FnOnce(&Path, &mut dyn FnMut(Import)) -> crate::Result<Value>) -> crate::Result<Value> {
     let mut held = pull(canvas, dir)?;
     let mut due = std::collections::BTreeSet::new();
-    let out = f(dir, &mut |pages| {
+    let out = f(dir, &mut |step| {
+        if let Import::Failed(id, why) = step {
+            let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(url) = waiting { hear(&url, &json!({"failed": [{"id": id, "error": why}]})); }
+            return;
+        }
         let root = crate::flow::canon(dir);
-        for p in pages.unwrap_or_default() { due.extend(crate::looks::needs(&root, p).unwrap_or_else(|_| [p.clone()].into())); }
+        let pages = if let Import::Page(p) = step { p } else { &[] };
+        for p in pages { due.extend(crate::looks::needs(&root, p).unwrap_or_else(|_| [p.clone()].into())); }
         if !due.is_empty() {
             due.insert("flow.json".into());
             if push(canvas, dir, &mut held, Some(&due)).is_ok() { due.clear(); }
         }
-        if pages.is_none() && due.is_empty() { let _ = renew(canvas, dir, &mut held); }
+        if pages.is_empty() && due.is_empty() { let _ = renew(canvas, dir, &mut held); }
     })?;
     push(canvas, dir, &mut held, None)?;
     Ok(out)
@@ -1791,12 +1831,13 @@ pub fn run(cli: Cli) {
         Verb::PublishMany { canvas, pages, before, state } if is_flow(&canvas) => {
             let mut pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
             if pages.as_array().is_some_and(|l| l.iter().any(|p| p["artboard"].is_string())) { die("on a flow canvas publish-many only adds artboards: freeze one again with publish --artboard or flow-refresh --id"); }
-            with_live_flow(&FlowAt { canvas: Some(canvas), flow: None }, |f, shown| {
+            with_live_flow(&FlowAt { canvas: Some(canvas.clone()), flow: None }, |f, told| {
                 let mut seen = Default::default();
                 for p in pages.as_array_mut().into_iter().flatten().filter(|p| p.is_object() && !p["id"].is_string()) {
                     p["id"] = json!(crate::flow::free_id(f, p["label"].as_str().unwrap_or(""), &mut seen)?);
                 }
-                crate::flow::import(f, &pages, &before, state.as_deref(), shown)
+                announce(&canvas, &pages);
+                crate::flow::import(f, &pages, &before, state.as_deref(), told)
             })
         }
         Verb::PublishMany { canvas, pages, before, state } => {

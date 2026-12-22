@@ -60,7 +60,20 @@ pub struct Store {
     reader: Mutex<Option<Connection>>,
     files: Mutex<Option<(i64, String, bool, Value)>>,
     heard: Mutex<HashMap<String, f64>>,
+    arrivals: Mutex<HashMap<String, Arrivals>>,
 }
+
+/// The screens an import announced for one canvas, in order, each {id, label, width, height, error, in}: `error` is null while
+/// the screen waits, the reason once it failed, and "" when the import went silent; `in` is true once the screen was on the
+/// canvas or a person removed it, so it never waits again and only keeps the place of the others. Past `until`, in seconds since
+/// the epoch, the import counts as stopped.
+struct Arrivals {
+    list: Vec<Value>,
+    until: f64,
+}
+
+const ARRIVAL_TTL: f64 = 20.0;
+const MAX_ARRIVALS: usize = 500;
 
 /// Return the current time in seconds since the epoch.
 pub fn now() -> f64 {
@@ -79,6 +92,11 @@ fn next_seq(db: &Connection) -> Result<i64> {
     db.execute("INSERT OR IGNORE INTO meta VALUES ('seq', '0')", [])?;
     db.execute("UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k='seq'", [])?;
     Ok(db.query_row("SELECT CAST(v AS INTEGER) FROM meta WHERE k='seq'", [], |r| r.get(0))?)
+}
+
+/// Return whether the announced screen `x` (see `Arrivals`) still waits for its page.
+fn waits(x: &Value) -> bool {
+    x["error"].is_null() && x["in"] == false
 }
 
 /// Return the text at `key` of the row `m`, "" when it is missing or not text.
@@ -176,7 +194,7 @@ impl Store {
     /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()) };
+        let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
         st.wal = st.db()?.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m == "wal");
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
@@ -302,6 +320,70 @@ impl Store {
     /// runs `watch` (or `wait`) now; false for a chat never heard or heard longer ago.
     pub fn listening(&self, chat: &str) -> bool {
         self.heard.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| now() - t <= LISTEN_TTL)
+    }
+
+    /// Record what the import running on canvas `canvas_id` says in `b` and return {id, waiting}, the number of screens still
+    /// waiting: `screens` [{id, label, width, height}] announces the screens to come, replacing the ones announced before (at
+    /// most MAX_ARRIVALS; one with an invalid id is left out); `failed` [{id, error}] marks screens that will not come; `error` marks every screen still
+    /// waiting; `done` true ends the import, forgetting the ones without an error. Each call keeps the import alive ARRIVAL_TTL
+    /// seconds more. The canvas shows the announced screens (see `with_arrivals`) until they arrive; they are kept in memory
+    /// only. Fail with `NotFound` for an unknown canvas.
+    pub fn announce(&self, canvas_id: &str, b: &Value) -> Result<Value> {
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let mut all = self.arrivals.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(l) = b["screens"].as_array() {
+            let size = |v: &Value, or: i64| v.as_i64().filter(|n| *n > 0).unwrap_or(or).min(20_000);
+            let list = l.iter().filter(|x| x["id"].as_str().is_some_and(flow::is_id)).take(MAX_ARRIVALS).map(|x| json!({
+                "id": x["id"], "label": x["label"].as_str().unwrap_or("").chars().take(120).collect::<String>(),
+                "width": size(&x["width"], 1440), "height": size(&x["height"], 900), "error": null, "in": false})).collect();
+            all.insert(canvas_id.into(), Arrivals { list, until: 0.0 });
+        }
+        let Some(a) = all.get_mut(canvas_id) else { return Ok(json!({"id": canvas_id, "waiting": 0})) };
+        a.until = now() + ARRIVAL_TTL;
+        for f in b["failed"].as_array().into_iter().flatten() {
+            if let Some(x) = a.list.iter_mut().find(|x| x["id"] == f["id"]) { x["error"] = json!(f["error"].as_str().unwrap_or("")); }
+        }
+        if let Some(e) = b["error"].as_str() { for x in a.list.iter_mut().filter(|x| waits(x)) { x["error"] = json!(e); } }
+        if b["done"] == true { for x in a.list.iter_mut().filter(|x| waits(x)) { x["in"] = json!(true); } }
+        let waiting = a.list.iter().filter(|x| waits(x)).count();
+        if a.list.iter().all(|x| x["in"] == true) { all.remove(canvas_id); }
+        Ok(json!({"id": canvas_id, "waiting": waiting}))
+    }
+
+    /// Mark the waiting screens of every import that went silent (see `announce`) as failed with an empty error and return the
+    /// ids of the canvases that changed.
+    pub fn expire_arrivals(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (c, a) in self.arrivals.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().filter(|(_, a)| a.until < now()) {
+            let late: Vec<&mut Value> = a.list.iter_mut().filter(|x| waits(x)).collect();
+            if !late.is_empty() { out.push(c.clone()); }
+            for x in late { x["error"] = json!(""); }
+        }
+        out
+    }
+
+    /// Remove the announced screen `id` of canvas `canvas_id` (see `announce`), waiting or failed, and return whether there was one.
+    pub fn forget_arrival(&self, canvas_id: &str, id: &str) -> bool {
+        let mut all = self.arrivals.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(x) = all.get_mut(canvas_id).and_then(|a| a.list.iter_mut().find(|x| x["id"] == id && x["in"] == false)) else { return false };
+        x["in"] = json!(true);
+        true
+    }
+
+    /// Add to `arts`, the artboards of canvas `canvas_id`, the announced screens that are not there yet (see `announce`), each
+    /// right after the one announced before it, so none moves when the others arrive: as `generating` artboards with an empty
+    /// `src`, `rev` 0 and `error`, null while the screen waits. An announced screen that is there arrived.
+    fn with_arrivals(&self, canvas_id: &str, arts: &mut Vec<Value>) {
+        let mut all = self.arrivals.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(a) = all.get_mut(canvas_id) else { return };
+        let mut at = arts.iter().position(|x| a.list.iter().any(|y| y["id"] == x["id"])).unwrap_or(arts.len());
+        for x in a.list.iter_mut() {
+            if let Some(i) = arts.iter().position(|y| y["id"] == x["id"]) { x["in"] = json!(true); at = i + 1; continue; }
+            if x["in"] == true { continue; }
+            arts.insert(at, json!({"id": x["id"], "canvas_id": canvas_id, "label": x["label"], "note": "", "width": x["width"], "height": x["height"], "view_h": null,
+                                   "x": null, "y": null, "group": null, "state": "generating", "rev": 0, "src": "", "noted": false, "error": x["error"]}));
+            at += 1;
+        }
     }
 
     /// Turn claimed comments back into open ones once their agent gave no sign of life for `claim_ttl()` seconds and return the
@@ -602,6 +684,7 @@ impl Store {
     /// `missing_flow`), with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
+    /// The screens an import announced and did not bring yet are among the artboards (see `with_arrivals`).
     /// `flow` tells whether the canvas shows a flow. `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
@@ -609,7 +692,7 @@ impl Store {
         let mut c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let (mut edges, mut decisions, mut flow_error, mut flow_limit, mut backend) = (json!([]), json!([]), String::new(), Value::Null, Value::Null);
         let flow_at = c.get("flow_dir").and_then(Value::as_str).map(|d| self.at(canvas_id, d));
-        let arts: Vec<Value> = if let Some(dir) = flow_at.as_deref() {
+        let mut arts: Vec<Value> = if let Some(dir) = flow_at.as_deref() {
             let (fl, err) = self.flow_of(canvas_id, dir);
             if let Some(e) = err {
                 flow_limit = e.limit();
@@ -642,6 +725,7 @@ impl Store {
                     Value::Object(r)
                 }).collect()
         };
+        self.with_arrivals(canvas_id, &mut arts);
         let mut links = Map::new();
         for r in self.all("SELECT key, artboard_id, selector FROM links WHERE canvas_id=? ORDER BY rowid", params![canvas_id])? {
             let e = links.entry(s(&r, "key")).or_insert_with(|| json!([]));
@@ -2384,6 +2468,37 @@ mod tests {
         assert!(verdict("chosen").is_err());
         assert!(st.add_comment(&cid, None, &json!({"kind": "verdict", "verdict": "approved"}), "x", "p", false, &json!({})).is_err());
         assert_eq!(st.set_artboard_state(&aid, "approved").unwrap()["state"], json!("approved"));
+    }
+
+    #[test]
+    fn announced_screens_hold_their_place_until_they_arrive_fail_or_the_import_goes_silent() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-arrivals-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("C", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let seen = || st.get_canvas(&cid).unwrap()["artboards"].as_array().unwrap().iter()
+            .map(|a| (a["id"].as_str().unwrap().to_string(), a["state"].as_str().unwrap().to_string(), a["error"].as_str().map(String::from))).collect::<Vec<_>>();
+        let screens: Vec<Value> = ["a", "b", "c", "d"].iter().map(|i| json!({"id": i, "label": i, "width": 390, "height": 700})).collect();
+        assert_eq!(st.announce(&cid, &json!({"screens": screens})).unwrap()["waiting"], 4);
+        assert_eq!(seen().iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+        assert!(seen().iter().all(|a| a.1 == "generating" && a.2.is_none()));
+        let page = |id: &str| (format!("screens/{id}.html"), Some(b"<p>x</p>".to_vec()));
+        let flow = |ids: &[&str]| ("flow.json".to_string(), Some(json!({"version": 1, "title": "C", "edges": [],
+            "screens": ids.iter().map(|i| json!({"id": i, "label": i, "file": format!("screens/{i}.html")})).collect::<Vec<_>>()}).to_string().into_bytes()));
+        st.into_app(&cid, vec![page("a"), page("c"), flow(&["a", "c"])]).unwrap();
+        st.announce(&cid, &json!({"failed": [{"id": "b", "error": "the page did not load"}]})).unwrap();
+        let now = seen();
+        assert_eq!(now.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+        assert_eq!((now[0].1.as_str(), now[1].2.as_deref(), now[3].2.as_deref()), ("active", Some("the page did not load"), None));
+        assert!(st.expire_arrivals().is_empty());
+        st.arrivals.lock().unwrap().get_mut(&cid).unwrap().until = 0.0;
+        assert_eq!(st.expire_arrivals(), vec![cid.clone()]);
+        assert!(st.expire_arrivals().is_empty());
+        assert_eq!(seen()[3].2.as_deref(), Some(""));
+        assert!(st.forget_arrival(&cid, "d") && !st.forget_arrival(&cid, "d") && !st.forget_arrival(&cid, "a"));
+        st.announce(&cid, &json!({"done": true})).unwrap();
+        assert_eq!(seen().iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert!(st.announce("nope", &json!({})).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -974,9 +974,14 @@ pub fn remote(text: &str) -> Vec<String> {
     out
 }
 
+/// Return whether `value` can be the id of a screen (see ID).
+pub(crate) fn is_id(value: &str) -> bool {
+    ID.is_match(value)
+}
+
 /// Fail with `Bad` unless `value` is a valid id of `what` (see ID).
 fn valid(value: &str, what: &str) -> Result<()> {
-    if ID.is_match(value) { Ok(()) } else { Err(Error::Bad(format!("{what} id must match {}: '{value}'", ID.as_str()))) }
+    if is_id(value) { Ok(()) } else { Err(Error::Bad(format!("{what} id must match {}: '{value}'", ID.as_str()))) }
 }
 
 /// Return whether `id` names a screen, a variant or a decision of the flow `data`.
@@ -1142,6 +1147,16 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)], each: &mut dyn F
     Ok(out)
 }
 
+/// What `import` tells while it runs.
+pub enum Import<'a> {
+    /// A page was added to the flow: the paths of its screen file and of its base.
+    Page(&'a [String]),
+    /// The page of the screen with this id could not be added, and why.
+    Failed(&'a str, &'a str),
+    /// Every page was reported; the images and blocks they repeat are moved next.
+    Captured,
+}
+
 pub enum Html<'a> {
     File(&'a Path),
     Url(Value),
@@ -1211,8 +1226,8 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
 /// size, its `source` kept for `refresh` and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
-/// AnySnap reports it, and `shown` is then called with `Some` the paths of its screen file and of its base. Once every page was
-/// reported, `shown` is called with None, and only then move the images repeated across the screens into shared/assets/ (see
+/// AnySnap reports it, and `told` hears of each step (see `Import`). Once every page was
+/// reported, move the images repeated across the screens into shared/assets/ (see
 /// `crate::images::extract_images`) and the blocks repeated across them into parts (see `extract_parts`).
 /// Return {imported: [screen entries, each with the `warnings` of its page (see `freeze`)], failed: [{id, error}], images: the
 /// result of `extract_images` or {error}, extracted: the
@@ -1220,7 +1235,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// before it stay. Fail with `Bad`, freezing nothing, when flow.json is missing, `pages` is not a list of objects with text id,
 /// label and url, an id is invalid, repeated or taken by a screen, variant or decision, or a destination or shared/ is a
 /// symbolic link or lies outside the folder.
-pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>, shown: &mut dyn FnMut(Option<&[String]>)) -> Result<Value> {
+pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&str>, told: &mut dyn FnMut(Import)) -> Result<Value> {
     let root = canon(folder);
     let data = read(&root)?;
     let list = pages.as_array().filter(|a| a.iter().all(|p| p["id"].is_string() && p["label"].is_string() && p["url"].is_string()))
@@ -1246,11 +1261,11 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     }
     let (mut lost, mut unkept) = (BTreeMap::new(), None);
     let frozen = freeze(&root, &jobs, &mut |i, got| {
-        if got.is_err() { return; }
+        let id = entries[i]["id"].as_str().unwrap_or("");
+        if let Err(x) = got { return told(Import::Failed(id, x)); }
         let (e, tmp, dest, file) = (&entries[i], &jobs[i].1, &dests[i], entries[i]["file"].as_str().unwrap_or(""));
         let mut paths = vec![file.to_string()];
         let landed = edit(&root, |data| {
-            let id = e["id"].as_str().unwrap_or("");
             if taken(data, id) { return Err(Error::Bad(format!("id '{id}' is taken"))); }
             if is_link(dest) { return Err(Error::Bad(format!("{file} is a symbolic link"))); }
             std::fs::rename(tmp, dest)?;
@@ -1263,8 +1278,8 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
             Ok(())
         });
         match landed {
-            Ok(()) => shown(Some(&paths)),
-            Err(x) => { let _ = std::fs::remove_file(tmp); lost.insert(i, x.to_string()); }
+            Ok(()) => told(Import::Page(&paths)),
+            Err(x) => { let _ = std::fs::remove_file(tmp); told(Import::Failed(id, &x.to_string())); lost.insert(i, x.to_string()); }
         }
     });
     let frozen = match frozen {
@@ -1278,7 +1293,7 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
             (Err(m), _) | (_, Some(m)) => failed.push(json!({"id": e["id"], "error": m})),
         }
     }
-    shown(None);
+    told(Import::Captured);
     let (images, parts) = (shared_images(&root), extracted(&root));
     let ids: Vec<Value> = imported.iter().map(|e| e["id"].clone()).collect();
     let mut out = json!({"imported": imported, "failed": failed, "images": images, "extracted": parts});
