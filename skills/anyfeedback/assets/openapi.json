@@ -2188,6 +2188,110 @@
     }
    }
   },
+  "/api/canvas/{id}/handover": {
+   "get": {
+    "summary": "What a release for development would cover, by scope: {approved, page, file}, each {scope, total, approves, pages: [{canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label, why}]}]}; `why` is delivered, developing, generating, archived, rejected, unchosen or unapproved.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "post": {
+    "summary": "Release a scope for development: approves what was not approved yet and leaves the agent one comment, anchor {kind: release, scope, artboards, pages}, for every page. `pages` names the artboards the person saw in the plan.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input or nothing to release, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     },
+     "409": {
+      "description": "the artboards of the scope changed since the plan, {error}; nothing was released"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "scope",
+         "pages",
+         "text"
+        ],
+        "properties": {
+         "scope": {
+          "type": "string",
+          "enum": [
+           "approved",
+           "page",
+           "file"
+          ]
+         },
+         "pages": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "canvas_id": {
+             "type": "string"
+            },
+            "artboards": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         },
+         "text": {
+          "type": "string"
+         },
+         "author": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/canvas/{id}/release": {
    "post": {
     "summary": "Send the held comments of a canvas (or of one artboard) to the agent.",

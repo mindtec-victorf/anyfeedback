@@ -28,9 +28,24 @@ button { font: inherit; }
 .chip.recv .d { background: var(--t1); animation: dotp .7s ease-in-out infinite; }
 .chip.busy .d { background: conic-gradient(var(--live)); animation: orb 3s linear infinite; }
 .chip small { color: var(--t2); font: 400 var(--fs-help) var(--f); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.release .i { transition: color .2s; }
-.release.sent .i { color: var(--t3); }
-.release.done .i { color: var(--ok); }
+.rel { position: relative; display: flex; flex: none; }
+.rel[hidden] { display: none; }
+.rel .b.release { min-width: 232px; padding: 0 46px 0 14px; justify-content: center; }
+.rel .cv { position: absolute; right: 2px; top: 2px; bottom: 2px; width: 34px; padding: 0; display: grid; place-items: center; border: 0; border-left: 1px solid #ffffff2e; border-radius: 0 7px 7px 0; background: transparent; color: #fff; cursor: pointer; z-index: 2; }
+.rel .cv:hover, .rel .cv[aria-expanded="true"] { background: #ffffff1f; }
+.rel .cv:active { scale: .97; }
+.rel .cv svg { width: 15px; height: 15px; transition: transform var(--t-in) var(--ease); }
+.rel .cv[aria-expanded="true"] svg { transform: rotate(180deg); }
+.rel .bar { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 1px; background: #ffffff26; overflow: hidden; opacity: 0; z-index: 2; pointer-events: none; transition: opacity var(--t-in) var(--ease); }
+.rel .bar i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(0); transition: transform .5s var(--ease); background: linear-gradient(90deg, #5aa7ff, #a24dff, #ff5c8a, #ffb347); }
+.rel.dv .b.release { padding: 0 14px; }
+.rel.dv .cv { display: none; }
+.rel.dv .bar { opacity: 1; }
+.beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 58; pointer-events: none; }
+.beams path { fill: none; stroke: url(#beam-g); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 26 200; stroke-dashoffset: 26; }
+.gl-on .ab.rel-in .frame, .ab.rel-in .frame { box-shadow: 0 0 0 calc(2px * var(--inv, 1)) var(--sel); }
+.rel-why { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; pointer-events: none; border-radius: inherit; background: color-mix(in srgb, var(--bg) 55%, transparent); animation: ctxFade var(--t-in) var(--ease) both; }
+.rel-why span { display: flex; align-items: center; height: 30px; padding: 0 11px; border: 1px solid var(--line2); border-radius: 7px; background: var(--s1); color: var(--t1); font: 550 12px var(--f); white-space: nowrap; transform: scale(var(--inv, 1)); }
 .top #t-q { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 var(--g2); }
 .top #t-q b:empty, .top #t-q[aria-pressed="true"] b { display: none; }
 .pin { transform: translate(0, -24px); z-index: 8; }
@@ -51,9 +66,6 @@ button { font: inherit; }
 .clusters button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--text); color: var(--panel); font: 700 12px var(--f); border: 2px solid var(--panel); box-shadow: 0 4px 12px var(--sh2); cursor: zoom-in; }
 .clusters button.wait { background: var(--accent); }
 @keyframes pinhit { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); } }
-.release.stamp { animation: stamp .62s cubic-bezier(.2,1.5,.35,1); }
-@keyframes stamp { 0% { transform: scale(1.45) rotate(-9deg); opacity: .4; } 45% { transform: scale(.9) rotate(-2deg); opacity: 1; } 70% { transform: scale(1.05) rotate(1deg); } 100% { transform: none; } }
-.shot { position: fixed; left: 0; top: 0; z-index: 90; border: 2px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; transform-origin: 0 0; }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px var(--sel-soft); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px var(--sel-soft), 0 0 18px var(--sel); pointer-events: none; }
@@ -108,8 +120,6 @@ button { font: inherit; }
 .ab.shipped .frame::before { background: var(--ok); }
 @keyframes orbit { to { --ang: 360deg; } }
 @keyframes blinkb { 50% { opacity: .5; } }
-#status-dither { width: 72px; height: 10px; image-rendering: pixelated; border-radius: 2px; display: none; flex: none; }
-#status-dither.on { display: block; }
 .sk { position: absolute; inset: 0; overflow: hidden; content-visibility: auto; background: var(--s1); }
 .sk div { position: absolute; left: 6%; width: 88%; border-radius: calc(4px * var(--inv, 1)); background: var(--s3); }
 .sk div:nth-of-type(1) { top: 9%; width: 22%; height: 5%; }
@@ -169,7 +179,6 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .lv.waitline { color: var(--t2); }
 .lv.reason { border-color: var(--bad); }
 .lv.reason::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--bad); }
-.thread .opts button.sug:not(:hover) { border-color: var(--line2); background: var(--s2); color: var(--t1); }
 .thread .opts { display: grid; gap: 6px; padding: 0 14px 12px; }
 .thread .opts button { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 7px 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--t1); font: inherit; text-align: left; }
 .thread .opts button:hover { background: var(--s3); }
@@ -421,6 +430,15 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ctx button { height: 32px; padding: 0 10px; border-radius: 6px; font-size: var(--fs-ui); gap: 10px; color: var(--t1); }
 .ctx button:hover, .ctx button:focus-visible, .ctx .has-sub.open > button { background: var(--s3); }
 .ctx button::before { display: none; }
+.ctx.rel-menu { width: 324px; padding: 6px; }
+.ctx.rel-menu button { height: auto; padding: 8px 10px; gap: 11px; }
+.ctx.rel-menu button[aria-disabled="true"] { cursor: default; }
+.ctx.rel-menu button[aria-disabled="true"] > * { opacity: .5; }
+.ctx.rel-menu .i { width: 17px; height: 17px; flex: none; color: var(--t2); }
+.ctx.rel-menu b { display: block; font-weight: 550; }
+.ctx.rel-menu small { display: block; font-size: 11.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.ctx.rel-menu button > .n { flex: none; font-variant-numeric: tabular-nums; }
+.ov:has(.rel-menu) { z-index: 75; }
 .ctx button > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctx .mi.bad { color: var(--bad); }
 .ctx .mi > .i:last-child:not(:first-child) { color: var(--t3); }
@@ -511,7 +529,7 @@ html, body { overscroll-behavior: none; }
 .touch .thread, .touch .composer { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; translate: none !important; bottom: var(--kb, 0px) !important; width: auto !important; max-height: calc(85dvh - var(--kb, 0px)); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -12px 40px var(--sh2); font-size: 15px; animation: sheetIn .3s cubic-bezier(.2,.9,.3,1) both; will-change: transform; }
 .touch .thread::before, .touch .composer::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .22; margin: 8px auto 4px; }
 .scrim { position: absolute; inset: 0; background: var(--sh3); pointer-events: auto; animation: scrimIn .25s ease-out both; }
-.touch .composer kbd, .touch .thread kbd { display: none; }
+.touch .composer kbd, .touch .thread kbd, .touch .thread .keys { display: none; }
 @keyframes sheetIn { from { transform: translateY(100%); } }
 @keyframes scrimIn { from { opacity: 0; } }
 .touch-only { display: none !important; }
@@ -533,11 +551,12 @@ html, body { overscroll-behavior: none; }
 .sheet .sh-grab { height: 26px; display: grid; place-items: center; touch-action: none; flex: none; }
 .sheet .sh-head { display: flex; align-items: center; gap: 10px; padding: 0 14px 10px; }
 .sheet .sh-head .title-wrap { flex: 1; min-width: 0; }
+.sheet #title { flex: none; max-width: 100%; }
 .sheet .sh-tabs { display: flex; gap: 4px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
 .sheet .sh-tabs button { flex: 1; height: 38px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 600 14px var(--f); }
 .sheet .sh-tabs button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
 .phone .nav, .phone .bp { display: none !important; }
-.phone.sh-pages .nav, .phone.sh-comments .bp { display: flex !important; flex-direction: column; position: fixed; z-index: 71; left: 0; right: 0; width: auto; top: var(--sh-h, 140px); bottom: 0; border: 0; }
+.phone.sh-pages .nav, .phone.sh-comments .bp { display: flex !important; flex-direction: column; position: fixed; z-index: 71; left: 0; right: 0; width: auto; top: var(--sh-h, 140px); bottom: 0; border: 0; translate: none; opacity: 1; }
 .phone.sh-pages .nav { padding-bottom: env(safe-area-inset-bottom, 0px); font-size: 15px; }
 .phone .rz { display: none !important; }
 .touch .dock > * { flex: none; }
@@ -627,6 +646,8 @@ body.be #t-width, body.be #t-arch { display: none; }
 .phone .pin::after { content: ""; position: absolute; inset: -10px; }
 .phone .ab-lab { display: none; }
 .phone .ctx .mi { min-height: 44px; }
+.phone .rel .b.release, .phone .rel.dv .b.release, .phone .rel .cv { width: 44px; height: 44px; }
+.phone .undo { z-index: 75; }
 .phone .ab-ft > :last-child { display: none; }
 .phone .thread.asked { padding: 0 16px 16px; }
 .phone .thread.asked::before { margin-bottom: 8px; }
@@ -637,13 +658,8 @@ body.be #t-width, body.be #t-arch { display: none; }
 .phone .thread.asked .opts { padding: 0; }
 .phone .thread.asked .opts button { display: flex; align-items: center; width: 100%; padding: 0 14px; border: 1px solid var(--line2); background: var(--s2); color: var(--text); font-weight: 550; }
 .phone .thread.asked .opts small { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); opacity: 1; }
-.phone .thread.asked .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; }
-.phone .thread.asked .answer .btns { display: contents; }
+.phone .thread.asked .answer { margin: 10px 0 0; padding: 0; border: 0; }
 .phone .thread.asked .answer .save { display: none; }
-.phone .thread.asked .answer textarea { flex: 1; min-width: 0; width: auto; order: 1; }
-.phone .thread.asked .answer .send { order: 2; width: 44px; padding: 0; display: grid; place-items: center; }
-.phone .thread.asked .answer .btns > :first-child { order: 0; }
-.phone .thread.asked .answer > :not(textarea, .btns) { flex-basis: 100%; order: 3; }
 .phone .ph-head { display: flex; position: fixed; inset: 0 0 auto; z-index: 50; height: calc(56px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 8px 0; align-items: center; gap: 4px; background: var(--s1); border-bottom: 1px solid var(--line); }
 .phone .ph-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px var(--f); }
 .phone .ph-head button, .phone .ph-head a { width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text); }
@@ -703,11 +719,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .tl-ln > div { height: 100%; }
 .tl-ln > div::before { content: ""; position: absolute; left: 0; right: 0; top: 15px; height: 1px; background: var(--line); }
 .tl-ln > b { position: absolute; left: 16px; top: 6px; width: 140px; display: flex; gap: 7px; align-items: baseline; font-weight: 550; white-space: nowrap; }
-.tl-ln > b > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.tl-ln > b > .t { overflow: hidden; text-overflow: ellipsis; }
 .tl-mk { position: absolute; top: 3px; width: 26px; height: 26px; margin-left: -13px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
 .tl-mk:is(:hover, :focus-visible) { z-index: 2; }
 .tl-mk .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--t3); box-shadow: 0 0 0 3px var(--s1); }
 .tl-mk .dot.agent { background: var(--sel); }
+.tl-ln > b .orb, .tl-ln > b .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; align-self: center; }
+.tl-ln > b .orb { background: conic-gradient(var(--live)); }
+.tl-ln > b .dot.sel { background: var(--sel); }
+.tl-ln > b .dot.ok { background: var(--ok); }
+.tl-ln > b .dot.bad { background: var(--bad); }
+.tl-now { position: absolute; top: 47px; right: 28px; bottom: 0; width: 0; z-index: 3; pointer-events: none; }
+.tl-now::before { content: ""; position: absolute; left: -.75px; top: 19px; bottom: 0; width: 1.5px; background: var(--t1); }
+.tl-now span { position: absolute; left: 0; top: 0; transform: translateX(-50%); padding: 0 7px; border-radius: 5px; background: var(--t1); color: var(--on-t1); font: 600 11px/20px var(--mono); }
 .tl-tip { position: fixed; z-index: 70; width: 236px; padding: 10px 12px; border-radius: 8px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); pointer-events: none; animation: enter var(--t-in) var(--ease); }
 .tl-tip b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .tl-tip span { color: var(--t3); font-size: var(--fs-help); }
@@ -781,14 +805,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .opts button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 14px; padding: 5px 11px; font: 500 12px var(--f); cursor: pointer; }
 .opts button:hover { border-color: var(--accent); color: var(--accent); }
-.opts button.sug { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .opts button small { margin-left: 6px; font-size: 10px; opacity: .8; }
 @media (max-width: 600px) {
   .top { gap: 6px; padding: 0 6px; }
   .top .mk, .roster, .chip, .title-wrap .in { display: none; }
   .busy-on .status { display: flex; }
-  .b.release { width: 32px; height: 32px; margin-left: auto; }
+  .rel { margin-left: auto; gap: 4px; }
+  .rel .b.release, .rel.dv .b.release { width: 32px; min-width: 0; height: 32px; padding: 0; }
   .release .rel-l { display: none; }
+  .rel .cv { position: static; width: 32px; height: 32px; border: 1px solid var(--line2); border-radius: 8px; }
   .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; translate: none !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
   .ctx { max-width: calc(100vw - 16px); }
 }
@@ -833,14 +858,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <div class="title-wrap" id="tw">
     <a class="in" id="in-file" href="/"></a><span class="in" id="in-sep" hidden>/</span>
     <div id="title"></div>
-    <div class="status" id="status"><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
+    <div class="status" id="status"><i class="orb" id="status-orb" aria-hidden="true" hidden></i><span id="status-text"></span></div>
   </div>
   <span class="agent-pic" id="agent-pic" hidden></span>
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
   <button id="t-search" class="q" type="button" data-icon="search"></button>
   <button id="t-phone" class="q" type="button" data-icon="pho" hidden></button>
-  <button id="t-release" class="b go release" type="button" hidden></button>
+  <span class="rel" id="rel" hidden>
+    <button id="t-release" class="b go release" type="button" data-icon="rocket"><span class="rel-l"></span></button>
+    <button id="t-release-more" class="cv" type="button" data-icon="down" aria-haspopup="menu" aria-expanded="false"></button>
+    <span class="bar" aria-hidden="true"><i></i></span>
+  </span>
   <button id="t-q" class="q" type="button" data-icon="right" aria-pressed="false" hidden><b class="n hot"></b></button>
 </header>
 <nav class="nav" id="nav" hidden>
@@ -923,12 +952,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", canvas: "Canvas", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
-          since: "since {d}", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
+          since: "since {d}", nowTag: "now", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
           node: "Block", wire: "Wire", general: "General", suggested: "recommended", unseen: "Replies", goTo: "Open #{n} on the canvas →", tabChat: "Chat", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", chatPlaceholder: "Message the agent", agentName: "Agent", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
-          release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
-          relNotice: "Released for development", relText: "Released for development: {list}",
+          release: "Release for development", relText: "Released for development: {list}",
           approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Hide", unarchive: "Show", cmpTitle: "Compare", cmpClose: "Close", cmpWith: "Compare with…", cmpPick: "Click the artboard to compare with (Shift-click to add more)", cmp_side: "Side by side", cmp_curtain: "Curtain", cmp_blink: "Overlay", cmp_diff: "Difference", cmp_family: "Parent and variants", cmpCurtain: "Curtain position", cmpOpacity: "Opacity of the second", cmpBlink: "Blink", cmpWorking: "Comparing pixels…", cmpDiff: "{p}% of the pixels differ", cmpFail: "Could not take the pictures", delArt: "Delete", delNotice: "Artboard deleted", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Artboard approved", rejected: "Artboard rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Artboard hidden", unarchNotice: "Artboard back on the canvas" },
     "pt-BR": { emptyTitle: "Nada nesta página ainda", emptyText: "Diga ao agente o que você quer ver, ou traga páginas que já funcionam.", askAgent: "Pedir ao agente", importPages: "Importar páginas", importAsk: "Importe as páginas do meu sistema em execução.",
           notOpened: "A página não abriu", askAgain: "Pedir de novo", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
@@ -942,12 +970,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", canvas: "Canvas", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
-          since: "desde {d}", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
+          since: "desde {d}", nowTag: "agora", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
           node: "Bloco", wire: "Ligação", general: "Geral", suggested: "recomendada", unseen: "Retornos", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
-          release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
-          relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
+          release: "Liberar pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
   Object.assign(STR.en, { duplicate: "Duplicate", recommended: "recommended", questionForYou: "Question for you", anotherAnswer: "Another answer" });
@@ -963,6 +990,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
   Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
     bBad: "Só links http ou https.", bFrom: "Herdado da {level}: “{text}”", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bHas: "Tem brief", bAuto: "automático · flow-refresh" });
+  Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
+    rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}", relOutN: ["{n} stays out", "{n} stay out"],
+    why_delivered: "Already delivered", why_developing: "Already in development", why_generating: "Still generating", why_archived: "Archived", why_rejected: "Rejected", why_unchosen: "Another version was chosen", why_unapproved: "Not approved yet" });
+  Object.assign(STR["pt-BR"], { relMore: "Escolher o que liberar", relBusy: "Em desenvolvimento, {done} de {total}", relToast: ["{n} prancheta liberada para {who}", "{n} pranchetas liberadas para {who}"], relWho: "o agente", relFail: "Nada foi liberado: as pranchetas mudaram ou o servidor não respondeu. Tente de novo.",
+    rel_approved: "Liberar todas as aprovadas", rel_page: "Liberar tudo nesta página", rel_file: "Liberar tudo neste arquivo", relNoneApproved: "Nenhuma prancheta aprovada para liberar", relNone: "Nada mais para liberar", relAlso: "Também aprova {list}", relOthers: "mais {n}", relPages: ["{n} página", "{n} páginas"], relAlsoN: ["também aprova {n} prancheta", "também aprova {n} pranchetas"], relOut: "Ficam de fora: {list}", relOutN: ["{n} fica de fora", "{n} ficam de fora"],
+    why_delivered: "Já entregue", why_developing: "Já em desenvolvimento", why_generating: "Ainda gerando", why_archived: "Arquivada", why_rejected: "Reprovada", why_unchosen: "Outra versão foi escolhida", why_unapproved: "Ainda não aprovada" });
   let L = STR.en;
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
@@ -976,7 +1009,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount }));
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-pile, .ab-ft, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-pile, .ab-ft, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -1055,7 +1088,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Run the comment, text, section, move, compare or next shortcut when the key press `e` is one of them: the comment shortcut
    * toggles comment mode (not while a comment is being written), the text and section shortcuts toggle their tools, the move
    * shortcut leaves them all, the compare shortcut starts comparing the selected artboard and the next shortcut opens the
-   * comment waiting for the person that follows the one opened last.
+   * comment waiting for the person that follows the one opened last. A digit picks that answer of the open comment or, with none
+   * open, of the first question of the For you panel.
    * @param {Object} e keyboard event or key message from a screen
    * @returns {boolean} whether it was a shortcut
    */
@@ -1070,8 +1104,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
     if (isCombo(e, binds.compare)) { if (!composer && !comparing && frames.has(briefArt)) pickCompare(briefArt); return true; }
     if (isCombo(e, binds.next)) { if (!composer) nextWaiting(); return true; }
-    if (/^Digit[1-9]$/.test(e.code) && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && panelTab === "you" && !$("bp").hidden) {
-      const o = $("bp").querySelectorAll(".bp-q.asking .opts")[0];
+    if (/^Digit[1-9]$/.test(e.code) && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && (openId != null || (panelTab === "you" && !$("bp").hidden))) {
+      const o = openId != null ? ov.querySelector(".thread:not(.out) .opts") : $("bp").querySelector(".bp-q.asking .opts");
       if (o && o.children[e.code.slice(5) - 1]) { o.children[e.code.slice(5) - 1].click(); return true; }
     }
     return false;
@@ -3141,12 +3175,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     th.append(ans);
     if (document.body.classList.contains("phone") && c.state === "asking") {
       th.classList.add("asked");
-      hd.replaceChildren(el("i", "q-mark", "?"), el("b", "", L.questionForYou), x);
-      meta.remove();
+      hd.replaceChildren(el("i", "q-mark", "?"), el("b", "", L.questionForYou), hd.querySelector(".th-x"));
       msgs.replaceWith(el("p", "q-text", c.text));
       ta.placeholder = L.anotherAnswer;
-      send.innerHTML = UI.icon("send");
-      send.setAttribute("aria-label", L.sendNow);
     }
     ov.append(th);
     const p = wasId !== String(c.id) && pos.get(c.id);
@@ -3205,46 +3236,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const step = (now) => { follow(); followFrame = now < followUntil ? requestAnimationFrame(step) : 0; };
     followFrame = requestAnimationFrame(step);
   };
-
-  const Dither = (() => {
-    const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
-      3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21].map((v) => (v + 0.5) / 64);
-    const COLOR = (150 << 24) | (255 << 16) | (153 << 8) | 13, FRAME_MS = 50;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let on = null, raf = 0, last = 0;
-
-    /**
-     * Paint a pulse of dots that travels along the strip `on`, 20 times a second while it is on, or once with reduced motion.
-     * @param {number} now animation timestamp in ms
-     * @returns {void}
-     */
-    const frame = (now) => {
-      raf = 0;
-      if (!on) return;
-      if (now - last >= FRAME_MS || still) {
-        last = now;
-        const { width: W, height: H } = on, g = on.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer), p = (now / 1000 * 0.9) % 1.4 - 0.2;
-        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px[y * W + x] = Math.exp(-((x / W - p) ** 2) * 40) + 0.18 > BAYER[((y & 7) << 3) | (x & 7)] ? COLOR : 0;
-        g.putImageData(img, 0, 0);
-      }
-      if (!still) raf = requestAnimationFrame(frame);
-    };
-
-    return {
-      /**
-       * Turn the strip of dots of the status on or off.
-       * @param {HTMLCanvasElement} cv strip
-       * @param {boolean} show whether it is on
-       * @returns {void}
-       */
-      set(cv, show) {
-        cv.classList.toggle("on", show);
-        on = show ? cv : null;
-        if (show && !raf) raf = requestAnimationFrame(frame);
-      },
-    };
-  })();
-
 
   /**
    * Log what changed between the previous and the current canvas state: deliveries, claims, resolutions, failures and new revisions.
@@ -4331,7 +4322,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     $("status").classList.toggle("note", !busy && !!(S.flow_error || unplaced));
     $("status-text").title = !busy && S.flow_error ? S.flow_error : "";
-    Dither.set($("status-dither"), busy);
+    $("status-orb").hidden = !busy;
     Waves.importing(S.artboards.filter(awaited).map((a) => a.id));
     if (mode === "backend" && !S.backend) mode = "wire";
     document.body.classList.toggle("be", mode === "backend");
@@ -4441,65 +4432,214 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Return where screen `id` stands in development: "dev" from the moment it is released until the agent finishes, "done" once
-   * the agent finished, or null when it was never released, the release failed, or a person commented on it after its latest
-   * release.
+   * Return where screen `id` stands in development: "dev" from the moment it is released, on any page of the file, until the
+   * agent finishes, "done" once the agent finished, or null when it was never released, the release failed, or a person
+   * commented on it after its latest release.
    * @param {string} id artboard id
    * @returns {("dev"|"done"|null)} development state of the screen
    */
   const releaseOf = (id) => {
-    const r = S.comments.filter((c) => c.anchor && c.anchor.kind === "release" && (c.anchor.artboards || []).includes(id)).pop();
+    const r = S.releases.filter((x) => x.pages.some((p) => p.canvas_id === ID && p.artboards.includes(id))).pop();
     if (!r || r.state === "failed") return null;
-    if (r.number && S.comments.some((c) => c.artboard_id === id && c.number > r.number && !(c.meta && c.meta.via === "agent"))) return null;
-    return r.state === "resolved" || r.state === "answered" ? "done" : "dev";
+    if (r.id > 0 && S.comments.some((c) => c.artboard_id === id && c.id > r.id && !(c.meta && c.meta.via === "agent"))) return null;
+    return ["resolved", "answered", "delivered"].includes(r.state) ? "done" : "dev";
   };
 
   /**
-   * Return the screens a release hands over: the chosen version of each screen that has one and every other screen that is
-   * neither archived nor still generating.
-   * @returns {Array<{id: string, label: string}>} released screens in canvas order
+   * Return the latest release of the file while the agent still has artboards of it to deliver, or null.
+   * @returns {({id: number, total: number, done: number}|null)} release in development
    */
-  const releasedScreens = () => {
-    const live = S.artboards.filter((a) => !["archived", "generating", "rejected"].includes(a.state));
-    if (live.some((a) => a.state === "approved")) return live.filter((a) => a.state === "approved").map((a) => ({ id: a.id, label: a.label }));
-    const chosen = new Set(live.filter((a) => a.state === "chosen").map((a) => a.group || a.id));
-    return live.filter((a) => a.state === "chosen" || !chosen.has(a.group || a.id)).map((a) => ({ id: a.id, label: a.label }));
+  const releaseNow = () => {
+    const r = S.releases[S.releases.length - 1];
+    return r && r.state !== "failed" && r.done < r.total ? r : null;
   };
 
   /**
-   * Show the release button in the top bar while the canvas has screens: "Release for development" before any release, then
-   * the state of the latest release (sent and waiting, in development while the agent works on it, developed once it is
-   * resolved or answered), each click releasing again. The label is also the button's accessible name, and its tooltip until the
-   * first release, after which the tooltip offers to release again; screens up to 600 px wide show only the icon.
+   * Show the release button in the top bar while the canvas has screens: "Release for development" with the arrow that opens
+   * the scopes, or, while a release is in development, how many of its artboards are delivered, with a progress bar and no
+   * arrow. The label is also the button's accessible name and tooltip; screens up to 600 px wide show only the icon.
    * @returns {void}
    */
   const drawRelease = () => {
-    const b = $("t-release");
-    b.hidden = !S.artboards.length;
-    const last = S.comments.filter((c) => c.anchor && c.anchor.kind === "release").pop();
-    const st = !last ? "" : last.state === "claimed" ? "busy" : last.state === "resolved" || last.state === "answered" ? "done" : "sent";
-    const label = { "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st];
-    b.className = `b ${UI.width(label)} release` + (st ? " " + st : " go");
-    b.innerHTML = st === "busy" ? '<i class="orb"></i>' : UI.icon({ "": "rocket", sent: "send", done: "ok" }[st]);
-    b.append(Object.assign(document.createElement("span"), { className: "rel-l", textContent: label }));
+    const b = $("t-release"), more = $("t-release-more"), now = releaseNow();
+    const label = now ? L.relBusy.replace("{done}", now.done).replace("{total}", now.total) : L.release;
+    $("rel").hidden = !S.artboards.length;
+    $("rel").classList.toggle("dv", !!now);
+    $("rel").querySelector(".bar i").style.transform = now ? `scaleX(${now.done / now.total})` : "";
+    b.querySelector(".rel-l").textContent = label;
+    b.title = label;
     b.setAttribute("aria-label", label);
-    b.title = last ? L.relAgain : label;
+    more.title = L.relMore;
+    more.setAttribute("aria-label", L.relMore);
   };
 
   /**
-   * Release the canvas for development: after 5 s with Undo, send the agent of this chat a comment anchored as a release that
-   * names the released screens (see `releasedScreens`) by label and id.
+   * Return `pair[0]` for one and `pair[1]` for any other count, with the count in place of `{n}`.
+   * @param {string[]} pair singular and plural text
+   * @param {number} n count
+   * @returns {string} text
+   */
+  const counted = (pair, n) => pair[n === 1 ? 0 : 1].replace("{n}", n);
+
+  /**
+   * Return names joined as a sentence in the page language, the first two and then how many more.
+   * @param {string[]} names names
+   * @returns {string} sentence, empty without names
+   */
+  const sentence = (names) => new Intl.ListFormat(document.documentElement.lang).format(names.length > 3 ? [...names.slice(0, 2), L.relOthers.replace("{n}", names.length - 2)] : names);
+
+  /**
+   * Show a notice that nothing was released, read out by screen readers, for 7 s.
    * @returns {void}
    */
-  const releaseForDev = () => {
-    const screens = releasedScreens();
-    if (!screens.length) return;
-    const text = L.relText.replace("{list}", screens.map((s) => `${s.label} (${s.id})`).join(", "));
-    const anchor = { kind: "release", artboards: screens.map((s) => s.id) };
-    celebrate(screens.map((s) => s.id));
-    later(L.relNotice, (d) => { if (!d.comments.some((c) => c.id === -1)) d.comments.push({ id: -1, anchor, state: "open", replies: [] }); },
-      () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-        body: JSON.stringify({ artboard_id: null, anchor, text, author: author(), held: false, meta: { via: "release" } }) }));
+  const releaseFailed = () => {
+    const box = el("div", "undo");
+    box.setAttribute("role", "alert");
+    box.style.padding = "10px 14px";
+    document.body.append(box);
+    box.textContent = L.relFail;
+    setTimeout(() => box.remove(), 7000);
+  };
+
+  /**
+   * Fetch what each scope of a release covers now, after the change held for undo, if any, reached the server.
+   * @returns {Promise<({approved: Object, page: Object, file: Object}|null)>} plans as `GET /api/canvas/{id}/handover` returns
+   *   them, or null, with a notice, when the server did not answer
+   */
+  const releasePlans = async () => {
+    await settle();
+    const r = await fetch(`/api/canvas/${ID}/handover`).catch(() => null);
+    if (r && r.ok) return r.json();
+    releaseFailed();
+    return null;
+  };
+
+  /**
+   * Preview a release on the board: an outline on each artboard of this page that `plan` releases, and over each other one the
+   * reason it stays out.
+   * @param {(Object|null)} plan plan of a scope, or null to clear the preview
+   * @returns {void}
+   */
+  const previewRelease = (plan) => {
+    for (const n of stage.querySelectorAll(".rel-in")) n.classList.remove("rel-in");
+    for (const n of stage.querySelectorAll(".rel-why")) n.remove();
+    const page = plan && plan.pages.find((p) => p.canvas_id === ID);
+    if (!page) return;
+    for (const a of page.artboards) { const f = frames.get(a.id); if (f && f.sec) f.sec.classList.add("rel-in"); }
+    for (const a of page.skipped) {
+      const f = frames.get(a.id);
+      if (!f || !f.fr) continue;
+      const why = el("div", "rel-why");
+      why.append(el("span", "", L["why_" + a.why]));
+      f.fr.append(why);
+    }
+  };
+
+  /**
+   * Return the menu row of one scope: its name, what it also approves, and how many artboards it releases. Hovering or focusing
+   * it previews the scope (see `previewRelease`), a click releases it (see `handOver`), and its tooltip and description name every
+   * artboard that stays out, on any page, with the reason; on touch screens a third line says how many. With nothing to release
+   * the row still previews but does nothing on click.
+   * @param {("approved"|"page"|"file")} scope scope
+   * @param {Object} plan plan of the scope
+   * @returns {HTMLButtonElement} row
+   */
+  const releaseRow = (scope, plan) => {
+    const b = el("button"), text = el("span"), all = plan.pages.flatMap((p) => p.artboards), fresh = all.filter((a) => a.approves);
+    const skipped = plan.pages.flatMap((p) => p.skipped.map((a) => `${a.label} (${L["why_" + a.why]})`));
+    const pages = plan.pages.filter((p) => p.artboards.length).length;
+    const sub = !plan.total ? (scope === "approved" ? L.relNoneApproved : L.relNone)
+      : scope === "file" ? counted(L.relPages, pages) + (plan.approves ? ", " + counted(L.relAlsoN, plan.approves) : "")
+      : fresh.length ? L.relAlso.replace("{list}", () => sentence(fresh.map((a) => a.label))) : sentence(all.map((a) => a.label));
+    b.type = "button";
+    b.dataset.scope = scope;
+    b.setAttribute("role", "menuitem");
+    b.setAttribute("aria-disabled", String(!plan.total));
+    b.innerHTML = UI.icon({ approved: "ok", page: "frame", file: "doc" }[scope]);
+    text.append(el("b", "", L["rel_" + scope]), el("small", "", sub));
+    if (skipped.length) {
+      const out = L.relOut.replace("{list}", () => skipped.join(", "));
+      b.title = out;
+      b.setAttribute("aria-description", out);
+      if (TOUCH) text.append(el("small", "", counted(L.relOutN, skipped.length)));
+    }
+    b.append(text, el("span", "n", String(plan.total)));
+    b.addEventListener("pointerenter", () => b.focus({ preventScroll: true }));
+    b.addEventListener("focus", () => previewRelease(plan));
+    b.addEventListener("click", () => { if (plan.total) { closeCtx(); handOver(plan); } });
+    return b;
+  };
+
+  /**
+   * Open under the release button the menu of the three scopes, approved artboards, this page and this file, with the focus on
+   * the first one that has something to release. Leaving the menu clears the preview. Does nothing while a release waits for
+   * its undo to end.
+   * @param {Object} [plans] plans just fetched, or none to fetch them
+   * @returns {Promise<void>} resolves once the menu is open
+   */
+  const openRelease = async (plans) => {
+    if (S.releases.some((r) => r.id === -1)) return;
+    const got = plans || await releasePlans();
+    if (!got) return;
+    closeCtx();
+    closeComposer();
+    const menu = el("div", "ctx rel-menu"), more = $("t-release-more"), r = $("rel").getBoundingClientRect();
+    menu.append(...["approved", "page", "file"].map((k) => releaseRow(k, got[k])));
+    menu.setAttribute("aria-label", L.relMore);
+    menu.toggle = more;
+    menu.addEventListener("focusout", (e) => { if (!menu.contains(e.relatedTarget)) { previewRelease(null); more.setAttribute("aria-expanded", "false"); } });
+    menu.addEventListener("focusin", () => more.setAttribute("aria-expanded", "true"));
+    showMenu(menu, r.right - 330, r.bottom + 2);
+    menu.style.top = r.bottom + 8 + "px";
+    menu.style.setProperty("--ox", "100%");
+    const first = menu.querySelector('[aria-disabled="false"]');
+    if (first) first.focus();
+  };
+
+  /**
+   * Return the name of the agent that works on this canvas: the one whose cursor moved last, else the label of its chat, or "the
+   * agent" when that label only repeats the title of the page.
+   * @returns {string} name
+   */
+  const agentHere = () => {
+    const last = [...agents.values()].sort((a, b) => b.data.at - a.data.at)[0];
+    return last ? last.data.agent : S.chat_label && S.chat_label !== S.title ? S.chat_label : L.relWho;
+  };
+
+  /**
+   * Release what `plan` names: the released artboards of this page show approved and in development at once, a beam runs from
+   * the button to each, and a notice offers Undo for 5 s; nothing reaches the server or the agent before that, so Undo takes
+   * the whole release back. Then the server approves them and leaves the agent of this chat one comment that names them all,
+   * by page, label and id. When it refuses, because the artboards changed since the preview, a notice says so.
+   * @param {Object} plan plan of a scope with at least one artboard
+   * @returns {void}
+   */
+  const handOver = (plan) => {
+    if (S.releases.some((r) => r.id === -1)) return;
+    const pages = plan.pages.filter((p) => p.artboards.length), named = pages.length > 1 || pages[0].canvas_id !== ID;
+    const text = L.relText.replace("{list}", () => pages.map((p) => (named ? p.title + ": " : "") + p.artboards.map((a) => `${a.label} (${a.id})`).join(", ")).join("; "));
+    const here = pages.filter((p) => p.canvas_id === ID).flatMap((p) => p.artboards), fresh = new Set(here.filter((a) => a.approves).map((a) => a.id));
+    const list = pages.map((p) => ({ canvas_id: p.canvas_id, artboards: p.artboards.map((a) => a.id) }));
+    later(counted(L.relToast, plan.total).replace("{who}", agentHere), (d) => {
+      if (d.releases.some((r) => r.id === -1)) return;
+      d.releases.push({ id: -1, canvas_id: ID, state: "open", pages: list, total: plan.total, done: 0 });
+      for (const a of d.artboards) if (fresh.has(a.id)) a.state = "approved";
+    }, () => fetch(`/api/canvas/${ID}/handover`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ scope: plan.scope, pages: list, text, author: author() }) }).catch(() => null).then((r) => { if (!r || !r.ok) releaseFailed(); }));
+    beam(here.map((a) => a.id));
+  };
+
+  /**
+   * Act on a click on the release button: release the approved artboards of this page, or open the scopes (see `openRelease`)
+   * when there are none or a release is still in development.
+   * @returns {Promise<void>} resolves once done
+   */
+  const releaseApproved = async () => {
+    if (releaseNow()) return openRelease();
+    const plans = await releasePlans();
+    if (!plans) return;
+    if (plans.approved.total) handOver(plans.approved);
+    else openRelease(plans);
   };
 
   /**
@@ -4561,7 +4701,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Send the change held for undo to the server now and drop its notice; does nothing when no change is held.
-   * @returns {void}
+   * @returns {(Promise<void>|undefined)} resolves once the server answered, undefined when no change is held
    */
   const settle = () => {
     const u = undoable;
@@ -4569,11 +4709,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     undoable = null;
     clearTimeout(u.timer);
     u.box.remove();
-    Promise.resolve(u.commit()).catch(() => null).then(refresh);
+    return Promise.resolve(u.commit()).catch(() => null).then(refresh);
   };
 
   /**
-   * Apply a change on screen at once and hold it for 5 s with a notice offering Undo (or Ctrl+Z): `mask` applies it to a canvas
+   * Apply a change on screen at once and hold it for 5 s with a notice offering Undo (or Ctrl+Z, named only where there is a keyboard): `mask` applies it to a canvas
    * state, here and on every state fetched meanwhile, and `commit` sends it to the server when the 5 s end, when another change
    * starts or when the page closes. Undo drops the change and reloads the state from the server.
    * @param {string} text notice text
@@ -4587,7 +4727,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const box = el("div", "undo");
     const b = el("button", "", L.undo);
     b.type = "button";
-    b.append(el("kbd", "", MAC ? "⌘Z" : "Ctrl+Z"));
+    if (!TOUCH) b.append(el("kbd", "", MAC ? "⌘Z" : "Ctrl+Z"));
     box.append(el("span", "", text), b);
     document.body.append(box);
     const u = { mask, commit, box, timer: setTimeout(settle, 5000) };
@@ -4803,8 +4943,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fill the open timeline: one row per artboard, with its current version, plus one for the comments of the canvas when it has
-   * any, those with comments first, and on each row the comments with their pin and the replies as dots, placed by time from the first one to now. Marks
-   * too close to tell apart move aside. Resolved comments show only with the switch on, which is there when some are resolved.
+   * any, those with comments first. Each row has the color of the state of its artboard, the comments with their pin and the
+   * replies as dots, placed by time from the first one to now, which a line marks at the right end. Marks too close to tell apart move aside. Resolved comments show only with the switch on, which is there when some are resolved.
    * A mark takes the canvas to its comment. Nothing is redrawn while nothing changed within the minute.
    * @returns {void}
    */
@@ -4813,7 +4953,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (box.hidden || !S) return;
     const now = Date.now() / 1000, all = S.comments.filter((c) => c.created_at), done = all.filter((c) => c.state === "resolved").length;
     const width = box.clientWidth - 200, boards = S.artboards.filter((a) => a.state !== "archived");
-    const sig = JSON.stringify([Math.floor(now / 60), width, solvedToo, boards.map((a) => [a.id, a.label, a.rev]), all.map((c) => [c.id, c.state, stateOf(c).pin, (c.replies || []).length])]);
+    const sig = JSON.stringify([Math.floor(now / 60), width, solvedToo, boards.map((a) => [a.id, a.label, a.rev, boardState(a)]), all.map((c) => [c.id, c.state, stateOf(c).pin, (c.replies || []).length])]);
     if (sig === lineSig) return;
     lineSig = sig;
     tipLine(null);
@@ -4833,10 +4973,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     hd.append(el("b", "", L.eyeTime), el("span", "mono", first ? L.today : L.since.replace("{d}", clock(from))), res, close);
     const ticks = ticksOf(from, now), days = ticks.length > 1 && ticks[1] - ticks[0] >= 86400;
     const stamp = (at, hour) => new Date(at * 1000).toLocaleString(L === STR.en ? "en" : "pt-BR", { ...(first ? {} : { month: "short", day: "numeric" }), ...(hour ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}) });
-    for (const at of ticks) ax.append(Object.assign(el("span", "mono", stamp(at, !days)), { style: `left:${((at - from) / (now - from)) * 100}%` }));
-    const row = (label, rev, comments) => {
+    for (const at of ticks) if (((now - at) / (now - from)) * width > 56) ax.append(Object.assign(el("span", "mono", stamp(at, !days)), { style: `left:${((at - from) / (now - from)) * 100}%` }));
+    const row = (label, rev, comments, dot) => {
       const ln = el("div", "tl-ln"), b = el("b"), track = el("div"), marks = [];
-      b.append(el("span", "", label));
+      if (dot) b.append(el("i", dot === "orb" ? "orb" : "dot " + dot));
+      b.append(el("span", "t", label));
       if (rev) b.append(el("span", "mono", rev));
       b.title = label;
       for (const c of comments) {
@@ -4864,10 +5005,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     const loose = list.filter((c) => !c.artboard_id);
     const busy = new Set(list.map((c) => c.artboard_id));
-    for (const a of [...boards.filter((b) => busy.has(b.id)), ...boards.filter((b) => !busy.has(b.id))]) row(a.label, S.flow || !a.rev ? "" : "v" + a.rev, list.filter((c) => c.artboard_id === a.id));
+    for (const a of [...boards.filter((b) => busy.has(b.id)), ...boards.filter((b) => !busy.has(b.id))]) row(a.label, S.flow || !a.rev ? "" : "v" + a.rev, list.filter((c) => c.artboard_id === a.id), boardState(a)[0] || "draft");
     if (loose.length) row(L.canvas, "", loose);
     box.setAttribute("aria-label", L.eyeTime);
-    box.replaceChildren(hd, ax, rows);
+    const cursor = el("div", "tl-now");
+    cursor.append(el("span", "", L.nowTag));
+    box.replaceChildren(hd, ax, rows, cursor);
     rows.scrollTop = top;
     const back = focus && box.querySelector(`[data-key="${focus}"]`);
     if (back) back.focus({ preventScroll: true });
@@ -4893,6 +5036,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("tl").addEventListener("focusin", (e) => { const b = e.target.closest(".tl-mk"); if (b && b.matches(":focus-visible")) tipLine(b); });
   $("tl").addEventListener("focusout", () => tipLine(null));
   new ResizeObserver(drawTimeline).observe($("tl"));
+  new ResizeObserver(() => follow()).observe(stage);
   setInterval(drawTimeline, 30000);
 
   /**
@@ -5011,6 +5155,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Add to the pending group the element at viewport point (`cx`, `cy`) of the artboard `id` whose page is not live: the page
+   * loads and is kept (`forceLive`), and the point is picked on it once it is ready.
+   * @param {string} id artboard id
+   * @param {number} cx viewport x
+   * @param {number} cy viewport y
+   * @returns {void}
+   */
+  const groupStill = (id, cx, cy) => {
+    const f = frames.get(id), a = S.artboards.find((x) => x.id === id);
+    if (!f || !a) return;
+    const r = f.fr.getBoundingClientRect(), aim = { type: "tap", shift: true, x: (cx - r.left) / cv.cam.s, y: (cy - r.top) / cv.cam.s };
+    forceLive.add(id);
+    if (f.iframe && f.ready) { post(f, aim); return; }
+    f.aim = aim;
+    if (!f.iframe) drawArtboard(a, f.sec);
+  };
+
+  /**
    * Handle Escape, one layer at a time: close the context menu; or keep the open composer's text as a held draft on its pin (an
    * empty composer just closes); or drop the Shift group; or close the open conversation card. Comment mode stays as it is.
    * @returns {void}
@@ -5026,10 +5188,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Drop the targets gathered with Shift and their provisional marks.
+   * Drop the targets gathered with Shift, their provisional marks and the ones still being found (see `groupStill`).
    * @returns {void}
    */
-  const clearGroup = () => { for (const g of group) g.mark.remove(); group = []; };
+  const clearGroup = () => { for (const g of group) g.mark.remove(); for (const f of frames.values()) f.aim = null; group = []; };
 
   /**
    * Add a target picked with Shift held to the pending group and mark it with its order number.
@@ -5055,10 +5217,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Open the composer for the gathered group when Shift is released: one target is a plain comment, several become one grouped comment.
+   * It waits for the targets still being found.
    * @returns {void}
    */
   const commitGroup = () => {
-    if (!group.length || composer) return;
+    if (!group.length || composer || [...frames.values()].some((f) => f.aim)) return;
     const g = group.slice();
     if (g.length === 1) { clearGroup(); openComposer(g[0].id, g[0].t); return; }
     openComposer(g[0].id, g[0].t, g);
@@ -5080,7 +5243,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     setTimeout(() => n.remove(), 120);
   };
   cv.on("camera", () => closeCtx());
-  addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target)) closeCtx(); }, true);
+  addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target) && !(ctx.toggle && ctx.toggle.contains(e.target))) closeCtx(); }, true);
 
   /**
    * Convert a point inside artboard `id` (page px) into viewport px, measured on its live page or, before that loads, on its frame.
@@ -5330,39 +5493,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Play the release animation unless the system asks for reduced motion: the release button lands like a stamp, and an outline
-   * of each released screen on view (up to 8) flies in an arc into the chat chip, one after another, the chip pulsing when the
-   * last one arrives.
+   * Run a beam of light from the release button to the top of each released screen in view, one after another; nothing with
+   * reduced motion or with the effects off.
    * @param {string[]} ids released artboard ids
    * @returns {void}
    */
-  const celebrate = (ids) => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const b = $("t-release");
-    b.classList.remove("stamp"); void b.offsetWidth; b.classList.add("stamp");
-    setTimeout(() => b.classList.remove("stamp"), 800);
-    const chip = document.querySelector(".chip").getBoundingClientRect();
-    const tx = chip.left + 14, ty = chip.top + chip.height / 2;
-    const boxes = ids.map((id) => frames.get(id) && frames.get(id).sec && frames.get(id).sec.getBoundingClientRect())
-      .filter((r) => r && r.width > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight).slice(0, 8);
-    boxes.forEach((r, i) => {
-      const s = el("div", "shot");
-      Object.assign(s.style, { width: r.width + "px", height: r.height + "px" });
-      document.body.append(s);
-      const k = 16 / Math.max(r.width, r.height), mx = (r.left + tx) / 2, my = Math.min(r.top, ty) - 140;
-      const a = s.animate([
-        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 0 },
-        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 1, offset: 0.12 },
-        { transform: `translate(${mx}px, ${my}px) scale(${Math.min(1, k * 6)}) rotate(-6deg)`, opacity: 1, offset: 0.55 },
-        { transform: `translate(${tx - 8}px, ${ty - 8}px) scale(${k})`, opacity: 0.2 },
-      ], { duration: 900, delay: 220 + i * 90, easing: "cubic-bezier(.55,0,.25,1)", fill: "backwards" });
-      a.onfinish = () => {
-        s.remove();
-        if (i !== boxes.length - 1) return;
-        const c = document.querySelector(".chip");
-        c.classList.remove("hit"); void c.offsetWidth; c.classList.add("hit");
-      };
-    });
+  const beam = (ids) => {
+    if (still()) return;
+    const from = $("rel").getBoundingClientRect(), x = from.left + from.width / 2, y = from.bottom;
+    const boxes = ids.map((id) => frames.get(id) && frames.get(id).fr && frames.get(id).fr.getBoundingClientRect())
+      .filter((r) => r && r.width > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight);
+    if (!boxes.length) return;
+    const box = el("div");
+    box.innerHTML = `<svg class="beams" aria-hidden="true"><defs><linearGradient id="beam-g" gradientUnits="userSpaceOnUse" x1="0" x2="${innerWidth}" y1="0" y2="0"><stop stop-color="#5aa7ff"/><stop offset=".45" stop-color="#b06bff"/><stop offset=".75" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ffb347"/></linearGradient></defs>${boxes.map((r) => {
+      const tx = r.left + r.width / 2, ty = Math.max(r.top, 60);
+      return `<path pathLength="100" d="M${x} ${y}C${x} ${y + 90} ${tx} ${ty - 120} ${tx} ${ty}"/>`;
+    }).join("")}</svg>`;
+    document.body.append(box);
+    const runs = [...box.querySelectorAll("path")].map((p, i) => p.animate([{ strokeDashoffset: 26 }, { strokeDashoffset: -100 }], { duration: 760, delay: i * 130, easing: "cubic-bezier(.5,0,.3,1)", fill: "both" }).finished);
+    Promise.allSettled(runs).then(() => box.remove());
   };
 
   /**
@@ -6136,6 +6285,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (m.height && m.height !== f.h) { measured(id, f, m.height); render(); }
       post(f, { type: "pick", on: picking });
       post(f, { type: "text", on: texting });
+      if (f.aim) { post(f, f.aim); f.aim = null; }
       if (composer && composer.pending && composer.id === id) post(f, { type: "tap", x: composer.pending.x, y: composer.pending.y });
       sendLinks(id);
       askPositions(id);
@@ -7060,7 +7210,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     const grab = el("div", "grab"), sheet = el("div", "sheet"), sg = el("div", "sh-grab"), head = el("div", "sh-head"), tabs = el("div", "sh-tabs");
     sheet.hidden = true;
-    head.append($("tw"), $("t-release"));
+    head.append($("tw"), $("rel"));
     const pick = (k) => {
       document.body.classList.toggle("sh-pages", k === "pages");
       document.body.classList.toggle("sh-comments", k === "comments");
@@ -7101,7 +7251,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("nav").addEventListener("click", (e) => { if (e.target.closest("a[data-id]")) close(); });
   };
   phoneSheet();
-  $("t-release").addEventListener("click", releaseForDev);
+  $("t-release").addEventListener("click", releaseApproved);
+  $("t-release").addEventListener("contextmenu", (e) => { e.preventDefault(); openRelease(); });
+  $("t-release-more").addEventListener("click", () => { if (ctx && ctx.toggle) closeCtx(); else openRelease(); });
   $("t-arrange").addEventListener("click", () => {
     later(L.arranged, (d) => { for (const a of [...d.artboards, ...(d.backend ? d.backend.nodes : [])]) { a.x = null; a.y = null; } },
       () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
@@ -7131,7 +7283,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     closeCtx();
     const still = picking && !composer && e.target.closest && e.target.closest(".frame");
     const sn = still && still.closest(".ac-node");
-    if (sn && frames.has(sn.dataset.id)) { pickStill(sn.dataset.id, e.clientX, e.clientY); return; }
+    if (sn && frames.has(sn.dataset.id)) { (e.shiftKey ? groupStill : pickStill)(sn.dataset.id, e.clientX, e.clientY); return; }
     if (texting && (e.target === stage || e.target === world) && mode !== "backend" && !editingAtDown) {
       const { x, y } = cv.toWorld(e.clientX, e.clientY);
       addShape("text", x, y);

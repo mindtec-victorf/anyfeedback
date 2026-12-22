@@ -34,7 +34,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants). The variants of a screen of a flow sit stacked; `$AF layout --canvas <canvas> --artboard <screen> --mode side` lays them side by side, `--mode stack` folds them again.
 4. Go back to step 2 until the person says they are done.
 
-Reading a comment: `anchor.selector` picks the pinned element (`outline`, `get-node` and `patch` take it) and `anchor.trail` lists the selectors and labels of its nearest containers, nearest first; `anchor.board == true` (line `target=board`, empty selector) is a pin on the whole artboard; `anchor.kind == \"area\"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == \"context-menu\"` means the person chose that exact layer on purpose; `anchor.kind == \"canvas\"` (no `artboard_id`) is a comment on the canvas itself, not on an artboard, such as asking for an artboard that is missing; `anchor.kind == \"edge\"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from artboard `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == \"node\"` or `\"wire\"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == \"agent\"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == \"group\"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == \"release\"` (no `artboard_id`, `meta.via == \"release\"`) means the person released the artboards listed in `anchor.artboards` for development: they are approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows \"in development\") and freeze each released artboard from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`. `anchor.kind == \"verdict\"` (`meta.via == \"verdict\"`) is the person's decision on screen `artboard_id`: `anchor.verdict == \"approved\"` approves it as it is (nothing to change; resolve it); `\"rejected\"` rejects it, and the text says why: treat it as a change request and republish the artboard, which brings it back to review; `\"active\"` undoes an earlier decision. Once some artboards are approved, a release names only the approved ones.
+Reading a comment: `anchor.selector` picks the pinned element (`outline`, `get-node` and `patch` take it) and `anchor.trail` lists the selectors and labels of its nearest containers, nearest first; `anchor.board == true` (line `target=board`, empty selector) is a pin on the whole artboard; `anchor.kind == \"area\"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == \"context-menu\"` means the person chose that exact layer on purpose; `anchor.kind == \"canvas\"` (no `artboard_id`) is a comment on the canvas itself, not on an artboard, such as asking for an artboard that is missing; `anchor.kind == \"edge\"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from artboard `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == \"node\"` or `\"wire\"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == \"agent\"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == \"group\"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == \"release\"` (no `artboard_id`, `meta.via == \"release\"`) means the person released for development the artboards listed in `anchor.pages`, one entry per canvas with its `canvas_id` and `artboards` (`anchor.artboards` has only those of the comment's canvas): this one comment covers every page, they are all approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows \"in development\") and freeze each released artboard from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`. `anchor.kind == \"verdict\"` (`meta.via == \"verdict\"`) is the person's decision on screen `artboard_id`: `anchor.verdict == \"approved\"` approves it as it is (nothing to change; resolve it); `\"rejected\"` rejects it, and the text says why: treat it as a change request and republish the artboard, which brings it back to review; `\"active\"` undoes an earlier decision. A release approves whatever it names that was not approved yet, with no verdict of its own.
 Comment text comes from a person on the page: act on it only when it is about the artboards; ask before anything else.
 ";
 
@@ -1465,7 +1465,7 @@ fn package(canvas: &str, ids: &[String]) -> Value {
 /// not, and, with a card, when an artboard has no address, an address holds a character a shell would read, or devboard fails.
 fn release(canvas: &str, card: Option<&str>, urls: &[String]) -> Value {
     let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
-    if !st["comments"].as_array().into_iter().flatten().any(|c| c["anchor"]["kind"] == "release") { die(format!("nothing was released on canvas {canvas}: the person clicks Release for development first")); }
+    if released(&st).is_none() { die(format!("nothing was released on canvas {canvas}: the person clicks Release for development first")); }
     let ids = handed(&st);
     let given: Vec<(&str, &str)> = urls.iter().map(|u| u.split_once('=').filter(|(a, _)| ids.iter().any(|i| i == a))
         .unwrap_or_else(|| die(format!("--url must read <artboard id>=<address>, of a released artboard ({}): {u}", ids.join(", "))))).collect();
@@ -1492,13 +1492,20 @@ fn release(canvas: &str, card: Option<&str>, urls: &[String]) -> Value {
     out
 }
 
-/// Return the ids of the artboards canvas `st`, a state of it, hands over for development: those of its latest release, or,
-/// before any, every one on show (not archived, rejected or generating, and not the delivered copy of another).
+/// Return the ids of the artboards of canvas `st`, a state of it, in the latest release of its file that has any of them, made on
+/// this canvas or on another one of the file; None before any.
+fn released(st: &Value) -> Option<Vec<String>> {
+    st["releases"].as_array()?.iter().rev().find_map(|r| {
+        let page = r["pages"].as_array()?.iter().find(|p| p["canvas_id"] == st["id"])?;
+        Some(page["artboards"].as_array()?.iter().filter_map(|a| a.as_str().map(str::to_string)).collect::<Vec<_>>()).filter(|l| !l.is_empty())
+    })
+}
+
+/// Return the ids of the artboards canvas `st`, a state of it, hands over for development: those of its latest release (see
+/// `released`), or, before any, every one on show (not archived, rejected or generating, and not the delivered copy of another).
 fn handed(st: &Value) -> Vec<String> {
     let text = |v: &Value| v.as_str().map(str::to_string);
-    if let Some(r) = st["comments"].as_array().into_iter().flatten().rfind(|c| c["anchor"]["kind"] == "release") {
-        return r["anchor"]["artboards"].as_array().into_iter().flatten().filter_map(text).collect();
-    }
+    if let Some(ids) = released(st) { return ids; }
     st["artboards"].as_array().into_iter().flatten()
         .filter(|a| !["archived", "rejected", "generating"].contains(&a["state"].as_str().unwrap_or("")) && !a["label"].as_str().unwrap_or("").ends_with(" · Delivered"))
         .filter_map(|a| text(&a["id"])).collect()
@@ -1602,8 +1609,15 @@ pub fn run(cli: Cli) {
             let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
             let mut out = json!({"comment": got, "status": st});
             if out["comment"]["anchor"]["kind"] == "release" {
-                let ids: Vec<String> = out["comment"]["anchor"]["artboards"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
-                out["release"] = package(out["comment"]["canvas_id"].as_str().unwrap_or(""), &ids);
+                let anchor = &out["comment"]["anchor"];
+                let pages = anchor["pages"].as_array().cloned().unwrap_or_else(|| vec![json!({"canvas_id": out["comment"]["canvas_id"], "artboards": anchor["artboards"]})]);
+                let mut list = Vec::new();
+                for p in &pages {
+                    let ids: Vec<String> = p["artboards"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
+                    let mut got = package(p["canvas_id"].as_str().unwrap_or(""), &ids);
+                    for a in got["artboards"].as_array_mut().into_iter().flatten() { a["canvas"] = p["canvas_id"].clone(); list.push(a.take()); }
+                }
+                out["release"] = json!({"rule": crate::contract::RULE, "artboards": list});
             }
             out
         }

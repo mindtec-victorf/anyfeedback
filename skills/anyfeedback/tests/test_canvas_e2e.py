@@ -418,11 +418,11 @@ def test_the_glow_of_an_artboard_runs_only_while_the_agent_works_on_it(setup):
     expect(glow).to_have_count(0)
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
     expect(glow).to_have_count(1, timeout=2000)
-    expect(page.locator("#status-dither.on")).to_have_count(1)
+    expect(page.locator("#status-orb:not([hidden])")).to_have_count(1)
     assert page.locator(".ab canvas.dither, .ab .wave").count() == 0
     api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
     expect(glow).to_have_count(0, timeout=2000)
-    expect(page.locator("#status-dither.on")).to_have_count(0)
+    expect(page.locator("#status-orb:not([hidden])")).to_have_count(0)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
     expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_have_count(1, timeout=2000)
     expect(page.locator(f'.ab[data-id="{b}"] .tag.wait')).to_have_text("waiting")
@@ -721,6 +721,21 @@ def test_a_question_is_answered_with_its_number(setup):
     expect(page.locator(".thread .m .tx").last).to_have_text("Blue", timeout=3000)
 
 
+def test_a_number_leaves_the_question_of_the_panel_alone_while_another_comment_is_open(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
+    _comment_on_button(page, a, "Bigger")
+    if page.locator("#bp").is_hidden():
+        page.locator("#t-q").click()
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+    expect(page.locator(".thread .opts")).to_have_count(0)
+    expect(page.locator(".thread")).to_have_count(1)
+    page.locator(".thread textarea").evaluate("(n) => n.blur()")
+    page.keyboard.press("2")
+    page.wait_for_timeout(500)
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+
+
 def test_finished_work_is_accepted_or_sent_back_from_the_card(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "Bigger")
@@ -771,6 +786,20 @@ def test_shift_with_one_target_is_a_plain_comment(setup):
         items = api(base, "GET", "/api/inbox?chat=chat-x")
         time.sleep(0.1)
     assert items[0]["meta"]["via"] == "click"
+
+
+def test_shift_groups_an_artboard_that_still_shows_its_picture(setup):
+    page, base, c, a = setup
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    expect(page.locator(f'.ab[data-id="{b}"] .frame')).to_be_visible(timeout=5000)
+    page.keyboard.press("KeyC")
+    page.keyboard.down("Shift")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    r = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
+    page.evaluate("([id, x, y]) => document.querySelector(`.ab[data-id='${id}'] .frame`).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, clientX: x, clientY: y }))", [b, r["x"] + 30, r["y"] + 30])
+    expect(page.locator(".pick-mark")).to_have_count(2, timeout=10000)
+    page.keyboard.up("Shift")
+    expect(page.locator(".composer .spot")).to_have_text(["1", "2"])
 
 
 def test_escape_drops_the_pending_group(setup):
@@ -1792,31 +1821,70 @@ def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup)
     b = page.locator("#t-release")
     expect(b).to_have_text("Release for development")
     b.click()
-    expect(b).to_have_text("Released · waiting for the agent")
+    rows = page.locator(".rel-menu button")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_have_attribute("aria-disabled", "true")
+    expect(rows.nth(1)).to_be_focused()
+    expect(rows.nth(1)).to_contain_text("Also approves Version A")
+    ab = page.locator(f'.ab[data-id="{a}"]')
+    expect(ab).to_have_class(re.compile(r"(^| )rel-in( |$)"))
+    page.keyboard.press("ArrowUp")
+    expect(ab.locator(".rel-why")).to_have_text("Not approved yet")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator(".rel-menu")).to_have_count(0)
+    expect(ab.locator(".rel-why")).to_have_count(0)
+    expect(b).to_have_text("In development, 0 of 1")
+    expect(page.locator("#t-release-more")).to_be_hidden()
     assert _inbox(base, timeout=1) == []
     m = _inbox(base, timeout=8)[0]
-    assert m["anchor"] == {"kind": "release", "artboards": [a]}
+    assert m["anchor"] == {"kind": "release", "scope": "page", "artboards": [a], "pages": [{"canvas_id": c, "title": api(base, "GET", f"/api/canvas/{c}")["title"], "artboards": [a]}]}
     assert m["artboard_id"] is None and m["meta"]["via"] == "release"
     assert m["text"] == f"Released for development: Version A ({a})"
-    ab = page.locator(f'.ab[data-id="{a}"]')
-    expect(ab).to_have_class(__import__("re").compile(r"(^| )dev( |$)"))
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["state"] == "approved"
+    expect(ab).to_have_class(re.compile(r"(^| )dev( |$)"))
     api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
-    expect(b).to_have_text("In development", timeout=4000)
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": False})
-    expect(b).to_have_text("Developed ✓", timeout=4000)
-    expect(ab).to_have_class(__import__("re").compile(r"(^| )shipped( |$)"))
+    expect(b).to_have_text("Release for development", timeout=4000)
+    expect(ab).to_have_class(re.compile(r"(^| )shipped( |$)"))
     expect(page.locator(".pin")).to_have_count(0)
     _comment_on_button(page, a, "one more thing")
-    expect(ab).not_to_have_class(__import__("re").compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
+    expect(ab).not_to_have_class(re.compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
 
 
 def test_release_can_be_undone_within_5_seconds(setup):
     page, base, c, a = setup
-    page.locator("#t-release").click()
+    page.locator("#t-release-more").click()
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator("#t-release")).to_have_text("In development, 0 of 1")
+    expect(page.locator(".undo")).to_contain_text("released to proto")
     page.locator(".undo button").click()
     expect(page.locator("#t-release")).to_have_text("Release for development")
     page.wait_for_timeout(5500)
     assert _inbox(base, timeout=0.5) == []
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["state"] == "active"
+
+
+def test_the_release_notice_names_the_agent_whose_cursor_is_on_the_canvas(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/presence", {"agent": "Ada", "artboard": a, "selector": "h1", "action": "select", "text": "Editing"})
+    expect(page.locator('.agent-cursor[data-agent="Ada"]')).to_have_count(1)
+    page.locator("#t-release-more").click()
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator(".undo")).to_contain_text("released to Ada")
+    page.locator(".undo button").click()
+
+
+def test_one_click_releases_only_the_approved_and_a_refused_release_says_so(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": "<p>x</p>"})["id"]
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    page.locator("#t-release").click()
+    expect(page.locator("#t-release")).to_have_text("In development, 0 of 1")
+    api(base, "POST", f"/api/artboards/{other}/state", {"state": "approved"})
+    expect(page.locator('.undo[role="alert"]')).to_contain_text("Nothing was released", timeout=8000)
+    assert _inbox(base, timeout=0.5) == []
+    expect(page.locator("#t-release")).to_have_text("Release for development")
 
 
 TOUCH = """([type, id, x, y]) => {
@@ -1852,6 +1920,29 @@ def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
     ctx.close()
+
+
+def test_phone_opens_the_question_of_the_agent_as_a_sheet_with_its_answers(phone):
+    page, base, c, a = phone
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"], "suggest": 1})
+    page.goto(f"{base}/c/{c}?comment={q['id']}")
+    expect(page.locator(".thread.asked .th-hd b")).to_have_text("Question for you", timeout=10000)
+    expect(page.locator(".thread.asked .opts button")).to_have_count(2)
+    page.locator(".thread .th-x").click()
+    expect(page.locator(".thread")).to_have_count(0)
+
+
+def test_phone_sheet_lists_the_pages_on_screen_and_counts_what_a_release_leaves_out(phone):
+    page, base, c, a = phone
+    page.locator(".ph-head button").last.click()
+    page.locator('.ctx [data-act="pages"]').click()
+    expect(page.locator("#nav-pages a[data-id]")).to_have_count(1)
+    expect(page.locator(f'#nav-pages a[data-id="{c}"]')).to_be_in_viewport()
+    page.locator("#t-release-more").click()
+    expect(page.locator('.rel-menu [data-scope="approved"] small').last).to_have_text("1 stays out")
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator(".undo button")).to_have_text("Undo")
+    page.locator(".undo button").click()
 
 
 def _touch(page, *steps):
