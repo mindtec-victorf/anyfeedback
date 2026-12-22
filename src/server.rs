@@ -501,6 +501,7 @@ impl App {
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }
         if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
         if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
         if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
