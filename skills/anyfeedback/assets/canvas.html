@@ -1887,7 +1887,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * requests open at once: the others wait, and a free turn goes to the waiting frame first in `byRank`, so pictures keep the order of the
    * cascade. The browser opens six connections to one address and the live events hold one, so a comment or a page always
    * finds one free however many pictures are wanted. A response that is not a picture is dropped unread, which frees its connection.
-   * A request that `wanted` no longer answers true for when its turn comes is not sent.
+   * A request that ends hands its turn to the next one, so no other gets in between. One that `wanted` no longer answers true
+   * for when its turn comes is not sent and hands the turn on.
    * @param {string} url picture address
    * @param {Object} f frame record the picture is for
    * @param {function(): boolean} [wanted] whether the picture is still of use
@@ -1895,7 +1896,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const shotFetch = async (url, f, wanted = () => true) => {
     if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f }));
-    shotsOut++;
+    else shotsOut++;
     try {
       if (!wanted()) return null;
       const res = await fetch(url);
@@ -1903,13 +1904,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       res.body?.cancel();
       return null;
     } finally {
-      shotsOut--;
       if (shotWait.length) {
         const rank = new Map(byRank().map((r, n) => [r.f, n]));
         const at = (w) => rank.get(w.f) ?? Infinity;
         const next = shotWait.reduce((m, w, n) => (at(w) < at(shotWait[m]) ? n : m), 0);
         shotWait.splice(next, 1)[0].go();
-      }
+      } else shotsOut--;
     }
   };
 
