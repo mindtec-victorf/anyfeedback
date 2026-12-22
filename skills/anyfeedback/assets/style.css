@@ -109,6 +109,7 @@ kbd { font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); border: 1px solid
   .b.go { translate: none; }
 }
 
+:root { --ease: cubic-bezier(.2,.8,.2,1); --t-in: 180ms; --t-out: 120ms; --t-move: 220ms; }
 :root { --working: #c08bff; --mark: #ffd08a; --folder-1: #4fc3c9; --folder-2: #a78bfa; --folder-3: #f07fb0; --folder-4: #e8c26a; --folder-5: #8fd36b; }
 :root[data-effects="light"] .b.go::before, :root[data-effects="light"] .orb { animation: none; }
 :root[data-effects="light"] .dock { backdrop-filter: none; }

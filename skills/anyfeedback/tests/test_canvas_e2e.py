@@ -2053,6 +2053,18 @@ def test_home_keeps_a_question_older_than_72_hours_behind_older(setup):
     expect(page.locator(".wl", has_text="Which region?")).to_be_visible()
 
 
+def test_home_moves_between_sections_and_stands_still_with_effects_off(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator("#grid .card").first.wait_for()
+    running = "document.getAnimations().filter((x) => x.effect.target.id === 'main').length"
+    page.locator('#side [data-view="all"] .nm').click()
+    assert page.evaluate(running) == 1
+    page.evaluate("UI.effects('off')")
+    page.locator('#side [data-view="drafts"] .nm').click()
+    assert page.evaluate(running) == 0
+
+
 def test_every_button_of_the_bars_has_one_icon(setup):
     page, base, c, a = setup
     bare = page.evaluate("""() => [...document.querySelectorAll('.top button, .dock > button')]

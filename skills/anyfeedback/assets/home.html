@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;550;600;650;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 <style>
+@view-transition { navigation: auto; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
@@ -318,6 +319,93 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     toast.t = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
   };
 
+  const root = getComputedStyle(document.documentElement);
+  const ms = (name) => parseFloat(root.getPropertyValue(name));
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /**
+   * Animate node `n` through `frames` in the time of the style variable `time` with the common easing; nothing moves while
+   * effects are off.
+   * @param {Element} n node
+   * @param {Array<Object>} frames keyframes
+   * @param {string} time name of a duration variable
+   * @param {Object} [extra] further options of Element.animate
+   * @returns {(Animation|null)} the running animation
+   */
+  const anim = (n, frames, time, extra) => UI.effects() === "off" ? null
+    : n.animate(frames, Object.assign({ duration: ms(time), easing: root.getPropertyValue("--ease").trim() }, extra));
+
+  /**
+   * Show node `n` arriving: it fades in and grows from 96%, or only fades when less motion is asked.
+   * @param {Element} n node
+   * @returns {void}
+   */
+  const appear = (n) => { anim(n, calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], "--t-in"); };
+
+  /**
+   * Fade out a picture of node `n` where it was (`r`), after the node itself is gone or hidden. The picture takes no click and
+   * carries no id, key or frame.
+   * @param {Element} n node that leaves
+   * @param {DOMRect} r its place in the window
+   * @returns {void}
+   */
+  const leave = (n, r) => {
+    const g = n.cloneNode(true);
+    for (const x of [g, ...g.querySelectorAll("[id], [data-key]")]) { x.removeAttribute("id"); x.removeAttribute("data-key"); }
+    for (const x of g.querySelectorAll("iframe")) x.remove();
+    g.inert = true;
+    g.hidden = false;
+    g.setAttribute("aria-hidden", "true");
+    Object.assign(g.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", margin: "0", zIndex: "4", pointerEvents: "none", boxSizing: "border-box", overflow: "hidden" });
+    document.body.append(g);
+    const a = anim(g, [{ opacity: 1 }, { opacity: 0 }], "--t-out", { fill: "forwards" });
+    if (a) a.onfinish = () => g.remove();
+    else g.remove();
+  };
+
+  /**
+   * Return every keyed node of the page with its place in the window.
+   * @returns {Map<string, {n: Element, r: DOMRect}>} places by key
+   */
+  const spots = () => new Map([...document.querySelectorAll("[data-key]")].map((n) => [n.dataset.key, { n, r: n.getBoundingClientRect() }]));
+
+  /**
+   * Carry the keyed nodes from where they were (`before`, from `spots`) to where they are now: the ones that stay slide, the new
+   * ones arrive and the gone ones fade out. A node caught in the middle of a slide goes on from where it is.
+   * @param {Map<string, {n: Element, r: DOMRect}>} before places before the change
+   * @returns {void}
+   */
+  const slide = (before) => {
+    const now = spots();
+    for (const [k, { n, r }] of now) {
+      const was = before.get(k);
+      if (!was) { appear(n); continue; }
+      const dx = was.r.left - r.left, dy = was.r.top - r.top;
+      if ((dx || dy) && !calm()) anim(n, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], "--t-move");
+    }
+    for (const [k, was] of before) if (!now.has(k)) leave(was.n, was.r);
+  };
+
+  /**
+   * Show the first list of a browser tab: its first eight keyed nodes rise in one after the other, 25 ms apart.
+   * @returns {void}
+   */
+  const cascade = () => {
+    [...$("main").querySelectorAll("[data-key]")].slice(0, 8).forEach((n, i) => anim(n,
+      calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], "--t-in", { delay: i * 25, fill: "backwards" }));
+  };
+
+  /**
+   * Close the open menu, leaving its picture to fade out.
+   * @returns {void}
+   */
+  const shut = () => {
+    const m = $("menu");
+    if (m.hidden) return;
+    leave(m, m.getBoundingClientRect());
+    m.hidden = true;
+  };
+
   /**
    * Open a menu under `btn` with one item per entry of `options`; choosing one closes the menu and runs its action. Escape or
    * a click elsewhere closes it.
@@ -331,13 +419,15 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       const b = el("button", "", label);
       b.type = "button";
       b.setAttribute("role", "menuitem");
-      b.addEventListener("click", () => { m.hidden = true; fn(); });
+      b.addEventListener("click", () => { shut(); fn(); });
       return b;
     }));
     const r = btn.getBoundingClientRect();
     m.hidden = false;
     m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
     m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + "px";
+    m.style.transformOrigin = `${r.left + r.width / 2 - parseFloat(m.style.left)}px 0`;
+    appear(m);
     if (m.firstChild) m.firstChild.focus();
   };
 
@@ -464,6 +554,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       const it = row(fo.id, fo.name, "folder", num(files.filter((f) => f.folder_id === fo.id).length), [rn, rm]);
       it.querySelector(".i").style.color = hue(fo.id);
       it.title = fo.name;
+      it.dataset.key = "s:" + fo.id;
       for (const [b, label] of [[rn, L.renameFolder], [rm, L.deleteFolder]]) { b.title = label; b.setAttribute("aria-label", label); }
       rn.addEventListener("click", () => renameFolder(it, fo));
       rm.addEventListener("click", async () => {
@@ -528,6 +619,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     a.href = f.first_canvas && !binned ? `/c/${f.first_canvas}` : "#";
     if (binned) a.addEventListener("click", (e) => e.preventDefault());
     a.dataset.id = f.id;
+    a.dataset.key = "f:" + f.id;
     a.style.setProperty("--c", hue(f.folder_id));
     const bk = el("span", "bk"), th = el("span", "thumb");
     bk.append(th);
@@ -633,6 +725,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    */
   const waitRow = (x) => {
     const r = el("div", "wl");
+    r.dataset.key = `w:${x.kind}:${x.href}`;
     r.style.setProperty("--c", x.kind === "review" ? "var(--ok)" : "var(--ask)");
     const mark = x.kind === "verify" ? el("i", "dot st-dot") : el("span", "pin in " + (x.kind === "ask" ? "ask" : "ok"), x.kind === "ask" ? "?" : String(x.number));
     if (x.kind === "verify") mark.style.background = "var(--ask)";
@@ -660,6 +753,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    */
   const band = (title, ...extra) => {
     const b = el("div", "bn"), h = el("h2", "", title);
+    b.dataset.key = "b:" + title;
     h.id = "h";
     h.title = title;
     b.append(h, ...extra.filter(Boolean));
@@ -717,6 +811,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
         b.addEventListener("click", fn);
         sts.append(b);
       }
+      sts.dataset.key = "sts";
       out.push(sts);
       if (more.items.length) {
         const older = more.items.length - fresh.length;
@@ -1056,8 +1151,25 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (view === "trash" && !bin.length && draw.had) view = "recent";
     draw.had = bin.length > 0;
     if (!["recent", "foryou", "all", "drafts", "trash", "settings"].includes(view) && !folderOf(view)) view = "recent";
-    $("main").removeAttribute("aria-busy");
+    const main = $("main"), layout = q ? "search" : view, before = spots();
+    const bones = main.getAttribute("aria-busy") && main.firstElementChild;
+    if (bones) leave(bones, bones.getBoundingClientRect());
+    main.removeAttribute("aria-busy");
     side();
+    paint(q);
+    if (layout === draw.layout) { if (!q) slide(before); return; }
+    const first = !draw.layout;
+    draw.layout = layout;
+    if (!first) anim(main, [{ opacity: q ? .5 : 0 }, { opacity: 1 }], "--t-in");
+    else if (!sessionStorage.getItem("anyfeedback.opened")) { sessionStorage.setItem("anyfeedback.opened", "1"); cascade(); }
+  };
+
+  /**
+   * Draw the main column: the search for `q`, else the settings, the first steps or the list of the current view.
+   * @param {string} q search text in lower case, empty when not searching
+   * @returns {void}
+   */
+  const paint = (q) => {
     if (q) return searchPage(q);
     if (view === "settings") return settingsPage();
     if (!files.length && !bin.length && (view === "recent" || view === "all")) return startPage();
@@ -1162,7 +1274,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 
   const labels = () => { $("qk").textContent = caps(keys().find).join(" "); };
 
-  addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) $("menu").hidden = true; }, true);
+  addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) shut(); }, true);
   addEventListener("keydown", (e) => {
     if (capture) {
       if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return;
@@ -1174,7 +1286,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (isCombo(e, keys().find)) { e.preventDefault(); $("q").focus(); $("q").select(); return; }
     const searching = !!$("q").value.trim();
     if (e.key === "Escape") {
-      if (!$("menu").hidden) $("menu").hidden = true;
+      if (!$("menu").hidden) shut();
       else if (searching) { $("q").value = ""; draw(); }
       return;
     }
