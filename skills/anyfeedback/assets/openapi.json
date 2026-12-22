@@ -1127,6 +1127,61 @@
     }
    }
   },
+  "/api/canvas/{id}/layout": {
+   "post": {
+    "summary": "Stack the versions of a screen or lay them side by side.",
+    "tags": [
+     "flows"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         },
+         "layout": {
+          "type": "string",
+          "enum": [
+           "stack",
+           "side"
+          ]
+         }
+        },
+        "required": [
+         "artboard_id",
+         "layout"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/artboards/{id}/state": {
    "post": {
     "summary": "Set an artboard's state; returns it with `approved`. developing and delivered keep its HTML on show and keep an earlier approval.",
