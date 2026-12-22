@@ -679,7 +679,7 @@ def test_shift_groups_targets_across_boards_into_one_comment(setup):
     page.keyboard.up("Shift")
     box = page.locator(".composer textarea")
     box.wait_for()
-    expect(page.locator(".composer .tgt")).to_contain_text("2")
+    expect(page.locator(".composer .spot")).to_have_text(["1", "2"])
     box.fill("Align these two")
     box.press("Control+Enter")
     t0 = time.time()
@@ -695,6 +695,64 @@ def test_shift_groups_targets_across_boards_into_one_comment(setup):
     expect(page.locator(".pick-mark")).to_have_count(0)
     expect(page.locator(".pin")).to_have_count(1)
     expect(page.locator(".pin-sub")).to_have_count(1, timeout=3000)
+
+
+def test_the_card_names_the_state_and_solves_or_deletes_with_one_key(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Bigger")
+    m = _inbox(base)[0]
+    title = page.locator(".thread .th-hd > b")
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    expect(title).to_have_text("Agent on it", timeout=3000)
+    expect(page.locator(".thread .live + time")).to_contain_text(" s")
+    page.keyboard.press("e")
+    expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Delete")
+    expect(page.locator(".thread")).to_have_count(0)
+    expect(page.locator(".undo")).to_be_visible()
+
+
+def test_a_question_is_answered_with_its_number(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
+    page.locator(".pin.ask").click()
+    expect(page.locator(".thread .opts kbd")).to_have_text(["1", "2"])
+    page.keyboard.press("2")
+    expect(page.locator(".thread .m .tx").last).to_have_text("Blue", timeout=3000)
+
+
+def test_finished_work_is_accepted_or_sent_back_from_the_card(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Bigger")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/state", {"state": "review", "text": "Made it bigger."})
+    expect(page.locator(".thread .th-hd > b")).to_have_text("Done", timeout=3000)
+    expect(page.locator(".thread .answer")).to_be_hidden()
+    page.get_by_role("button", name="Ask for a change").click()
+    expect(page.locator(".thread .answer textarea")).to_be_focused()
+    page.get_by_role("button", name="Accept").click()
+    expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
+
+
+def test_the_timeline_opens_from_the_right_click_and_hides_the_resolved_until_asked(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "First")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    page.keyboard.press("Escape")
+    page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
+    page.locator('.ctx [data-act="timeline"]').click()
+    expect(page.locator(".tl-mk")).to_have_count(1)
+    expect(page.locator(".tl-res")).to_be_hidden()
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
+    expect(page.locator(".tl-mk")).to_have_count(0, timeout=3000)
+    page.get_by_role("switch", name="Resolved").click()
+    page.locator(".tl-mk").click()
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(m["id"]))
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(page.locator("#tl")).to_be_hidden()
 
 
 def test_shift_with_one_target_is_a_plain_comment(setup):
@@ -804,7 +862,7 @@ def test_shortcuts_use_the_names_of_the_platform(setup):
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").wait_for()
     keys = page.locator(".composer kbd").all_inner_texts()
-    assert send in keys and save in keys
+    assert send.replace("+", " ") in keys and save in keys
     if not mac:
         assert not any(g in "".join(keys) for g in "⌥⇧⌃⌘↵")
 
@@ -1555,7 +1613,7 @@ def test_an_answered_question_gets_its_own_pin(setup):
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": True})
     pin = page.locator(".pin.ans")
     expect(pin).to_have_count(1, timeout=3000)
-    assert pin.text_content() == "💬"
+    assert pin.text_content() == str(m["number"])
     expect(pin).to_have_css("opacity", "1")
     expect(page.locator("#t-arch")).to_be_hidden()
 
@@ -2375,6 +2433,18 @@ def test_for_you_folds_what_is_older_than_72_hours_under_seen(setup):
     expect(page.locator("#bp .bp-q.asking")).to_contain_text("Keep the export button?")
 
 
+def test_for_you_shows_at_most_five_and_folds_the_rest(setup):
+    page, base, c, a = setup
+    for n in range(7):
+        api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": f"Question {n}?"})
+    page.reload()
+    page.locator('#bp [data-tab="you"]').click()
+    expect(page.locator("#bp .bp-q.asking")).to_have_count(5)
+    expect(page.locator("#bp .bp-seen b")).to_have_text("2")
+    page.goto(base + "/")
+    expect(page.locator(".bn button", has_text="Older, 2")).to_be_visible()
+
+
 def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})
@@ -2498,7 +2568,7 @@ def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
     box = page.locator(".composer textarea")
     box.wait_for(timeout=2000)
     box.type("Rename to Download")
-    expect(page.locator(".composer .tgt code")).to_have_text("button", timeout=8000)
+    expect(page.locator(".composer .tgt.pending")).to_have_count(0, timeout=8000)
     expect(box).to_have_value("Rename to Download")
     box.press("Control+Enter")
     m = _inbox(base)[0]
