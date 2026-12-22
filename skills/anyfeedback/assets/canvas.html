@@ -15,7 +15,8 @@ button { font: inherit; }
 .top { position: fixed; inset: 0 0 auto; z-index: 50; }
 .top .mk { cursor: default; }
 .title-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin-left: var(--g1); white-space: nowrap; }
-.title-wrap .in { color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.title-wrap .in { color: var(--t3); overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.title-wrap a.in:hover { color: var(--t1); }
 #title { font: 600 var(--fs-ui)/1.45 var(--f); overflow: hidden; text-overflow: ellipsis; }
 .status { display: none; align-items: center; gap: 7px; min-width: 0; margin-left: var(--g2); font-size: var(--fs-help); color: var(--t2); }
 .status.note, .sheet .status { display: flex; }
@@ -538,8 +539,8 @@ html, body { overscroll-behavior: none; }
 .sheet .sh-tabs button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
 .phone .nav, .phone .bp { display: none !important; }
 .phone.sh-pages .nav, .phone.sh-comments .bp { display: flex !important; flex-direction: column; position: fixed; z-index: 71; left: 0; right: 0; width: auto; top: var(--sh-h, 140px); bottom: 0; border: 0; }
-.phone.sh-pages .nav { display: block !important; padding: 8px 12px env(safe-area-inset-bottom, 0px); font-size: 15px; }
-.phone.sh-pages .nav .back, .phone.sh-pages .nav .fh { display: none; }
+.phone.sh-pages .nav { padding-bottom: env(safe-area-inset-bottom, 0px); font-size: 15px; }
+.phone .rz { display: none !important; }
 .touch .dock > * { flex: none; }
 .touch .dock button { width: 52px; height: 52px; border-radius: 14px; }
 .touch .dock .i { width: 25px; height: 25px; }
@@ -563,25 +564,24 @@ html, body { overscroll-behavior: none; }
 @view-transition { navigation: auto; }
 .nav { view-transition-name: af-nav; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
-.nav { position: fixed; left: var(--rail, 0px); top: var(--top); bottom: 0; width: 248px; z-index: 56; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; font: 400 12px var(--f); color: var(--text); }
-.nav-open .stage { left: 248px; }
-.nav h2 { font: 600 11px var(--f); color: var(--muted); margin: 4px 8px 8px; }
-.nav a { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
-.nav a:hover { background: var(--hover); }
-.nav a.on { background: var(--accent-soft); color: var(--accent); }
-.nav a.drag { opacity: .45; }
-.nav a .ren { flex: 1; min-width: 0; font: 500 13px var(--f); color: inherit; background: transparent; border: 1px solid var(--accent); border-radius: 4px; padding: 2px 5px; }
-.nav a .t { flex: 1; min-width: 0; }
-.nav a .t b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav a .t small { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav .back { color: var(--muted); font-size: 11.5px; }
-.nav .fh { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
-.nav .fh b { flex: 1; min-width: 0; font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav .fh .dl { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; flex: none; }
-.nav .fh .dl svg { width: 15px; height: 15px; }
-.nav a .n.ask { background: var(--amber); color: var(--on-ask); }
-.nav a .n + .n { margin-left: 4px; }
-.nav a .n.wk { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.nav { position: fixed; left: var(--rail, 0px); top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
+.nav-open .stage { left: calc(var(--rail, 0px) + var(--nav-w, 264px)); }
+.nav-find { padding: 10px 10px 6px; flex: none; }
+.nav-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--g2); }
+.nav-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); height: 44px; padding: 0 var(--g2) 0 var(--g4); border-top: 1px solid var(--line); font: 600 var(--fs-help) var(--f); }
+.nav-hd > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-hd .mono { color: var(--t3); font: var(--fs-mono) var(--mono); padding-right: var(--g2); }
+#nav-boards-hd { margin-top: 10px; }
+.nav-foot { border-top: 1px solid var(--line); padding: var(--g2) 0; flex: none; }
+.nav .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nav .row .t b { font-weight: inherit; }
+.nav .row.drag { opacity: .45; }
+.nav .row .ren { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--sel); border-radius: 4px; padding: 2px 5px; }
+.nav .row .mono { color: var(--t3); font: var(--fs-mono) var(--mono); flex: none; }
+.nav .row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; }
+.nav .row .dot.sel { background: var(--sel); }
+.nav .row .dot.ok { background: var(--ok); }
+.nav .row .dot.bad { background: var(--bad); }
 .dock .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); margin-right: 4px; }
 .dock .seg button { width: auto; height: 28px; padding: 0 10px; font: 500 11px var(--f); white-space: nowrap; color: var(--muted); }
 .dock .seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px var(--sh2), 0 0 0 .5px var(--line); }
@@ -611,8 +611,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bn-c { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--hover); font: 11px/16px ui-monospace, monospace; white-space: pre; overflow: hidden; }
 .bn.hot { box-shadow: 0 0 0 3px var(--accent), 0 8px 24px var(--sel-soft); }
 .ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
-.bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: 300px; z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
-.bp-open .stage { right: 300px; }
+.bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
+.bp-open .stage { right: var(--bp-w, 348px); }
 .bp-tabs { display: flex; align-items: center; gap: 2px; padding: 8px; border-bottom: 1px solid var(--line); }
 .bp-tabs button { border: 0; background: transparent; color: var(--muted); font: 500 12px var(--f); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
 .bp-tabs button.on { color: var(--text); background: var(--hover); }
@@ -661,7 +661,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .opts button.sug { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .opts button small { margin-left: 6px; font-size: 10px; opacity: .8; }
 .bp-empty { color: var(--muted); padding: 16px 6px; text-align: center; }
-.nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: var(--on-sel); font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
 @media (max-width: 600px) {
   .top { gap: 6px; padding: 0 6px; }
   .top .mk, .roster, .chip, .title-wrap .in { display: none; }
@@ -671,7 +670,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
   .ctx { max-width: calc(100vw - 16px); }
 }
-.brief { position: fixed; top: var(--top); right: 0; bottom: 0; width: 360px; background: var(--panel); color: var(--text); border-left: 1px solid var(--line); z-index: 45; display: flex; flex-direction: column; font: 13px var(--f); }
+.brief { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); background: var(--panel); color: var(--text); border-left: 1px solid var(--line); z-index: 45; display: flex; flex-direction: column; font: 13px var(--f); }
 .brief[hidden] { display: none; }
 .brief .tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); }
 .brief .tabs button { border: 0; background: transparent; padding: 8px 10px; font: 600 12px var(--f); color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: flex; gap: 6px; align-items: center; }
@@ -711,7 +710,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button id="t-nav" class="q" type="button" data-icon="left" aria-expanded="false" aria-controls="nav"></button>
   <i class="mk" title="AnyFeedback" role="img" aria-label="AnyFeedback"></i>
   <div class="title-wrap" id="tw">
-    <span class="in" id="in-file"></span><span class="in" id="in-sep" hidden>/</span>
+    <a class="in" id="in-file" href="/"></a><span class="in" id="in-sep" hidden>/</span>
     <div id="title"></div>
     <div class="status" id="status"><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
   </div>
@@ -723,10 +722,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button id="t-q" class="q" type="button" data-icon="right" aria-pressed="false" hidden><b class="n hot"></b></button>
 </header>
 <aside class="brief" id="brief" hidden></aside>
-<nav class="nav" id="nav" hidden></nav>
+<nav class="nav" id="nav" hidden>
+  <div class="nav-find"><label class="fld" data-icon="search"><input id="nav-find" type="search" autocomplete="off"></label></div>
+  <div class="nav-list">
+    <div class="nav-hd"><span id="nav-pages-l"></span><button id="nav-new" class="q s" type="button" data-icon="plus"></button></div>
+    <div id="nav-pages"></div>
+    <div class="nav-hd" id="nav-boards-hd"><span id="nav-boards-l"></span><span class="mono" id="nav-boards-n"></span></div>
+    <div id="nav-boards"></div>
+  </div>
+  <div class="nav-foot"><a class="row" id="nav-trash" href="/#trash" data-icon="del"><span id="nav-trash-l"></span></a></div>
+</nav>
 <script>
 (() => {
   try {
+    for (const k of ["nav", "bp"]) {
+      const w = Number(localStorage.getItem(`anyfeedback.${k}W`));
+      if (w > 0) document.documentElement.style.setProperty(`--${k}-w`, w + "px");
+    }
     if (localStorage.getItem("anyfeedback.nav") !== "1") return;
     const nav = document.getElementById("nav"), id = location.pathname.split("/").pop();
     nav.hidden = false;
@@ -735,7 +747,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     box.innerHTML = sessionStorage.getItem("anyfeedback.navHtml") || "";
     if (!box.querySelector(`a[href="/c/${id}"]`)) return;
     for (const a of box.querySelectorAll('a[href^="/c/"]')) a.classList.toggle("on", a.getAttribute("href") === "/c/" + id);
-    nav.replaceChildren(...box.childNodes);
+    document.getElementById("nav-pages").replaceChildren(...box.childNodes);
     document.getElementById("title").textContent = nav.querySelector("a.on b").textContent;
   } catch (e) { return; }
 })();
@@ -814,6 +826,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
+  Object.assign(STR.en, { findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
+    stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel" });
+  Object.assign(STR["pt-BR"], { findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
+    stEditing: "editando", stApproved: "aprovada", stDeveloping: "em construção", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito" });
   Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bHint: "Saved when you leave the field", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
   Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
@@ -2261,8 +2277,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       bi.type = "button";
       bi.hidden = true;
       bi.addEventListener("pointerdown", (e) => e.stopPropagation());
-      bi.addEventListener("click", (e) => { e.stopPropagation(); briefArt = a.id; openBrief("artboard"); });
-      sec.addEventListener("pointerdown", () => { if (briefArt !== a.id) { briefArt = a.id; if (briefOn) loadBrief(true); } }, true);
+      bi.addEventListener("click", (e) => { e.stopPropagation(); select(a.id); openBrief("artboard"); });
+      sec.addEventListener("pointerdown", () => select(a.id), true);
       lab.append(name, bi, rev, ver, tag, pick, pre, vd);
       name.title = L.renameScreen;
       lab.addEventListener("dblclick", (e) => {
@@ -3749,6 +3765,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawShapes();
     drawSteps();
     queueClusters();
+    drawBoards();
+    for (const [k, f] of frames) f.sec.classList.toggle("sel", k === briefArt);
     const ta = $("t-arch");
     ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");
     document.body.classList.toggle("hide-arch", hideArchived);
@@ -5599,66 +5617,153 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     render();
   });
   /**
-   * Fill the left menu with a link back to every file, the title of this canvas's file with a button to download it as .anyc, and
-   * its canvases (title, a flow tag, a count of open comments and one of the agent's questions and answered comments waiting for the person), marking this one. A canvas row drags to a new place in
-   * the file's order; right-click on it renames it in place or moves it to the trash with Undo (the trashed current canvas
-   * leaves for the next one, or for the home). The menu is redrawn only when the file changed since the last fill, so
-   * refreshing on focus never flashes it.
+   * Fill the pages list of the left menu with this file's canvases, in the file's order: an icon, the title, a spinning dot while
+   * an agent works on it and the count of questions, answers and finished changes waiting for the person (the row's tooltip also
+   * says how many comments wait for the agent). The canvas on screen is marked. A row drags to a new place; right-click on it
+   * opens its menu. The list is redrawn only when the file changed since the last fill, so refreshing on focus never flashes it.
    * @returns {Promise<void>}
    */
   const loadNav = async () => {
     if (!S || !S.file_id) return;
     let f = null;
     try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
-    const nav = $("nav"), sig = JSON.stringify(f);
-    if ((sig === loadNav.sig && nav.childElementCount) || nav.querySelector(".ren")) return;
+    const box = $("nav-pages"), sig = JSON.stringify(f);
+    if ((sig === loadNav.sig && box.childElementCount) || box.querySelector(".ren")) return;
     loadNav.sig = sig;
-    const back = el("a", "back", "← " + L.allFiles);
-    back.href = "/";
-    const head = el("div", "fh");
-    const dl = el("a", "dl");
-    dl.href = `/api/files/${f.id}/download`;
-    dl.title = L.download;
-    dl.setAttribute("aria-label", L.download);
-    dl.innerHTML = UI.icon("dl");
-    head.append(el("b", "", f.title), dl);
-    nav.replaceChildren(back, head, el("h2", "", L.canvases));
-    for (const c of f.canvases) {
-      const a = el("a", c.id === ID ? "on" : "");
+    box.replaceChildren(...f.canvases.map((c) => {
+      const a = el("a", c.id === ID ? "row on" : "row");
       a.href = "/c/" + c.id;
-      const t = el("span", "t");
-      t.append(el("b", "", c.title), el("small", "", [c.chat_label, c.flow ? L.flowTag : ""].filter(Boolean).join(" · ")));
-      a.append(t);
-      if (c.working + c.open) a.append(el("span", "n wk", String(c.working + c.open)));
-      if (c.review) a.append(el("span", "n", String(c.review)));
-      if (c.asking + (c.answered || 0)) a.append(el("span", "n ask", String(c.asking + (c.answered || 0))));
       a.dataset.id = c.id;
-      a.hidden = loadNav.gone.has(c.id);
+      a.innerHTML = UI.icon("page");
+      const t = el("span", "t");
+      t.append(el("b", "", c.title));
+      a.append(t);
+      if (c.working) a.append(el("i", "orb"));
+      const you = c.asking + (c.answered || 0) + c.review, agent = c.working + c.open;
+      if (you) a.append(el("span", "n hot", String(you)));
+      a.title = [you && L.forYou.replace("{n}", you), agent && L.pendingN.replace("{n}", agent)].filter(Boolean).join(" · ");
       a.addEventListener("click", (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(c.id, true); });
       a.draggable = true;
       a.addEventListener("contextmenu", (e) => { e.preventDefault(); canvasMenu(a, c, f, e.clientX, e.clientY); });
-      nav.append(a);
-    }
-    nav.ondragstart = (e) => { const a = e.target.closest("a[data-id]"); if (a) { a.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } };
-    nav.ondragover = (e) => {
-      const a = nav.querySelector("a.drag"), o = e.target.closest("a[data-id]");
+      return a;
+    }));
+    box.ondragstart = (e) => { const a = e.target.closest("a[data-id]"); if (a) { a.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } };
+    box.ondragover = (e) => {
+      const a = box.querySelector("a.drag"), o = e.target.closest("a[data-id]");
       if (!a) return;
       e.preventDefault();
       if (!o || o === a) return;
       const r = o.getBoundingClientRect();
       o.parentNode.insertBefore(a, e.clientY > r.top + r.height / 2 ? o.nextSibling : o);
     };
-    nav.ondragend = () => {
-      const a = nav.querySelector("a.drag");
+    box.ondragend = () => {
+      const a = box.querySelector("a.drag");
       if (!a) return;
       a.classList.remove("drag");
-      const ids = [...nav.querySelectorAll("a[data-id]")].map((x) => x.dataset.id), at = ids.indexOf(a.dataset.id);
+      const ids = [...box.querySelectorAll("a[data-id]")].map((x) => x.dataset.id), at = ids.indexOf(a.dataset.id);
       if (at === f.canvases.findIndex((c) => c.id === a.dataset.id)) return;
       loadNav.sig = null;
       postJson(`/api/canvas/${a.dataset.id}/move`, { position: at + 1 }).then(loadNav);
     };
-    try { sessionStorage.setItem("anyfeedback.navHtml", nav.innerHTML); } catch (e) { return; }
+    filterNav();
+    try { sessionStorage.setItem("anyfeedback.navHtml", box.innerHTML); } catch (e) { return; }
   };
+
+  /**
+   * Return the dot class and the word the left menu shows for artboard `a`: editing while an agent works on it, else its state.
+   * @param {Object} a artboard from the API
+   * @returns {string[]} dot class ("orb" for the spinning dot) and word
+   */
+  const boardState = (a) => {
+    const f = frames.get(a.id);
+    if (f && f.sec.classList.contains("working")) return ["orb", L.stEditing];
+    const known = { approved: ["sel", L.stApproved], developing: ["sel", L.stDeveloping], delivered: ["ok", L.stDelivered], rejected: ["bad", L.stRejected], archived: ["", L.stArchived], generating: ["orb", L.stGenerating] };
+    return known[a.state] || ["", L.stDraft];
+  };
+
+  /**
+   * Fill the list of this canvas's artboards in the left menu: state dot, name and state word; a row centers its artboard and
+   * right-click opens the artboard menu. Archived artboards leave the list while they are hidden from the canvas.
+   * @returns {void}
+   */
+  const drawBoards = () => {
+    const box = $("nav-boards");
+    const arts = mode === "backend" ? [] : S.artboards.filter((a) => !(hideArchived && a.state === "archived"));
+    const focused = box.contains(document.activeElement) && document.activeElement.dataset.board;
+    $("nav-boards-l").textContent = L.boardsIn.replace("{page}", S.title);
+    $("nav-boards-n").textContent = String(arts.length);
+    box.replaceChildren(...arts.map((a) => {
+      const [dot, word] = boardState(a);
+      const b = el("button", a.id === briefArt ? "row brd on" : "row brd");
+      b.type = "button";
+      b.dataset.board = a.id;
+      b.append(el("i", dot === "orb" ? "orb" : "dot " + dot), el("span", "t", a.label || a.id), el("span", "mono", word));
+      b.addEventListener("click", () => centerOn(a.id));
+      b.addEventListener("contextmenu", (e) => { e.preventDefault(); boardRowMenu(a.id, e.clientX, e.clientY, b); });
+      return b;
+    }));
+    filterNav();
+    if (focused) { const b = box.querySelector(`[data-board="${focused}"]`); if (b) b.focus(); }
+  };
+
+  /**
+   * Hide the rows of the left menu whose name does not hold what is typed in its search field, and the pages being trashed.
+   * @returns {void}
+   */
+  const filterNav = () => {
+    const q = $("nav-find").value.trim().toLowerCase();
+    for (const r of $("nav").querySelectorAll(".nav-list .row")) {
+      r.hidden = loadNav.gone.has(r.dataset.id) || !r.querySelector(".t").textContent.toLowerCase().includes(q);
+    }
+  };
+
+  /**
+   * Mark artboard `id` as the selected one, on the canvas, in the left menu and for the brief.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const select = (id) => {
+    const changed = briefArt !== id;
+    briefArt = id;
+    for (const [k, f] of frames) f.sec.classList.toggle("sel", k === id);
+    for (const r of $("nav-boards").children) r.classList.toggle("on", r.dataset.board === id);
+    if (changed && briefOn) loadBrief(true);
+  };
+
+  /**
+   * Center the camera on artboard `id`, keeping the zoom, and select it.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const centerOn = (id) => {
+    const b = cv.box(id), z = cv.cam.s;
+    if (!b) return;
+    cv.look({ x: STAGE.w / 2 - (b.x + b.w / 2) * z, y: STAGE.h / 2 - (b.y + b.h / 2) * z, s: z });
+    select(id);
+  };
+
+  $("nav-find").addEventListener("input", filterNav);
+  $("nav-new").addEventListener("click", async () => {
+    if (!S) return;
+    const title = `${L.page} ${$("nav-pages").childElementCount + 1}`;
+    const r = await postJson("/api/canvas", { title, chat_id: S.chat_id, chat_label: S.chat_label, file: S.file_id });
+    if (!r.ok) return;
+    const { id } = await r.json();
+    loadNav.sig = null;
+    go(id, true);
+  });
+  $("nav").addEventListener("keydown", (e) => {
+    const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (e.key === "Escape" && e.target.id === "nav-find") { e.target.value = ""; filterNav(); }
+    if (e.key === "Enter" || e.key === " " || e.target.tagName === "INPUT") e.stopPropagation();
+    if (!d) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const list = [...$("nav").querySelectorAll("#nav-find, #nav-new, .row")].filter((n) => n.offsetParent);
+    list[(list.indexOf(document.activeElement) + d + list.length) % list.length].focus();
+  });
+  UI.resizer({ side: "l", name: "nav", def: 264, min: 200, max: 440 });
+  UI.resizer({ side: "r", name: "bp", def: 348, min: 300, max: 620 });
 
   /**
    * Show canvas `id` in place of this one without reloading the page: hold changes are sent, the thread and menus close, the
@@ -5674,6 +5779,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     closeCtx();
     openId = null;
     drawThread();
+    briefArt = null;
     clearTimeout(camSave);
     ID = id;
     S = null;
@@ -6090,6 +6196,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("t-arrange").dataset.tip = L.arrange;
     $("t-arrange").setAttribute("aria-label", L.arrange);
     $("t-nav").setAttribute("aria-label", L.canvases);
+    $("nav-find").placeholder = L.findFile;
+    $("nav-find").setAttribute("aria-label", L.findFile);
+    $("nav-pages-l").textContent = L.canvases;
+    $("nav-new").title = L.newPage;
+    $("nav-new").setAttribute("aria-label", L.newPage);
+    $("nav-trash-l").textContent = L.trashL;
+    for (const k of ["nav", "bp"]) $("rz-" + k).setAttribute("aria-label", L[k === "nav" ? "resizeL" : "resizeR"]);
     setNav(getPref("anyfeedback.nav", "0") === "1");
     const want = new URLSearchParams(location.search).get("dither") || cfg.dither;
     ditherStyle = DITHER_STYLES.includes(want) ? want : "scan";
