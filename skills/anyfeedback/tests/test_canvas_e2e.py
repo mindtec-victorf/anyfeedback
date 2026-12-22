@@ -1821,31 +1821,70 @@ def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup)
     b = page.locator("#t-release")
     expect(b).to_have_text("Release for development")
     b.click()
-    expect(b).to_have_text("Released · waiting for the agent")
+    rows = page.locator(".rel-menu button")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_have_attribute("aria-disabled", "true")
+    expect(rows.nth(1)).to_be_focused()
+    expect(rows.nth(1)).to_contain_text("Also approves Version A")
+    ab = page.locator(f'.ab[data-id="{a}"]')
+    expect(ab).to_have_class(re.compile(r"(^| )rel-in( |$)"))
+    page.keyboard.press("ArrowUp")
+    expect(ab.locator(".rel-why")).to_have_text("Not approved yet")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator(".rel-menu")).to_have_count(0)
+    expect(ab.locator(".rel-why")).to_have_count(0)
+    expect(b).to_have_text("In development, 0 of 1")
+    expect(page.locator("#t-release-more")).to_be_hidden()
     assert _inbox(base, timeout=1) == []
     m = _inbox(base, timeout=8)[0]
-    assert m["anchor"] == {"kind": "release", "artboards": [a]}
+    assert m["anchor"] == {"kind": "release", "scope": "page", "artboards": [a], "pages": [{"canvas_id": c, "title": api(base, "GET", f"/api/canvas/{c}")["title"], "artboards": [a]}]}
     assert m["artboard_id"] is None and m["meta"]["via"] == "release"
     assert m["text"] == f"Released for development: Version A ({a})"
-    ab = page.locator(f'.ab[data-id="{a}"]')
-    expect(ab).to_have_class(__import__("re").compile(r"(^| )dev( |$)"))
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["state"] == "approved"
+    expect(ab).to_have_class(re.compile(r"(^| )dev( |$)"))
     api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
-    expect(b).to_have_text("In development", timeout=4000)
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": False})
-    expect(b).to_have_text("Developed ✓", timeout=4000)
-    expect(ab).to_have_class(__import__("re").compile(r"(^| )shipped( |$)"))
+    expect(b).to_have_text("Release for development", timeout=4000)
+    expect(ab).to_have_class(re.compile(r"(^| )shipped( |$)"))
     expect(page.locator(".pin")).to_have_count(0)
     _comment_on_button(page, a, "one more thing")
-    expect(ab).not_to_have_class(__import__("re").compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
+    expect(ab).not_to_have_class(re.compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
 
 
 def test_release_can_be_undone_within_5_seconds(setup):
     page, base, c, a = setup
-    page.locator("#t-release").click()
+    page.locator("#t-release-more").click()
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator("#t-release")).to_have_text("In development, 0 of 1")
+    expect(page.locator(".undo")).to_contain_text("released to proto")
     page.locator(".undo button").click()
     expect(page.locator("#t-release")).to_have_text("Release for development")
     page.wait_for_timeout(5500)
     assert _inbox(base, timeout=0.5) == []
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["state"] == "active"
+
+
+def test_the_release_notice_names_the_agent_whose_cursor_is_on_the_canvas(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/presence", {"agent": "Ada", "artboard": a, "selector": "h1", "action": "select", "text": "Editing"})
+    expect(page.locator('.agent-cursor[data-agent="Ada"]')).to_have_count(1)
+    page.locator("#t-release-more").click()
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator(".undo")).to_contain_text("released to Ada")
+    page.locator(".undo button").click()
+
+
+def test_one_click_releases_only_the_approved_and_a_refused_release_says_so(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": "<p>x</p>"})["id"]
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    page.locator("#t-release").click()
+    expect(page.locator("#t-release")).to_have_text("In development, 0 of 1")
+    api(base, "POST", f"/api/artboards/{other}/state", {"state": "approved"})
+    expect(page.locator('.undo[role="alert"]')).to_contain_text("Nothing was released", timeout=8000)
+    assert _inbox(base, timeout=0.5) == []
+    expect(page.locator("#t-release")).to_have_text("Release for development")
 
 
 TOUCH = """([type, id, x, y]) => {

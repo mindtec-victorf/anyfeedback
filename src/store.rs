@@ -8,7 +8,7 @@ use sha2::Digest;
 use rusqlite::types::Value as Sql;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Params, TransactionBehavior};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -81,6 +81,37 @@ pub fn new_id() -> String {
     const CH: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
     let mut r = rand::thread_rng();
     (0..8).map(|_| CH[r.gen_range(0..CH.len())] as char).collect()
+}
+
+/// Serializes the handovers of this process, so two of them never release the same artboard.
+static HANDOVER: Mutex<()> = Mutex::new(());
+
+/// Return (canvas id, artboard id) of every artboard in `list`, `pages` of a release or of `Store::handover_plan`, sorted.
+fn named(list: &Value) -> Vec<(String, String)> {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let mut out: Vec<(String, String)> = list.as_array().into_iter().flatten()
+        .flat_map(|p| p["artboards"].as_array().into_iter().flatten().map(move |a| (text(&p["canvas_id"]), text(if a.is_object() { &a["id"] } else { a })))).collect();
+    out.sort();
+    out
+}
+
+/// Return whether a release whose comment is in `state` ended: the agent finished it or gave it up.
+fn ended(state: &str) -> bool {
+    ["resolved", "answered", "delivered", "failed"].contains(&state)
+}
+
+/// Add a top-level comment (see `Store::add_comment_with`) inside the open transaction `tx` and return its id; fail with
+/// `NotFound` for an unknown canvas.
+#[allow(clippy::too_many_arguments)]
+fn insert_comment(tx: &Connection, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool, meta: &Value) -> Result<i64> {
+    let n: i64 = tx.query_row("SELECT next_number FROM canvases WHERE id=?", params![canvas_id], |r| r.get(0)).optional()?
+        .ok_or_else(|| Error::NotFound(canvas_id.into()))?;
+    tx.execute("UPDATE canvases SET next_number=? WHERE id=?", params![n + 1, canvas_id])?;
+    let seq = next_seq(tx)?;
+    let meta = if meta.is_object() { meta.to_string() } else { "{}".into() };
+    tx.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta) VALUES (?,?,?,?,?,?,?,?,?,?)",
+               params![canvas_id, artboard_id, n, anchor.to_string(), text, author, if held { "held" } else { "open" }, now(), seq, meta])?;
+    Ok(tx.last_insert_rowid())
 }
 
 /// Advance and return the global inbox sequence inside the caller's open transaction on `db`.
@@ -694,6 +725,7 @@ impl Store {
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
     /// The screens an import announced and did not bring yet are among the artboards (see `with_arrivals`).
+    /// `releases` lists the releases for development of its file (see `releases`).
     /// `flow` tells whether the canvas shows a flow. `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
@@ -756,7 +788,7 @@ impl Store {
         let host = self.all("SELECT v FROM meta WHERE k=?", params![format!("host:{}", s(&c, "chat_id"))])?.first().map(|r| s(r, "v")).unwrap_or_default();
         Ok(json!({
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host,
-            "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "shapes": self.shapes(canvas_id)?,
+            "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "releases": self.releases(canvas_id)?, "shapes": self.shapes(canvas_id)?,
             "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
@@ -1246,14 +1278,7 @@ impl Store {
         if let (Some((aid, v)), Some(d)) = (verdict, &root) { flow::set_state(Path::new(d), aid, v)?; }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let n: i64 = tx.query_row("SELECT next_number FROM canvases WHERE id=?", params![canvas_id], |r| r.get(0)).optional()?
-            .ok_or_else(|| Error::NotFound(canvas_id.into()))?;
-        tx.execute("UPDATE canvases SET next_number=? WHERE id=?", params![n + 1, canvas_id])?;
-        let seq = next_seq(&tx)?;
-        let meta = if meta.is_object() { meta.to_string() } else { "{}".into() };
-        tx.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                   params![canvas_id, artboard_id, n, anchor.to_string(), text, author, if held { "held" } else { "open" }, now(), seq, meta])?;
-        let cid = tx.last_insert_rowid();
+        let cid = insert_comment(&tx, canvas_id, artboard_id, anchor, text, author, held, meta)?;
         if let Some((aid, v)) = verdict {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
             let art = if root.is_some() { format!("{canvas_id}/{aid}") } else { aid.to_string() };
@@ -1389,6 +1414,166 @@ impl Store {
         let list: Vec<Sql> = ids.iter().map(|r| Sql::Integer(r["id"].as_i64().unwrap_or(0))).collect();
         self.reopen(&format!("id IN ({})", vec!["?"; list.len()].join(",")), list)?;
         Ok(ids.len())
+    }
+
+    /// Return the releases for development made on any canvas of the file of `canvas_id` outside the trash, oldest first, each
+    /// {id, canvas_id, state, pages}: the comment that carries it, the canvas and state of that comment, and in `pages` the
+    /// released artboards of each canvas as {canvas_id, artboards: [id]}. The latest one also has `total` and `done`, how many of
+    /// its artboards still exist and how many of those are delivered, all of them once the agent resolved the release.
+    pub fn releases(&self, canvas_id: &str) -> Result<Value> {
+        let rows = self.all("SELECT c.id, c.canvas_id, c.state, c.anchor FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE c.parent_id IS NULL AND v.deleted_at IS NULL \
+                             AND (v.id=?1 OR v.file_id=(SELECT file_id FROM canvases WHERE id=?1)) AND c.anchor LIKE '%\"release\"%' ORDER BY c.id", params![canvas_id])?;
+        let mut out: Vec<Value> = rows.iter().filter_map(|r| {
+            let anchor = decoded(r, "anchor", json!({}));
+            if anchor["kind"] != "release" { return None; }
+            let pages: Vec<Value> = match anchor["pages"].as_array() {
+                Some(l) => l.iter().map(|p| json!({"canvas_id": p["canvas_id"], "artboards": p["artboards"]})).collect(),
+                None => vec![json!({"canvas_id": r["canvas_id"], "artboards": anchor["artboards"].as_array().cloned().unwrap_or_default()})],
+            };
+            Some(json!({"id": r["id"], "canvas_id": r["canvas_id"], "state": r["state"], "pages": pages}))
+        }).collect();
+        if let Some(last) = out.last_mut() {
+            let (mut total, mut done) = (0, 0);
+            for p in last["pages"].as_array().into_iter().flatten() {
+                let states = self.states(p["canvas_id"].as_str().unwrap_or(""))?;
+                for st in p["artboards"].as_array().into_iter().flatten().filter_map(|a| states.get(a.as_str()?)) {
+                    total += 1;
+                    if st == "delivered" { done += 1; }
+                }
+            }
+            if ["resolved", "answered", "delivered"].contains(&last["state"].as_str().unwrap_or("")) { done = total; }
+            (last["total"], last["done"]) = (json!(total), json!(done));
+        }
+        Ok(Value::Array(out))
+    }
+
+    /// Return the state of each artboard of canvas `canvas_id` by its id; empty for an unknown canvas.
+    fn states(&self, canvas_id: &str) -> Result<HashMap<String, String>> {
+        let dir = match self.flow_dir(canvas_id) { Err(Error::NotFound(_)) => return Ok(HashMap::new()), r => r? };
+        let Some(d) = dir else {
+            return Ok(self.all("SELECT id, state FROM artboards WHERE canvas_id=?", params![canvas_id])?.iter().map(|r| (s(r, "id"), s(r, "state"))).collect());
+        };
+        Ok(self.flow_of(canvas_id, &d).0.iter().flat_map(|f| f.data["screens"].as_array().into_iter().flatten())
+            .map(|a| (a["id"].as_str().unwrap_or("").to_string(), a["state"].as_str().unwrap_or("").to_string())).collect())
+    }
+
+    /// Return what a release for development of `scope` asked on canvas `canvas_id` covers: "approved", the approved artboards of
+    /// the canvas; "page", every artboard of it; "file", every artboard of every canvas of its file outside the trash. The answer is
+    /// {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label,
+    /// why}]}, in the order of `ordered`. `approves` is true for an artboard not approved yet, which the release approves, and at the
+    /// top counts them. `why` says what keeps an artboard out: "delivered" (it is, or it is the copy a verify republished),
+    /// "developing" (in a release the agent did not end, or marked developing with no release), "generating", "archived",
+    /// "rejected", "unchosen" (another version of its screen was chosen) or, only for "approved", "unapproved". Fail with `Bad`
+    /// for another scope and `NotFound` for an unknown canvas.
+    pub fn handover_plan(&self, canvas_id: &str, scope: &str) -> Result<Value> {
+        if !["approved", "page", "file"].contains(&scope) { return Err(Error::Bad(format!("scope must be approved, page or file: {scope}"))); }
+        let file = s(&self.one("SELECT file_id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?, "file_id");
+        let ids = if scope == "file" { self.ordered(&file)? } else { vec![canvas_id.to_string()] };
+        let mut latest: HashMap<(String, String), bool> = HashMap::new();
+        for r in self.releases(canvas_id)?.as_array().into_iter().flatten() {
+            for art in named(&r["pages"]) { latest.insert(art, !ended(r["state"].as_str().unwrap_or(""))); }
+        }
+        let kept: HashSet<String> = self.all("SELECT k FROM meta WHERE k LIKE 'approved:%'", params![])?.iter().map(|r| s(r, "k")["approved:".len()..].to_string()).collect();
+        let (mut pages, mut total, mut approves) = (Vec::new(), 0, 0);
+        for cid in ids {
+            let c = self.get_canvas(&cid)?;
+            let arts = c["artboards"].as_array().cloned().unwrap_or_default();
+            let text = |a: &Value, k: &str| a[k].as_str().unwrap_or("").to_string();
+            let screen = |a: &Value| if a["group"].is_string() { text(a, "group") } else { text(a, "id") };
+            let mut decided: HashMap<String, bool> = HashMap::new();
+            for a in &arts {
+                let id = text(a, "id");
+                let art = if c["flow"] == true { format!("{cid}/{id}") } else { id.clone() };
+                let yes = match text(a, "state").as_str() { "approved" => true, "chosen" => self.decided(&art)?, "developing" | "delivered" => kept.contains(&art), _ => false };
+                decided.insert(id, yes);
+            }
+            let settled: HashSet<String> = arts.iter().filter(|a| decided[&text(a, "id")]).map(screen).collect();
+            let shown: HashSet<String> = arts.iter().filter(|a| a["state"] == "chosen").map(screen).collect();
+            let (mut list, mut skipped) = (Vec::new(), Vec::new());
+            for a in &arts {
+                let (id, state, label) = (text(a, "id"), text(a, "state"), text(a, "label"));
+                let (ok, of) = (decided[&id], screen(a));
+                let release = latest.get(&(cid.clone(), id.clone()));
+                let why = match state.as_str() {
+                    "delivered" | "generating" | "archived" | "rejected" => state.as_str(),
+                    _ if label.ends_with(" · Delivered") => "delivered",
+                    _ if release == Some(&true) || (state == "developing" && release.is_none()) => "developing",
+                    _ if !ok && (settled.contains(&of) || (shown.contains(&of) && state != "chosen")) => "unchosen",
+                    _ if !ok && scope == "approved" => "unapproved",
+                    _ => "",
+                };
+                if why.is_empty() {
+                    total += 1;
+                    if !ok { approves += 1; }
+                    list.push(json!({"id": id, "label": label, "state": state, "approves": !ok}));
+                } else {
+                    skipped.push(json!({"id": id, "label": label, "why": why}));
+                }
+            }
+            pages.push(json!({"canvas_id": cid, "title": c["title"], "artboards": list, "skipped": skipped}));
+        }
+        Ok(json!({"scope": scope, "total": total, "approves": approves, "pages": pages}))
+    }
+
+    /// Release for development what `handover_plan` gives for `scope` on canvas `canvas_id` and return the one comment that tells
+    /// the agent of that canvas. Every released artboard not approved yet becomes approved together with the comment, or nothing
+    /// changes at all. The comment has `text`, `author`, no artboard and the anchor {kind: "release", scope, artboards, pages}:
+    /// `artboards` the released ids of `canvas_id`, `pages` each canvas with released artboards as {canvas_id, title, artboards}.
+    /// `seen`, the `pages` of the plan the person saw, must name exactly the artboards of the plan now: fail with `Conflict`
+    /// otherwise, with `Bad` when there is nothing to release or for another scope, and with `NotFound` for an unknown canvas.
+    pub fn hand_over(&self, canvas_id: &str, scope: &str, seen: &Value, text: &str, author: &str) -> Result<Value> {
+        let _one = HANDOVER.lock().unwrap_or_else(|e| e.into_inner());
+        let plan = self.handover_plan(canvas_id, scope)?;
+        let now_named = named(&plan["pages"]);
+        if named(seen) != now_named { return Err(Error::Conflict("the artboards to release changed since the preview".into())); }
+        if now_named.is_empty() { return Err(Error::Bad("there is no artboard to release".into())); }
+        let of = |p: &Value, all: bool| -> Vec<(String, String)> {
+            p["artboards"].as_array().into_iter().flatten().filter(|a| all || a["approves"] == true)
+                .map(|a| (a["id"].as_str().unwrap_or("").to_string(), a["state"].as_str().unwrap_or("").to_string())).collect()
+        };
+        let ids = |l: Vec<(String, String)>| -> Vec<String> { l.into_iter().map(|(id, _)| id).collect() };
+        let (mut pages, mut here, mut loose, mut arts, mut flows) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for p in plan["pages"].as_array().into_iter().flatten() {
+            let (cid, all, new) = (p["canvas_id"].as_str().unwrap_or("").to_string(), ids(of(p, true)), of(p, false));
+            if all.is_empty() { continue; }
+            pages.push(json!({"canvas_id": cid, "title": p["title"], "artboards": all}));
+            if cid == canvas_id { here = all; }
+            if new.is_empty() { continue; }
+            match self.flow_dir(&cid)? {
+                Some(d) => {
+                    arts.extend(new.iter().map(|(id, _)| format!("{cid}/{id}")));
+                    flows.push((PathBuf::from(d), new));
+                }
+                None => {
+                    arts.extend(new.iter().map(|(id, _)| id.clone()));
+                    loose.extend(ids(new));
+                }
+            }
+        }
+        let anchor = json!({"kind": "release", "scope": scope, "artboards": here, "pages": pages});
+        let mut written = 0;
+        let save = |written: &mut usize| -> Result<i64> {
+            for (dir, new) in &flows {
+                flow::approve(dir, &ids(new.clone()))?;
+                *written += 1;
+            }
+            let mut db = self.db()?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            for id in &loose { tx.execute("UPDATE artboards SET state='approved' WHERE id=?", params![id])?; }
+            for art in &arts { tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?; }
+            let id = insert_comment(&tx, canvas_id, None, &anchor, text, author, false, &json!({"via": "release"}))?;
+            tx.commit()?;
+            Ok(id)
+        };
+        match save(&mut written) {
+            Ok(id) => self.comment(id),
+            Err(e) => {
+                for (dir, new) in &flows[..written] {
+                    for (id, was) in new { let _ = flow::set_state(dir, id, if was == "developing" { was } else { "active" }); }
+                }
+                Err(e)
+            }
+        }
     }
 
     /// Return the ids of the canvases in the file of canvas `canvas_id`, itself included.
@@ -2435,6 +2620,76 @@ mod tests {
         let fid = st.file_for("chat", "", "t", false).unwrap();
         st.trash_file(&fid).unwrap();
         assert_eq!(st.list_files("", true).unwrap()[0]["chat_label"], json!(""));
+    }
+
+    /// Return the ids a plan (see `handover_plan`) releases, in order, and its skipped artboards as (id, why).
+    fn split(plan: &Value) -> (Vec<String>, Vec<(String, String)>) {
+        let text = |v: &Value| v.as_str().unwrap().to_string();
+        let of = |k: &str| plan["pages"].as_array().unwrap().iter().flat_map(|p| p[k].as_array().unwrap().clone()).collect::<Vec<_>>();
+        (of("artboards").iter().map(|a| text(&a["id"])).collect(), of("skipped").iter().map(|a| (text(&a["id"]), text(&a["why"]))).collect())
+    }
+
+    #[test]
+    fn a_release_covers_exactly_what_its_preview_named_and_reaches_the_agent_once() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-handover-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("1 Orders", "chat", "", "", false).unwrap();
+        let (one, file) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        let two = st.create_canvas("2 Stock", "chat", "", &file, false).unwrap()["id"].as_str().unwrap().to_string();
+        let add = |cid: &str, l: &str| st.publish(cid, l, Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let (list, order, sent, no, hidden) = (add(&one, "List"), add(&one, "Order"), add(&one, "Mobile"), add(&one, "Old"), add(&one, "Hidden"));
+        let stock = add(&two, "Stock");
+        st.set_artboard_state(&list, "approved").unwrap();
+        st.record_verify(&sent, &json!({"ok": true})).unwrap();
+        st.set_artboard_state(&sent, "delivered").unwrap();
+        st.set_artboard_state(&no, "rejected").unwrap();
+        st.set_artboard_state(&hidden, "archived").unwrap();
+        let why = |id: &String, w: &str| (id.clone(), w.to_string());
+        let out = vec![why(&sent, "delivered"), why(&no, "rejected"), why(&hidden, "archived")];
+        let approved = st.handover_plan(&one, "approved").unwrap();
+        assert_eq!(split(&approved), (vec![list.clone()], [vec![why(&order, "unapproved")], out.clone()].concat()));
+        assert_eq!(split(&st.handover_plan(&one, "page").unwrap()), (vec![list.clone(), order.clone()], out.clone()));
+        let plan = st.handover_plan(&one, "file").unwrap();
+        assert_eq!(split(&plan), (vec![list.clone(), order.clone(), stock.clone()], out));
+        assert_eq!((plan["total"].clone(), plan["approves"].clone()), (json!(3), json!(2)));
+
+        assert!(matches!(st.hand_over(&one, "file", &approved["pages"], "go", "Ana"), Err(Error::Conflict(_))));
+        assert_eq!(st.artboard(&order).unwrap()["state"], json!("active"));
+        assert!(st.inbox("chat", 0).unwrap().is_empty());
+        let r = st.hand_over(&one, "file", &plan["pages"], "go", "Ana").unwrap();
+        let inbox = st.inbox("chat", 0).unwrap();
+        assert_eq!((inbox.len(), inbox[0]["id"].clone()), (1, r["id"].clone()));
+        assert_eq!(r["anchor"], json!({"kind": "release", "scope": "file", "artboards": [list, order], "pages": [
+            {"canvas_id": one, "title": "1 Orders", "artboards": [list, order]}, {"canvas_id": two, "title": "2 Stock", "artboards": [stock]}]}));
+        for id in [&list, &order, &stock] { assert_eq!(st.artboard(id).unwrap()["state"], json!("approved")); }
+
+        let again = st.handover_plan(&one, "file").unwrap();
+        assert_eq!(again["total"], json!(0));
+        assert_eq!(split(&again).1.iter().filter(|(_, w)| w == "developing").count(), 3);
+        assert!(matches!(st.hand_over(&one, "file", &again["pages"], "go", "Ana"), Err(Error::Bad(_))));
+        let seen = st.get_canvas(&two).unwrap()["releases"][0].clone();
+        assert_eq!((seen["id"].clone(), seen["total"].clone(), seen["done"].clone()), (r["id"].clone(), json!(3), json!(0)));
+        st.record_verify(&stock, &json!({"ok": true})).unwrap();
+        st.set_artboard_state(&stock, "delivered").unwrap();
+        assert_eq!(st.releases(&one).unwrap()[0]["done"], json!(1));
+        st.fail(r["id"].as_i64().unwrap(), "no project").unwrap();
+        assert_eq!(st.handover_plan(&one, "file").unwrap()["total"], json!(2));
+        assert!(matches!(st.handover_plan(&one, "all"), Err(Error::Bad(_))));
+        assert!(matches!(st.handover_plan("nope", "page"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn a_release_of_a_flow_approves_its_screens_and_leaves_the_other_versions_out() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-handflow-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let cid = st.open_app("Orders", "", Vec::new(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        for l in ["List", "New"] { st.publish(&cid, l, Some("<h1>x</h1>"), None, None, None, None, None, None).unwrap(); }
+        st.set_artboard_state(&st.ref_of(&cid, "new").unwrap(), "archived").unwrap();
+        let plan = st.handover_plan(&cid, "page").unwrap();
+        assert_eq!(split(&plan), (vec!["list".to_string()], vec![("new".to_string(), "archived".to_string())]));
+        st.hand_over(&cid, "page", &plan["pages"], "go", "Ana").unwrap();
+        assert!(st.approved(&st.ref_of(&cid, "list").unwrap()).unwrap());
+        assert_eq!(st.releases(&cid).unwrap()[0]["total"], json!(1));
     }
 
     #[test]

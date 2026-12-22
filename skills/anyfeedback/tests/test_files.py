@@ -8,7 +8,7 @@ import pytest
 
 import anyc
 from conftest import api
-from store import Store
+from store import Conflict, Store
 
 
 @pytest.fixture
@@ -195,6 +195,40 @@ def test_send_releases_the_held_comments_of_every_canvas_in_the_file(store):
     assert store.get_canvas(a)["file_held"] == 0
     assert store.get_canvas(other)["file_held"] == 1
     assert sorted(store.siblings(a)) == sorted([a, b])
+
+
+def test_a_release_covers_what_its_plan_named_and_reaches_the_agent_once(store):
+    a = store.create_canvas("A", "chat-x", "crm")["id"]
+    b = store.create_canvas("B", "chat-x", "crm")["id"]
+    lst, order, old = (store.publish(a, n, "<p>x</p>")["id"] for n in ("List", "Order", "Old"))
+    stock = store.publish(b, "Stock", "<p>x</p>")["id"]
+    store.set_artboard_state(lst, "approved")
+    store.set_artboard_state(old, "rejected")
+
+    def split(plan):
+        return [x["id"] for p in plan["pages"] for x in p["artboards"]], {x["id"]: x["why"] for p in plan["pages"] for x in p["skipped"]}
+
+    approved, page, whole = (store.handover_plan(a, s) for s in ("approved", "page", "file"))
+    assert split(approved) == ([lst], {order: "unapproved", old: "rejected"})
+    assert split(page) == ([lst, order], {old: "rejected"})
+    assert split(whole) == ([lst, order, stock], {old: "rejected"})
+    assert (whole["total"], whole["approves"]) == (3, 2)
+    with pytest.raises(Conflict):
+        store.hand_over(a, "file", approved["pages"], "go", "Ana")
+    assert store.inbox("chat-x", 0) == []
+    m = store.hand_over(a, "file", whole["pages"], "go", "Ana")
+    assert [x["id"] for x in store.inbox("chat-x", 0)] == [m["id"]]
+    assert m["anchor"] == {"kind": "release", "scope": "file", "artboards": [lst, order], "pages": [
+        {"canvas_id": a, "title": "A", "artboards": [lst, order]}, {"canvas_id": b, "title": "B", "artboards": [stock]}]}
+    assert [x["state"] for x in store.get_canvas(b)["artboards"]] == ["approved"]
+    again = store.handover_plan(b, "file")
+    assert again["total"] == 0 and split(again)[1][stock] == "developing"
+    with pytest.raises(ValueError):
+        store.hand_over(a, "file", again["pages"], "go", "Ana")
+    r = store.get_canvas(b)["releases"][-1]
+    assert (r["id"], r["total"], r["done"]) == (m["id"], 3, 0)
+    store.resolve(m["id"])
+    assert store.get_canvas(b)["releases"][-1]["done"] == 3
 
 
 def test_agent_avatar_is_a_letter_emoji_or_image_and_nothing_else(base):
