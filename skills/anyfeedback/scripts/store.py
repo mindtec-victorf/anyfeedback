@@ -4,6 +4,7 @@ import re
 import secrets
 import sqlite3
 import string
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Literal
@@ -45,6 +46,14 @@ def _next_seq(db: sqlite3.Connection) -> int:
     return int(db.execute("SELECT v FROM meta WHERE k='seq'").fetchone()[0])
 
 
+def _named(pages: object) -> list[tuple[str, str]]:
+    """Return (canvas id, artboard id) of every artboard in `pages` of a release or of `Store.handover_plan`, sorted; raise ValueError when it is not a list of pages."""
+    try:
+        return sorted((str(p["canvas_id"]), str(a["id"] if isinstance(a, dict) else a)) for p in pages for a in p["artboards"])
+    except (KeyError, TypeError) as e:
+        raise ValueError("pages must list {canvas_id, artboards}") from e
+
+
 def home() -> Path:
     """Return the AnyFeedback state directory (ANYFEEDBACK_HOME or ~/.anyfeedback), creating it if missing."""
     p = Path(os.environ.get("ANYFEEDBACK_HOME") or Path.home() / ".anyfeedback")
@@ -68,6 +77,7 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.now = now
         self._flows: dict[str, dict] = {}
+        self._handover = threading.Lock()
         self._wal = False
         self._kept = self._db(check_same_thread=False)
         try:
@@ -282,7 +292,7 @@ class Store:
 
     def get_canvas(self, canvas_id: str) -> dict:
         """Return the canvas with its artboards (each with the `src` its page loads from), edges, links {key: [{artboard, selector}]},
-        comments (each with replies), live status, flow error, and `file_held`, the number of held comments in every canvas of its file. A canvas bound to a flow folder takes its artboards (with `group`) and
+        comments (each with replies), live status, flow error, `releases` (see `releases`), and `file_held`, the number of held comments in every canvas of its file. A canvas bound to a flow folder takes its artboards (with `group`) and
         edges from flow.json, or from its last valid flow.json while the file is invalid, and `flow_error` names the problem; other
         canvases have their published artboards, no edges and an empty `flow_error`. `decisions` lists the decision points of the flow
         (see `flow.load`), empty for other canvases. `backend` is the back-end view of flow.json ({nodes, wires, steps}), or None
@@ -312,7 +322,7 @@ class Store:
         held = self._all("SELECT COUNT(*) n FROM comments WHERE parent_id IS NULL AND state='held' AND canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?))", (canvas_id,))[0]["n"]
         return {
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
-            "file_id": c["file_id"], "file_title": f[0]["title"] if f else "", "file_held": held,
+            "file_id": c["file_id"], "file_title": f[0]["title"] if f else "", "file_held": held, "releases": self.releases(canvas_id),
             "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
             "status": {"text": c["status_text"] if active else "", "artboards": json.loads(c["status_artboards"]) if active else []},
         }
@@ -475,8 +485,8 @@ class Store:
         return {"key": key, "pairs": [{"artboard": a, "selector": s} for a, s in pairs]}
 
     def add_comment(self, canvas_id: str, artboard_id: str | None, anchor: dict, text: str, author: str,
-                    held: bool = False, meta: dict | None = None) -> dict:
-        """Add a top-level comment and return it: open (delivered to the chat inbox) or held (kept until release); `meta` records how it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas; raise KeyError for an unknown canvas."""
+                    held: bool = False, meta: dict | None = None, approve: list[tuple[str, str]] | None = None) -> dict:
+        """Add a top-level comment and return it: open (delivered to the chat inbox) or held (kept until release); `meta` records how it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas; `approve` lists (artboard id, canvas id) of artboards approved in the same transaction; raise KeyError for an unknown canvas."""
         db = self._db()
         try:
             db.execute("BEGIN IMMEDIATE")
@@ -489,6 +499,9 @@ class Store:
             cur = db.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta) VALUES (?,?,?,?,?,?,?,?,?,?)",
                              (canvas_id, artboard_id, n, json.dumps(anchor, ensure_ascii=False), text, author, "held" if held else "open",
                               self.now(), _next_seq(db), json.dumps(meta or {}, ensure_ascii=False)))
+            for art in approve or []:
+                db.execute("UPDATE artboards SET state='approved' WHERE id=? AND canvas_id=?", art)
+                db.execute("DELETE FROM meta WHERE k=?", ("approved:" + art[0],))
             db.execute("COMMIT")
             cid = cur.lastrowid
         finally:
@@ -589,6 +602,92 @@ class Store:
         if artboard_id:
             return len(self._reopen_ids("canvas_id=? AND artboard_id=? AND state='held'", (canvas_id, artboard_id)))
         return len(self._reopen_ids("canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?)) AND state='held'", (canvas_id,)))
+
+    def releases(self, canvas_id: str) -> list[dict]:
+        """Return the releases for development made on any canvas of the file of `canvas_id` outside the trash, oldest first, each
+        {id, canvas_id, state, pages}: the comment that carries it, the canvas and state of that comment, and in `pages` the
+        released artboards of each canvas as {canvas_id, artboards: [id]}. The latest one also has `total` and `done`, how many of
+        its artboards still exist and how many of those are delivered, all of them once the agent resolved the release."""
+        out = []
+        for r in self._all("SELECT c.id, c.canvas_id, c.state, c.anchor FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE c.parent_id IS NULL AND v.deleted_at IS NULL "
+                           "AND (v.id=? OR v.file_id=(SELECT file_id FROM canvases WHERE id=?)) AND c.anchor LIKE '%\"release\"%' ORDER BY c.id", (canvas_id, canvas_id)):
+            anchor = json.loads(r["anchor"] or "{}")
+            if anchor.get("kind") == "release":
+                pages = anchor.get("pages") or [{"canvas_id": r["canvas_id"], "artboards": anchor.get("artboards") or []}]
+                out.append({"id": r["id"], "canvas_id": r["canvas_id"], "state": r["state"],
+                            "pages": [{"canvas_id": p["canvas_id"], "artboards": p["artboards"]} for p in pages]})
+        if out:
+            states = [s for p in out[-1]["pages"] for i, s in self._states(p["canvas_id"]).items() if i in p["artboards"]]
+            ended = out[-1]["state"] in ("resolved", "answered", "delivered")
+            out[-1].update(total=len(states), done=len(states) if ended else states.count("delivered"))
+        return out
+
+    def _states(self, canvas_id: str) -> dict[str, str]:
+        """Return the state of each artboard of canvas `canvas_id` by its id; empty for an unknown canvas."""
+        row = self._all("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if row and row[0]["flow_dir"]:
+            return {s["id"]: s["state"] for s in (self._flow(canvas_id, row[0]["flow_dir"])[0] or {"screens": []})["screens"]}
+        return {r["id"]: r["state"] for r in self._all("SELECT id, state FROM artboards WHERE canvas_id=?", (canvas_id,))}
+
+    def handover_plan(self, canvas_id: str, scope: str) -> dict:
+        """Return what a release for development of `scope` asked on canvas `canvas_id` covers: "approved", the approved artboards of
+        the canvas; "page", every artboard of it; "file", every artboard of every canvas of its file outside the trash. The answer is
+        {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label,
+        why}]}, in the order of `ordered`. `approves` is true for an artboard not approved yet, and at the top counts them. `why`
+        says what keeps an artboard out: "delivered" (it is, or it is the copy a verify republished), "developing" (in a release
+        the agent did not end, or marked developing with no release), "generating", "archived", "rejected", "unchosen" (another
+        version of its screen was chosen) or, only for "approved", "unapproved". Raise ValueError for another scope and KeyError
+        for an unknown canvas."""
+        if scope not in ("approved", "page", "file"):
+            raise ValueError(f"scope must be approved, page or file: {scope}")
+        file_id = self._one("SELECT file_id FROM canvases WHERE id=?", (canvas_id,))["file_id"]
+        latest = {art: r["state"] not in ("resolved", "answered", "delivered", "failed") for r in self.releases(canvas_id) for art in _named(r["pages"])}
+        kept = {r["k"][len("approved:"):] for r in self._all("SELECT k FROM meta WHERE k LIKE 'approved:%'")}
+        pages = []
+        for cid in self.ordered(file_id) if scope == "file" else [canvas_id]:
+            c = self.get_canvas(cid)
+            decided = {a["id"] for a in c["artboards"] if a["state"] in ("approved", "chosen") or (a["state"] in ("developing", "delivered") and a["id"] in kept)}
+            settled = {a.get("group") or a["id"] for a in c["artboards"] if a["id"] in decided}
+            page: dict = {"canvas_id": cid, "title": c["title"], "artboards": [], "skipped": []}
+            for a in c["artboards"]:
+                ok, release = a["id"] in decided, latest.get((cid, a["id"]))
+                if a["state"] in ("delivered", "generating", "archived", "rejected"):
+                    why = a["state"]
+                elif a["label"].endswith(" · Delivered"):
+                    why = "delivered"
+                elif release or (a["state"] == "developing" and release is None):
+                    why = "developing"
+                elif not ok and (a.get("group") or a["id"]) in settled:
+                    why = "unchosen"
+                else:
+                    why = "unapproved" if not ok and scope == "approved" else ""
+                if why:
+                    page["skipped"].append({"id": a["id"], "label": a["label"], "why": why})
+                else:
+                    page["artboards"].append({"id": a["id"], "label": a["label"], "state": a["state"], "approves": not ok})
+            pages.append(page)
+        arts = [a for p in pages for a in p["artboards"]]
+        return {"scope": scope, "total": len(arts), "approves": sum(a["approves"] for a in arts), "pages": pages}
+
+    def hand_over(self, canvas_id: str, scope: str, seen: list[dict], text: str, author: str) -> dict:
+        """Release for development what `handover_plan` gives for `scope` on canvas `canvas_id` and return the one comment that tells
+        the agent of that canvas. Every released artboard kept in the database and not approved yet becomes approved in the same
+        transaction; a version of a flow folder keeps no state here, so it is released without it. The comment has `text`,
+        `author`, no artboard and the anchor {kind: "release", scope, artboards, pages}: `artboards` the released ids of
+        `canvas_id`, `pages` each canvas with released artboards as {canvas_id, title, artboards}. `seen`, the `pages` of the plan
+        the person saw, must name exactly the artboards of the plan now: raise Conflict otherwise, ValueError when there is nothing
+        to release or for another scope, and KeyError for an unknown canvas."""
+        with self._handover:
+            plan = self.handover_plan(canvas_id, scope)
+            if _named(seen) != _named(plan["pages"]):
+                raise Conflict("the artboards to release changed since the preview")
+            if not plan["total"]:
+                raise ValueError("there is no artboard to release")
+            pages = [{"canvas_id": p["canvas_id"], "title": p["title"], "artboards": [a["id"] for a in p["artboards"]]} for p in plan["pages"] if p["artboards"]]
+            here = next((p["artboards"] for p in pages if p["canvas_id"] == canvas_id), [])
+            new = [(a["id"], p["canvas_id"]) for p in plan["pages"] for a in p["artboards"] if a["approves"]]
+            return self.add_comment(canvas_id, None, {"kind": "release", "scope": scope, "artboards": here, "pages": pages}, text, author,
+                                    meta={"via": "release"}, approve=new)
 
     def siblings(self, canvas_id: str) -> list[str]:
         """Return the ids of the canvases in the file of canvas `canvas_id`, itself included."""

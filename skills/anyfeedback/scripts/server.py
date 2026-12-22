@@ -133,6 +133,13 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
     heard: dict[str, float] = {}
     watchers: dict[str, tuple[int, int]] = {}
 
+    def emit_release(canvas_id: str) -> None:
+        """Send an "artboard" event to every other canvas in the latest release for development that covers `canvas_id`, or was made on it, whose pages show how much of that release is delivered."""
+        for r in store.releases(canvas_id)[-1:]:
+            on = {r["canvas_id"], *(p["canvas_id"] for p in r["pages"])}
+            for c in on - {canvas_id} if canvas_id in on else ():
+                hub.emit(c, "artboard")
+
     def current_watch(chat: str, watcher: tuple[int, int]) -> bool:
         """Return False when a watch of `chat` newer than `watcher` (start time in nanoseconds, process id) has polled the inbox; otherwise record `watcher` as the newest watch of `chat`, waking every inbox long-poll when it replaces an older one, and return True."""
         with hub.chat:
@@ -352,6 +359,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, {**c, "listening": listening(c["chat_id"])})
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/notes", p):
                     return self._json(200, store.notes(m[1]))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/handover", p):
+                    return self._json(200, {s: store.handover_plan(m[1], s) for s in ("approved", "page", "file")})
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
                     return self._json(200, live_presence(m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/events", p):
@@ -476,6 +485,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/state", p):
                     r = store.set_artboard_state(m[1], b["state"])
                     hub.emit(r["canvas_id"], "artboard")
+                    emit_release(r["canvas_id"])
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/links", p):
                     r = store.link(m[1], b["key"], [(x["artboard"], x["selector"]) for x in b["pairs"]])
@@ -517,6 +527,11 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     for c in store.siblings(m[1]):
                         hub.emit(c, "comment")
                     return self._json(200, {"released": n})
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/handover", p):
+                    r = store.hand_over(m[1], str(b["scope"]), b.get("pages") or [], str(b["text"]), str(b.get("author") or "")[:80])
+                    for c in store.siblings(m[1]):
+                        hub.emit(c, "comment" if c == m[1] else "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/comments/(\d+)/answer", p):
                     r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
                     hub.emit(r["canvas_id"], "comment")
@@ -542,6 +557,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     else:
                         r = store.fail(cid, str(b.get("reason", "")))
                     hub.emit(r["canvas_id"], "comment")
+                    if isinstance(r.get("anchor"), dict) and r["anchor"].get("kind") == "release":
+                        emit_release(r["canvas_id"])
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/status", p):
                     store.get_canvas(m[1])

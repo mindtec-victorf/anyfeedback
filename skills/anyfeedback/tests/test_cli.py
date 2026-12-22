@@ -1655,6 +1655,20 @@ def test_a_release_hands_over_the_layout_contract_of_each_artboard_and_the_rule_
 
 
 @rust_only
+def test_start_on_a_release_of_the_whole_file_hands_over_the_artboards_of_every_page(env, anyfeedback_home, tmp_path):
+    page = tmp_path / "approved.html"
+    page.write_text(settings(), encoding="utf-8")
+    want = []
+    for t in ("1 Orders", "2 Stock"):
+        c = cli(env, "open", "--title", t, "--chat", "designer", "--label", "rel")["id"]
+        want.append((c, cli(env, "publish", "--canvas", c, "--label", "Main", "--file", str(page))["id"]))
+    plan = _api(anyfeedback_home, "GET", f"/api/canvas/{want[0][0]}/handover", None)["file"]
+    m = _api(anyfeedback_home, "POST", f"/api/canvas/{want[0][0]}/handover", {"scope": "file", "pages": plan["pages"], "text": "go", "author": "Ana"})
+    code, out = run_json(env, "start", "--comment", str(m["id"]), "--chat", "designer", "--text", "Building")
+    assert code == 0 and [(a["canvas"], a["id"]) for a in out["release"]["artboards"]] == want
+
+
+@rust_only
 def test_verify_fails_a_side_panel_against_an_approved_modal_until_the_person_accepts_it(env, anyfeedback_home, tmp_path, site):
     root, base = site
     c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")

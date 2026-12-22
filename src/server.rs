@@ -424,6 +424,16 @@ impl App {
         self.chat.notify_waiters();
     }
 
+    /// Send an "artboard" event to every other canvas in the latest release for development that covers canvas `canvas_id`, or was
+    /// made on it, whose pages show how much of that release is delivered.
+    fn emit_release(&self, canvas_id: &str) -> Result<()> {
+        let list = self.store.releases(canvas_id)?;
+        let Some(last) = list.as_array().and_then(|l| l.last()) else { return Ok(()) };
+        let on: Vec<&str> = last["pages"].as_array().into_iter().flatten().map(|p| &p["canvas_id"]).chain([&last["canvas_id"]]).filter_map(Value::as_str).collect();
+        if on.contains(&canvas_id) { for c in on { if c != canvas_id { self.emit(c, "artboard"); } } }
+        Ok(())
+    }
+
     /// Return the agent cursors of canvas `canvas_id` reported in the last PRESENCE_TTL seconds, oldest first.
     fn live_presence(&self, canvas_id: &str) -> Value {
         let t = now();
@@ -545,6 +555,10 @@ impl App {
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
+            if m[1] == "handover" {
+                let plan = |scope: &str| self.store.handover_plan(m[0], scope);
+                return Ok(js(200, &json!({"approved": plan("approved")?, "page": plan("page")?, "file": plan("file")?})));
+            }
             if m[1] == "parts" {
                 let (root, file) = (self.root_of(m[0])?, param(q, "file"));
                 return Ok(js(200, &if file.is_empty() { crate::parts::list(&root)? } else { crate::parts::get(&root, &file)? }));
@@ -630,6 +644,7 @@ impl App {
                 }
             };
             self.emit(m[0], "artboard");
+            if m[2] == "state" { self.emit_release(m[0])?; }
             return Ok(out);
         }
         if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
@@ -676,6 +691,7 @@ impl App {
                 a
             };
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
+            if m[1] == "state" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
             return Ok(r);
         }
         if let Some(m) = route("cverb", path) {
@@ -698,6 +714,7 @@ impl App {
                 r = st.comment(rid)?;
             }
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "comment");
+            if r["anchor"]["kind"] == "release" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
             return Ok(r);
         }
         let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
@@ -774,6 +791,11 @@ impl App {
             "release" => {
                 let r = json!({"released": st.release(id, some(b, "artboard_id").as_deref())?});
                 for c in st.siblings(id)? { if c != id { self.emit(&c, "comment"); } }
+                (r, "comment")
+            }
+            "handover" => {
+                let r = st.hand_over(id, &need(b, "scope")?, &b["pages"], &need(b, "text")?, &cut(&text(b, "author"), 80))?;
+                for c in st.siblings(id)? { if c != id { self.emit(&c, "artboard"); } }
                 (r, "comment")
             }
             "status" => {

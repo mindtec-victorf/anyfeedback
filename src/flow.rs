@@ -899,6 +899,15 @@ pub fn set_state(folder: &Path, id: &str, state: &str) -> Result<()> {
     })
 }
 
+/// Approve the versions `ids` of the flow at `folder` in one write of flow.json, each getting its own `state` "approved" (see
+/// `set_state`). Fail with `NotFound` when the flow lacks one of them, changing none.
+pub fn approve(folder: &Path, ids: &[String]) -> Result<()> {
+    edit(folder, |data| {
+        for id in ids { version(data, id)?["state"] = json!("approved"); }
+        Ok(())
+    })
+}
+
 /// Return whether a person decided for version `id` of the flow at `folder`: it is approved or chosen by its own `state`, or its
 /// screen names it as `chosen`; the first version of a screen with variants, chosen only because nobody chose, is not. Fail
 /// with `NotFound` when the flow has no such version.

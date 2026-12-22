@@ -342,6 +342,25 @@ def test_the_chosen_language_is_kept_and_only_pages_of_this_computer_change_it(b
     assert api(base, "GET", "/api/config")["lang"] == "pt-BR"
 
 
+def test_a_release_is_refused_when_the_artboards_changed_since_the_plan(base):
+    c = _canvas(base)
+    a = _post(base, f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>x</p>"})["id"]
+    plan = json.loads(_get(base, f"/api/canvas/{c}/handover"))
+    assert {k: v["total"] for k, v in plan.items()} == {"approved": 0, "page": 1, "file": 1}
+    assert plan["approved"]["pages"][0]["skipped"] == [{"id": a, "label": "A", "why": "unapproved"}]
+    b = _post(base, f"/api/canvas/{c}/artboards", {"label": "B", "html": "<p>x</p>"})["id"]
+    body = {"scope": "page", "pages": plan["page"]["pages"], "text": "go", "author": "Ana"}
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _post(base, f"/api/canvas/{c}/handover", body)
+    assert e.value.code == 409
+    assert json.loads(_get(base, "/api/inbox?chat=chat-x&wait=0")) == []
+    m = _post(base, f"/api/canvas/{c}/handover", {**body, "pages": [{"canvas_id": c, "artboards": [b, a]}]})
+    assert m["anchor"]["artboards"] == [a, b] and m["meta"]["via"] == "release"
+    st = json.loads(_get(base, f"/api/canvas/{c}"))
+    assert [x["state"] for x in st["artboards"]] == ["approved", "approved"]
+    assert (st["releases"][-1]["total"], st["releases"][-1]["done"]) == (2, 0)
+
+
 def test_openapi_describes_the_routes_the_server_answers(base):
     doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
     assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40
