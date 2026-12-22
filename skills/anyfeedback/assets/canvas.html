@@ -387,7 +387,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
 .ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / max(1, var(--inv, 1))); height: 30px; margin-top: 8px; scale: max(1, var(--inv, 1)); transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
-.ab-ft button[hidden], .ab > .ab-ft[hidden], .ab:has(> .ab-note) > .ab-ft, .ab.ft-off > .ab-ft { display: none; }
+.ab-ft button[hidden], .ab > .ab-ft[hidden], .ab.ft-off > .ab-ft { display: none; }
+.ab:not(.ft-off):has(> .ab-ft:not([hidden])) > .ab-note { margin-top: calc(44px * var(--inv, 1)); }
 .ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
 .ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); }
 .ab-ft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -404,6 +405,9 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .full nav span { color: var(--t3); }
 .full nav button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 16px; background: none; color: inherit; cursor: pointer; }
 .full nav button:hover { background: var(--s3); }
+.full nav button.letter[aria-pressed="true"] { background: var(--s3); outline: 1px solid var(--sel); }
+.full nav button.keep { width: auto; padding: 0 14px; background: var(--s3); white-space: nowrap; }
+.full nav button:active, .ab-ft .ft-keep:active { scale: .97; }
 .ab-lab .pick:hover { background: var(--accent); color: var(--on-sel); }
 .tag.rej { background: var(--bad-soft); color: var(--bad); }
 .ab.rejected-s .frame { box-shadow: 0 0 0 2px var(--bad); }
@@ -944,7 +948,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           notOpened: "The page did not open", askAgain: "Ask to retry", askAgainText: "Try to import the page “{label}” again.", notAnswering: "The agent is not answering", savedOne: "Your comment is saved and goes out when it comes back.", savedMany: "Your {n} comments are saved and go out when it comes back.", openChat: "Open the chat",
           stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", tabAgent: "Agent", questionOn: "Question on", doneOn: "Done on", replyOn: "Reply on", youAsked: "You asked: “{text}”", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eAgentT: "The agent is free", eAgent: "Comment on an artboard and it starts here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bInherited: "Inherited", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards and resolved comments", showArch: "Show archived artboards and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use",
+          archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards and resolved comments", showArch: "Show archived artboards and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use", keepThis: "Keep this one", approveVar: "Approve this variation",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -962,7 +966,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           notOpened: "A página não abriu", askAgain: "Pedir de novo", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", tabAgent: "Agente", questionOn: "Pergunta em", doneOn: "Pronto em", replyOn: "Resposta em", youAsked: "Você pediu: “{text}”", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eAgentT: "O agente está livre", eAgent: "Comente numa prancheta e ele começa aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bInherited: "Herdado", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas e comentários resolvidos", showArch: "Mostrar pranchetas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas e comentários resolvidos", showArch: "Mostrar pranchetas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -1009,7 +1013,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount }));
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-pile, .ab-ft, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-pile, .ab-ft, .ab-note, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -1098,6 +1102,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (e.code === "KeyF" && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift)) { openFull(briefArt); return true; }
     if (isCombo(e, { code: "KeyD", ctrl: true })) { if (!composer) duplicateScreen(briefArt); return true; }
     if (e.code === "KeyS" && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && verOf(briefArt)) { toggleVersions(briefArt); return true; }
+    if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && !composer && !document.querySelector(".ctx")) {
+      const g = verOf(briefArt);
+      if (g && !isOpen(g[0])) {
+        const n = g[1].length, i = g[1].findIndex((x) => x.id === briefArt);
+        showVersion(g[1][(i + (e.code === "ArrowLeft" ? -1 : 1) + n) % n].id);
+        return true;
+      }
+    }
     if (isCombo(e, binds.move)) { setPick(false); setText(false); setSec(false); return true; }
     if (isCombo(e, binds.sec)) { if (!composer) setSec(!sectioning); return true; }
     if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
@@ -2578,7 +2590,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       diff.type = "button";
       diff.addEventListener("click", (e) => { e.stopPropagation(); pickCompare(f.aid); });
       foot.addEventListener("pointerdown", (e) => e.stopPropagation());
-      foot.append(el("i"), state, el("div", "ft-nav"), diff);
+      const keep = el("button", "ft-keep");
+      keep.type = "button";
+      keep.addEventListener("click", (e) => { e.stopPropagation(); keepVersion(f.aid); });
+      foot.append(el("i"), state, el("div", "ft-nav"), keep, diff);
       const pile = el("div", "ab-pile");
       sec.append(lab, pile, fr, foot);
       const grip = el("div", "grip");
@@ -3363,6 +3378,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Make version `id` the one in use of its screen, the flow's `chosen`, and draw it at the front.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const keepVersion = (id) => {
+    const g = verOf(id);
+    if (!g) return;
+    fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id }) }).finally(() => { showing.delete(g[0]); refresh(); });
+  };
+
+  /**
    * Bring version `id` to the front of its stacked screen, in place; choosing stays a separate action.
    * @param {string} id artboard id
    * @returns {void}
@@ -4108,12 +4134,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const openFull = (id) => {
-    const list = S.artboards.filter((a) => !["archived", "generating"].includes(a.state));
+    const vg = verOf(id);
+    const list = vg ? vg[1].filter((a) => a.state !== "generating") : S.artboards.filter((a) => !["archived", "generating"].includes(a.state));
     if (!list.length || full) return;
     const box = el("section", "full"), page = el("iframe"), bar = el("nav"), name = el("b"), count = el("span");
     box.setAttribute("aria-label", L.fullL);
     page.setAttribute("sandbox", "allow-scripts");
     let at = Math.max(0, list.findIndex((a) => a.id === id));
+    const letters = vg ? list.map((v, n) => {
+      const b = el("button", "letter", String.fromCharCode(65 + (n % 26)));
+      b.type = "button";
+      b.title = v.label;
+      b.setAttribute("aria-label", v.label);
+      b.addEventListener("click", () => show(n));
+      return b;
+    }) : [];
     const fit = () => {
       const w = widthOf(list[at]), k = Math.min(innerWidth / w, Math.max(1, innerWidth / 1440));
       page.style.cssText = `width:${w}px;height:${innerHeight / k}px;scale:${k};margin-left:${(innerWidth - w * k) / 2}px`;
@@ -4121,7 +4156,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const show = (i) => {
       at = (i + list.length) % list.length;
       page.src = list[at].src || "/a/" + list[at].id;
-      name.textContent = list[at].label || list[at].id;
+      name.textContent = (vg ? String.fromCharCode(65 + (at % 26)) + " " : "") + (list[at].label || list[at].id);
+      letters.forEach((b, n) => b.setAttribute("aria-pressed", String(n === at)));
       count.textContent = `${at + 1} ${L.ofN} ${list.length}`;
       fit();
     };
@@ -4135,13 +4171,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       return b;
     };
     bar.append(btn("no", L.backL, () => closeFull()), name, count, btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
+    if (vg) {
+      const keep = el("button", "keep", L.keepThis);
+      keep.type = "button";
+      keep.addEventListener("click", () => { const v = list[at].id; closeFull(); keepVersion(v); });
+      bar.append(...letters, keep);
+    }
     box.append(page, bar);
     document.body.append(box);
     full = { box, page, fit, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
     addEventListener("resize", fit);
     show(at);
     fly(box, list[at].id, false);
-    bar.lastChild.focus();
+    bar.querySelector("button").focus();
   };
 
   /**
@@ -4402,6 +4444,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const at = stacked ? vg[1].findIndex((x) => x.id === a.id) : 0;
     put(foot.children[1], "innerHTML", stacked ? `<b>${String.fromCharCode(65 + (at % 26))}</b> ${esc(a.label)}${a.state === "chosen" ? esc(L.inUse) : ""}` : esc(text));
     drawFootNav(foot.children[2], stacked ? vg[1] : [], at);
+    const keep = foot.querySelector(".ft-keep");
+    put(keep, "hidden", !vg || stacked || a.state === "chosen" || a.state === "generating");
+    put(keep, "textContent", L.keepThis);
     put(foot.lastChild, "innerHTML", UI.icon("cmp") + esc(L.compareL));
     put(foot.lastChild, "hidden", a.state !== "approved");
     put(full, "title", L.fullL);
@@ -5700,7 +5745,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     menu.append(menuItem("compare", "cmp", L.cmpTitle, () => pickCompare(id), comboLabel(binds.compare)));
     if (!TOUCH) menu.append(menuItem("timeline", "time", L.eyeTime, () => setTimeline(true)));
     menu.append(el("hr"));
-    menu.append(menuItem("approve", "ok", (a && a.state === "approved" ? L.unapproveName : L.approveName).replace("{name}", name), () => decide(id, "approved")));
+    if (!verOf(id)) menu.append(menuItem("approve", "ok", (a && a.state === "approved" ? L.unapproveName : L.approveName).replace("{name}", name), () => decide(id, "approved")));
+    else if (a.state !== "chosen") menu.append(menuItem("approve", "ok", L.approveVar, () => keepVersion(id)));
     menu.append(menuItem("reject", "no", (a && a.state === "rejected" ? L.unrejectName : L.rejectName).replace("{name}", name), () => decide(id, "rejected")));
     const wrap = el("div", "has-sub"), sub = el("div", "ctx-sub"), more = el("button", "mi");
     more.type = "button";
