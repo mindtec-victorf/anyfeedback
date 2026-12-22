@@ -14,6 +14,6 @@ runs:
     - shell: bash
       run: python -m playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
     - shell: bash
-      run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.9.1
+      run: npm i -g playwright@1.61.0 github:mindtec-victorf/anysnap#v1.10.0
     - shell: bash
       run: npx playwright@1.61.0 install chromium
