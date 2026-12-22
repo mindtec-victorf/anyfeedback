@@ -2,6 +2,11 @@
 
 ## 2.8.0
 
+- **One difference at a time:** after `verify`, the canvas shows what the live page has different from the approved artboard, one
+  difference at a time, zoomed in on both sides, with two answers: Fix it, which reaches the agent as a comment on the spot, and
+  Keep the new one. The strip under the artboard says how many there are, and For you and the new Checks page of the file list
+  them. `verify` answers as before; it now freezes the page a second time, with its personal data replaced, to keep its picture.
+- **Before and after:** work the agent finished shows the artboard as it was when you commented beside how it is now.
 - **Imported screens hold their place:** `flow-import` shows every screen at once, in its final place and size, waiting. Each
   turns into its page when it arrives, and one that fails, or an import that stops, says so. Nothing moves afterwards, and a
   waiting screen, its border and its shadow move as one piece while you zoom.

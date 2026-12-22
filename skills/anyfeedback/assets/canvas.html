@@ -869,6 +869,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 </header>
 <nav class="nav" id="nav" hidden>
   <div class="nav-find"><label class="fld" data-icon="search"><input id="nav-find" type="search" autocomplete="off"></label></div>
+  <button class="row" id="nav-checks" type="button" hidden></button>
   <div class="nav-list">
     <div class="nav-hd"><span id="nav-pages-l"></span><button id="nav-new" class="q s" type="button" data-icon="plus"></button></div>
     <div id="nav-pages"></div>
@@ -930,6 +931,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="avs" id="avs" role="alert" hidden><i></i><b></b><span></span><button class="b s" type="button" data-icon="com"></button></div>
 <script src="/ui.js"></script>
 <script src="/waves.js"></script>
+<script src="/compare.js"></script>
+<script src="/checks.js"></script>
 <script src="/anycanvas.js"></script>
 <script src="/local.js"></script>
 <script>
@@ -1096,7 +1099,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (isCombo(e, binds.sec)) { if (!composer) setSec(!sectioning); return true; }
     if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
     if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
-    if (isCombo(e, binds.compare)) { if (!composer && !comparing && frames.has(briefArt)) pickCompare(briefArt); return true; }
+    if (isCombo(e, binds.compare)) { if (!composer && !comparing && frames.has(briefArt) && !Checks.open(briefArt)) pickCompare(briefArt); return true; }
     if (isCombo(e, binds.next)) { if (!composer) nextWaiting(); return true; }
     if (/^Digit[1-9]$/.test(e.code) && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && (openId != null || (panelTab === "you" && !$("bp").hidden))) {
       const o = openId != null ? ov.querySelector(".thread:not(.out) .opts") : $("bp").querySelector(".bp-q.asking .opts");
@@ -1364,6 +1367,27 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     while ($("log").children.length > 5) $("log").firstChild.remove();
     setTimeout(() => { line.classList.add("out"); setTimeout(() => line.remove(), 400); }, 4500);
   };
+
+  /**
+   * Return the version of artboard `id` a comment is made on, for its before and after (see `beforeAfter` in checks.js), and have
+   * the server keep a picture of it when it has none yet.
+   * @param {string} id artboard id
+   * @returns {{look: ({r: *, w: number, h: number, s: number}|undefined)}} revision, size and scale of the picture
+   */
+  const lookOf = (id) => {
+    const a = S.artboards.find((x) => x.id === id);
+    if (!a || !a.rev) return {};
+    fetch(shotOf(a, STILL_SCALE)).catch(() => {});
+    return { look: { r: a.rev, w: Math.round(widthOf(a)), h: Math.round(heightOf(a)), s: STILL_SCALE } };
+  };
+
+  /**
+   * Return the address of the picture of artboard `a` at its size, times `scale`.
+   * @param {Object} a artboard
+   * @param {number} [scale] 1 when missing
+   * @returns {string} address
+   */
+  const shotOf = (a, scale = 1) => `/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${a.rev}&w=${Math.round(widthOf(a) || 1100)}&h=${Math.round(heightOf(a))}&s=${scale}`;
 
   /**
    * Return the displayed height of an artboard: its declared height, which its page scrolls inside; the measured content height (900 px before any measure) only for an artboard without one.
@@ -2551,7 +2575,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       fr.append(handles);
       const foot = el("div", "ab-ft"), state = el("span"), diff = el("button");
       diff.type = "button";
-      diff.addEventListener("click", (e) => { e.stopPropagation(); pickCompare(f.aid); });
+      diff.addEventListener("click", (e) => { e.stopPropagation(); if (!Checks.open(f.aid)) pickCompare(f.aid); });
+      state.addEventListener("click", (e) => { e.stopPropagation(); if (state.classList.contains("go")) Checks.open(f.aid); });
       foot.addEventListener("pointerdown", (e) => e.stopPropagation());
       foot.append(el("i"), state, diff);
       sec.append(lab, fr, foot);
@@ -3149,6 +3174,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     field.append(att.strip, row);
     keys.append(hint(KEY.save, L.save), hint(KEY.send, L.sendNow));
     ans.append(field, keys);
+    const ba = ended && Checks.beforeButton(c);
+    if (ba) th.append(ba);
     if (ended || c.state === "failed") {
       const act = el("div", "act"), post = (verb) => () => fetch(`/api/comments/${c.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
       const ask = () => { replying = c.id; ans.hidden = false; ta.focus(); };
@@ -3791,6 +3818,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const reply = agentReply(c), last = (c.replies || []).filter((r) => r.author !== "agent").pop();
     if (e.kind === "done" || e.kind === "new") {
       q.append(el("div", "tx", reply ? reply.text : c.text), el("div", "got", L.youAsked.replace("{text}", c.text)));
+      const ba = Checks.beforeButton(c);
+      if (ba) q.append(ba);
       if (e.kind === "done") {
         const row = el("div", "bp-row"), yes = el("button", "b bp-btn"), no = el("button", "b bp-btn");
         yes.type = no.type = "button";
@@ -3949,7 +3978,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const drawPanel = () => {
     const p = $("bp"), tq = $("t-q");
-    const { fresh, old } = forYou(), queue = queueOf(["open", "claimed", "held", "doing"]), waiting = fresh.length;
+    const { fresh, old } = forYou(), queue = queueOf(["open", "claimed", "held", "doing"]), checks = Checks.waiting(), waiting = fresh.length + checks.length;
     const steps = mode === "backend" && S.backend ? S.backend.steps : [];
     tq.hidden = false;
     tq.querySelector("b").textContent = waiting ? String(waiting) : "";
@@ -4008,7 +4037,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     } else if (panelTab === "chat") chatTab(body);
     else if (panelTab === "agent") agentTab(body, queue);
     else {
-      if (!fresh.length) body.append(emptyState("ok", L.eYouT, L.eYou));
+      if (!waiting) body.append(emptyState("ok", L.eYouT, L.eYou));
+      for (const a of checks) body.append(Checks.card(a));
       for (const e of fresh) body.append(youCard(e));
       if (old.length) {
         const fold = el("button", "bp-seen", L.seen);
@@ -4022,7 +4052,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (fresh.length) {
         foot = el("button", "bp-foot");
         foot.type = "button";
-        foot.append(el("kbd", "", comboLabel(binds.next)), el("span", "", L.nextL), el("span", "", L.waitingN.replace("{n}", waiting)));
+        foot.append(el("kbd", "", comboLabel(binds.next)), el("span", "", L.nextL), el("span", "", L.waitingN.replace("{n}", fresh.length)));
         foot.addEventListener("click", () => nextWaiting());
       }
     }
@@ -4310,12 +4340,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawThread();
     drawPanel();
     drawTimeline();
+    Checks.draw();
     if (hotStep) lightStep(hotStep);
   };
 
   /**
    * Draw the strip under artboard `a`, the fixed place for where it stands (delivered, in development, chosen, approved with its
-   * version, rejected or draft) with the button that compares it. It is hidden while the artboard is generating or archived, and
+   * version, rejected or draft), or what the check of its live page found (see `foot` in checks.js), with the button that compares it. It is hidden while the artboard is generating or archived, and
    * the Full screen button takes its name here.
    * @param {Object} a artboard
    * @param {Object} f frame entry of the artboard
@@ -4324,14 +4355,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const drawFoot = (a, f, rel) => {
     const foot = f.sec.querySelector(":scope > .ab-ft"), full = f.sec.querySelector(".ab-lab .vfull"), rev = S.flow || !a.rev ? "" : "v" + a.rev;
-    const [cls, text] = rel === "done" || a.state === "delivered" ? ["ok", L.delivered] : rel === "dev" || a.state === "developing" ? ["dev", L.developing]
+    const check = Checks.foot(a);
+    const [cls, text] = check && check.text ? [check.cls, check.text] : rel === "done" || a.state === "delivered" ? ["ok", L.delivered] : rel === "dev" || a.state === "developing" ? ["dev", L.developing]
       : a.state === "chosen" ? ["sel", L.chosen] : a.state === "approved" ? ["sel", L.approvedV.replace("{v}", rev).trim()]
       : a.state === "rejected" ? ["rej", L.rejected] : ["", L.draftState];
     put(foot, "hidden", a.state === "generating" || a.state === "archived");
     put(foot.firstChild, "className", cls);
     put(foot.children[1], "textContent", text);
+    foot.children[1].classList.toggle("go", Boolean(check && check.can));
     put(foot.lastChild, "innerHTML", UI.icon("cmp") + esc(L.compareL));
-    put(foot.lastChild, "hidden", a.state !== "approved");
+    put(foot.lastChild, "hidden", a.state !== "approved" && !(check && check.can));
     put(full, "title", L.fullL);
     put(full, "@aria-label", L.fullL);
   };
@@ -5233,7 +5266,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       let r = null;
       try {
         r = await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ artboard_id: id, anchor: t.anchor, text, author: author(), held: !now, meta, images: pics }) });
+          body: JSON.stringify({ artboard_id: id, anchor: t.anchor, text, author: author(), held: !now, meta: { ...meta, ...lookOf(id) }, images: pics }) });
       } catch (e) { r = null; }
       save.disabled = send.disabled = false;
       if (!r || !r.ok) {
@@ -7050,7 +7083,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     document.body.classList.toggle("nav-open", open);
     $("t-nav").setAttribute("aria-expanded", String(open));
     setPref("anyfeedback.nav", open ? "1" : "0");
-    if (open) loadNav();
+    if (open) { loadNav(); Checks.load(); }
   };
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
 
@@ -7088,7 +7121,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cmp.innerHTML = UI.icon("cmp");
     more.title = L.more;
     more.innerHTML = UI.icon("more");
-    cmp.addEventListener("click", () => { const id = shown(); if (frames.has(id)) pickCompare(id); });
+    cmp.addEventListener("click", () => { const id = shown(); if (frames.has(id) && !Checks.open(id)) pickCompare(id); });
     more.addEventListener("click", () => {
       const id = shown(), menu = el("div", "ctx"), r = more.getBoundingClientRect();
       closeCtx();
@@ -7406,12 +7439,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     box.replaceChildren(tabs, body);
   };
 
+  Checks.mount({ state: () => S, shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
+    center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease() });
+
   (async () => {
     cv.look(savedCam());
     openLoader();
     let cfg = {};
     try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
     L = STR[cfg.lang] || STR.en;
+    Checks.speak(cfg.lang);
     $("t-nav").title = L.canvases;
     $("t-arrange").dataset.tip = L.arrange;
     $("t-arrange").setAttribute("aria-label", L.arrange);
