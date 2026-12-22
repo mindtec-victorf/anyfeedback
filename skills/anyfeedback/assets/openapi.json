@@ -3549,6 +3549,95 @@
     }
    }
   },
+  "/api/canvas/{id}/artboards/{artboard}/check": {
+   "post": {
+    "summary": "Keep the picture and the differences the latest verify of an artboard found, one by one, or what the person said of one of them. Only the binary answers it.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "running": {
+          "type": "string",
+          "description": "when a verify started; the earlier check stays until it ends"
+         },
+         "at": {
+          "type": "string",
+          "description": "when the check was made; with index, the check the answer is about"
+         },
+         "index": {
+          "type": "integer",
+          "description": "position of the difference in found.list"
+         },
+         "answer": {
+          "type": "string",
+          "enum": [
+           "fix",
+           "keep"
+          ]
+         },
+         "url": {
+          "type": "string"
+         },
+         "found": {
+          "type": "object",
+          "description": "{total, list}"
+         },
+         "pictures": {
+          "type": "boolean"
+         },
+         "unseen": {
+          "type": "string",
+          "description": "why there is no picture"
+         },
+         "error": {
+          "type": "string",
+          "description": "why the page did not open"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "done"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     },
+     "409": {
+      "description": "the artboard was checked again since, {error}"
+     }
+    }
+   }
+  },
   "/api/canvas/{id}/artboards/{artboard}/verify": {
    "get": {
     "summary": "Whether an artboard of a page is approved, its latest verify, the proof that lets it count as delivered (null when none) and the chat that builds it, {approved, latest, proof, builder}.",

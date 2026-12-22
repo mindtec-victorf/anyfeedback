@@ -338,6 +338,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if p == "/ui.js":
                     return self._file(ASSETS / "ui.js", "text/javascript; charset=utf-8")
+                if p == "/compare.js":
+                    return self._file(ASSETS / "compare.js", "text/javascript; charset=utf-8")
+                if p == "/checks.js":
+                    return self._file(ASSETS / "checks.js", "text/javascript; charset=utf-8")
                 if p == "/waves.js":
                     return self._file(ASSETS / "waves.js", "text/javascript; charset=utf-8")
                 if p == "/style.css":
