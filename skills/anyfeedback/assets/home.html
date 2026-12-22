@@ -1236,13 +1236,13 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 
   /**
    * Read every page of the listed files and return what waits for the person: the agent's questions, the changes ready for
-   * review and the artboards whose last check failed, newest first; with the pages themselves and the ids of the files being
+   * review and the approved artboards whose last check found differences still to answer, newest first; with the pages themselves and the ids of the files being
    * edited (a live status or a comment the agent holds).
    * @param {Array<Object>} list files from /api/files
    * @returns {Promise<{canvases: Map<string, Object>, items: Array<Object>, editing: Set<string>}>} details
    */
   const details = async (list) => {
-    const canvases = new Map(), items = [], editing = new Set(), checks = [];
+    const canvases = new Map(), items = [], editing = new Set();
     await Promise.all(list.map(async (f) => {
       const file = await json(`/api/files/${f.id}`).catch(() => null);
       await Promise.all((file ? file.canvases : []).map(async (entry) => {
@@ -1257,14 +1257,14 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
           items.push({ kind: m.state === "asking" ? "ask" : "review", file: f.id, number: m.number, text: (m.state === "review" && last ? last : m).text,
             where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, href: `/c/${c.id}?comment=${m.id}` });
         }
-        for (const a of c.artboards) if (a.state === "developing" || a.state === "delivered") checks.push(verifyOf(a.id).then((v) => {
-          const r = v && v.latest;
-          if (!r || r.ok !== false) return;
+        for (const a of c.artboards) {
+          const r = (c.checks || {})[a.id], list = r && r.found ? r.found.list : [];
+          if (!r || r.ok !== false || !["approved", "chosen", "developing"].includes(a.state) || (r.approved_version != null && String(r.approved_version) !== String(a.rev))) continue;
+          if (list.length && list.every((d) => d.answer) && list.some((d) => d.answer === "fix")) continue;
           items.push({ kind: "verify", file: f.id, text: L.differs(a.label), where: [f.title, page].join(", "), at: Date.parse(r.at) / 1000, href: compareHref(c.id, a.id, r) });
-        }));
+        }
       }));
     }));
-    await Promise.all(checks);
     items.sort((a, b) => b.at - a.at);
     return { canvases, items, editing };
   };

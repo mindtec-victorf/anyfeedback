@@ -3036,3 +3036,20 @@ def test_phone_link_to_a_comment_shows_the_artboard_it_is_on(phone):
     n = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": b, "text": "Here", "author": "You", "anchor": {"selector": ".filters", "rel": {"x": 0.5, "y": 0.5}}})["id"]
     page.goto(f"{base}/c/{c}?comment={n}")
     expect(page.locator(".ph-head b")).to_have_text("Version B", timeout=10000)
+
+
+def test_home_counts_a_difference_until_the_person_answers_it(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    run = api(base, "POST", f"/api/artboards/{a}/verify", {"ok": False, "diff": 4.2, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    found = {"total": 1, "list": [{"t": "gone", "k": "button", "n": ["Export"], "a": [10, 10, 80, 30], "b": [10, 10, 80, 30], "off": "b"}]}
+    check = f"/api/canvas/{c}/artboards/{a}/check"
+    api(base, "POST", check, {"at": run["at"], "found": found})
+    page.goto(base + "/")
+    line = page.locator(".wl", has_text="differs from the approved version")
+    expect(line).to_have_count(1, timeout=10000)
+    api(base, "POST", check, {"at": run["at"], "index": 0, "answer": "fix"})
+    page.reload()
+    expect(page.locator(".card").first).to_be_visible()
+    page.wait_for_timeout(1000)
+    expect(line).to_have_count(0)
