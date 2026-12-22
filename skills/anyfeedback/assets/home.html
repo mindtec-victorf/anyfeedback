@@ -25,18 +25,18 @@ h1, h2, h3, p { margin: 0; font: inherit; }
 .me small { display: block; font-size: 11.5px; color: var(--t3); }
 .hd { height: 40px; margin-top: 12px; padding: 0 8px 0 16px; display: flex; align-items: center; font-weight: 600; font-size: var(--fs-help); flex: none; }
 .hd .q { margin-left: auto; }
-.side .it { display: flex; align-items: center; flex: none; margin: 0 6px; border-radius: 6px; color: var(--t2); }
-.side .it:hover { background: var(--s2); color: var(--t1); }
-.side .it.on { background: var(--s3); color: var(--t1); font-weight: 550; }
-.side .it.over { box-shadow: inset 0 0 0 2px var(--sel); }
-.side .nm { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer; }
+.side .it { position: relative; flex: none; }
+.side .it:hover .row:not(.on) { background: var(--s2); color: var(--t1); }
+.side .it.over .row { box-shadow: inset 0 0 0 2px var(--sel); }
 .side .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side .nm :is(.n, .mono) { margin-left: auto; flex: none; }
+.side .nm :is(.n, .mono) { flex: none; }
 .side .nm .i { width: 15px; height: 15px; }
-.side .sm { width: 24px; height: 24px; margin-right: 2px; display: none; }
+.side .sm { position: absolute; top: 4px; right: 8px; width: 24px; height: 24px; display: none; }
+.side .sm:nth-of-type(2) { right: 34px; }
+.side .sm:nth-of-type(3) { right: 8px; }
 .side .it:hover .sm, .side .it:focus-within .sm { display: grid; }
 .side .it:hover .nm .mono, .side .it:focus-within .nm .mono { display: none; }
-.side .ren { flex: 1; min-width: 0; height: 28px; margin: 2px 4px; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--sel); background: var(--bg); color: var(--t1); font: inherit; padding: 0 6px; outline: none; }
+.side .ren { display: block; width: calc(100% - 12px); height: 28px; margin: 2px 6px; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--sel); background: var(--bg); color: var(--t1); font: inherit; padding: 0 6px; outline: none; }
 .side .foot { margin-top: auto; padding-top: 12px; }
 main { margin: var(--top) 0 0 248px; min-width: 0; padding-bottom: 60px; }
 main.pad { padding: 24px 32px 60px; }
@@ -401,9 +401,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const side = () => {
     const current = $("q").value.trim() ? "" : view;
     const row = (id, name, icon, count, extra) => {
-      const it = el("div", "it" + (current === id ? " on" : ""));
+      const it = el("div", "it");
       it.dataset.view = id;
-      const b = iconed("button", "nm", icon, "");
+      const b = iconed("button", "row nm" + (current === id ? " on" : ""), icon, "");
       b.append(el("span", "", name));
       if (count) b.append(count);
       b.addEventListener("click", () => choose(id));
