@@ -489,8 +489,10 @@
    * @returns {string} name
    */
   const titleOf = (el) => {
-    const cap = el.querySelector(":scope > caption, :scope > legend, :scope > figcaption");
-    const named = el.getAttribute("data-rf") || el.getAttribute("aria-label") || el.getAttribute("title") || (cap && cap.textContent);
+    const cap = el.querySelector(":scope > caption, :scope > legend, :scope > figcaption")
+      || (el.tagName === "TABLE" && (el.closest("section") || el.parentElement).querySelector("h1, h2, h3, h4, h5, h6"))
+      || (el.tagName === "TR" && el.cells[0]);
+    const named = el.getAttribute("data-rf") || el.getAttribute("aria-label") || el.getAttribute("title") || (cap && cap.textContent.trim());
     if (named) return named.replace(/\s+/g, " ").trim().slice(0, 34);
     const text = String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
     return text.length <= 34 ? text : "";

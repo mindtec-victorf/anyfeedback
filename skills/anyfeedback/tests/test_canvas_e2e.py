@@ -1362,6 +1362,8 @@ def _device(page, w):
 
 
 def _width_menu_of(page, a):
+    page.hover(f'.ab[data-id="{a}"] .ab-lab b')
+    page.wait_for_timeout(600)
     page.click(f'.ab[data-id="{a}"] .ab-lab b')
     page.locator("#t-width").click()
 
@@ -2589,3 +2591,54 @@ def test_layer_list_uses_the_element_name_and_the_compare_key_starts_comparing(s
     page.locator(f'.ab[data-id="{a}"] .ab-lab b').click()
     page.keyboard.press("KeyD")
     expect(page.locator("#stage.comparing")).to_have_count(1)
+
+
+_WIDE_RED = "<body style='margin:0;background:#d00;height:2000px'></body>"
+
+
+@pytest.mark.parametrize("button", ["#t-nav", "#t-q"])
+@pytest.mark.parametrize("zooms", [0, 2])
+def test_picture_stays_on_the_frame_while_a_panel_slides(browser, base, button, zooms):
+    c = api(base, "POST", "/api/canvas", {"title": "Slide", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Wide", "html": _WIDE_RED, "width": 1920, "height": 900})["id"]
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
+    _settle(page)
+    page.keyboard.press("Shift+1")
+    _settle(page)
+    for _ in range(zooms * 2):
+        page.keyboard.press("Control+Equal")
+    _settle(page)
+    box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    _until_red(page, [500, box["y"] + min(box["height"], 600) / 2])
+    for opening in (True, False):
+        page.evaluate("window.__hold = setInterval(() => document.getAnimations().forEach((a) => { if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity) { a.pause(); a.currentTime = 0; a.__h = 1; } }), 1)")
+        page.locator(button).click()
+        page.wait_for_timeout(150)
+        page.evaluate("clearInterval(window.__hold)")
+        for at in (0, 40, 90, 150, None):
+            if at is None:
+                page.evaluate("document.getAnimations().forEach((a) => a.__h && a.finish())")
+            else:
+                page.evaluate("(t) => document.getAnimations().forEach((a) => a.__h && (a.currentTime = t))", at)
+            _settled_board(page)
+            frame, stage, panel = page.evaluate("""([id, b]) => {
+                const r = (s) => document.querySelector(s).getBoundingClientRect();
+                const p = document.querySelector(b === '#t-nav' ? '#nav' : '#bp');
+                return [r(`.ab[data-id="${id}"] .frame`).toJSON(), r('.stage').toJSON(), p.hidden && getComputedStyle(p).display === 'none' ? null : p.getBoundingClientRect().toJSON()];
+            }""", [a, button])
+            y = frame["top"] + min(frame["height"], 500) / 2
+            left = max(stage["left"], panel["right"] if panel and button == "#t-nav" else 0)
+            right = min(1000, panel["left"] if panel and button == "#t-q" else 1000)
+            pts, want = [], []
+            for edge, side, limit in ((frame["left"], 1, left), (frame["right"], -1, right)):
+                if (edge - limit) * side > 4:
+                    pts += [[edge + 2 * side, y], [edge - 3 * side, y]]
+                    want += [True, False]
+                else:
+                    pts.append([limit + 4 * side, y])
+                    want.append(True)
+            seen = _board_pixels(page, pts)
+            assert [_red(p) for p in seen] == want, (opening, at, pts, seen)
+    page.close()
