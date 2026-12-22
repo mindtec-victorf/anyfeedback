@@ -4868,6 +4868,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         const r = await fetch(`/api/canvas/${ID}`);
         if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
         const data = await r.json();
+        data.releases = data.releases || [];
         if (mine < applied || saving || before !== edits) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();

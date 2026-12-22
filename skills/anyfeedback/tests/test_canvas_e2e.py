@@ -2982,3 +2982,20 @@ def test_comments_kept_for_an_absent_agent_show_the_banner(browser, base):
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
     expect(page.locator("#avs")).to_contain_text("Your comment is saved", timeout=15000)
     page.close()
+
+
+def test_a_canvas_from_an_engine_without_releases_opens(setup):
+    page, base, c, a = setup
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def old(route):
+        data = route.fetch().json()
+        data.pop("releases", None)
+        route.fulfill(json=data)
+
+    page.route(f"**/api/canvas/{c}", old)
+    page.reload()
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_be_visible(timeout=10000)
+    expect(page.locator("#loader")).to_be_hidden()
+    assert errors == []
