@@ -1,7 +1,3 @@
-/**
- * Shared interface pieces of the home and canvas pages, on `window.UI`: the icon set and the light that follows the pointer.
- * Loading the script fills every element with a `data-icon` attribute with the icon of that name, before its other content.
- */
 window.UI = (() => {
   const PATHS = {
     move: "M4 3l12 5-5 2-2 6z", com: "M3 17v-7a7 7 0 1 1 7 7z", text: "M4 6V4h12v2M10 4v12M8 16h4",
