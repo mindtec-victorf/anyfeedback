@@ -44,7 +44,7 @@ button { font: inherit; }
 .chip.hit { animation: hit .55s cubic-bezier(.2,1.6,.4,1); }
 .pin.hit { animation: pinhit .6s ease 3; }
 .pin.clustered { visibility: hidden; }
-.far .pin, .far .pin-sub { transform-origin: 0 0; scale: min(3, max(1, var(--inv, 1))); }
+.pin:not(.canvas-pin), .pin-sub { transform-origin: 0 0; scale: min(3, max(1, var(--inv, 1))); }
 .clusters { position: absolute; inset: 0; pointer-events: none; z-index: 9; overflow: hidden; }
 .clusters button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--text); color: var(--panel); font: 700 12px var(--f); border: 2px solid var(--panel); box-shadow: 0 4px 12px var(--sh2); cursor: zoom-in; }
 .clusters button.wait { background: var(--accent); }
