@@ -101,12 +101,11 @@ button { font: inherit; }
 .board-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gl-on .frame, .gl-on .frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
 .gl-on .frame img.still { display: none !important; }
-.gl-on .frame .sk { border-radius: 14px; }
-.gl-on .frame.held::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 14px; background: var(--paper); box-shadow: 0 12.6px 21.2px 12.7px var(--sh2); }
+.gl-on .frame.held::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--paper); box-shadow: 0 12.6px 21.2px 12.7px var(--sh2); }
 .far .frame.has-still:not(.touched) iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px var(--sel), 0 18px 50px var(--sh1); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: calc(14px + 4px * var(--inv, 1)); padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 .ab.dev .frame::before { background: conic-gradient(from var(--ang), transparent 0deg, var(--accent) 80deg, var(--sel) 120deg, transparent 200deg, transparent 360deg); animation: orbit 1.6s linear infinite, blinkb 1.3s ease-in-out infinite; }
 .ab.shipped .frame::before { background: var(--ok); }
 @keyframes orbit { to { --ang: 360deg; } }
@@ -836,7 +835,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR.en, { findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
     stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel" });
   Object.assign(STR["pt-BR"], { findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
-    stEditing: "editando", stApproved: "aprovada", stDeveloping: "em construção", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito" });
+    stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito" });
   Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bHint: "Saved when you leave the field", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
   Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
@@ -1356,7 +1355,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       float box(vec2 p, vec4 b, float r) { vec2 c = b.xy + b.zw * 0.5, q = abs(p - c) - b.zw * 0.5 + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       void main() {
         vec2 p = vec2(gl_FragCoord.x, vp.y - gl_FragCoord.y);
-        float d = box(p, page, rad), in_ = clamp(0.5 - d, 0.0, 1.0);
+        float d = box(p, page, 0.0), in_ = clamp(0.5 - d, 0.0, 1.0);
         if (img == 2) { float sh = rad * 2.6; o = vec4(0.0, 0.0, 0.0, 1.0) * 0.45 * (1.0 - smoothstep(-sh * 0.3, sh, box(p - vec2(0.0, rad * 0.9), page, rad))) * (1.0 - in_); return; }
         vec4 c = img == 1 ? texture(tex, t) : col;
         if (img == 1 && mixed < 1.0) c = mix(t.y * wasH > 1.0 ? vec4(1.0) : texture(was, vec2(t.x, t.y * wasH)), c, mixed);
@@ -5927,8 +5926,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const centerOn = (id) => {
-    const b = cv.box(id), z = cv.cam.s;
+    const b = cv.box(id);
     if (!b) return;
+    const z = Math.min(cv.cam.s, (STAGE.w - 48) / b.w);
     cv.look({ x: STAGE.w / 2 - (b.x + b.w / 2) * z, y: STAGE.h / 2 - (b.y + b.h / 2) * z, s: z });
     select(id);
   };
