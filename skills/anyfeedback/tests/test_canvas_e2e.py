@@ -364,6 +364,7 @@ def test_artboard_menu_sends_only_that_board(setup):
     page.keyboard.press("Escape")
     _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
+    page.locator('.ctx [data-act="more"]').click()
     page.locator('.ctx [data-act="send-board"]').click()
     time.sleep(0.5)
     assert [i["text"] for i in _inbox(base)] == ["on A"]
@@ -383,7 +384,9 @@ def test_resize_preset_keeps_area_proportional(setup):
     expect(page.locator(".area")).to_have_count(1, timeout=3000)
     time.sleep(1.5)
     w0 = page.evaluate("parseFloat(document.querySelector('.area').style.width)")
-    page.locator(f'.ab[data-id="{a}"] [data-w="390"]').click()
+    _width_menu_of(page, a)
+    page.locator('.ctx [data-w="390"]').click()
+    page.keyboard.press("Escape")
     time.sleep(1.5)
     iw = page.evaluate(f"document.querySelector('iframe[data-artboard=\\'{a}\\']').offsetWidth")
     assert iw == 390
@@ -584,7 +587,7 @@ def test_compare_opens_from_the_agent_link_in_its_mode_and_from_the_artboard_men
     page.keyboard.press("Escape")
     expect(page.locator(".cmp")).to_have_count(0)
     page.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
-    page.locator(".ctx button", has_text="Compare with").click()
+    page.locator(".ctx button", has_text="Compare").click()
     fb = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
     page.mouse.click(fb["x"] + fb["width"] / 2, fb["y"] + fb["height"] / 2)
     expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Side by side")
@@ -598,10 +601,12 @@ def test_size_chip_on_a_label_resizes_only_that_artboard_and_the_toolbar_resizes
     fb = page.locator(f'.ab[data-id="{b}"] .frame')
     fb.wait_for()
     width = lambda i: page.locator(f'.ab[data-id="{i}"] .frame').evaluate("n => n.style.width")
-    page.locator(f'.ab[data-id="{a}"] .presets button[data-w="390"]').click()
+    _width_menu_of(page, a)
+    page.locator('.ctx [data-w="390"]').click()
+    page.keyboard.press("Escape")
     expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_css("width", "390px")
     assert width(b) == "1440px"
-    page.locator('[data-dev="768"]').click()
+    _device(page, 768)
     assert (width(a), width(b)) == ("768px", "768px")
 
 
@@ -873,7 +878,7 @@ def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     page.wait_for_timeout(800)
     h = lambda: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{a}\"]').offsetHeight")
     h0 = h()
-    page.locator('[data-dev="390"]').click()
+    _device(page, 390)
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
     assert abs(picture() - p0) < 4
@@ -1182,7 +1187,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     snap("2-after-drag")
 
     for w in (1920, 1440, 768, 390):
-        page.locator(f'[data-dev="{w}"]').click()
+        _device(page, w)
         expect(frame).to_have_css("width", f"{w}px")
         expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=8000)
         _settled_board(page)
@@ -1193,7 +1198,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
         _until_red(page, (b["x"] + b["width"] / 2, b["y"] + 15))
         snap(f"3-width-{w}")
 
-    page.locator('[data-dev="1440"]').click()
+    _device(page, 1440)
     expect(frame).to_have_css("width", "1440px")
     _settled_board(page)
     grip = page.locator(f'.ab[data-id="{a}"] .frame .grip')
@@ -1269,7 +1274,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     w = frame.evaluate("n => parseInt(n.style.width)")
     assert w < 1300
     one_picture(w, "grip-released")
-    page.locator('[data-dev="768"]').click()
+    _device(page, 768)
     expect(frame).to_have_css("width", "768px")
     one_picture(768, "width-768")
     page.unroute("**/api/shot**")
@@ -1352,11 +1357,24 @@ def _steady_frames(page: Page, frame: Locator, seconds: float, label: str, midwa
             assert abs(sat - stats[i - 1][1]) < 30, f"{label}: saturation jumps between frames {i - 1} and {i}: {stats}"
 
 
-def _type_width(page, a, text):
+def _device(page, w):
+    page.locator("#t-width").click()
+    page.locator(f'.ctx [data-dev="{w}"]').first.click()
+
+
+def _width_menu_of(page, a):
     page.hover(f'.ab[data-id="{a}"] .ab-lab b')
-    page.click(f'.ab[data-id="{a}"] .cw')
+    page.wait_for_timeout(600)
+    page.click(f'.ab[data-id="{a}"] .ab-lab b')
+    page.locator("#t-width").click()
+
+
+def _type_width(page, a, text):
+    _width_menu_of(page, a)
+    page.click(".ctx .cw")
     page.keyboard.type(text)
     page.keyboard.press("Enter")
+    page.keyboard.press("Escape")
 
 
 def test_typing_a_width_changes_only_that_screen(browser, base):
@@ -1373,10 +1391,11 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1280, 1100)
     assert [x["width"] for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [1280, 1100]
-    page.locator('[data-dev="1920"]').click()
+    _device(page, 1920)
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1920, 1920)
-    assert page.locator('[data-dev="1920"]').evaluate("b => b.classList.contains('on')")
+    page.locator("#t-width").click()
+    assert page.locator('.ctx [data-dev="1920"]').evaluate("b => b.classList.contains('on')")
     page.close()
 
 
@@ -1499,8 +1518,8 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
     item = page.locator(f'.nav a[href="/c/{other}"]')
     expect(item).to_contain_text("Checkout flow")
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
-    expect(page.locator(".nav .back")).to_have_attribute("href", "/")
-    expect(page.locator(".nav .fh b")).to_have_text("proto")
+    expect(page.locator("#in-file")).to_have_attribute("href", "/")
+    expect(page.locator("#in-file")).to_have_text("proto")
     page.evaluate("window.__same = 1")
     item.click()
     page.wait_for_url(f"**/c/{other}")
@@ -2115,59 +2134,41 @@ def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dra
     expect(page.locator(".scrim")).to_have_count(0)
 
 
-def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_card(setup):
+def test_agent_question_is_answered_in_the_questions_tab(setup):
     page, base, c, a = setup
-    other = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "Pay flow"})["id"]
-    q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
+    api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
     page.reload()
-    rail = page.locator(".af-rail")
-    expect(rail.locator(".af-dot")).to_have_count(2)
-    first = rail.locator(".af-dot").first
-    expect(first).to_have_attribute("data-chat", "chat-x")
-    expect(first.locator("b")).to_have_text("1")
-    assert page.evaluate("document.querySelector('.top').getBoundingClientRect().left") == 44
-    first.hover()
-    card = page.locator(".af-card")
+    card = page.locator("#bp .bp-q.asking")
     expect(card).to_contain_text("Keep the export button?")
-    card.locator("input").fill("Yes")
-    card.locator("input").press("Enter")
-    expect(first.locator("b:not(.af-n)")).to_have_count(0, timeout=4000)
-    expect(first.locator("b.af-n")).to_have_text("1")
+    card.locator("textarea").fill("Yes")
+    card.locator("textarea").press("Enter")
+    expect(card).to_have_count(0, timeout=4000)
     assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
-    second = rail.locator('.af-dot[data-chat="chat-y"]')
-    second.click(button="right")
-    page.locator(".af-menu button", has_text="Hide").click()
-    expect(second).to_have_count(0)
-    page.goto(f"{base}/c/{c}?comment={q['id']}")
-    expect(page.locator(".thread")).to_contain_text("Keep the export button?", timeout=4000)
-    assert other
 
 
-def test_agent_rail_lists_pending_comments_and_resolves_one_from_the_hover_card(setup):
+def test_pending_comment_is_resolved_in_the_queue_tab(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t, "author": "V"})["id"] for t in ("Bigger title", "Darker footer")]
     page.reload()
-    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
-    expect(dot.locator("b.af-n")).to_have_text("2")
-    dot.hover()
-    rows = page.locator(".af-card .af-p")
+    page.locator("#t-q").click()
+    page.locator('#bp [data-tab="queue"]').click()
+    rows = page.locator("#bp .bp-q")
     expect(rows).to_have_count(2)
-    expect(rows.first.locator("a")).to_have_attribute("href", f"/c/{c}?comment={ids[0]}")
-    rows.first.locator("button").click()
-    expect(dot.locator("b.af-n")).to_have_text("1", timeout=4000)
+    rows.first.locator("button.th-ok").click()
+    expect(rows).to_have_count(1, timeout=4000)
     assert [x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == ids[0]] == ["resolved"]
 
 
-def test_agent_rail_shows_the_picture_the_agent_chose(setup):
+def test_canvas_shows_the_picture_the_agent_chose(setup):
     page, base, c, a = setup
-    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
+    pic = page.locator("#agent-pic")
+    expect(pic).to_be_hidden()
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "🦊"})
     page.reload()
-    expect(dot).to_have_text("🦊")
+    expect(pic).to_have_text("🦊")
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "data:image/svg+xml;base64,PHN2Zy8+"})
     page.reload()
-    expect(dot.locator("img")).to_have_attribute("src", "data:image/svg+xml;base64,PHN2Zy8+")
-    expect(dot).to_have_class(re.compile("(^| )pic( |$)"))
+    expect(pic.locator("img")).to_have_attribute("src", "data:image/svg+xml;base64,PHN2Zy8+")
 
 
 def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash(setup):
@@ -2272,7 +2273,7 @@ def test_header_shows_chat_then_phone_then_release_and_the_chip_says_if_the_agen
     expect(page.locator("#chat-note")).to_contain_text("agent offline")
     xs = page.evaluate("['.chip', '#t-release'].map(s => document.querySelector(s).getBoundingClientRect().left)")
     assert xs[0] < xs[1]
-    assert page.evaluate("document.querySelector('.chip').nextElementSibling.id") == "t-phone"
+    assert page.evaluate("document.querySelector('.chip').nextElementSibling.id") == "t-search"
     expect(page.locator("#t-release svg")).to_have_count(1)
     api(base, "GET", "/api/inbox?chat=chat-x&since=0&wait=1")
     expect(chip).not_to_have_class(re.compile(r"\boff\b"), timeout=7000)
@@ -2444,7 +2445,8 @@ def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for
 def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_window(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "x", "author": "V"})
-    page.locator(f'.ab[data-id="{a}"] .vd .del').click()
+    page.locator(f'.ab[data-id="{a}"] .vd .vmore').click()
+    page.locator('.ctx [data-act="delete"]').click()
     expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
     expect(page.get_by_text("Artboard deleted")).to_be_visible()
     page.wait_for_timeout(5800)
@@ -2522,6 +2524,19 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     expect(title).to_be_visible()
     _settle(page)
     x0 = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["x"] or 0
+    held = """() => {
+        const t = document.querySelector('.shape.section .tx'), r = t.getBoundingClientRect(), now = `${r.x},${r.y}`;
+        const same = window.__title === now;
+        window.__title = now;
+        return same && !document.getElementById('world').classList.contains('ac-anim') && document.elementFromPoint(r.x + 10, r.y + 5) === t;
+    }"""
+    try:
+        page.wait_for_function(held, polling=250, timeout=10000)
+    except PlaywrightError:
+        raise AssertionError("the section title cannot be grabbed: " + page.evaluate("""() => {
+            const r = document.querySelector('.shape.section .tx').getBoundingClientRect(), e = document.elementFromPoint(r.x + 10, r.y + 5);
+            return JSON.stringify([r.x, r.y, r.width, r.height, e && e.outerHTML.slice(0, 200)]);
+        }"""))
     tb = title.bounding_box()
     page.mouse.move(tb["x"] + 10, tb["y"] + 5)
     page.mouse.down()
@@ -2639,6 +2654,68 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
     expect(page.locator(".bp-send .err")).to_have_count(0)
     expect(box).to_have_value("")
+
+
+def test_layer_list_uses_the_element_name_and_the_compare_key_starts_comparing(setup):
+    page, base, c, a = setup
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').evaluate(
+        "e => { e.removeAttribute('data-rf'); e.setAttribute('aria-label', 'Export report'); }")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click(button="right")
+    expect(page.locator(".ctx .layer", has_text="Export report")).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.locator(f'.ab[data-id="{a}"] .ab-lab b').click()
+    page.keyboard.press("KeyD")
+    expect(page.locator("#stage.comparing")).to_have_count(1)
+
+
+_WIDE_RED = "<body style='margin:0;background:#d00;height:2000px'></body>"
+
+
+@pytest.mark.parametrize("button", ["#t-nav", "#t-q"])
+@pytest.mark.parametrize("zooms", [0, 2])
+def test_picture_stays_on_the_frame_while_a_panel_slides(browser, base, button, zooms):
+    c = api(base, "POST", "/api/canvas", {"title": "Slide", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Wide", "html": _WIDE_RED, "width": 1920, "height": 900})["id"]
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
+    _settle(page)
+    page.keyboard.press("Shift+1")
+    _settle(page)
+    for _ in range(zooms * 2):
+        page.keyboard.press("Control+Equal")
+    _settle(page)
+    box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    _until_red(page, [500, box["y"] + min(box["height"], 600) / 2])
+    for opening in (True, False):
+        page.evaluate("window.__hold = setInterval(() => document.getAnimations().forEach((a) => { if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity) { a.pause(); a.currentTime = 0; a.__h = 1; } }), 1)")
+        page.locator(button).click()
+        page.wait_for_timeout(150)
+        page.evaluate("clearInterval(window.__hold)")
+        for at in (0, 40, 90, 150, None):
+            if at is None:
+                page.evaluate("document.getAnimations().forEach((a) => a.__h && a.finish())")
+            else:
+                page.evaluate("(t) => document.getAnimations().forEach((a) => a.__h && (a.currentTime = t))", at)
+            _settled_board(page)
+            frame, stage, panel = page.evaluate("""([id, b]) => {
+                const r = (s) => document.querySelector(s).getBoundingClientRect();
+                const p = document.querySelector(b === '#t-nav' ? '#nav' : '#bp');
+                return [r(`.ab[data-id="${id}"] .frame`).toJSON(), r('.stage').toJSON(), p.hidden && getComputedStyle(p).display === 'none' ? null : p.getBoundingClientRect().toJSON()];
+            }""", [a, button])
+            y = frame["top"] + min(frame["height"], 500) / 2
+            left = max(stage["left"], panel["right"] if panel and button == "#t-nav" else 0)
+            right = min(1000, panel["left"] if panel and button == "#t-q" else 1000)
+            pts, want = [], []
+            for edge, side, limit in ((frame["left"], 1, left), (frame["right"], -1, right)):
+                if (edge - limit) * side > 4:
+                    pts += [[edge + 2 * side, y], [edge - 3 * side, y]]
+                    want += [True, False]
+                else:
+                    pts.append([limit + 4 * side, y])
+                    want.append(True)
+            seen = _board_pixels(page, pts)
+            assert [_red(p) for p in seen] == want, (opening, at, pts, seen)
 
 
 def test_app_frame_pages_fade_in_and_survive_the_history_and_a_download(browser, base):

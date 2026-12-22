@@ -1552,7 +1552,7 @@ impl Store {
         Ok(())
     }
 
-    /// Set the picture of agent `chat_id` on the rail and return {chat_id, avatar}: a text of 1 to 16 characters without `<` or
+    /// Set the picture of agent `chat_id` on the canvas and return {chat_id, avatar}: a text of 1 to 16 characters without `<` or
     /// `>` that does not start with `data:` (a letter or an emoji), a base64 `data:image/` URI of an SVG, PNG, JPEG, WebP or GIF
     /// of at most 128 KB, or "" to go back to the initials of its label. Fail with `Bad` for anything else.
     pub fn set_avatar(&self, chat_id: &str, avatar: &str) -> Result<Value> {
@@ -1874,7 +1874,7 @@ impl Store {
         Ok(json!({"id": canvas_id, "file_id": fid, "position": pos}))
     }
 
-    /// Move canvas `canvas_id` to the trash: it leaves its file's list and the agent rail, stays reachable by address, and is
+    /// Move canvas `canvas_id` to the trash: it leaves its file's list and the agent list, stays reachable by address, and is
     /// deleted for good by `purge_expired` 14 days later. Return {id, deleted_at}; fail with `NotFound` for an unknown canvas. A
     /// canvas already in the trash keeps its first `deleted_at`.
     pub fn trash_canvas(&self, canvas_id: &str) -> Result<Value> {
@@ -1913,7 +1913,7 @@ impl Store {
             .into_iter().map(Value::Object).collect()))
     }
 
-    /// Move file `file_id` to the trash: it leaves the file list, the agent rail and the choice of `file_for`, keeps its canvases
+    /// Move file `file_id` to the trash: it leaves the file list, the agent list and the choice of `file_for`, keeps its canvases
     /// reachable by address, and is deleted for good by `purge_expired` 14 days later. Return {id, deleted_at}; fail with
     /// `NotFound` for an unknown file. A file already in the trash keeps its first `deleted_at`.
     pub fn trash_file(&self, file_id: &str) -> Result<Value> {

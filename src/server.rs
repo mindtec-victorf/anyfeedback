@@ -454,7 +454,7 @@ impl App {
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
     /// files (framable by this server's own pages), the desktop app's frame page (`/app`, which shows in a full-window frame the
-    /// local path held in its address fragment), the canvas page, the bridge, canvas, agent rail and interface scripts, the style sheet of the home and canvas pages (`/style.css`), the script of this machine (`/local.js`, the file
+    /// local path held in its address fragment), the canvas page, the bridge, canvas and interface scripts, the style sheet of the home and canvas pages (`/style.css`), the script of this machine (`/local.js`, the file
     /// `local.js` of the state directory, empty when there is none, which the home and canvas pages run last), artboard HTML, files of a flow folder (screens get the bridge; fonts are readable from the sandboxed screens, as blobs are),
     /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config, `/api/shot` (a picture of a page of this server taken with the installed Chrome or Edge, scaled by `s` when given, PNG, WebP or JPEG as its content type says, see `crate::shot::cached`; with `only=1` only a picture already cached, 404 when none is) and
     /// `/api/render` (the page `src` as Chrome draws it now in a `w`×`h` viewport, the part `x`, `y`, `cw`, `ch` at `scale` when
@@ -500,7 +500,6 @@ impl App {
         if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", Some(EMBED))); }
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/rail.js" { return Ok(asset("rail.js", "text/javascript; charset=utf-8", None)); }
         if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
         if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
         if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }

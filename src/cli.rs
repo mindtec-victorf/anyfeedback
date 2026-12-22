@@ -222,7 +222,7 @@ pub enum Verb {
     DeleteCanvas { #[arg(long)] canvas: String },
     #[command(about = "Take a canvas out of the trash.")]
     RestoreCanvas { #[arg(long)] canvas: String },
-    #[command(about = "Choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.")]
+    #[command(about = "Choose this agent's picture on the canvas: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.")]
     Avatar { #[arg(long)] chat: String, #[arg(long, default_value = "")] text: String, #[arg(long)] image: Option<PathBuf>, #[arg(long)] clear: bool },
     #[command(about = "Leave yourself a note on a canvas (or one of its artboards), or --drop N to remove note N; the person never sees it.")]
     Note { #[arg(long)] canvas: String, #[arg(long, default_value = "")] text: String, #[arg(long, default_value = "")] artboard: String, #[arg(long)] drop: Option<i64> },

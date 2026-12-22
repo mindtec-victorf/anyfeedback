@@ -9,13 +9,14 @@
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--canvas); font-family: var(--f); color: var(--ink); -webkit-font-smoothing: antialiased; }
-body.af-away .af-dot.asking::after, body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .ab.working .frame::after, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
+body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .ab.working .frame::after, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
 button { font: inherit; }
 [hidden] { display: none !important; }
 .top { position: fixed; inset: 0 0 auto; z-index: 50; }
 .top .mk { cursor: default; }
 .title-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin-left: var(--g1); white-space: nowrap; }
-.title-wrap .in { color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.title-wrap .in { color: var(--t3); overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.title-wrap a.in:hover { color: var(--t1); }
 #title { font: 600 var(--fs-ui)/1.45 var(--f); overflow: hidden; text-overflow: ellipsis; }
 .status { display: none; align-items: center; gap: 7px; min-width: 0; margin-left: var(--g2); font-size: var(--fs-help); color: var(--t2); }
 .status.note, .sheet .status { display: flex; }
@@ -100,12 +101,11 @@ button { font: inherit; }
 .board-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gl-on .frame, .gl-on .frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
 .gl-on .frame img.still { display: none !important; }
-.gl-on .frame .sk { border-radius: 14px; }
-.gl-on .frame.held::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 14px; background: var(--paper); box-shadow: 0 12.6px 21.2px 12.7px var(--sh2); }
+.gl-on .frame.held::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--paper); box-shadow: 0 12.6px 21.2px 12.7px var(--sh2); }
 .far .frame.has-still:not(.touched) iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px var(--sel), 0 18px 50px var(--sh1); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); border-radius: calc(14px + 4px * var(--inv, 1)); padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 .ab.dev .frame::before { background: conic-gradient(from var(--ang), transparent 0deg, var(--accent) 80deg, var(--sel) 120deg, transparent 200deg, transparent 360deg); animation: orbit 1.6s linear infinite, blinkb 1.3s ease-in-out infinite; }
 .ab.shipped .frame::before { background: var(--ok); }
 @keyframes orbit { to { --ang: 360deg; } }
@@ -246,9 +246,9 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .ctx .rebind { padding: 10px 12px; }
 .ctx > * { animation: itemIn .28s cubic-bezier(.2,.9,.3,1) both; }
 .ctx.closing { animation: ctxOut .14s ease-in forwards; pointer-events: none; }
-@keyframes ctxIn { from { opacity: 0; transform: scale(.88) translateY(-6px); filter: blur(4px); } }
+@keyframes ctxIn { from { opacity: 0; transform: scale(.96); } }
 @keyframes itemIn { from { opacity: 0; transform: translateX(-8px); } }
-@keyframes ctxOut { to { opacity: 0; transform: scale(.94); filter: blur(2px); } }
+@keyframes ctxOut { to { opacity: 0; transform: scale(.96); } }
 .ctx button { position: relative; }
 .ctx button::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--rf-2); transform: scaleY(0); transition: transform .15s; }
 .ctx button:hover::before, .ctx button:focus-visible::before { transform: scaleY(1); }
@@ -267,12 +267,14 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .ctx .opt.on .box { background: var(--rf-2); border-color: var(--rf-2); color: var(--ink); }
 .ctx kbd { margin-left: auto; font: 600 10.5px var(--mono); color: var(--t3); }
 
+.agent-pic { flex: none; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--s3); font: 600 12px var(--f); }
+.agent-pic img { width: 100%; height: 100%; object-fit: cover; }
 .roster { display: flex; align-items: center; gap: 6px; }
 .roster:empty { display: none; }
-.roster .who { display: flex; align-items: center; gap: 7px; background: var(--panel); border: 1.5px solid var(--c); border-radius: 99px; padding: 4px 11px 4px 5px; font: 600 12px var(--f); max-width: 230px; animation: pop .25s ease-out both; }
-.roster .who i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: var(--paper); font: 800 10.5px/20px var(--f); text-align: center; font-style: normal; flex: none; }
-.roster .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 500; }
-.roster .who b { color: var(--ink); }
+.roster .who { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 260px; padding: 0 var(--g2); font: var(--fs-help) var(--f); color: var(--t2); animation: pop .25s ease-out both; }
+.roster .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster .who b { color: var(--t1); font-weight: 600; }
+.roster:not(:empty) + .chip { display: none; }
 .shapes { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .be .shapes { display: none; }
 .shape { position: absolute; box-sizing: border-box; }
@@ -312,14 +314,20 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); font-size: 15px; }
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
-.roster .who { background: var(--panel); border-width: 1px; font: 500 11px var(--f); padding: 2px 8px 2px 3px; }
-.roster .who i { width: 16px; height: 16px; font: 700 9px/16px var(--f); }
-.roster .who b { color: var(--text); }
 .stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
-.ab-lab { font: 400 11px var(--f); color: var(--muted); margin: 0 0 6px 0; height: 18px; gap: 6px; }
-.ab-lab b { color: var(--muted); font-weight: 500; }
-.ab:hover .ab-lab b, .ab.working .ab-lab b { color: var(--accent); }
-.ab-lab .rev { font: 500 10px var(--f); color: var(--muted); }
+.ab-lab { container-type: inline-size; width: calc(100% / max(1, var(--inv, 1))); scale: max(1, var(--inv, 1)); transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
+.ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
+.ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
+.ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
+.ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; opacity: 0; transition: opacity .12s; }
+.ab:is(.sel, :hover) .ab-lab .vd, .ab-lab .vd:focus-within, .ab-lab .vd:has([aria-pressed="true"]) { opacity: 1; }
+.ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
+.ab-lab .vd .no[aria-pressed="true"] { color: var(--bad); }
+@container (max-width: 220px) { .ab-lab .vd, .ab-lab .tag, .ab-lab .ver, .ab-lab .bi { display: none; } }
+.ab.sel .frame { box-shadow: 0 0 0 calc(1px * max(1, var(--inv, 1))) var(--sel); }
+.ab-hd { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: none; }
+.ab.sel .ab-hd { display: block; }
+.ab-hd i { position: absolute; width: 7px; height: 7px; margin: -3.5px; background: var(--bg); border: 1px solid var(--sel); scale: max(1, var(--inv, 1)); }
 .tag { font: 500 10px var(--f); padding: 1px 6px; border-radius: 4px; }
 .tag.gen { background: var(--accent-soft); color: var(--accent); }
 .tag.win { background: var(--ok-soft); color: var(--ok); }
@@ -341,15 +349,6 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
 .ab-lab .pick:hover { background: var(--accent); color: var(--on-sel); }
-.ab-lab .vd { display: inline-flex; gap: 3px; margin-left: auto; opacity: .55; transition: opacity .12s; }
-.ab:hover .ab-lab .vd, .ab-lab:hover .vd, .ab-lab .vd:focus-within, .ab-lab .vd:has([aria-pressed="true"]) { opacity: 1; }
-.ab-lab .vd button { width: 20px; height: 18px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--panel, transparent); color: var(--muted); cursor: pointer; }
-.ab-lab .vd button svg { width: 12px; height: 12px; }
-.ab-lab .vd button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ab-lab .vd .del:hover { border-color: var(--red); color: var(--on-bad); background: var(--red); }
-.ab-lab .vd .ok:hover, .ab-lab .vd .ok[aria-pressed="true"] { border-color: var(--ok); color: var(--on-ok); background: var(--ok); }
-.ab-lab .vd .no:hover, .ab-lab .vd .no[aria-pressed="true"] { border-color: var(--bad); color: var(--on-bad); background: var(--bad); }
-.ab-lab .vd .arc:hover, .ab-lab .vd .arc[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
 .tag.rej { background: var(--bad-soft); color: var(--bad); }
 .ab.rejected-s .frame { box-shadow: 0 0 0 2px var(--bad); }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px var(--hl1); }
@@ -417,17 +416,26 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .composer .send:hover, .answer .send:hover { background: var(--paper); }
 :is(.composer, .answer) :is(.save, .send)[disabled] { background: var(--s2); border-color: var(--line); color: var(--t4); cursor: default; }
 .composer .save kbd, .composer .send kbd, .answer .save kbd, .answer .send kbd { font: 500 10px var(--f); opacity: .7; }
-.ctx { width: 260px; background: var(--menu); color: var(--menu-text); border-radius: 6px; box-shadow: 0 5px 17px var(--sh2), 0 0 0 .5px var(--sh3); padding: 6px 0; font: 400 12px var(--f); }
-.ctx h6 { margin: 6px 12px 3px; font: 500 10px var(--f); letter-spacing: 0; color: var(--menu-muted); text-transform: none; }
-.ctx button { padding: 4px 12px; border-radius: 0; font-size: 12px; min-height: 24px; gap: 8px; color: var(--menu-text); }
-.ctx button:hover, .ctx button:focus-visible { background: var(--menu-hover); color: var(--t1); }
+.ctx { width: 288px; background: var(--s1); color: var(--t1); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 18px 50px var(--sh3); padding: 5px; font: 400 var(--fs-ui)/1.45 var(--f); }
+.ctx h6 { margin: 0; padding: 6px 10px 5px; font: 550 var(--fs-help)/1.45 var(--f); letter-spacing: 0; color: var(--t3); text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx button { height: 32px; padding: 0 10px; border-radius: 6px; font-size: var(--fs-ui); gap: 10px; color: var(--t1); }
+.ctx button:hover, .ctx button:focus-visible, .ctx .has-sub.open > button { background: var(--s3); }
 .ctx button::before { display: none; }
-.ctx .layer code { font: 500 11px var(--f); color: var(--menu-text); }
-.ctx .layer span { color: var(--menu-muted); }
-.ctx .layer em, .ctx kbd { font: 400 11px var(--f); color: var(--menu-muted); }
-.ctx button:hover span, .ctx button:hover em, .ctx button:hover kbd, .ctx button:focus-visible span, .ctx button:focus-visible em { color: var(--t1); }
-.ctx .layer .d { color: var(--menu-muted); font: 400 11px var(--f); }
-.ctx hr { border-top-color: var(--hl2); margin: 6px 0; }
+.ctx button > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx .mi.bad { color: var(--bad); }
+.ctx .mi > .i:last-child:not(:first-child) { color: var(--t3); }
+.ctx .layer code { font: var(--fs-mono) var(--mono); color: var(--t3); flex: none; }
+.ctx kbd { margin-left: auto; font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); }
+.ctx hr { border-top-color: var(--line); margin: 5px -5px; }
+.ctx .presets { display: flex; flex-wrap: wrap; margin: 0; padding: 2px 5px 4px; border: 0; background: none; opacity: 1; transform: none; visibility: visible; }
+.ctx .presets button { width: auto; height: auto; }
+.ctx .mi.on { background: var(--s3); }
+.ctx .has-sub { position: relative; }
+.ctx .ctx-sub { position: absolute; left: calc(100% + 13px); top: -6px; width: 288px; display: none; background: var(--s1); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 18px 50px var(--sh3); padding: 5px; }
+.ctx .ctx-sub::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 14px; }
+.ctx.flip .ctx-sub { left: auto; right: calc(100% + 13px); }
+.ctx.flip .ctx-sub::before { right: auto; left: 100%; }
+.ctx .has-sub.open > .ctx-sub { display: block; }
 .ctx .swatch { margin-left: auto; display: flex; gap: 3px; }
 .ctx .swatch span { width: 9px; height: 9px; border-radius: 50%; }
 .ctx .act i { color: var(--menu-muted); }
@@ -516,7 +524,7 @@ html, body { overscroll-behavior: none; }
 @keyframes scrimIn { from { opacity: 0; } }
 .touch-only { display: none !important; }
 .touch .dock .touch-only { display: grid !important; }
-.touch .dock #t-com, .touch .dock #t-text, .touch .dock #t-sec, .touch .dock [data-dev], .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-arch { display: none !important; }
+.touch .dock #t-com, .touch .dock #t-text, .touch .dock #t-sec, .touch .dock #t-width, .touch .dock .sep2, .touch .dock #t-arrange, .touch .dock #t-zoom, .touch .dock #t-arch { display: none !important; }
 .touch .dock #t-move { order: 1; }
 .touch .dock #t-size { order: 2; }
 .touch .dock #t-pins { order: 3; }
@@ -538,8 +546,8 @@ html, body { overscroll-behavior: none; }
 .sheet .sh-tabs button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
 .phone .nav, .phone .bp { display: none !important; }
 .phone.sh-pages .nav, .phone.sh-comments .bp { display: flex !important; flex-direction: column; position: fixed; z-index: 71; left: 0; right: 0; width: auto; top: var(--sh-h, 140px); bottom: 0; border: 0; }
-.phone.sh-pages .nav { display: block !important; padding: 8px 12px env(safe-area-inset-bottom, 0px); font-size: 15px; }
-.phone.sh-pages .nav .back, .phone.sh-pages .nav .fh { display: none; }
+.phone.sh-pages .nav { padding-bottom: env(safe-area-inset-bottom, 0px); font-size: 15px; }
+.phone .rz { display: none !important; }
 .touch .dock > * { flex: none; }
 .touch .dock button { width: 52px; height: 52px; border-radius: 14px; }
 .touch .dock .i { width: 25px; height: 25px; }
@@ -559,29 +567,55 @@ html, body { overscroll-behavior: none; }
 .ctx .act.sel::after { content: "✓"; margin-left: auto; }
 .stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: 54px; font: 11.5px var(--mono); }
-.top, .stage { left: var(--rail, 0px); }
-@view-transition { navigation: auto; }
+html.live body:not(.touch) :is(.nav, .bp, .brief) { transition: translate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
+.nav[hidden] { translate: -100% 0; }
+.bp[hidden], .brief[hidden] { translate: 100% 0; }
+.dock { translate: calc((var(--in-l, 0px) - var(--in-r, 0px)) / 2) 0; transition: translate var(--t-move) var(--ease); }
+body.nav-open:not(.touch) { --in-l: var(--nav-w, 264px); }
+body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
+.ab-hd { transition: opacity var(--t-in) var(--ease), display var(--t-in) allow-discrete; }
+.ab:not(.sel) .ab-hd { opacity: 0; }
+.ab-lab .vd .q { transition: opacity var(--t-in) var(--ease); }
+.ctx { animation: ctxIn var(--t-in) var(--ease) both; }
+.ctx.closing { animation: ctxOut var(--t-out) var(--ease) forwards; }
+.ctx .ctx-sub { transform-origin: 0 0; transition: opacity var(--t-in) var(--ease), scale var(--t-in) var(--ease), display var(--t-out) allow-discrete; opacity: 0; scale: .96; }
+.ctx.flip .ctx-sub { transform-origin: 100% 0; }
+.ctx .has-sub.open > .ctx-sub { opacity: 1; scale: 1; }
+@starting-style {
+  html.live body:not(.touch) .nav:not([hidden]) { translate: -100% 0; }
+  html.live body:not(.touch) :is(.bp, .brief):not([hidden]) { translate: 100% 0; }
+  .ab.sel .ab-hd { opacity: 0; }
+  .ctx .has-sub.open > .ctx-sub { opacity: 0; scale: .96; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.live body:not(.touch) :is(.nav, .bp, .brief), .ab-hd, .ctx .ctx-sub { transition: opacity var(--t-in), display var(--t-in) allow-discrete !important; translate: none !important; scale: 1 !important; }
+  .nav[hidden], .bp[hidden], .brief[hidden] { opacity: 0; }
+  .ctx { animation: ctxFade var(--t-in) both !important; }
+  @starting-style { html.live :is(.nav, .bp, .brief):not([hidden]) { opacity: 0; } }
+}
+@keyframes ctxFade { from { opacity: 0; } }
+.warm { position: fixed; left: 0; bottom: 0; width: 40px; height: 20px; opacity: .01; pointer-events: none; }
 .nav { view-transition-name: af-nav; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
-.nav { position: fixed; left: var(--rail, 0px); top: var(--top); bottom: 0; width: 248px; z-index: 56; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; font: 400 12px var(--f); color: var(--text); }
-.nav-open .stage { left: 248px; }
-.nav h2 { font: 600 11px var(--f); color: var(--muted); margin: 4px 8px 8px; }
-.nav a { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
-.nav a:hover { background: var(--hover); }
-.nav a.on { background: var(--accent-soft); color: var(--accent); }
-.nav a.drag { opacity: .45; }
-.nav a .ren { flex: 1; min-width: 0; font: 500 13px var(--f); color: inherit; background: transparent; border: 1px solid var(--accent); border-radius: 4px; padding: 2px 5px; }
-.nav a .t { flex: 1; min-width: 0; }
-.nav a .t b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav a .t small { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav .back { color: var(--muted); font-size: 11.5px; }
-.nav .fh { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
-.nav .fh b { flex: 1; min-width: 0; font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav .fh .dl { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; flex: none; }
-.nav .fh .dl svg { width: 15px; height: 15px; }
-.nav a .n.ask { background: var(--amber); color: var(--on-ask); }
-.nav a .n + .n { margin-left: 4px; }
-.nav a .n.wk { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.nav { position: fixed; left: 0; top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
+.nav-open .stage { left: var(--nav-w, 264px); }
+.nav-find { padding: 10px 10px 6px; flex: none; }
+.nav-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--g2); }
+.nav-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); height: 44px; padding: 0 var(--g2) 0 var(--g4); border-top: 1px solid var(--line); font: 600 var(--fs-help) var(--f); }
+.nav-hd > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-hd .mono { color: var(--t3); font: var(--fs-mono) var(--mono); padding-right: var(--g2); }
+#nav-boards-hd { margin-top: 10px; }
+.nav-foot { border-top: 1px solid var(--line); padding: var(--g2) 0; flex: none; }
+.nav .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nav .row .t b { font-weight: inherit; }
+.nav .row.drag { opacity: .45; }
+.nav .row .ren { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--sel); border-radius: 4px; padding: 2px 5px; }
+.nav .row .mono { color: var(--t3); font: var(--fs-mono) var(--mono); flex: none; }
+.nav .row .dots { display: flex; gap: 3px; margin-left: auto; }
+.nav .row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; }
+.nav .row .dot.sel { background: var(--sel); }
+.nav .row .dot.ok { background: var(--ok); }
+.nav .row .dot.bad { background: var(--bad); }
 .dock .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); margin-right: 4px; }
 .dock .seg button { width: auto; height: 28px; padding: 0 10px; font: 500 11px var(--f); white-space: nowrap; color: var(--muted); }
 .dock .seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px var(--sh2), 0 0 0 .5px var(--line); }
@@ -592,7 +626,7 @@ html, body { overscroll-behavior: none; }
 .touch .composer textarea { font-size: 16px; }
 .touch .composer .ft { padding: 10px 16px 14px; }
 .touch .composer .send, .touch .composer .save { min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 15px; justify-content: center; }
-body.be .dock [data-dev], body.be #t-arch { display: none; }
+body.be #t-width, body.be #t-arch { display: none; }
 body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bn { width: 260px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--k); border-radius: 10px; box-shadow: 0 1px 4px var(--sh1); overflow: hidden; font: 400 12px var(--f); color: var(--text); transition: box-shadow .2s; }
 .dn { width: 168px; padding-top: 40px; position: relative; }
@@ -611,8 +645,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bn-c { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--hover); font: 11px/16px ui-monospace, monospace; white-space: pre; overflow: hidden; }
 .bn.hot { box-shadow: 0 0 0 3px var(--accent), 0 8px 24px var(--sel-soft); }
 .ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
-.bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: 300px; z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
-.bp-open .stage { right: 300px; }
+.bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
+.bp-open .stage { right: var(--bp-w, 348px); }
 .bp-tabs { display: flex; align-items: center; gap: 2px; padding: 8px; border-bottom: 1px solid var(--line); }
 .bp-tabs button { border: 0; background: transparent; color: var(--muted); font: 500 12px var(--f); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
 .bp-tabs button.on { color: var(--text); background: var(--hover); }
@@ -661,7 +695,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .opts button.sug { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .opts button small { margin-left: 6px; font-size: 10px; opacity: .8; }
 .bp-empty { color: var(--muted); padding: 16px 6px; text-align: center; }
-.nav a .n { flex: none; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: var(--on-sel); font: 600 10px/18px var(--f); text-align: center; padding: 0 5px; }
 @media (max-width: 600px) {
   .top { gap: 6px; padding: 0 6px; }
   .top .mk, .roster, .chip, .title-wrap .in { display: none; }
@@ -671,7 +704,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
   .ctx { max-width: calc(100vw - 16px); }
 }
-.brief { position: fixed; top: var(--top); right: 0; bottom: 0; width: 360px; background: var(--panel); color: var(--text); border-left: 1px solid var(--line); z-index: 45; display: flex; flex-direction: column; font: 13px var(--f); }
+.brief { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); background: var(--panel); color: var(--text); border-left: 1px solid var(--line); z-index: 45; display: flex; flex-direction: column; font: 13px var(--f); }
 .brief[hidden] { display: none; }
 .brief .tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); }
 .brief .tabs button { border: 0; background: transparent; padding: 8px 10px; font: 600 12px var(--f); color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: flex; gap: 6px; align-items: center; }
@@ -711,22 +744,37 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button id="t-nav" class="q" type="button" data-icon="left" aria-expanded="false" aria-controls="nav"></button>
   <i class="mk" title="AnyFeedback" role="img" aria-label="AnyFeedback"></i>
   <div class="title-wrap" id="tw">
-    <span class="in" id="in-file"></span><span class="in" id="in-sep" hidden>/</span>
+    <a class="in" id="in-file" href="/"></a><span class="in" id="in-sep" hidden>/</span>
     <div id="title"></div>
     <div class="status" id="status"><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
   </div>
+  <span class="agent-pic" id="agent-pic" hidden></span>
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
+  <button id="t-search" class="q" type="button" data-icon="search"></button>
   <button id="t-phone" class="q" type="button" data-icon="pho" hidden></button>
   <button id="t-brief" class="b no brief-btn" type="button" data-icon="doc" aria-pressed="false" aria-controls="brief"><span id="t-brief-l">Brief</span><span class="bd"></span></button>
   <button id="t-release" class="b go release" type="button" hidden></button>
   <button id="t-q" class="q" type="button" data-icon="right" aria-pressed="false" hidden><b class="n hot"></b></button>
 </header>
 <aside class="brief" id="brief" hidden></aside>
-<nav class="nav" id="nav" hidden></nav>
+<nav class="nav" id="nav" hidden>
+  <div class="nav-find"><label class="fld" data-icon="search"><input id="nav-find" type="search" autocomplete="off"></label></div>
+  <div class="nav-list">
+    <div class="nav-hd"><span id="nav-pages-l"></span><button id="nav-new" class="q s" type="button" data-icon="plus"></button></div>
+    <div id="nav-pages"></div>
+    <div class="nav-hd" id="nav-boards-hd"><span id="nav-boards-l"></span><span class="mono" id="nav-boards-n"></span></div>
+    <div id="nav-boards"></div>
+  </div>
+  <div class="nav-foot"><a class="row" id="nav-trash" href="/#trash" data-icon="del"><span id="nav-trash-l"></span></a></div>
+</nav>
 <script>
 (() => {
   try {
+    for (const k of ["nav", "bp"]) {
+      const w = Number(localStorage.getItem(`anyfeedback.${k}W`));
+      if (w > 0) document.documentElement.style.setProperty(`--${k}-w`, w + "px");
+    }
     if (localStorage.getItem("anyfeedback.nav") !== "1") return;
     const nav = document.getElementById("nav"), id = location.pathname.split("/").pop();
     nav.hidden = false;
@@ -735,7 +783,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     box.innerHTML = sessionStorage.getItem("anyfeedback.navHtml") || "";
     if (!box.querySelector(`a[href="/c/${id}"]`)) return;
     for (const a of box.querySelectorAll('a[href^="/c/"]')) a.classList.toggle("on", a.getAttribute("href") === "/c/" + id);
-    nav.replaceChildren(...box.childNodes);
+    document.getElementById("nav-pages").replaceChildren(...box.childNodes);
     document.getElementById("title").textContent = nav.querySelector("a.on b").textContent;
   } catch (e) { return; }
 })();
@@ -747,10 +795,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button id="t-text" type="button" data-icon="text" aria-pressed="false" data-tip="Edit text  T"></button>
   <button id="t-sec" type="button" data-icon="sec" aria-pressed="false" data-tip="Section  Shift+S"></button>
   <span class="sep2"></span>
-  <button type="button" data-dev="1920" data-icon="mon" data-tip="Desktop · 1920"></button>
-  <button type="button" data-dev="1440" data-icon="lap" data-tip="Laptop · 1440"></button>
-  <button type="button" data-dev="768" data-icon="tab" data-tip="Tablet · 768"></button>
-  <button type="button" data-dev="390" data-icon="pho" data-tip="Phone · 390"></button>
+  <button id="t-width" type="button" data-icon="lap" aria-haspopup="menu"></button>
   <span class="sep2"></span>
   <button id="t-size" class="touch-only" type="button" data-icon="pho"></button>
   <button id="t-arch" type="button" data-icon="box" aria-pressed="false" hidden></button>
@@ -774,7 +819,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="empty" id="empty" hidden></div>
 <script src="/ui.js"></script>
 <script src="/anycanvas.js"></script>
-<script src="/rail.js"></script>
 <script src="/local.js"></script>
 <script>
 (() => {
@@ -814,6 +858,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
+  Object.assign(STR.en, { more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
+  Object.assign(STR["pt-BR"], { more: "Mais", commentHere: "Comentar aqui", editText: "Editar texto", approveName: "Aprovar {name}", unapproveName: "Desfazer aprovação de {name}", rejectName: "Recusar {name}", unrejectName: "Desfazer recusa de {name}", moreFor: "Mais para {name}", copyLink: "Copiar link", exportFile: "Exportar .anyc", goTo: "Ir até", fitAll: "Enquadrar tudo", allBoards: "Todas as pranchetas", onlyName: "Só {name}", widthBar: "Largura" });
+  Object.assign(STR.en, { findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
+    stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel", pageLayer: "Page" });
+  Object.assign(STR["pt-BR"], { findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
+    stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito", pageLayer: "Página" });
   Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bHint: "Saved when you leave the field", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
   Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
@@ -822,9 +872,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
+  if (window === top) document.head.append(Object.assign(document.createElement("style"), { textContent: "@view-transition { navigation: auto; }" }));
   const STAGE = { w: stage.clientWidth, h: stage.clientHeight };
-  new ResizeObserver(() => { STAGE.w = stage.clientWidth; STAGE.h = stage.clientHeight; }).observe(stage);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame", renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  new ResizeObserver(() => {
+    STAGE.w = stage.clientWidth;
+    STAGE.h = stage.clientHeight;
+    cancelAnimationFrame(boardFrame);
+    drawBoard();
+  }).observe(stage);
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -876,7 +932,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { return; } };
 
-  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" }, text: { code: "KeyT" }, sec: { code: "KeyS", shift: true } };
+  const BINDS = { com: { code: "KeyC" }, move: { code: "KeyV" }, text: { code: "KeyT" }, sec: { code: "KeyS", shift: true }, compare: { code: "KeyD" }, next: { code: "KeyN" } };
   const binds = (() => { try { return Object.assign({}, BINDS, JSON.parse(getPref("anyfeedback.keys", "{}"))); } catch (e) { return Object.assign({}, BINDS); } })();
 
   /**
@@ -897,9 +953,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const isCombo = (e, k) => e.code === k.code && !!(e.altKey || e.alt) === !!k.alt && !!(e.shiftKey || e.shift) === !!k.shift && !!(e.ctrlKey || e.metaKey || e.ctrl) === !!k.ctrl;
 
   /**
-   * Run the comment, text, section or move shortcut when the key press `e` is one of them: the comment shortcut toggles comment
-   * mode (not while a comment is being written), the text and section shortcuts toggle their tools, and the move shortcut leaves
-   * them all.
+   * Run the comment, text, section, move, compare or next shortcut when the key press `e` is one of them: the comment shortcut
+   * toggles comment mode (not while a comment is being written), the text and section shortcuts toggle their tools, the move
+   * shortcut leaves them all, the compare shortcut starts comparing the selected artboard and the next shortcut opens the
+   * comment waiting for the person that follows the one opened last.
    * @param {Object} e keyboard event or key message from a screen
    * @returns {boolean} whether it was a shortcut
    */
@@ -908,6 +965,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (isCombo(e, binds.sec)) { if (!composer) setSec(!sectioning); return true; }
     if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
     if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
+    if (isCombo(e, binds.compare)) { if (!composer && !comparing && frames.has(briefArt)) pickCompare(briefArt); return true; }
+    if (isCombo(e, binds.next)) { if (!composer) nextWaiting(); return true; }
     return false;
   };
 
@@ -923,6 +982,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     KEY.sec = comboLabel(binds.sec);
     $("t-sec").dataset.tip = `${L.section}  ${KEY.sec}`;
     $("t-com").dataset.tip = `${L.tipComment}  ${KEY.com}`;
+    $("t-width").dataset.tip = L.widthBar;
+    $("t-width").setAttribute("aria-label", L.widthBar);
     $("t-move").dataset.tip = `${L.tipMove}  ${KEY.move}`;
   };
 
@@ -1333,7 +1394,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       float box(vec2 p, vec4 b, float r) { vec2 c = b.xy + b.zw * 0.5, q = abs(p - c) - b.zw * 0.5 + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       void main() {
         vec2 p = vec2(gl_FragCoord.x, vp.y - gl_FragCoord.y);
-        float d = box(p, page, rad), in_ = clamp(0.5 - d, 0.0, 1.0);
+        float d = box(p, page, 0.0), in_ = clamp(0.5 - d, 0.0, 1.0);
         if (img == 2) { float sh = rad * 2.6; o = vec4(0.0, 0.0, 0.0, 1.0) * 0.45 * (1.0 - smoothstep(-sh * 0.3, sh, box(p - vec2(0.0, rad * 0.9), page, rad))) * (1.0 - in_); return; }
         vec4 c = img == 1 ? texture(tex, t) : col;
         if (img == 1 && mixed < 1.0) c = mix(t.y * wasH > 1.0 ? vec4(1.0) : texture(was, vec2(t.x, t.y * wasH)), c, mixed);
@@ -2106,6 +2167,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Open the width menu above the toolbar button: the four device widths for every artboard, the one all of them have marked,
+   * and, when an artboard is selected, the widths of that artboard alone with its field for any other width.
+   * @returns {void}
+   */
+  const widthMenu = () => {
+    closeCtx();
+    const menu = el("div", "ctx");
+    menu.append(el("h6", "", L.allBoards));
+    for (const [w, icon] of DEVICES) {
+      const b = menuItem("width", icon, `${w} px`, () => widthAll(w));
+      b.dataset.dev = String(w);
+      b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === w));
+      menu.append(b);
+    }
+    const a = S.artboards.find((x) => x.id === briefArt), f = a && frames.get(a.id);
+    if (f) menu.append(el("hr"), el("h6", "", L.onlyName.replace("{name}", a.label)), f.pre);
+    const r = $("t-width").getBoundingClientRect();
+    showMenu(menu, r.left, r.top);
+    menu.style.top = `${Math.max(8, r.top - menu.offsetHeight - 10)}px`;
+  };
+
+  /**
    * Keep the zoom label current and the composer next to its target after every camera move, and mark the stage `far` below
    * LIVE_ZOOM, where every screen with a still shows it in place of its live page unless it was touched; while the camera moves, which pages stay
    * loaded (`lazyCheck`) is checked at most every 150 ms. The open thread follows its pin through `follow`.
@@ -2245,7 +2328,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const verExp = verBtn("ve", "", () => toggleVersions(f.aid));
       const vd = el("span", "vd");
       const vdBtn = (cls, icon, fn) => {
-        const b = el("button", cls);
+        const b = el("button", "q s " + cls);
         b.type = "button";
         b.innerHTML = icon;
         b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -2255,15 +2338,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       };
       const vdOk = vdBtn("ok", UI.icon("ok"), () => decide(f.aid, "approved"));
       const vdNo = vdBtn("no", UI.icon("no"), () => decide(f.aid, "rejected"));
-      const vdArc = vdBtn("arc", UI.icon("eyeOff"), () => archiveScreen(f.aid));
-      const vdDel = vdBtn("del", UI.icon("del"), () => deleteScreen(f.aid));
+      const vdCmp = vdBtn("vcmp", UI.icon("cmp"), () => pickCompare(f.aid));
+      const vdMore = vdBtn("vmore", UI.icon("more"), () => openMore(f.aid, vdMore));
       const bi = el("button", "bi", "i");
       bi.type = "button";
       bi.hidden = true;
       bi.addEventListener("pointerdown", (e) => e.stopPropagation());
-      bi.addEventListener("click", (e) => { e.stopPropagation(); briefArt = a.id; openBrief("artboard"); });
-      sec.addEventListener("pointerdown", () => { if (briefArt !== a.id) { briefArt = a.id; if (briefOn) loadBrief(true); } }, true);
-      lab.append(name, bi, rev, ver, tag, pick, pre, vd);
+      bi.addEventListener("click", (e) => { e.stopPropagation(); select(a.id); openBrief("artboard"); });
+      sec.addEventListener("pointerdown", () => select(a.id), true);
+      lab.insertAdjacentHTML("afterbegin", UI.icon("frame"));
+      lab.append(name, bi, rev, ver, tag, pick, vd);
       name.title = L.renameScreen;
       lab.addEventListener("dblclick", (e) => {
         const r = name.getBoundingClientRect();
@@ -2275,6 +2359,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const dither = el("canvas", "dither");
       dither.setAttribute("aria-hidden", "true");
       fr.append(dither);
+      const handles = el("div", "ab-hd");
+      handles.setAttribute("aria-hidden", "true");
+      for (const at of ["0 0", "50% 0", "100% 0", "0 50%", "100% 50%", "0 100%", "50% 100%", "100% 100%"]) {
+        const i = el("i");
+        [i.style.left, i.style.top] = at.split(" ");
+        handles.append(i);
+      }
+      fr.append(handles);
       sec.append(lab, fr);
       const grip = el("div", "grip");
       grip.title = "↔";
@@ -2299,7 +2391,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdArc, vdDel, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdCmp, vdMore, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       f.bi = bi;
       frames.set(a.id, f);
       if (verIn && verIn.id === a.id) {
@@ -2319,7 +2411,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.pre.classList.toggle("custom", viewW.has(a.id));
     put(f.fr.style, "height", heightOf(a) + "px");
     if (!f.name.isContentEditable) put(f.name, "textContent", a.label);
-    put(f.rev, "textContent", a.src || !a.rev ? "" : "v" + a.rev);
+    put(f.rev, "textContent", S.flow || !a.rev ? "" : "v" + a.rev);
     const vg = verOf(a.id);
     put(f.ver, "hidden", !vg);
     if (vg) {
@@ -2338,13 +2430,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.sec.classList.toggle("archived", a.state === "archived" && !vg);
     f.sec.classList.toggle("rejected-s", a.state === "rejected");
     f.sec.classList.toggle("can-pick", (a.state === "archived" || (vg && a.state !== "chosen")) && !!a.src);
-    put(f.vdDel, "title", L.delArt);
-    put(f.vdDel, "@aria-label", L.delArt);
+    for (const [b, text] of [[f.vdCmp, L.cmpTitle], [f.vdMore, L.more]]) {
+      put(b, "title", text);
+      put(b, "@aria-label", text);
+    }
     put(f.pick, "innerHTML", UI.icon("ok"));
     put(f.pick, "title", L.choose);
     put(f.pick, "@aria-label", L.choose);
-    for (const [b, on, yes, no] of [[f.vdOk, a.state === "approved", L.unapprove, L.approve], [f.vdNo, a.state === "rejected", L.unreject, L.reject],
-      [f.vdArc, a.state === "archived", L.unarchive, L.archive]]) {
+    for (const [b, on, yes, no] of [[f.vdOk, a.state === "approved", L.unapprove, L.approve], [f.vdNo, a.state === "rejected", L.unreject, L.reject]]) {
       put(b, "@aria-pressed", String(on));
       put(b, "title", on ? yes : no);
       put(b, "@aria-label", on ? yes : no);
@@ -2356,7 +2449,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.sec.classList.toggle("shipped", rel === "done" || a.state === "delivered");
     Dither.set(f.dither, working ? ditherStyle : null);
     const stopped = a.state === "generating" && a.error != null;
-    const tags = { generating: stopped ? ["rej", L.failed] : ["gen", L.generating], developing: ["gen", L.developing], delivered: ["win", L.delivered], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
+    const tags = { generating: stopped ? ["rej", L.failed] : ["gen", L.generating], delivered: ["win", L.delivered], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
     put(f.tag, "className", "tag" + (tags ? " show " + tags[0] : ""));
     put(f.tag, "innerHTML", a.state === "archived" && !vg ? UI.icon("box") : esc(tags ? tags[1] : ""));
     put(f.tag, "title", a.state === "archived" && !vg ? L.archived : "");
@@ -3269,6 +3362,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     land();
   };
 
+  let lastWaiting = null;
+
+  /**
+   * Open the comment that waits for the person after the one this function opened last, starting over after the last one.
+   * @returns {void}
+   */
+  const nextWaiting = () => {
+    const list = waitingForMe();
+    if (!list.length) return;
+    const c = list[(list.findIndex((x) => x.id === lastWaiting) + 1) % list.length];
+    lastWaiting = c.id;
+    goTo(c);
+  };
+
   /**
    * Return the comments waiting for the person: the agent's questions not answered yet and the comments with an agent reply
    * the person has not seen (see `unseen`), questions first, then by number.
@@ -3631,7 +3738,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Show on the chat chip whether an agent of this canvas's chat is listening now (it runs `watch`), from `S.listening` and the
-   * agent list the rail reads every 5 seconds: a green dot when it listens, a grey one when it is offline; the note says what
+   * agent list read every 5 seconds: a green dot when it listens, a grey one when it is offline; the note says what
    * the agent is doing now, else that comments wait for the agent, that it received them, or that it listens or is offline.
    * @returns {void}
    */
@@ -3643,10 +3750,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     document.querySelector(".chip").classList.toggle("off", !on);
     $("chat-note").textContent = S.status.text || (waiting ? L.waitAgent : received ? L.agentGot : on ? L.listening : L.offline);
   };
-  addEventListener("af-agents", (e) => {
-    const a = S && e.detail.find((x) => x.chat_id === S.chat_id);
-    if (a) { S.listening = a.listening; drawListening(); }
-  });
+  /**
+   * Read the agent list and take the one of this canvas's chat: whether it listens now (see `drawListening`) and the picture it
+   * chose, a short text or an image, shown in the top bar and hidden when it chose none.
+   * @returns {Promise<void>}
+   */
+  const pollAgent = async () => {
+    let list = [];
+    try { list = await (await fetch("/api/agents")).json(); } catch (e) { return; }
+    const a = S && list.find((x) => x.chat_id === S.chat_id);
+    if (!a) return;
+    S.listening = a.listening;
+    drawListening();
+    const pic = $("agent-pic"), v = a.avatar || "";
+    pic.hidden = !v;
+    pic.title = a.label;
+    pic.replaceChildren(/^data:image\//.test(v) ? Object.assign(el("img"), { src: v, alt: a.label }) : v);
+  };
+  setInterval(pollAgent, 5000);
 
   /**
    * Render the whole canvas from the latest API state.
@@ -3749,6 +3870,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawShapes();
     drawSteps();
     queueClusters();
+    drawBoards();
+    for (const [k, f] of frames) f.sec.classList.toggle("sel", k === briefArt);
     const ta = $("t-arch");
     ta.hidden = !S.artboards.some((a) => a.state === "archived") && !S.comments.some((c) => c.state === "resolved");
     document.body.classList.toggle("hide-arch", hideArchived);
@@ -3998,7 +4121,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         if (briefOn) loadBrief();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); }
+        if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -4234,7 +4357,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Remove the open context menu, if any.
    * @returns {void}
    */
-  const closeCtx = () => { if (ctx) { const n = ctx; ctx = null; n.classList.add("closing"); setTimeout(() => n.remove(), 150); } };
+  const closeCtx = () => {
+    if (!ctx) return;
+    const n = ctx;
+    ctx = null;
+    if (n.contains(document.activeElement)) {
+      document.activeElement.blur();
+      if (n.opener && n.opener.isConnected) n.opener.focus({ preventScroll: true });
+    }
+    n.classList.add("closing");
+    setTimeout(() => n.remove(), 120);
+  };
   cv.on("camera", () => closeCtx());
   addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target)) closeCtx(); }, true);
 
@@ -4380,10 +4513,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const roster = $("roster");
     roster.replaceChildren(...list.map((d) => {
       const w = el("div", "who");
-      w.style.setProperty("--c", d.color);
       const t = el("span");
-      t.append(el("b", "", d.agent), document.createTextNode(d.text ? " · " + d.text : ""));
-      w.append(el("i", "", d.agent.slice(0, 1).toUpperCase()), t);
+      t.append(el("b", "", d.agent), document.createTextNode(d.text ? " " + d.text : ""));
+      w.append(el("i", "orb"), t);
       return w;
     }));
     for (const [name, p] of agents) if (!seen.has(name)) {
@@ -4545,7 +4677,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const heldCount = (artboardId) => S.comments.filter((c) => c.state === "held" && (!artboardId || c.artboard_id === artboardId)).length;
 
   /**
-   * Show a menu at a viewport point, staggering the entrance of its items.
+   * Show a menu at a viewport point, kept inside the window, staggering the entrance of its items, and focus its first item.
+   * Up and Down (Home, End) walk the items, Right opens a submenu and Left closes it, the key written on an item runs it,
+   * Escape and Tab close the menu; these keys do not reach the canvas. Closing returns the focus to where it was.
    * @param {HTMLElement} menu menu element filled with items
    * @param {number} x viewport x
    * @param {number} y viewport y
@@ -4553,16 +4687,58 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const showMenu = (menu, x, y) => {
     [...menu.children].forEach((c, i) => { c.style.animationDelay = (40 + i * 22) + "ms"; });
+    menu.opener = document.activeElement;
+    menu.setAttribute("role", "menu");
+    menu.addEventListener("keydown", menuKeys);
     ov.append(menu);
-    const h = menu.offsetHeight;
-    const left = Math.min(x + 6, innerWidth - 350), top = Math.max(66, Math.min(y + 6, innerHeight - h - 16));
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    const left = Math.max(8, Math.min(x + 6, innerWidth - w - 8)), top = Math.max(56, Math.min(y + 6, innerHeight - h - 8));
     menu.style.left = left + "px";
     menu.style.top = top + "px";
     menu.style.setProperty("--ox", (x - left) + "px");
     menu.style.setProperty("--oy", (y - top) + "px");
+    menu.classList.toggle("flip", left + w + 309 > innerWidth);
     ctx = menu;
     const first = menu.querySelector("button:not([disabled])");
     if (first) first.focus();
+  };
+
+  /**
+   * Run one key press inside the open menu (see `showMenu`).
+   * @param {KeyboardEvent} e key event on the menu
+   * @returns {void}
+   */
+  const menuKeys = (e) => {
+    const menu = e.currentTarget, sub = e.target.closest(".ctx-sub"), wrap = e.target.closest(".has-sub");
+    const list = [...(sub || menu).querySelectorAll(":scope > button:not([disabled]), :scope > .has-sub > button")];
+    const at = list.indexOf(document.activeElement), step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const key = e.ctrlKey || e.metaKey || e.altKey ? "" : e.key === "Delete" ? "del" : e.key.toLowerCase();
+    const hit = key && menu.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (e.ctrlKey || e.metaKey) return;
+    e.stopPropagation();
+    if (e.key === "Escape" || e.key === "Tab") closeCtx();
+    else if (step) list[at < 0 ? 0 : (at + step + list.length) % list.length].focus();
+    else if (e.key === "Home" || e.key === "End") list[e.key === "Home" ? 0 : list.length - 1].focus();
+    else if (e.key === "ArrowRight" && wrap && !sub) openSub(wrap, true);
+    else if (e.key === "ArrowLeft" && sub) { wrap.classList.remove("open"); wrap.firstChild.focus(); }
+    else if (hit && key !== "enter") hit.click();
+    else return;
+    e.preventDefault();
+  };
+
+  /**
+   * Open the submenu of a menu row, moved up when it would leave the window.
+   * @param {HTMLElement} wrap row wrapper that holds the button and the submenu
+   * @param {boolean} focus whether to focus its first item
+   * @returns {void}
+   */
+  const openSub = (wrap, focus) => {
+    const sub = wrap.lastChild;
+    wrap.classList.add("open");
+    sub.style.top = "";
+    const over = sub.getBoundingClientRect().bottom - innerHeight + 8;
+    if (over > 0) sub.style.top = -6 - over + "px";
+    if (focus) sub.querySelector("button").focus();
   };
 
   /**
@@ -4578,7 +4754,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       b.type = "button";
       b.dataset.act = key;
       b.disabled = n === 0;
-      b.append(el("i", "", "↗"), el("span", "", label), el("b", "", String(n)));
+      b.innerHTML = UI.icon("send");
+      b.append(el("span", "", label), el("b", "", String(n)));
       b.addEventListener("click", fn);
       menu.append(b);
     };
@@ -4587,9 +4764,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Open the right-click menu of an artboard: the layers at the cursor from the whole artboard down, the ancestors above the
-   * element under the cursor and its children under the cursor below it (hovering one outlines it on the page, choosing one
-   * pins the comment there and marks it as an intentional layer choice), the send actions and copy selector.
+   * Open the right-click menu of an artboard at the cursor: the layers from the whole artboard down, each indented under the
+   * one that holds it (hovering one outlines it on the page, choosing one pins the comment there and marks it as an
+   * intentional layer choice), then the artboard actions.
    * @param {string} id artboard id
    * @param {Object} m context message from the bridge, each layer with its `depth` above the element under the cursor
    * @returns {void}
@@ -4597,36 +4774,118 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const openCtx = (id, m) => {
     closeCtx();
     closeComposer();
-    const sp = toScreen(id, m.x, m.y);
+    select(id);
+    const sp = toScreen(id, m.x, m.y), a = S.artboards.find((x) => x.id === id);
     const menu = el("div", "ctx");
     const f = frames.get(id);
     const hilite = (anchor) => { if (f) post(f, { type: "hilite", anchor }); };
-    menu.append(el("h6", "", L.layers));
-    const layers = m.layers.map((ly, i) => Object.assign({ depth: i }, ly)).sort((a, b) => b.depth - a.depth);
-    layers.forEach((ly) => {
+    menu.append(el("h6", "", (a && a.label) || L.board));
+    const layers = m.layers.map((ly, i) => Object.assign({ depth: i }, ly)).sort((x, y) => y.depth - x.depth);
+    layers.forEach((ly, i) => {
       const b = el("button", "layer");
       b.type = "button";
-      const name = ly.board ? L.board : ly.name;
-      b.append(el("span", "d", ly.board ? "□" : ly.depth === 0 ? "▸" : ly.depth > 0 ? "↑".repeat(Math.min(ly.depth, 3)) : "↓".repeat(Math.min(-ly.depth, 3))),
-        el("code", "", ly.label), el("span", "", name), el("em", "", ly.size));
+      b.setAttribute("role", "menuitem");
+      b.style.paddingLeft = 10 + i * 14 + "px";
+      b.append(el("code", "", ly.label.replace(/^tr\b/, "row").replace(/^td\b/, "cell")));
+      const name = ly.board ? L.board : ly.name || (/^main\b/.test(ly.label) ? L.pageLayer : "");
+      if (name) b.append(el("span", "", name));
       b.addEventListener("mouseenter", () => hilite(ly.anchor));
-      b.addEventListener("click", () => { hilite(null); openComposer(id, { kind: "point", anchor: ly.anchor, x: ly.x, y: ly.y, name, label: ly.label,
-        meta: { via: "context-menu", layer: ly.label, depth: ly.depth } }); });
+      b.addEventListener("focus", () => hilite(ly.anchor));
+      b.addEventListener("click", () => { hilite(null); commentOn(id, ly); });
       menu.append(b);
     });
     menu.addEventListener("mouseleave", () => hilite(null));
     menu.append(el("hr"));
-    sendActions(menu, id);
-    menu.append(el("hr"));
-    const cp = el("button", "copy");
-    cp.type = "button";
-    cp.append(el("span", "", L.copySel), el("kbd", "", m.layers[0] ? m.layers[0].label : ""));
-    cp.addEventListener("click", async () => {
-      try { await navigator.clipboard.writeText(m.layers[0].anchor.selector); log("⧉", L.copied); } catch (e) { log("⧉", m.layers[0].anchor.selector); }
-      closeCtx();
-    });
-    menu.append(cp);
+    boardActions(menu, id, m.layers[0]);
     showMenu(menu, sp.x, sp.y);
+  };
+
+  /**
+   * Open the comment composer on a layer of an artboard, marked as an intentional layer choice.
+   * @param {string} id artboard id
+   * @param {Object} ly layer from the bridge
+   * @returns {void}
+   */
+  const commentOn = (id, ly) => openComposer(id, { kind: "point", anchor: ly.anchor, x: ly.x, y: ly.y, name: ly.board ? L.board : ly.name || (/^main\b/.test(ly.label) ? L.pageLayer : ly.label), label: ly.label,
+    meta: { via: "context-menu", layer: ly.label, depth: ly.depth || 0 } });
+
+  /**
+   * Append the actions of an artboard to its right-click menu: comment (on the element under the cursor, else by turning
+   * comment mode on), edit text, compare, approve, reject, the send actions while comments are held, and the "More" submenu
+   * with copy link, copy selector, export of the file, hide and delete.
+   * @param {HTMLElement} menu menu element
+   * @param {string} id artboard id
+   * @param {Object} [layer] layer under the cursor
+   * @returns {void}
+   */
+  const boardActions = (menu, id, layer) => {
+    const a = S.artboards.find((x) => x.id === id), name = (a && a.label) || id;
+    menu.append(menuItem("comment", "com", L.commentHere, () => (layer ? commentOn(id, layer) : setPick(true)), KEY.com));
+    menu.append(menuItem("text", "text", L.editText, () => setText(true), KEY.text));
+    menu.append(menuItem("compare", "cmp", L.cmpTitle, () => pickCompare(id), comboLabel(binds.compare)));
+    menu.append(el("hr"));
+    menu.append(menuItem("approve", "ok", (a && a.state === "approved" ? L.unapproveName : L.approveName).replace("{name}", name), () => decide(id, "approved")));
+    menu.append(menuItem("reject", "no", (a && a.state === "rejected" ? L.unrejectName : L.rejectName).replace("{name}", name), () => decide(id, "rejected")));
+    const wrap = el("div", "has-sub"), sub = el("div", "ctx-sub"), more = el("button", "mi");
+    more.type = "button";
+    more.dataset.act = "more";
+    more.setAttribute("role", "menuitem");
+    more.setAttribute("aria-haspopup", "menu");
+    more.innerHTML = UI.icon("more");
+    more.append(el("span", "", L.moreFor.replace("{name}", name)));
+    more.insertAdjacentHTML("beforeend", UI.icon("next"));
+    more.addEventListener("click", (e) => openSub(wrap, !e.detail));
+    wrap.addEventListener("pointerenter", () => openSub(wrap, false));
+    wrap.addEventListener("pointerleave", () => wrap.classList.remove("open"));
+    sub.setAttribute("role", "menu");
+    sub.append(menuItem("link", "link", L.copyLink, () => copy(`${location.origin}/c/${ID}?artboard=${encodeURIComponent(id)}`)));
+    if (layer) sub.append(menuItem("selector", "clip", L.copySel, () => copy(layer.anchor.selector)));
+    sub.append(exportItem(), el("hr"));
+    moreActions(sub, id);
+    if (heldCount(null)) sendActions(sub, id);
+    wrap.append(more, sub);
+    menu.append(wrap);
+  };
+
+  /**
+   * Put `text` on the clipboard and say it was copied, or show the text itself when the browser refuses.
+   * @param {string} text text to copy
+   * @returns {Promise<void>}
+   */
+  const copy = async (text) => {
+    try { await navigator.clipboard.writeText(text); log("⧉", L.copied); } catch (e) { log("⧉", text); }
+  };
+
+  /**
+   * Build the menu row that downloads the file of the canvas as .anyc.
+   * @returns {HTMLButtonElement} the row
+   */
+  const exportItem = () => menuItem("export", "dl", L.exportFile, () => { location.href = `/api/files/${S.file_id}/download`; });
+
+  /**
+   * Open the right-click menu of an artboard row of the left menu: go to it, comment on it, approve and delete.
+   * @param {string} id artboard id
+   * @param {number} x menu x in viewport px
+   * @param {number} y menu y in viewport px
+   * @returns {void}
+   */
+  const boardRowMenu = (id, x, y) => {
+    closeCtx();
+    closeComposer();
+    const a = S.artboards.find((o) => o.id === id);
+    if (!a) return;
+    const menu = el("div", "ctx");
+    menu.append(el("h6", "", a.label || id));
+    menu.append(menuItem("go", "frame", L.goTo, () => centerOn(id), "Enter"));
+    menu.append(menuItem("comment", "com", L.comment, () => {
+      centerOn(id);
+      openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label });
+    }, KEY.com));
+    menu.append(el("hr"));
+    menu.append(menuItem("approve", "ok", a.state === "approved" ? L.unapprove : L.approve, () => decide(id, "approved"), "A"));
+    menu.append(el("hr"));
+    menu.append(menuItem("delete", "del", L.delArt, () => deleteScreen(id), "Del", "bad"));
+    showMenu(menu, x, y);
   };
 
   /**
@@ -5018,8 +5277,58 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   }, true);
 
   /**
-   * Open the right-click menu of the canvas background or of an artboard frame: comment mode, on the background of the screens
-   * view a new section or text at that point, and the send actions.
+   * Append the actions that are not on an artboard's label to `menu`: hide or show it, and delete it.
+   * @param {HTMLElement} menu menu element
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const moreActions = (menu, id) => {
+    const a = S.artboards.find((x) => x.id === id), archived = a && a.state === "archived";
+    menu.append(menuItem("archive", "eyeOff", archived ? L.unarchive : L.archive, () => archiveScreen(id)));
+    menu.append(menuItem("delete", "del", L.delArt, () => deleteScreen(id), "", "bad"));
+  };
+
+  /**
+   * Build one row of a menu: icon, text and, when given, the key that runs it while the menu is open. Choosing it closes the
+   * menu and runs `fn`.
+   * @param {string} act value of the row's `data-act`
+   * @param {string} icon icon name of UI.icon
+   * @param {string} text row text
+   * @param {function(): void} fn action
+   * @param {string} [key] key shown on the right, as written on the keyboard
+   * @param {string} [cls] extra class
+   * @returns {HTMLButtonElement} the row
+   */
+  const menuItem = (act, icon, text, fn, key, cls) => {
+    const b = el("button", "mi" + (cls ? " " + cls : ""));
+    b.type = "button";
+    b.dataset.act = act;
+    b.setAttribute("role", "menuitem");
+    b.innerHTML = UI.icon(icon);
+    b.append(el("span", "", text));
+    if (key) { b.dataset.key = key.toLowerCase(); b.append(el("kbd", "", key)); }
+    b.addEventListener("click", () => { closeCtx(); fn(); });
+    return b;
+  };
+
+  /**
+   * Open the "More" menu of an artboard under its button.
+   * @param {string} id artboard id
+   * @param {HTMLElement} btn button the menu opens under
+   * @returns {void}
+   */
+  const openMore = (id, btn) => {
+    closeCtx();
+    closeComposer();
+    const menu = el("div", "ctx"), r = btn.getBoundingClientRect();
+    moreActions(menu, id);
+    showMenu(menu, r.left, r.bottom);
+  };
+
+  /**
+   * Open the right-click menu of the canvas background or of an artboard's label and border: the artboard actions on an
+   * artboard; on the background, comment mode, a new section or text at that point (screens view), arrange, fit, a new page,
+   * the export of the file and the send actions while comments are held.
    * @param {MouseEvent} e contextmenu event on the stage
    * @returns {void}
    */
@@ -5029,30 +5338,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     closeComposer();
     const sec = e.target.closest && e.target.closest(".ab");
     const menu = el("div", "ctx");
-    const cm = el("button", "act");
-    cm.type = "button";
-    cm.append(el("i", "", "✎"), el("span", "", L.comment), el("kbd", "", KEY.com));
-    cm.addEventListener("click", () => { closeCtx(); setPick(true); });
-    menu.append(cm);
     if (sec) {
-      const cp = el("button", "act");
-      cp.type = "button";
-      cp.append(el("i", "", "⇄"), el("span", "", L.cmpWith));
-      cp.addEventListener("click", () => { closeCtx(); pickCompare(sec.dataset.id); });
-      menu.append(cp);
-    }
-    if (!sec && mode !== "backend") {
-      const at = cv.toWorld(e.clientX, e.clientY);
-      for (const [kind, text, icon] of [["section", L.newSection, "▢"], ["text", L.newText, "T"]]) {
-        const b = el("button", "act");
-        b.type = "button";
-        b.append(el("i", "", icon), el("span", "", text));
-        b.addEventListener("click", () => { closeCtx(); addShape(kind, at.x, at.y); });
-        menu.append(b);
+      const a = S.artboards.find((x) => x.id === sec.dataset.id);
+      select(sec.dataset.id);
+      menu.append(el("h6", "", (a && a.label) || L.board));
+      boardActions(menu, sec.dataset.id);
+    } else {
+      menu.append(menuItem("comment", "com", L.comment, () => setPick(true), KEY.com));
+      if (mode !== "backend") {
+        const at = cv.toWorld(e.clientX, e.clientY);
+        for (const [kind, text, icon] of [["section", L.newSection, "sec"], ["text", L.newText, "text"]]) menu.append(menuItem(kind, icon, text, () => addShape(kind, at.x, at.y)));
       }
+      menu.append(el("hr"));
+      menu.append(menuItem("arrange", "grid", L.arrange, () => $("t-arrange").click()));
+      menu.append(menuItem("fit", "center", L.fitAll, () => cv.fit(), KEY.fit));
+      menu.append(menuItem("page", "plus", L.newPage, () => $("nav-new").click()));
+      menu.append(exportItem());
+      if (heldCount(null)) sendActions(menu, null);
     }
-    menu.append(el("hr"));
-    sendActions(menu, sec ? sec.dataset.id : null);
     showMenu(menu, e.clientX, e.clientY);
   };
 
@@ -5599,66 +5902,236 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     render();
   });
   /**
-   * Fill the left menu with a link back to every file, the title of this canvas's file with a button to download it as .anyc, and
-   * its canvases (title, a flow tag, a count of open comments and one of the agent's questions and answered comments waiting for the person), marking this one. A canvas row drags to a new place in
-   * the file's order; right-click on it renames it in place or moves it to the trash with Undo (the trashed current canvas
-   * leaves for the next one, or for the home). The menu is redrawn only when the file changed since the last fill, so
-   * refreshing on focus never flashes it.
+   * Fill the pages list of the left menu with this file's canvases, in the file's order: an icon, the title, a spinning dot while
+   * an agent works on it and the count of questions, answers and finished changes waiting for the person (the row's tooltip also
+   * says how many comments wait for the agent). The canvas on screen is marked. A row drags to a new place; right-click on it
+   * opens its menu. The list is redrawn only when the file changed since the last fill, so refreshing on focus never flashes it.
    * @returns {Promise<void>}
    */
   const loadNav = async () => {
     if (!S || !S.file_id) return;
     let f = null;
     try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
-    const nav = $("nav"), sig = JSON.stringify(f);
-    if ((sig === loadNav.sig && nav.childElementCount) || nav.querySelector(".ren")) return;
+    const box = $("nav-pages"), sig = JSON.stringify(f);
+    if ((sig === loadNav.sig && box.childElementCount) || box.querySelector(".ren")) return;
     loadNav.sig = sig;
-    const back = el("a", "back", "← " + L.allFiles);
-    back.href = "/";
-    const head = el("div", "fh");
-    const dl = el("a", "dl");
-    dl.href = `/api/files/${f.id}/download`;
-    dl.title = L.download;
-    dl.setAttribute("aria-label", L.download);
-    dl.innerHTML = UI.icon("dl");
-    head.append(el("b", "", f.title), dl);
-    nav.replaceChildren(back, head, el("h2", "", L.canvases));
-    for (const c of f.canvases) {
-      const a = el("a", c.id === ID ? "on" : "");
+    slide(() => box.replaceChildren(...f.canvases.map((c) => {
+      const a = el("a", c.id === ID ? "row on" : "row");
       a.href = "/c/" + c.id;
-      const t = el("span", "t");
-      t.append(el("b", "", c.title), el("small", "", [c.chat_label, c.flow ? L.flowTag : ""].filter(Boolean).join(" · ")));
-      a.append(t);
-      if (c.working + c.open) a.append(el("span", "n wk", String(c.working + c.open)));
-      if (c.review) a.append(el("span", "n", String(c.review)));
-      if (c.asking + (c.answered || 0)) a.append(el("span", "n ask", String(c.asking + (c.answered || 0))));
       a.dataset.id = c.id;
-      a.hidden = loadNav.gone.has(c.id);
+      a.innerHTML = UI.icon("page");
+      const t = el("span", "t");
+      t.append(el("b", "", c.title));
+      a.append(t);
+      if (c.working) a.append(el("i", "orb"));
+      const dots = el("span", "dots");
+      a.append(dots);
+      pageDots(c.id, dots);
+      const you = c.asking + (c.answered || 0) + c.review, agent = c.working + c.open;
+      if (you) a.append(el("span", "n hot", String(you)));
+      a.title = [you && L.forYou.replace("{n}", you), agent && L.pendingN.replace("{n}", agent)].filter(Boolean).join(" · ");
       a.addEventListener("click", (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(c.id, true); });
       a.draggable = true;
       a.addEventListener("contextmenu", (e) => { e.preventDefault(); canvasMenu(a, c, f, e.clientX, e.clientY); });
-      nav.append(a);
-    }
-    nav.ondragstart = (e) => { const a = e.target.closest("a[data-id]"); if (a) { a.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } };
-    nav.ondragover = (e) => {
-      const a = nav.querySelector("a.drag"), o = e.target.closest("a[data-id]");
+      return a;
+    })));
+    box.ondragstart = (e) => { const a = e.target.closest("a[data-id]"); if (a) { a.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } };
+    box.ondragover = (e) => {
+      const a = box.querySelector("a.drag"), o = e.target.closest("a[data-id]");
       if (!a) return;
       e.preventDefault();
       if (!o || o === a) return;
       const r = o.getBoundingClientRect();
       o.parentNode.insertBefore(a, e.clientY > r.top + r.height / 2 ? o.nextSibling : o);
     };
-    nav.ondragend = () => {
-      const a = nav.querySelector("a.drag");
+    box.ondragend = () => {
+      const a = box.querySelector("a.drag");
       if (!a) return;
       a.classList.remove("drag");
-      const ids = [...nav.querySelectorAll("a[data-id]")].map((x) => x.dataset.id), at = ids.indexOf(a.dataset.id);
+      const ids = [...box.querySelectorAll("a[data-id]")].map((x) => x.dataset.id), at = ids.indexOf(a.dataset.id);
       if (at === f.canvases.findIndex((c) => c.id === a.dataset.id)) return;
       loadNav.sig = null;
       postJson(`/api/canvas/${a.dataset.id}/move`, { position: at + 1 }).then(loadNav);
     };
-    try { sessionStorage.setItem("anyfeedback.navHtml", nav.innerHTML); } catch (e) { return; }
+    filterNav();
+    try { sessionStorage.setItem("anyfeedback.navHtml", box.innerHTML); } catch (e) { return; }
   };
+
+  /**
+   * Fill `box` with one colored dot for each state other than draft that the artboards of page `id` are in.
+   * @param {string} id canvas id
+   * @param {HTMLElement} box element of the page row that holds the dots
+   * @returns {Promise<void>}
+   */
+  const pageDots = async (id, box) => {
+    let c;
+    try { c = await (await fetch("/api/canvas/" + id)).json(); } catch (e) { return; }
+    const states = new Set(c.artboards.map((a) => a.state));
+    box.replaceChildren(...[...new Set(Object.keys(STATE_DOT).filter((k) => states.has(k)).map((k) => STATE_DOT[k]))].map((c) => el("i", "dot " + c)));
+  };
+
+  const STATE_DOT = { developing: "sel", approved: "sel", delivered: "ok", rejected: "bad" };
+
+  /**
+   * Return the dot class and the word the left menu shows for artboard `a`: editing while an agent works on it, else its state.
+   * @param {Object} a artboard from the API
+   * @returns {string[]} dot class ("orb" for the spinning dot) and word
+   */
+  const boardState = (a) => {
+    const f = frames.get(a.id);
+    if (f && f.sec.classList.contains("working")) return ["orb", L.stEditing];
+    const known = { approved: ["sel", L.stApproved], developing: ["sel", L.stDeveloping], delivered: ["ok", L.stDelivered], rejected: ["bad", L.stRejected], archived: ["", L.stArchived], generating: ["orb", L.stGenerating] };
+    return known[a.state] || ["", L.stDraft];
+  };
+
+  /**
+   * Fill the list of this canvas's artboards in the left menu: state dot, name and state word; a row centers its artboard and
+   * right-click opens the artboard menu. Archived artboards leave the list while they are hidden from the canvas.
+   * @returns {void}
+   */
+  const drawBoards = () => {
+    const box = $("nav-boards");
+    const arts = mode === "backend" ? [] : S.artboards.filter((a) => !(hideArchived && a.state === "archived"));
+    const focused = box.contains(document.activeElement) && document.activeElement.dataset.board;
+    $("nav-boards-l").textContent = L.boardsIn.replace("{page}", S.title);
+    $("nav-boards-n").textContent = String(arts.length);
+    slide(() => box.replaceChildren(...arts.map((a) => {
+      const [dot, word] = boardState(a);
+      const b = el("button", a.id === briefArt ? "row brd on" : "row brd");
+      b.type = "button";
+      b.dataset.board = a.id;
+      b.append(el("i", dot === "orb" ? "orb" : "dot " + dot), el("span", "t", a.label || a.id), el("span", "mono", word));
+      b.addEventListener("click", () => centerOn(a.id));
+      b.addEventListener("contextmenu", (e) => { e.preventDefault(); boardRowMenu(a.id, e.clientX, e.clientY, b); });
+      return b;
+    })));
+    filterNav();
+    if (focused) { const b = box.querySelector(`[data-board="${focused}"]`); if (b) b.focus(); }
+  };
+
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const EASE = "cubic-bezier(.2,.8,.2,1)";
+  const still = () => calm.matches || document.documentElement.dataset.effects === "off";
+  let cascaded = false;
+
+  /**
+   * Run `change` on the left menu and animate what it moved: rows and headings that changed place glide from where they were,
+   * rows that appeared fade in, and the first rows the menu ever shows come in one after the other. With reduced motion, or
+   * while the menu is closed, only the change happens.
+   * @param {function(): void} change change to the menu's content
+   * @returns {void}
+   */
+  const slide = (change) => {
+    const nav = $("nav");
+    if (nav.hidden || still()) { change(); return; }
+    const parts = () => [...nav.querySelectorAll(".nav-list .row, .nav-hd")].filter((n) => n.offsetParent);
+    const key = (n) => n.dataset.id || n.dataset.board || n.textContent;
+    const before = new Map(parts().map((n) => [key(n), n.getBoundingClientRect().top]));
+    change();
+    parts().forEach((n, i) => {
+      const was = before.get(key(n));
+      if (was === undefined) {
+        if (cascaded && !before.size) return;
+        n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: cascaded ? 0 : Math.min(i, 7) * 25, easing: EASE, fill: "backwards" });
+        return;
+      }
+      const dy = was - n.getBoundingClientRect().top;
+      if (Math.abs(dy) > 0.5) n.animate([{ translate: `0 ${dy}px` }, { translate: "0 0" }], { duration: 220, easing: EASE });
+    });
+    if (parts().length) cascaded = true;
+  };
+
+  requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add("live")));
+  setTimeout(() => {
+    const t = el("textarea", "warm");
+    t.tabIndex = -1;
+    t.setAttribute("aria-hidden", "true");
+    document.body.append(t);
+    requestAnimationFrame(() => requestAnimationFrame(() => t.remove()));
+  }, 400);
+
+  const boxSides = () => ({ l: stage.offsetLeft, r: innerWidth - stage.offsetLeft - stage.offsetWidth });
+  let stageNow = boxSides(), stageGoal = stageNow;
+  new MutationObserver(() => {
+    const at = stage.offsetLeft, shift = parseFloat(getComputedStyle(stage).translate) || 0, held = [stage.style.left, stage.style.right];
+    stage.style.left = stage.style.right = "";
+    const goal = boxSides();
+    if (goal.l === stageGoal.l && goal.r === stageGoal.r) { [stage.style.left, stage.style.right] = held; return; }
+    const now = held[0] || held[1] ? { l: at, r: stageNow.r } : stageNow;
+    stageGoal = goal;
+    for (const a of stage.getAnimations()) a.cancel();
+    if (still() || TOUCH) { stageNow = goal; return; }
+    const l = Math.min(now.l + shift, goal.l), r = Math.min(now.r, goal.r);
+    stageNow = { l, r };
+    if (l !== goal.l) stage.style.left = l + "px";
+    if (r !== goal.r) stage.style.right = r + "px";
+    const run = stage.animate([{ translate: `${now.l + shift - l}px 0` }, { translate: `${goal.l - l}px 0` }], { duration: 220, easing: EASE, fill: "forwards" });
+    run.onfinish = () => {
+      stage.style.left = stage.style.right = "";
+      run.cancel();
+      stageNow = goal;
+    };
+  }).observe(document.body, { attributeFilter: ["class"] });
+
+  /**
+   * Hide the rows of the left menu whose name does not hold what is typed in its search field, and the pages being trashed.
+   * @returns {void}
+   */
+  const filterNav = () => slide(() => {
+    const q = $("nav-find").value.trim().toLowerCase();
+    for (const r of $("nav").querySelectorAll(".nav-list .row")) {
+      r.hidden = loadNav.gone.has(r.dataset.id) || !r.querySelector(".t").textContent.toLowerCase().includes(q);
+    }
+  });
+
+  /**
+   * Mark artboard `id` as the selected one, on the canvas, in the left menu and for the brief.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const select = (id) => {
+    const changed = briefArt !== id;
+    briefArt = id;
+    for (const [k, f] of frames) f.sec.classList.toggle("sel", k === id);
+    for (const r of $("nav-boards").children) r.classList.toggle("on", r.dataset.board === id);
+    if (changed && briefOn) loadBrief(true);
+  };
+
+  /**
+   * Center the camera on artboard `id`, keeping the zoom, and select it.
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const centerOn = (id) => {
+    const b = cv.box(id);
+    if (!b) return;
+    const z = Math.min(cv.cam.s, (STAGE.w - 48) / b.w);
+    cv.look({ x: STAGE.w / 2 - (b.x + b.w / 2) * z, y: STAGE.h / 2 - (b.y + b.h / 2) * z, s: z });
+    select(id);
+  };
+
+  $("nav-find").addEventListener("input", filterNav);
+  $("nav-new").addEventListener("click", async () => {
+    if (!S) return;
+    const title = `${L.page} ${$("nav-pages").childElementCount + 1}`;
+    const r = await postJson("/api/canvas", { title, chat_id: S.chat_id, chat_label: S.chat_label, file: S.file_id });
+    if (!r.ok) return;
+    const { id } = await r.json();
+    loadNav.sig = null;
+    go(id, true);
+  });
+  $("nav").addEventListener("keydown", (e) => {
+    const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (e.key === "Escape" && e.target.id === "nav-find") { e.target.value = ""; filterNav(); }
+    if (e.key === "Enter" || e.key === " " || e.target.tagName === "INPUT") e.stopPropagation();
+    if (!d) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const list = [...$("nav").querySelectorAll("#nav-find, #nav-new, .row")].filter((n) => n.offsetParent);
+    list[(list.indexOf(document.activeElement) + d + list.length) % list.length].focus();
+  });
+  UI.resizer({ side: "l", name: "nav", def: 264, min: 200, max: 440 });
+  UI.resizer({ side: "r", name: "bp", def: 348, min: 300, max: 620 });
 
   /**
    * Show canvas `id` in place of this one without reloading the page: hold changes are sent, the thread and menus close, the
@@ -5674,6 +6147,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     closeCtx();
     openId = null;
     drawThread();
+    briefArt = null;
     clearTimeout(camSave);
     ID = id;
     S = null;
@@ -5722,14 +6196,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const canvasMenu = (row, c, f, x, y) => {
     closeCtx();
     const menu = el("div", "ctx");
-    const item = (key, label, fn) => {
-      const b = el("button", "", label);
-      b.type = "button";
-      b.dataset.act = key;
-      b.addEventListener("click", () => { closeCtx(); fn(); });
-      menu.append(b);
-    };
-    item("rename", L.rename, () => {
+    const item = (key, icon, label, fn, cls) => menu.append(menuItem(key, icon, label, fn, "", cls));
+    menu.append(el("h6", "", c.title));
+    item("rename", "pen", L.rename, () => {
       const live = $("nav").querySelector(`a[data-id="${c.id}"]`) || row;
       const t = live.querySelector(".t b"), input = el("input", "ren");
       input.value = c.title;
@@ -5751,7 +6220,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       input.addEventListener("click", (e) => e.preventDefault());
       input.addEventListener("blur", () => end(true));
     });
-    item("trash", L.toTrash, () => {
+    menu.append(exportItem(), el("hr"));
+    item("trash", "del", L.toTrash, () => {
       if (c.id === ID) {
         const next = f.canvases.find((o) => o.id !== c.id);
         postJson(`/api/canvas/${c.id}/trash`, {}).then(() => { location.href = next ? "/c/" + next.id : "/"; });
@@ -5760,7 +6230,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const show = (v) => { if (v) loadNav.gone.delete(c.id); else loadNav.gone.add(c.id); const live = $("nav").querySelector(`a[data-id="${c.id}"]`); if (live) live.hidden = !v; };
       show(false);
       later(L.trashed, () => {}, () => { loadNav.sig = null; return postJson(`/api/canvas/${c.id}/trash`, {}).then(loadNav); }, () => show(true));
-    });
+    }, "bad");
     showMenu(menu, x, y);
   };
 
@@ -5777,6 +6247,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (open) loadNav();
   };
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+
+  /**
+   * Open the left menu and put the cursor in its search field.
+   * @returns {void}
+   */
+  const findInFile = () => {
+    setNav(true);
+    $("nav-find").select();
+  };
+  $("t-search").addEventListener("click", findInFile);
+  addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyK" || TOUCH) return;
+    e.preventDefault();
+    findInFile();
+  });
 
   /**
    * On a phone (touch screen narrower than 700 px), turn the tools bar into the only menu: a bottom sheet with a grab bar that,
@@ -5855,7 +6340,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   $("t-sec").addEventListener("click", () => setSec(!sectioning));
   $("t-sec").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("sec", e.currentTarget); });
   $("t-text").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("text", e.currentTarget); });
-  for (const b of document.querySelectorAll("[data-dev]")) b.addEventListener("click", () => widthAll(Number(b.dataset.dev)));
+  $("t-width").addEventListener("click", () => widthMenu());
   $("t-send").addEventListener("click", () => release(null));
   stage.addEventListener("click", (e) => {
     closeCtx();
@@ -6090,6 +6575,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("t-arrange").dataset.tip = L.arrange;
     $("t-arrange").setAttribute("aria-label", L.arrange);
     $("t-nav").setAttribute("aria-label", L.canvases);
+    $("t-search").title = `${L.findFile}  ${MAC ? "⌘K" : "Ctrl+K"}`;
+    $("t-search").setAttribute("aria-label", L.findFile);
+    $("nav-find").placeholder = L.findFile;
+    $("nav-find").setAttribute("aria-label", L.findFile);
+    $("nav-pages-l").textContent = L.canvases;
+    $("nav-new").title = L.newPage;
+    $("nav-new").setAttribute("aria-label", L.newPage);
+    $("nav-trash-l").textContent = L.trashL;
+    for (const k of ["nav", "bp"]) $("rz-" + k).setAttribute("aria-label", L[k === "nav" ? "resizeL" : "resizeR"]);
     setNav(getPref("anyfeedback.nav", "0") === "1");
     const want = new URLSearchParams(location.search).get("dither") || cfg.dither;
     ditherStyle = DITHER_STYLES.includes(want) ? want : "scan";

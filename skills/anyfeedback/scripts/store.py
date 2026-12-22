@@ -753,7 +753,7 @@ class Store:
         return out
 
     def set_avatar(self, chat_id: str, avatar: str) -> dict:
-        """Set the picture of agent `chat_id` on the rail and return {chat_id, avatar}: a text of 1 to 16 characters without < or >
+        """Set the picture of agent `chat_id` on the canvas and return {chat_id, avatar}: a text of 1 to 16 characters without < or >
         that does not start with "data:" (a letter or an emoji), a base64 data:image URI of an SVG, PNG, JPEG, WebP or GIF of at
         most 128 KB, or "" to go back to the initials of its label; raise ValueError for anything else."""
         a = avatar.strip()
@@ -899,7 +899,7 @@ class Store:
         return {"id": canvas_id, "file_id": fid, "position": self.ordered(fid).index(canvas_id) + 1}
 
     def trash_canvas(self, canvas_id: str) -> dict:
-        """Move canvas `canvas_id` to the trash: it leaves its file's list and the agent rail, stays reachable by address, and is
+        """Move canvas `canvas_id` to the trash: it leaves its file's list and the agent list, stays reachable by address, and is
         deleted for good by `purge_expired` 14 days later. Return {id, deleted_at}; raise KeyError for an unknown canvas. A canvas
         already in the trash keeps its first `deleted_at`."""
         self._write("UPDATE canvases SET deleted_at=COALESCE(deleted_at, ?) WHERE id=?", (self.now(), canvas_id))
@@ -935,7 +935,7 @@ class Store:
             "WHERE v.deleted_at IS NOT NULL AND f.deleted_at IS NULL ORDER BY v.deleted_at DESC")]
 
     def trash_file(self, file_id: str) -> dict:
-        """Move file `file_id` to the trash: it leaves the file list, the agent rail and the choice of `file_for`, keeps its canvases
+        """Move file `file_id` to the trash: it leaves the file list, the agent list and the choice of `file_for`, keeps its canvases
         reachable by address, and is deleted for good by `purge_expired` 14 days later. Return {id, deleted_at}; raise KeyError for an
         unknown file. A file already in the trash keeps its first `deleted_at`."""
         self._write("UPDATE files SET deleted_at=COALESCE(deleted_at, ?) WHERE id=?", (self.now(), file_id))

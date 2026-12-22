@@ -84,6 +84,51 @@ window.UI = (() => {
   };
 
   /**
+   * Add the drag edge of a side panel to the page. Dragging it, or the left and right arrow keys while it has focus, changes
+   * the width, and a double click restores `def`. The width is held in the CSS variable `--<name>-w` on the root element and
+   * kept in localStorage `anyfeedback.<name>W`. The edge element carries the id `rz-<name>` and the classes `rz` and `side`.
+   * @param {{side: "l"|"r", name: string, def: number, min: number, max: number}} o side of the window the panel is on, name
+   *   of the width and its default, smallest and largest value in px
+   * @returns {HTMLElement} the edge element
+   */
+  const resizer = ({ side, name, def, min, max }) => {
+    const key = `anyfeedback.${name}W`, dir = side === "l" ? 1 : -1, edge = document.createElement("div");
+    let width = def;
+    const set = (v, keep) => {
+      width = Math.round(Math.max(min, Math.min(max, v)));
+      document.documentElement.style.setProperty(`--${name}-w`, width + "px");
+      edge.setAttribute("aria-valuenow", width);
+      if (keep) try { localStorage.setItem(key, width); } catch (e) { return; }
+    };
+    edge.id = "rz-" + name;
+    edge.className = "rz " + side;
+    edge.tabIndex = 0;
+    for (const [k, v] of [["role", "separator"], ["aria-orientation", "vertical"], ["aria-valuemin", min], ["aria-valuemax", max]]) edge.setAttribute(k, v);
+    let kept = 0;
+    try { kept = Number(localStorage.getItem(key)); } catch (e) { kept = 0; }
+    set(kept || def);
+    edge.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      edge.setPointerCapture(e.pointerId);
+      edge.classList.add("on");
+      const x = e.clientX, from = width, move = (m) => set(from + dir * (m.clientX - x));
+      edge.addEventListener("pointermove", move);
+      edge.addEventListener("lostpointercapture", () => { edge.removeEventListener("pointermove", move); edge.classList.remove("on"); set(width, true); }, { once: true });
+    });
+    edge.addEventListener("dblclick", () => set(def, true));
+    edge.addEventListener("keydown", (e) => {
+      const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      set(width + dir * d, true);
+    });
+    document.body.append(edge);
+    return edge;
+  };
+
+  /**
    * Return the effects the person chose, "full" (when none), "light" or "off", kept in localStorage `anyfeedback.effects`;
    * with `choice`, keep it first. The choice is also set as `data-effects` on the root element, which the style sheet reads.
    * @param {string} [choice] full, light or off
@@ -102,5 +147,5 @@ window.UI = (() => {
 
   effects();
   for (const n of document.querySelectorAll("[data-icon]")) n.insertAdjacentHTML("afterbegin", icon(n.dataset.icon));
-  return { icon, width, follow, effects };
+  return { icon, width, follow, resizer, effects };
 })();
