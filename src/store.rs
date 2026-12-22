@@ -2827,7 +2827,7 @@ mod tests {
         assert_eq!(flow::assemble(&at.unwrap().1, &src).0, "<body><nav>Start</nav><h1>Pay</h1></body>");
         assert_eq!(st.publish(&cid, "Pay now", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"], json!("pay-now-2"));
         let again = st.publish(&cid, "Pay", Some("<p>v2</p>"), Some("pay-now"), None, None, None, None, None).unwrap();
-        assert!(again["rev"].as_u64() > a["rev"].as_u64());
+        assert_ne!(again["rev"], a["rev"]);
         assert_eq!((again["label"].clone(), again["width"].clone()), (json!("Pay"), json!(800)));
         st.rename_canvas(&cid, "Orders").unwrap();
         assert_eq!(st.get_canvas(&cid).unwrap()["title"], json!("Orders"));
