@@ -721,6 +721,21 @@ def test_a_question_is_answered_with_its_number(setup):
     expect(page.locator(".thread .m .tx").last).to_have_text("Blue", timeout=3000)
 
 
+def test_a_number_leaves_the_question_of_the_panel_alone_while_another_comment_is_open(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
+    _comment_on_button(page, a, "Bigger")
+    if page.locator("#bp").is_hidden():
+        page.locator("#t-q").click()
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+    expect(page.locator(".thread .opts")).to_have_count(0)
+    expect(page.locator(".thread")).to_have_count(1)
+    page.locator(".thread textarea").evaluate("(n) => n.blur()")
+    page.keyboard.press("2")
+    page.wait_for_timeout(500)
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+
+
 def test_finished_work_is_accepted_or_sent_back_from_the_card(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "Bigger")
