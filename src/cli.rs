@@ -885,16 +885,14 @@ pub(crate) fn is_loopback(url: &str) -> bool {
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
 fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
-    try_snapshot(url, out, width, steps, before, state, clip, clip_seconds, css_dir, None).unwrap_or_else(|e| die(e))
+    try_snapshot(url, out, width, steps, before, state, clip, clip_seconds, css_dir).unwrap_or_else(|e| die(e))
 }
 
-/// Do what `snapshot` does and return AnySnap's report, or its message when it fails. With `seed`, the personal data on the page
-/// is replaced with made-up data, the same for the same seed, and nothing is written when AnySnap finds any left.
+/// Do what `snapshot` does and return AnySnap's report, or its message when it fails.
 #[allow(clippy::too_many_arguments)]
-fn try_snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>, seed: Option<&str>) -> std::result::Result<Value, String> {
+fn try_snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> std::result::Result<Value, String> {
     let mut args = snap_command();
-    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), if seed.is_some() { "pii" } else { "keep" }.into(), "--json".into()]);
-    if let Some(s) = seed { args.extend(["--seed".into(), s.into()]); }
+    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), "keep".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
     if let Some(s) = state { args.extend(["--state".into(), s.into()]); }
     for s in crate::flow::steps_of(&json!({"steps": steps})) {
@@ -1357,7 +1355,7 @@ fn verify(k: Check) -> Value {
     } else { (k.before, k.state, k.steps) };
     let now = || iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
     let _ = try_call("POST", &format!("{route}/check"), Some(json!({"running": now()})), 15);
-    let snap = try_snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None, None).unwrap_or_else(|e| {
+    let snap = try_snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None).unwrap_or_else(|e| {
         let _ = try_call("POST", &format!("{route}/check"), Some(json!({"at": now(), "url": k.url, "approved_version": r["rev"], "error": e})), 15);
         die(e)
     });
@@ -1442,19 +1440,19 @@ fn verify(k: Check) -> Value {
     res
 }
 
-/// Look at the page `url` as the person will: freeze it again with its personal data replaced (see `try_snapshot`), take its
+/// Look at the page `url` as the person will: freeze it again (see `try_snapshot`), take its
 /// picture and that of the approved artboard `r` of canvas `canvas`, `w` px wide and as tall as each page up to 4000 px, read the pieces of both
 /// (see `crate::contract::pieces`) and find what differs (see `find` in compare.js). Keep the two pictures with the other ones as
 /// page `/a/check/<canvas>/<artboard>`, 1 px by 1 px, at revisions `approved` and `page`, in place of the ones of the check before, at most 8 MB
 /// each, and return {found: {total, list}, pictures: true}, each difference `prior`, the check before, says the person keeps still
-/// kept. Fail with the reason when a page cannot be read or AnySnap leaves personal data, and then keep no picture.
+/// kept. Fail with the reason when a page cannot be read, and then keep no picture.
 #[allow(clippy::too_many_arguments)]
 fn look(canvas: &str, r: &Value, url: &str, w: i64, steps: &[Value], before: &[String], state: Option<&str>, prior: &Value) -> std::result::Result<Value, String> {
     let artboard = r["id"].as_str().unwrap_or("");
     let dir = std::env::temp_dir().join(format!("anyfeedback-look-{:x}", rand::random::<u64>()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let run = || -> std::result::Result<Value, String> {
-        let snap = try_snapshot(url, &dir.join("page.html"), w, steps, before, state, &[], None, None, Some(artboard))?;
+        let snap = try_snapshot(url, &dir.join("page.html"), w, steps, before, state, &[], None, None)?;
         let html = std::fs::read_to_string(snap["file"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
         let page = dir.join("shown.html");
         std::fs::write(&page, crate::server::at_height(&html, crate::flow::window_height(r["view_h"].as_f64(), w))).map_err(|e| e.to_string())?;

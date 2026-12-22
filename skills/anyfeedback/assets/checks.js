@@ -14,7 +14,7 @@ window.Checks = (() => {
       send: "Send to the agent", accept: "Accept delivery", wFix: "Fix it", wKeep: "Keep", sent: "Sent to the agent", accepted: "Delivery accepted", failed: "Could not send. Your answers are kept; try again.", again: "The page was checked again. Look at the new differences.",
       side: "Side by side", curtain: "Curtain", toggle: "Toggle", modes: "Mode", line: "Line between the two screens", show: "Show the other one", list: "Differences",
       nothing: "Nothing differs", nothingText: "The page has everything you approved.", looking: "Comparing the two screens…", noPicture: "There is no picture of the page", noPictureText: "The last check kept none. Ask the agent to check it again.",
-      private: "The page still showed personal data, so its picture was not kept.", errorTitle: "The page did not open", check: "Check again", askedOne: "Asked the agent to check {name}", askText: "Check these artboards against the live page: {list}.",
+      errorTitle: "The page did not open", check: "Check again", askedOne: "Asked the agent to check {name}", askText: "Check these artboards against the live page: {list}.",
       beforeAfter: "Before and after", before: "Before", after: "After", beforeGone: "The picture from before is gone", fixText: "Fix on the live page: {what}. It must be as approved.",
       difference: "Difference {i}", part: "This part", t_swap: "{a} and {b} swapped places", t_gone: "{who} is gone", t_new: "{who} is new", t_taller: "The rows are taller", t_shorter: "The rows are shorter", t_columns: "The columns changed",
       t_name: "“{a}” is now “{b}”", t_moved: "{who} moved", t_bigger: "{who} is bigger", t_smaller: "{who} is smaller", t_color: "{who} changed colour", t_font: "{who} has another text style", t_look: "{who} looks different",
@@ -34,7 +34,7 @@ window.Checks = (() => {
       send: "Enviar ao agente", accept: "Aceitar entrega", wFix: "Corrigir", wKeep: "Manter", sent: "Enviado ao agente", accepted: "Entrega aceita", failed: "Não foi possível enviar. Suas respostas foram mantidas; tente de novo.", again: "A página foi conferida de novo. Veja as novas diferenças.",
       side: "Lado a lado", curtain: "Cortina", toggle: "Alternar", modes: "Modo", line: "Linha entre as duas telas", show: "Mostrar a outra", list: "Diferenças",
       nothing: "Nada difere", nothingText: "A página tem tudo o que você aprovou.", looking: "Comparando as duas telas…", noPicture: "Não há imagem da página", noPictureText: "A última conferência não guardou nenhuma. Peça ao agente para conferir de novo.",
-      private: "A página ainda mostrava dados pessoais, por isso a imagem não foi guardada.", errorTitle: "A página não abriu", check: "Conferir de novo", askedOne: "Pedido ao agente: conferir {name}", askText: "Confira estas pranchetas com a página real: {list}.",
+      errorTitle: "A página não abriu", check: "Conferir de novo", askedOne: "Pedido ao agente: conferir {name}", askText: "Confira estas pranchetas com a página real: {list}.",
       beforeAfter: "Antes e depois", before: "Antes", after: "Depois", beforeGone: "A imagem de antes não existe mais", fixText: "Corrigir na página real: {what}. Tem que ficar como aprovado.",
       difference: "Diferença {i}", part: "Esta parte", t_swap: "{a} e {b} trocaram de lugar", t_gone: "{who} sumiu", t_new: "{who} é novidade", t_taller: "As linhas estão mais altas", t_shorter: "As linhas estão mais baixas", t_columns: "As colunas mudaram",
       t_name: "“{a}” agora é “{b}”", t_moved: "{who} mudou de lugar", t_bigger: "{who} ficou maior", t_smaller: "{who} ficou menor", t_color: "{who} mudou de cor", t_font: "{who} mudou o estilo do texto", t_look: "{who} está diferente",
@@ -390,7 +390,7 @@ window.Checks = (() => {
     const again = () => button("b w3", "redo", T.check, () => { ask([a]); w.close(); });
     if (c.error) { message(w.body, "no", T.errorTitle, c.error, again()); return; }
     const srcs = picturesOf(a, c);
-    if (!srcs) { message(w.body, "eye", T.noPicture, /personal data/.test(c.unseen || "") ? T.private : T.noPictureText, again()); return; }
+    if (!srcs) { message(w.body, "eye", T.noPicture, T.noPictureText, again()); return; }
     if (!c.found && !said.has(id + c.at)) {
       message(w.body, "cmp", T.looking, "");
       const got = await Compare.find({ img: srcs[0] }, { img: srcs[1] }).catch(() => null);

@@ -622,15 +622,15 @@ def _shown(snap: dict, ref: dict, out: Path) -> str:
 
 
 def _look(canvas: str, ref: dict, url: str, w: int, h: int, approved: Path) -> dict:
-    """Keep the two pictures the person compares, `approved` of the artboard `ref` and one of the page `url` frozen again with its
-    personal data replaced, in place of the ones of the check before, and return {"pictures": True}; return {"unseen": reason},
-    keeping none, when the page cannot be frozen that way."""
+    """Keep the two pictures the person compares, `approved` of the artboard `ref` and one of the page `url` frozen again,
+    in place of the ones of the check before, and return {"pictures": True}; return {"unseen": reason},
+    keeping none, when the page cannot be frozen."""
     import shutil
     import tempfile
     with tempfile.TemporaryDirectory(prefix="anyfeedback-look-") as d:
         page = Path(d) / "page.png"
         try:
-            snap = snapshot.snapshot(url, Path(d) / "page.html", width=w, seed=ref["id"])
+            snap = snapshot.snapshot(url, Path(d) / "page.html", width=w)
             shot.shot(home(), _shown(snap, ref, Path(d) / "shown.html"), w, h, page)
         except (SystemExit, OSError, RuntimeError) as e:
             return {"unseen": str(e)}

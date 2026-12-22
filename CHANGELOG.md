@@ -5,7 +5,7 @@
 - **One difference at a time:** after `verify`, the canvas shows what the live page has different from the approved artboard, one
   difference at a time, zoomed in on both sides, with two answers: Fix it, which reaches the agent as a comment on the spot, and
   Keep the new one. The strip under the artboard says how many there are, and For you and the new Checks page of the file list
-  them. `verify` answers as before; it now freezes the page a second time, with its personal data replaced, to keep its picture.
+  them. `verify` answers as before; it now freezes the page a second time, to keep its picture.
 - **A delivery waits for every answer:** an artboard, or a comment on it, is not marked delivered while a difference of its latest
   `verify` has no answer from the person or waits for a fix they asked for; the refusal says how many. With no difference, a
   passing `verify` marks the artboard delivered by itself.
