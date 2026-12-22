@@ -2039,12 +2039,14 @@ def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_car
     other = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "Pay flow"})["id"]
     q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
     page.reload()
+    expect(page.locator(".af-rail")).to_have_count(0)
+    page.goto(base + "/")
     rail = page.locator(".af-rail")
     expect(rail.locator(".af-dot")).to_have_count(2)
     first = rail.locator(".af-dot").first
     expect(first).to_have_attribute("data-chat", "chat-x")
     expect(first.locator("b")).to_have_text("1")
-    assert page.evaluate("document.querySelector('.top').getBoundingClientRect().left") == 44
+    assert page.evaluate("getComputedStyle(document.body).paddingLeft") == "44px"
     first.hover()
     card = page.locator(".af-card")
     expect(card).to_contain_text("Keep the export button?")
@@ -2065,7 +2067,7 @@ def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_car
 def test_agent_rail_lists_pending_comments_and_resolves_one_from_the_hover_card(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t, "author": "V"})["id"] for t in ("Bigger title", "Darker footer")]
-    page.reload()
+    page.goto(base + "/")
     dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
     expect(dot.locator("b.af-n")).to_have_text("2")
     dot.hover()
@@ -2081,7 +2083,7 @@ def test_agent_rail_shows_the_picture_the_agent_chose(setup):
     page, base, c, a = setup
     dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "🦊"})
-    page.reload()
+    page.goto(base + "/")
     expect(dot).to_have_text("🦊")
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "data:image/svg+xml;base64,PHN2Zy8+"})
     page.reload()

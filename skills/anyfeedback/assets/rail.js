@@ -11,14 +11,15 @@
  * and, when nothing waits, the live status and the files the agent works on. Right-clicking opens quick actions: open the latest file, reply, copy the chat id, or hide the agent until it
  * changes or asks something (kept in localStorage `anyfeedback.railHidden`). The rail sets the CSS variable `--rail` on the
  * root element to its width so the page can make room for it. Every poll also dispatches an `af-agents` event on the window
- * with the agent list as `detail`, also on touch screens, where the rail itself is not shown. Nothing happens when a rail
+ * with the agent list as `detail`, also where the rail itself is not shown: on touch screens and on a page whose root element
+ * carries `data-rail="off"`, which gets no rail and no `--rail`. Nothing happens when a rail
  * already exists.
  * @returns {void}
  */
 const mountRail = () => {
   if (window.__afRail) return;
   window.__afRail = true;
-  const shown = !matchMedia("(pointer: coarse)").matches;
+  const shown = !matchMedia("(pointer: coarse)").matches && document.documentElement.dataset.rail !== "off";
   const PT = (document.documentElement.lang || navigator.language || "").toLowerCase().startsWith("pt");
   const L = PT
     ? { pending: "Esperando o agente", doing: "em andamento", resolve: "Marcar como resolvido", asked: "O agente perguntou", reply: "Responder ao agente…", working: "Trabalhando em", listening: "Ouvindo · arquivos", offline: "Offline · recebe na próxima mensagem", open: "Abrir o último arquivo", answer: "Responder", copy: "Copiar o id do chat", hide: "Ocultar até mudar", you: "Você", agents: "Agentes" }
