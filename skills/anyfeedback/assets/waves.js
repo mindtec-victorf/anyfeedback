@@ -400,10 +400,39 @@ void main() {
     seen.observe(node);
   };
 
+  const expected = new Set();
+  let bar = null;
+
+  /**
+   * Show at the top of the canvas how many pages of the running import have arrived, among the ones seen waiting since the page of
+   * the canvas opened. The bar leaves when none waits.
+   * @param {string[]} waiting ids of the artboards whose page has not arrived
+   * @returns {void}
+   */
+  const importing = (waiting) => {
+    if (!waiting.length) {
+      expected.clear();
+      if (bar) { const box = bar; bar = null; box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" }).onfinish = () => box.remove(); }
+      return;
+    }
+    for (const id of waiting) expected.add(id);
+    if (!bar) {
+      bar = make("div", "importing", make("i", "orb"), make("b", ""), make("span", "count"), make("span", "bar", make("i", "")));
+      bar.setAttribute("role", "status");
+      stage.append(bar);
+      bar.animate([{ opacity: 0, transform: "translateX(-50%) scale(.96)" }, { opacity: 1, transform: "translateX(-50%)" }], { duration: calm.matches ? 0 : 180, easing: "cubic-bezier(.2,.8,.2,1)" });
+    }
+    const n = expected.size, done = n - waiting.length, { one, many, count } = texts(), [, title, sum, line] = bar.children;
+    title.textContent = n === 1 ? one : many.replace("{n}", n);
+    sum.textContent = count.replace("{a}", done).replace("{n}", n);
+    line.firstChild.style.transform = `scaleX(${done / n})`;
+  };
+
   /**
    * Prepare the waves of a canvas. The program of the full wave compiles while the page is idle, so the first one does not stall.
    * @param {HTMLElement} view element the artboards are seen through
-   * @param {function(): {slow: string, back: string}} words texts of the notice, read when it shows
+   * @param {function(): {slow: string, back: string, one: string, many: string, count: string}} words texts of the notice and of
+   *   the import bar, read when they show
    * @returns {void}
    */
   const mount = (view, words) => {
@@ -412,5 +441,5 @@ void main() {
     (window.requestIdleCallback || setTimeout)(() => { if (UI.effects() === "full" && !calm.matches) program(); });
   };
 
-  return { mount, change, arrive, glow, copy };
+  return { mount, change, arrive, glow, copy, importing };
 })();
