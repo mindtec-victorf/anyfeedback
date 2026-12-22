@@ -88,11 +88,13 @@ kbd { font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); border: 1px solid
 .top { height: var(--top); background: var(--s1); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: var(--g2); padding: 0 var(--g2); font-size: var(--fs-ui); }
 .mk { width: 20px; height: 20px; border-radius: 50% 50% 50% 3px; background: conic-gradient(from 210deg, var(--live)); flex: none; }
 
-.pin { position: absolute; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 12px 12px 12px 2px; font: 650 11px/24px var(--f); text-align: center; background: var(--pin); color: var(--paper); box-shadow: 0 0 0 1.5px var(--paper), 0 4px 12px var(--sh3); cursor: pointer; }
-.pin:is(.ask, .rev) { background: var(--ask); color: var(--on-ask); }
-.pin.ok { background: var(--ok); color: var(--on-ok); }
-.pin.fail { background: var(--bad); color: var(--on-bad); }
-.pin:is(.live, .busy, .doing) { border: 3px solid transparent; line-height: 18px; background: linear-gradient(var(--pin-live), var(--pin-live)) padding-box, conic-gradient(from 200deg, var(--live)) border-box; }
+.pin { position: absolute; }
+:is(.pin, .num) { box-sizing: border-box; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 12px 12px 12px 2px; font: 650 11px/24px var(--f); text-align: center; background: var(--pin); color: var(--paper); box-shadow: 0 0 0 1.5px var(--paper), 0 4px 12px var(--sh3); cursor: pointer; }
+:is(.pin, .num).ask { background: var(--ask); color: var(--on-ask); }
+:is(.pin, .num):is(.ok, .rev) { background: var(--ok); color: var(--on-ok); }
+:is(.pin, .num).fail { background: var(--bad); color: var(--on-bad); }
+:is(.pin, .num):is(.live, .busy, .doing) { border: 3px solid transparent; line-height: 18px; background: linear-gradient(var(--pin-live), var(--pin-live)) padding-box, conic-gradient(from 200deg, var(--live)) border-box; }
+.num { flex: none; transform: scale(.86); cursor: default; }
 .pin.in { position: relative; display: inline-block; flex: none; transform: scale(.86); cursor: default; }
 
 .dock { display: flex; align-items: center; padding: 6px; border-radius: 28px; background: linear-gradient(180deg, rgb(34 36 43 / .8), rgb(17 18 22 / .85)); backdrop-filter: blur(12px) saturate(1.6); box-shadow: inset 0 1px 0 #ffffff38, inset 0 -1px 0 var(--hl1), inset 1px 0 0 #ffffff17, inset -1px 0 0 #ffffff17, 0 0 0 .5px #0009, 0 14px 36px #0008; }
