@@ -3741,6 +3741,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const queueClusters = () => { if (!clusterRaf) clusterRaf = requestAnimationFrame(clusterPins); };
   cv.on("camera", queueClusters);
+  world.addEventListener("transitionend", (e) => { if (e.target === world) queueClusters(); });
   addEventListener("keydown", (e) => {
     if (e.code !== "KeyN" || e.ctrlKey || e.metaKey || e.altKey || composer || e.target.closest("textarea, input, [contenteditable]")) return;
     const list = waitingForMe();
