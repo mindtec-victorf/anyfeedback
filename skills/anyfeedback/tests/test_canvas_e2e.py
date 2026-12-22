@@ -1770,11 +1770,22 @@ def test_release_can_be_undone_within_5_seconds(setup):
     page.locator("#t-release-more").click()
     page.locator('.rel-menu [data-scope="page"]').click()
     expect(page.locator("#t-release")).to_have_text("In development, 0 of 1")
+    expect(page.locator(".undo")).to_contain_text("released to proto")
     page.locator(".undo button").click()
     expect(page.locator("#t-release")).to_have_text("Release for development")
     page.wait_for_timeout(5500)
     assert _inbox(base, timeout=0.5) == []
     assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["state"] == "active"
+
+
+def test_the_release_notice_names_the_agent_whose_cursor_is_on_the_canvas(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/presence", {"agent": "Ada", "artboard": a, "selector": "h1", "action": "select", "text": "Editing"})
+    expect(page.locator('.agent-cursor[data-agent="Ada"]')).to_have_count(1)
+    page.locator("#t-release-more").click()
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator(".undo")).to_contain_text("released to Ada")
+    page.locator(".undo button").click()
 
 
 def test_one_click_releases_only_the_approved_and_a_refused_release_says_so(setup):
