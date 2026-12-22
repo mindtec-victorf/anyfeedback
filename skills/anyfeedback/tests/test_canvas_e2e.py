@@ -2365,7 +2365,8 @@ def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for
 def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_window(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "x", "author": "V"})
-    page.locator(f'.ab[data-id="{a}"] .vd .del').click()
+    page.locator(f'.ab[data-id="{a}"] .vd .vmore').click()
+    page.locator('.ctx [data-act="delete"]').click()
     expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
     expect(page.get_by_text("Artboard deleted")).to_be_visible()
     page.wait_for_timeout(5800)

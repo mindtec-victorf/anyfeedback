@@ -314,10 +314,20 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
 .stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
-.ab-lab { font: 400 11px var(--f); color: var(--muted); margin: 0 0 6px 0; height: 18px; gap: 6px; }
-.ab-lab b { color: var(--muted); font-weight: 500; }
-.ab:hover .ab-lab b, .ab.working .ab-lab b { color: var(--accent); }
-.ab-lab .rev { font: 500 10px var(--f); color: var(--muted); }
+.ab-lab { container-type: inline-size; width: calc(100% / max(1, var(--inv, 1))); scale: max(1, var(--inv, 1)); transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
+.ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
+.ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
+.ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
+.ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; opacity: 0; transition: opacity .12s; }
+.ab:is(.sel, :hover) .ab-lab .vd, .ab-lab .vd:focus-within, .ab-lab .vd:has([aria-pressed="true"]) { opacity: 1; }
+.ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
+.ab-lab .vd .no[aria-pressed="true"] { color: var(--bad); }
+@container (max-width: 460px) { .ab-lab .presets { display: none; } }
+@container (max-width: 220px) { .ab-lab .vd, .ab-lab .tag, .ab-lab .ver, .ab-lab .bi { display: none; } }
+.ab.sel .frame { box-shadow: 0 0 0 calc(1px * max(1, var(--inv, 1))) var(--sel); }
+.ab-hd { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: none; }
+.ab.sel .ab-hd { display: block; }
+.ab-hd i { position: absolute; width: 7px; height: 7px; margin: -3.5px; background: var(--bg); border: 1px solid var(--sel); scale: max(1, var(--inv, 1)); }
 .tag { font: 500 10px var(--f); padding: 1px 6px; border-radius: 4px; }
 .tag.gen { background: var(--accent-soft); color: var(--accent); }
 .tag.win { background: var(--ok-soft); color: var(--ok); }
@@ -339,15 +349,6 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
 .ab-lab .pick:hover { background: var(--accent); color: var(--on-sel); }
-.ab-lab .vd { display: inline-flex; gap: 3px; margin-left: auto; opacity: .55; transition: opacity .12s; }
-.ab:hover .ab-lab .vd, .ab-lab:hover .vd, .ab-lab .vd:focus-within, .ab-lab .vd:has([aria-pressed="true"]) { opacity: 1; }
-.ab-lab .vd button { width: 20px; height: 18px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--panel, transparent); color: var(--muted); cursor: pointer; }
-.ab-lab .vd button svg { width: 12px; height: 12px; }
-.ab-lab .vd button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ab-lab .vd .del:hover { border-color: var(--red); color: var(--on-bad); background: var(--red); }
-.ab-lab .vd .ok:hover, .ab-lab .vd .ok[aria-pressed="true"] { border-color: var(--ok); color: var(--on-ok); background: var(--ok); }
-.ab-lab .vd .no:hover, .ab-lab .vd .no[aria-pressed="true"] { border-color: var(--bad); color: var(--on-bad); background: var(--bad); }
-.ab-lab .vd .arc:hover, .ab-lab .vd .arc[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
 .tag.rej { background: var(--bad-soft); color: var(--bad); }
 .ab.rejected-s .frame { box-shadow: 0 0 0 2px var(--bad); }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px var(--hl1); }
@@ -824,6 +825,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
+  Object.assign(STR.en, { more: "More" });
+  Object.assign(STR["pt-BR"], { more: "Mais" });
   Object.assign(STR.en, { findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
     stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel" });
   Object.assign(STR["pt-BR"], { findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
@@ -838,7 +841,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const world = $("world"), stage = $("stage"), ov = $("ov");
   const STAGE = { w: stage.clientWidth, h: stage.clientHeight };
   new ResizeObserver(() => { STAGE.w = stage.clientWidth; STAGE.h = stage.clientHeight; }).observe(stage);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame", renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame", renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -2259,7 +2262,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const verExp = verBtn("ve", "", () => toggleVersions(f.aid));
       const vd = el("span", "vd");
       const vdBtn = (cls, icon, fn) => {
-        const b = el("button", cls);
+        const b = el("button", "q s " + cls);
         b.type = "button";
         b.innerHTML = icon;
         b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -2269,14 +2272,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       };
       const vdOk = vdBtn("ok", UI.icon("ok"), () => decide(f.aid, "approved"));
       const vdNo = vdBtn("no", UI.icon("no"), () => decide(f.aid, "rejected"));
-      const vdArc = vdBtn("arc", UI.icon("eyeOff"), () => archiveScreen(f.aid));
-      const vdDel = vdBtn("del", UI.icon("del"), () => deleteScreen(f.aid));
+      const vdCmp = vdBtn("vcmp", UI.icon("cmp"), () => pickCompare(f.aid));
+      const vdMore = vdBtn("vmore", UI.icon("more"), () => openMore(f.aid, vdMore));
       const bi = el("button", "bi", "i");
       bi.type = "button";
       bi.hidden = true;
       bi.addEventListener("pointerdown", (e) => e.stopPropagation());
       bi.addEventListener("click", (e) => { e.stopPropagation(); select(a.id); openBrief("artboard"); });
       sec.addEventListener("pointerdown", () => select(a.id), true);
+      lab.insertAdjacentHTML("afterbegin", UI.icon("frame"));
       lab.append(name, bi, rev, ver, tag, pick, pre, vd);
       name.title = L.renameScreen;
       lab.addEventListener("dblclick", (e) => {
@@ -2289,6 +2293,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const dither = el("canvas", "dither");
       dither.setAttribute("aria-hidden", "true");
       fr.append(dither);
+      const handles = el("div", "ab-hd");
+      handles.setAttribute("aria-hidden", "true");
+      for (const at of ["0 0", "50% 0", "100% 0", "0 50%", "100% 50%", "0 100%", "50% 100%", "100% 100%"]) {
+        const i = el("i");
+        [i.style.left, i.style.top] = at.split(" ");
+        handles.append(i);
+      }
+      fr.append(handles);
       sec.append(lab, fr);
       const grip = el("div", "grip");
       grip.title = "↔";
@@ -2313,7 +2325,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdArc, vdDel, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdCmp, vdMore, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       f.bi = bi;
       frames.set(a.id, f);
       if (verIn && verIn.id === a.id) {
@@ -2333,7 +2345,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.pre.classList.toggle("custom", viewW.has(a.id));
     put(f.fr.style, "height", heightOf(a) + "px");
     if (!f.name.isContentEditable) put(f.name, "textContent", a.label);
-    put(f.rev, "textContent", a.src || !a.rev ? "" : "v" + a.rev);
+    put(f.rev, "textContent", S.flow || !a.rev ? "" : "v" + a.rev);
     const vg = verOf(a.id);
     put(f.ver, "hidden", !vg);
     if (vg) {
@@ -2352,13 +2364,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.sec.classList.toggle("archived", a.state === "archived" && !vg);
     f.sec.classList.toggle("rejected-s", a.state === "rejected");
     f.sec.classList.toggle("can-pick", (a.state === "archived" || (vg && a.state !== "chosen")) && !!a.src);
-    put(f.vdDel, "title", L.delArt);
-    put(f.vdDel, "@aria-label", L.delArt);
+    for (const [b, text] of [[f.vdCmp, L.cmpTitle], [f.vdMore, L.more]]) {
+      put(b, "title", text);
+      put(b, "@aria-label", text);
+    }
     put(f.pick, "innerHTML", UI.icon("ok"));
     put(f.pick, "title", L.choose);
     put(f.pick, "@aria-label", L.choose);
-    for (const [b, on, yes, no] of [[f.vdOk, a.state === "approved", L.unapprove, L.approve], [f.vdNo, a.state === "rejected", L.unreject, L.reject],
-      [f.vdArc, a.state === "archived", L.unarchive, L.archive]]) {
+    for (const [b, on, yes, no] of [[f.vdOk, a.state === "approved", L.unapprove, L.approve], [f.vdNo, a.state === "rejected", L.unreject, L.reject]]) {
       put(b, "@aria-pressed", String(on));
       put(b, "title", on ? yes : no);
       put(b, "@aria-label", on ? yes : no);
@@ -5031,6 +5044,55 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (comparing && e.key === "Shift" && comparing.length > 1) compare(endPick());
     if (comparing && e.key === "Escape") endPick();
   }, true);
+
+  /**
+   * Append the actions that are not on an artboard's label to `menu`: hide or show it, and delete it.
+   * @param {HTMLElement} menu menu element
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const moreActions = (menu, id) => {
+    const a = S.artboards.find((x) => x.id === id), archived = a && a.state === "archived";
+    menu.append(menuItem("archive", "eyeOff", archived ? L.unarchive : L.archive, () => archiveScreen(id)));
+    menu.append(menuItem("delete", "del", L.delArt, () => deleteScreen(id), "", "bad"));
+  };
+
+  /**
+   * Build one row of a menu: icon, text and, when given, the key that runs it while the menu is open. Choosing it closes the
+   * menu and runs `fn`.
+   * @param {string} act value of the row's `data-act`
+   * @param {string} icon icon name of UI.icon
+   * @param {string} text row text
+   * @param {function(): void} fn action
+   * @param {string} [key] key shown on the right, as written on the keyboard
+   * @param {string} [cls] extra class
+   * @returns {HTMLButtonElement} the row
+   */
+  const menuItem = (act, icon, text, fn, key, cls) => {
+    const b = el("button", "mi" + (cls ? " " + cls : ""));
+    b.type = "button";
+    b.dataset.act = act;
+    b.setAttribute("role", "menuitem");
+    b.innerHTML = UI.icon(icon);
+    b.append(el("span", "", text));
+    if (key) { b.dataset.key = key.toLowerCase(); b.append(el("kbd", "", key)); }
+    b.addEventListener("click", () => { closeCtx(); fn(); });
+    return b;
+  };
+
+  /**
+   * Open the "More" menu of an artboard under its button.
+   * @param {string} id artboard id
+   * @param {HTMLElement} btn button the menu opens under
+   * @returns {void}
+   */
+  const openMore = (id, btn) => {
+    closeCtx();
+    closeComposer();
+    const menu = el("div", "ctx"), r = btn.getBoundingClientRect();
+    moreActions(menu, id);
+    showMenu(menu, r.left, r.bottom);
+  };
 
   /**
    * Open the right-click menu of the canvas background or of an artboard frame: comment mode, on the background of the screens
