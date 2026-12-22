@@ -128,7 +128,7 @@ button { font: inherit; }
 .sk::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, var(--hl1) 50%, transparent 70%); transform: translateX(-100%); animation: skl 1.6s linear infinite; }
 @keyframes skl { to { transform: translateX(100%); } }
 .sk.stopped::after { display: none; }
-.sk.stopped { container-type: inline-size; justify-content: center; }
+.sk.stopped { container-type: inline-size; display: flex; flex-direction: column; justify-content: center; }
 .sk.stopped > div { display: none; }
 .sk figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2cqw; text-align: center; color: var(--bad); animation: enter var(--t-in) var(--ease); }
 .sk figure > .i { width: max(22px, 4cqw); height: max(22px, 4cqw); }
