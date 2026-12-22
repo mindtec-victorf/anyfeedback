@@ -1,4 +1,5 @@
 import base64
+import json
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -101,6 +102,26 @@ def test_generating_then_active_keeps_the_camera(setup):
     time.sleep(1.5)
     after = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
     assert after == before
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="the screens of a running import are in the Rust engine")
+def test_the_screens_of_a_running_import_wait_in_place_and_say_why_one_failed(browser: Browser, base: str) -> None:
+    c = api(base, "POST", "/api/canvas", {"title": "Import", "chat_id": "chat-import"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/arrivals", {"screens": [{"id": i, "label": i.upper(), "width": 390, "height": 700} for i in "abc"]})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#loader")).to_be_hidden(timeout=5000)
+    expect(page.locator(".ab .sk")).to_have_count(3)
+    place = "[...document.querySelectorAll('.ab')].map((x) => [x.dataset.id, x.offsetLeft, x.offsetTop, x.offsetWidth])"
+    before = page.evaluate(place)
+    api(base, "POST", f"/api/canvas/{c}/arrivals", {"failed": [{"id": "b", "error": "the page did not load"}]})
+    expect(page.locator('.ab[data-id="b"] .sk.stopped p')).to_have_text("the page did not load")
+    files = {"flow.json": json.dumps({"version": 1, "title": "Import", "edges": [], "screens": [{"id": "a", "label": "A", "file": "screens/a.html", "width": 390, "height": 700}]}), "screens/a.html": PAGE_A}
+    api(base, "POST", f"/api/canvas/{c}/files", {"app": True, "files": {k: base64.b64encode(v.encode()).decode() for k, v in files.items()}})
+    expect(page.locator('.ab[data-id="a"] .sk')).to_have_count(0, timeout=15000)
+    expect(page.locator('.ab[data-id="c"] .sk:not(.stopped)')).to_have_count(1)
+    assert page.evaluate(place) == before
+    page.close()
 
 
 def test_twin_link(setup):

@@ -125,6 +125,7 @@ button { font: inherit; }
 .board-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gl-on .frame, .gl-on .frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
 .gl-on .frame img.still { display: none !important; }
+.gl-on .frame .sk { border-radius: 14px; }
 .far .frame.has-still:not(.touched) iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px rgba(143,187,25,.55), 0 18px 50px rgba(5,47,65,.12); }
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
@@ -5997,7 +5998,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   });
 
   /**
-   * Show the loading screen until every screen in the view has its page or a still, or for 15 s at most, with how many of them
+   * Show the loading screen until every screen in the view, other than the ones still generating, has its page or a still, or for 15 s at most, with how many of them
    * are ready, then fade it out. When the server does not know the canvas, the screen stays and says so, with a link to the
    * home page.
    * @returns {void}
@@ -6021,7 +6022,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       let need = 0, done = 0;
       for (const a of S.artboards) {
         const b = cv.box(a.id);
-        if (!b) continue;
+        if (!b || a.state === "generating") continue;
         const l = x + b.x * s, t = y + b.y * s;
         if (l > W || t > H || l + b.w * s < 0 || t + b.h * s < 0) continue;
         need++;
