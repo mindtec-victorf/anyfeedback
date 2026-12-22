@@ -171,7 +171,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   .side .it :is(button.row), .tabfind { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 64px; border: 0; background: none; color: var(--t3); font-size: 11px; font-weight: 550; }
   .side .it button.row.on { color: var(--t1); }
   .side .it { position: relative; }
-  .side .it .n:not(.hot) { display: none; }
+  .side .it :is(.n, .mono):not(.hot) { display: none; }
   .side .it .n.hot { position: absolute; top: 6px; left: calc(50% + 8px); }
   main { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   .top { display: none; }
@@ -179,15 +179,20 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   .finding .top > :not(.fld) { display: none; }
   .finding .top .fld { flex: 1; height: 44px; }
   .finding .top input { font-size: 16px; }
-  main h2 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  main .bn h2 { font-size: 19px; font-weight: 650; }
+  main .bn:first-of-type h2 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  main .bn:first-of-type { height: auto; padding-top: 20px; padding-bottom: 8px; }
+  main .card { border: 0; }
+  main .card .info { padding: 7px 0 0; }
+  main .card .info > :not(.tr), main .card .info .badge, main .card .acts { display: none; }
   main button, main .b { min-height: 44px; min-width: 44px; }
   main .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px; }
-  main .wl { display: grid; grid-template-columns: 34px minmax(0, 1fr) 44px; align-items: center; column-gap: 12px; height: auto; min-height: 68px; padding: 10px 16px; }
+  main .wl { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) 20px; align-items: center; column-gap: 12px; height: auto; min-height: 68px; padding: 10px 16px; }
   main .wl > :is(.grow, .mono) { display: none; }
   main .wl > :first-child { grid-area: 1 / 1 / 3 / 2; justify-self: center; }
   main .wl > b { grid-area: 1 / 2; white-space: normal; font-size: 15px; }
   main .wl > .mut { grid-area: 2 / 2; font-size: 13px; }
-  main .wl > a.b { grid-area: 1 / 3 / 3 / 4; width: 44px; height: 44px; padding: 0; justify-content: center; font-size: 0; }
+  main .wl > a.b { position: absolute; inset: 0; width: auto; height: auto; padding: 0 16px 0 0; justify-content: flex-end; font-size: 0; border: 0; background: none; box-shadow: none; }
 }
 </style>
 <script>
@@ -289,6 +294,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   let folders = [], files = [], bin = [], loaded = false, version = "";
   const PHONE = matchMedia("(max-width: 600px) and (pointer: coarse)").matches;
   let view = PHONE ? "foryou" : pref("anyfeedback.folder") || "recent", statusFilter = null, order = "newest";
+  let showOlder = false;
   let kind = "all", inFolder = null, picked = 0, capture = null;
   let more = { canvases: new Map(), items: [], editing: new Set() };
   const texts = new Map(), briefs = new Map();
@@ -764,7 +770,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const text = el("b", "el", x.text), where = el("span", "mut el", x.where);
     text.title = x.text;
     const [icon, label] = x.kind === "ask" ? ["com", L.reply] : x.kind === "verify" ? ["cmp", L.compare] : ["eye", L.view];
-    const go = iconed("a", "b w1 s", icon, label);
+    const go = iconed("a", "b w1 s", PHONE ? "next" : icon, label);
     go.href = x.href;
     r.append(mark, text, where, el("span", "grow"), el("span", "mono", ago(x.at)), go);
     return r;
@@ -822,8 +828,13 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const out = [];
     const fresh = more.items.filter((x) => Date.now() / 1000 - x.at < 72 * 3600).sort((a, b) => b.at - a.at).slice(0, 5);
     if (view === "foryou") {
-      out.push(band(L.forYou), ...more.items.map(waitRow));
-      if (!more.items.length) out.push(el("div", "empty", L.nothing));
+      const hidden = PHONE && !showOlder ? more.items.length - fresh.length : 0;
+      const older = hidden ? iconed("button", "b s no", "next", L.older(hidden)) : null;
+      if (older) older.addEventListener("click", () => { showOlder = true; draw(); });
+      const shown = !PHONE ? more.items : showOlder ? more.items : fresh;
+      out.push(band(L.forYou), ...shown.map(waitRow));
+      if (older) out.push(older);
+      if (!shown.length) out.push(el("div", "empty", L.nothing));
       if (PHONE && files.length) out.push(band(L.recent), gridOf(files.slice(0, 4), L.none));
       return out;
     }
