@@ -619,6 +619,41 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
 .bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
 .bp-open .stage { right: var(--bp-w, 348px); }
+.tl-open .stage { bottom: 232px; }
+.tl-open .dock { visibility: hidden; }
+.tl-open :is(.notice, .log, .undo) { bottom: 250px; }
+.tl { position: fixed; left: 0; right: 0; bottom: 0; height: 232px; z-index: 55; display: grid; grid-template-rows: 44px 26px 1fr; background: var(--s1); border-top: 1px solid var(--line2); color: var(--t1); font: 400 var(--fs-ui)/1.45 var(--f); transition: translate var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
+.nav-open .tl { left: var(--nav-w, 264px); }
+.bp-open .tl { right: var(--bp-w, 348px); }
+.tl[hidden] { display: none; translate: 0 100%; }
+@starting-style { .tl:not([hidden]) { translate: 0 100%; } }
+.tl header { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tl header b { font-weight: 600; }
+.tl .mono { font: var(--fs-mono) var(--mono); color: var(--t3); }
+.tl .tl-res { display: flex; align-items: center; gap: 8px; height: 30px; margin-left: auto; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--t2); font: inherit; cursor: pointer; }
+.tl .tl-res:hover { background: var(--s3); }
+.tl .tl-res[hidden] { display: none; }
+.tl .tl-res + .q { margin-left: 0; }
+.tl .tl-res[hidden] + .q { margin-left: auto; }
+.tl-res i { position: relative; width: 32px; height: 18px; border-radius: 9px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--line2); }
+.tl-res i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--t2); transition: transform var(--t-in) var(--ease); }
+.tl-res[aria-checked="true"] i { background: var(--t1); }
+.tl-res[aria-checked="true"] i::after { transform: translateX(14px); background: var(--on-t1); }
+.tl-ax, .tl-ln > div { position: relative; margin: 0 28px 0 172px; }
+.tl-ax span { position: absolute; top: 6px; transform: translateX(-50%); white-space: nowrap; }
+.tl-lns { min-height: 0; overflow-y: auto; padding: 3px 0; }
+.tl-ln { position: relative; height: 31px; }
+.tl-ln > div { height: 100%; }
+.tl-ln > div::before { content: ""; position: absolute; left: 0; right: 0; top: 15px; height: 1px; background: var(--line); }
+.tl-ln > b { position: absolute; left: 16px; top: 6px; width: 140px; display: flex; gap: 7px; align-items: baseline; font-weight: 550; white-space: nowrap; }
+.tl-ln > b > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.tl-mk { position: absolute; top: 3px; width: 26px; height: 26px; margin-left: -13px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
+.tl-mk:is(:hover, :focus-visible) { z-index: 2; }
+.tl-mk .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--t3); box-shadow: 0 0 0 3px var(--s1); }
+.tl-mk .dot.agent { background: var(--sel); }
+.tl-tip { position: fixed; z-index: 70; width: 236px; padding: 10px 12px; border-radius: 8px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); pointer-events: none; animation: enter var(--t-in) var(--ease); }
+.tl-tip b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.tl-tip span { color: var(--t3); font-size: var(--fs-help); }
 .bp-tabs { display: flex; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--line); }
 .bp-tabs button { flex: 1; white-space: nowrap; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 12px 4px 10px; cursor: pointer; }
 .bp-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
@@ -806,6 +841,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="pan-shield" id="pan-shield"></div>
 <div class="touch-area" id="touch-area"></div>
 <aside class="bp" id="bp" hidden></aside>
+<section class="tl" id="tl" hidden></section>
 <div class="ov" id="ov"></div>
 <div class="hint" id="hint"></div>
 <div class="log" id="log" aria-live="polite"></div>
@@ -830,7 +866,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", canvas: "Canvas", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
-          newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
+          since: "since {d}", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
           node: "Block", wire: "Wire", general: "General", suggested: "suggested", unseen: "Replies", goTo: "Open #{n} on the canvas →", tabChat: "Chat", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", chatPlaceholder: "Message the agent", agentName: "Agent", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
@@ -849,7 +885,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", canvas: "Canvas", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
-          newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
+          since: "desde {d}", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
           node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", unseen: "Retornos", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
@@ -4125,6 +4161,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawPins();
     drawThread();
     drawPanel();
+    drawTimeline();
     if (hotStep) lightStep(hotStep);
   };
 
@@ -4443,6 +4480,145 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   let gliding = 0;
 
+  let solvedToo = false, lineSig = "", lineTip = null;
+
+  /**
+   * Return the times of the marks of an axis from `from` to `to`, at most eight, on round minutes, hours or days of the clock here.
+   * @param {number} from seconds since the epoch
+   * @param {number} to seconds since the epoch, after `from`
+   * @returns {number[]} times in seconds, ascending
+   */
+  const ticksOf = (from, to) => {
+    const M = 60, H = 3600, D = 86400, step = [M, 2 * M, 5 * M, 10 * M, 15 * M, 30 * M, H, 2 * H, 3 * H, 6 * H, 12 * H, D, 2 * D, 7 * D, 14 * D, 30 * D, 90 * D, 365 * D].find((s) => (to - from) / s <= 7) || (to - from) / 7;
+    const zone = new Date(from * 1000).getTimezoneOffset() * 60, out = [];
+    for (let at = Math.ceil((from - zone) / step) * step + zone; at <= to; at += step) out.push(at);
+    return out;
+  };
+
+  /**
+   * Spread marks wanted at `xs` (ascending) so neighbours stay `gap` px apart inside 0 to `width`, moving each as little as
+   * that needs; when they do not all fit, they share the width evenly.
+   * @param {number[]} xs wanted positions in px
+   * @param {number} width room in px
+   * @param {number} gap distance in px
+   * @returns {number[]} positions in the same order
+   */
+  const spread = (xs, width, gap) => {
+    if ((xs.length - 1) * gap > width) return xs.map((_, i) => (i / (xs.length - 1)) * width);
+    const out = [];
+    xs.forEach((x, i) => { out[i] = i ? Math.max(x, out[i - 1] + gap) : Math.max(0, x); });
+    for (let i = xs.length - 1, max = width; i >= 0 && out[i] > max; i--, max -= gap) out[i] = max;
+    return out;
+  };
+
+  /**
+   * Show what the mark `b` of the timeline stands for above it, or hide the text with null.
+   * @param {?HTMLElement} b mark, with its text, its artboard and its time in `data-text` and `data-at`
+   * @returns {void}
+   */
+  const tipLine = (b) => {
+    if (lineTip) { lineTip.remove(); lineTip = null; }
+    if (!b) return;
+    const r = b.getBoundingClientRect(), n = lineTip = el("div", "tl-tip");
+    n.append(el("b", "", b.dataset.text), el("span", "", b.dataset.at));
+    document.body.append(n);
+    n.style.left = Math.max(8, Math.min(innerWidth - 244, r.left + 13 - 118)) + "px";
+    n.style.bottom = innerHeight - r.top + 6 + "px";
+  };
+
+  /**
+   * Fill the open timeline: one row per artboard, with its current version, plus one for the comments of the canvas when it has
+   * any, and on each row the comments with their pin and the replies as dots, placed by time from the first one to now. Marks
+   * too close to tell apart move aside. Resolved comments show only with the switch on, which is there when some are resolved.
+   * A mark takes the canvas to its comment. Nothing is redrawn while nothing changed within the minute.
+   * @returns {void}
+   */
+  const drawTimeline = () => {
+    const box = $("tl");
+    if (box.hidden || !S) return;
+    const now = Date.now() / 1000, all = S.comments.filter((c) => c.created_at), done = all.filter((c) => c.state === "resolved").length;
+    const width = box.clientWidth - 200, boards = S.artboards.filter((a) => a.state !== "archived");
+    const sig = JSON.stringify([Math.floor(now / 60), width, solvedToo, boards.map((a) => [a.id, a.label, a.rev]), all.map((c) => [c.id, c.state, stateOf(c).pin, (c.replies || []).length])]);
+    if (sig === lineSig) return;
+    lineSig = sig;
+    tipLine(null);
+    const list = all.filter((c) => solvedToo || c.state !== "resolved"), times = list.map((c) => c.created_at);
+    const from = Math.min(now - 300, ...times), first = new Date(from * 1000).toDateString() === new Date().toDateString();
+    const hd = el("header"), res = el("button", "tl-res"), ax = el("div", "tl-ax"), rows = el("div", "tl-lns"), top = box.querySelector(".tl-lns") ? box.querySelector(".tl-lns").scrollTop : 0;
+    const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    res.type = "button";
+    res.hidden = !done;
+    res.dataset.key = "resolved";
+    res.setAttribute("role", "switch");
+    res.setAttribute("aria-checked", String(solvedToo));
+    res.append(document.createTextNode(L.solved), el("span", "mono", String(done)), el("i"));
+    res.addEventListener("click", () => { solvedToo = !solvedToo; drawTimeline(); });
+    const close = headButton("tl-x", "no", L.close + ", Esc", () => setTimeline(false));
+    close.dataset.key = "close";
+    hd.append(el("b", "", L.eyeTime), el("span", "mono", first ? L.today : L.since.replace("{d}", clock(from))), res, close);
+    const ticks = ticksOf(from, now), days = ticks.length > 1 && ticks[1] - ticks[0] >= 86400;
+    const stamp = (at, hour) => new Date(at * 1000).toLocaleString(L === STR.en ? "en" : "pt-BR", { ...(first ? {} : { month: "short", day: "numeric" }), ...(hour ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}) });
+    for (const at of ticks) ax.append(Object.assign(el("span", "mono", stamp(at, !days)), { style: `left:${((at - from) / (now - from)) * 100}%` }));
+    const row = (label, rev, comments) => {
+      const ln = el("div", "tl-ln"), b = el("b"), track = el("div"), marks = [];
+      b.append(el("span", "", label));
+      if (rev) b.append(el("span", "mono", rev));
+      b.title = label;
+      for (const c of comments) {
+        marks.push({ at: c.created_at, c, text: c.text, key: "c" + c.id });
+        for (const r of c.replies || []) if (r.created_at) marks.push({ at: r.created_at, c, text: r.text, key: "r" + r.id, agent: r.author === "agent" });
+      }
+      marks.sort((x, y) => x.at - y.at);
+      spread(marks.map((m) => ((m.at - from) / (now - from)) * width), width, 24).forEach((x, i) => {
+        const m = marks[i], n = el("button", "tl-mk"), pin = m.key[0] === "c";
+        n.type = "button";
+        n.style.left = x + "px";
+        n.dataset.key = m.key;
+        n.dataset.text = m.text;
+        n.dataset.at = `${label}, ${stamp(m.at, true)}`;
+        n.setAttribute("aria-label", `${n.dataset.at}: ${m.text}`);
+        n.append(pin ? el("span", "num " + stateOf(m.c).pin, pinText(m.c)) : el("i", "dot" + (m.agent ? " agent" : "")));
+        n.addEventListener("click", () => {
+          if (hideArchived && m.c.state === "resolved") { hideArchived = false; setPref("anyfeedback.hideArchived", "0"); render(); }
+          goTo(m.c);
+        });
+        track.append(n);
+      });
+      ln.append(b, track);
+      rows.append(ln);
+    };
+    const loose = list.filter((c) => !c.artboard_id);
+    for (const a of boards) row(a.label, S.flow || !a.rev ? "" : "v" + a.rev, list.filter((c) => c.artboard_id === a.id));
+    if (loose.length) row(L.canvas, "", loose);
+    box.setAttribute("aria-label", L.eyeTime);
+    box.replaceChildren(hd, ax, rows);
+    rows.scrollTop = top;
+    const back = focus && box.querySelector(`[data-key="${focus}"]`);
+    if (back) back.focus({ preventScroll: true });
+  };
+
+  /**
+   * Open or close the timeline, the panel under the canvas that shows when each comment was made; the canvas keeps the room
+   * above it and the toolbar gives it its place.
+   * @param {boolean} on whether it shows
+   * @returns {void}
+   */
+  const setTimeline = (on) => {
+    const box = $("tl");
+    if (box.hidden === !on) return;
+    tipLine(null);
+    box.hidden = !on;
+    document.body.classList.toggle("tl-open", on);
+    lineSig = "";
+    drawTimeline();
+  };
+  $("tl").addEventListener("pointerover", (e) => tipLine(e.target.closest(".tl-mk")));
+  $("tl").addEventListener("pointerleave", () => tipLine(null));
+  $("tl").addEventListener("focusin", (e) => { const b = e.target.closest(".tl-mk"); if (b && b.matches(":focus-visible")) tipLine(b); });
+  $("tl").addEventListener("focusout", () => tipLine(null));
+  new ResizeObserver(drawTimeline).observe($("tl"));
+  setInterval(drawTimeline, 30000);
+
   /**
    * Bring point (`x`, `y`) of artboard `id` to the middle of the canvas, at the same zoom, in 280 ms, or at once with reduced
    * motion; a later call takes over from where the canvas is.
@@ -4568,7 +4744,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (ctx) return closeCtx();
     if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
     if (group.length) return closeComposer();
-    if (openId != null) { openId = null; drawThread(); }
+    if (openId != null) { openId = null; drawThread(); return; }
+    if (!$("tl").hidden) setTimeline(false);
   };
 
   /**
@@ -5094,6 +5271,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     menu.append(menuItem("comment", "com", L.commentHere, () => (layer ? commentOn(id, layer) : setPick(true)), KEY.com));
     menu.append(menuItem("text", "text", L.editText, () => setText(true), KEY.text));
     menu.append(menuItem("compare", "cmp", L.cmpTitle, () => pickCompare(id), comboLabel(binds.compare)));
+    if (!TOUCH) menu.append(menuItem("timeline", "time", L.eyeTime, () => setTimeline(true)));
     menu.append(el("hr"));
     menu.append(menuItem("approve", "ok", (a && a.state === "approved" ? L.unapproveName : L.approveName).replace("{name}", name), () => decide(id, "approved")));
     menu.append(menuItem("reject", "no", (a && a.state === "rejected" ? L.unrejectName : L.rejectName).replace("{name}", name), () => decide(id, "rejected")));
@@ -5646,6 +5824,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       menu.append(el("hr"));
       menu.append(menuItem("arrange", "grid", L.arrange, () => $("t-arrange").click()));
       menu.append(menuItem("fit", "center", L.fitAll, () => cv.fit(), KEY.fit));
+      if (!TOUCH) menu.append(menuItem("timeline", "time", L.eyeTime, () => setTimeline(true)));
       menu.append(menuItem("page", "plus", L.newPage, () => $("nav-new").click()));
       menu.append(exportItem());
       if (heldCount(null)) sendActions(menu, null);

@@ -734,6 +734,27 @@ def test_finished_work_is_accepted_or_sent_back_from_the_card(setup):
     expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
 
 
+def test_the_timeline_opens_from_the_right_click_and_hides_the_resolved_until_asked(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "First")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    page.keyboard.press("Escape")
+    page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
+    page.locator('.ctx [data-act="timeline"]').click()
+    expect(page.locator(".tl-mk")).to_have_count(1)
+    expect(page.locator(".tl-res")).to_be_hidden()
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
+    expect(page.locator(".tl-mk")).to_have_count(0, timeout=3000)
+    page.get_by_role("switch", name="Resolved").click()
+    page.locator(".tl-mk").click()
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(m["id"]))
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(page.locator("#tl")).to_be_hidden()
+
+
 def test_shift_with_one_target_is_a_plain_comment(setup):
     page, base, c, a = setup
     page.keyboard.press("KeyC")
