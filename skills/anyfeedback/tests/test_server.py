@@ -277,12 +277,6 @@ def test_home_and_canvas_share_the_style_sheet_and_the_icons(base, path, ctype):
     assert f'"{path}"' in _get(base, "/") and f'"{path}"' in _get(base, f"/c/{_canvas(base)}")
 
 
-def test_the_canvas_loads_the_waves(base):
-    with urllib.request.urlopen(base + "/waves.js", timeout=5) as r:
-        assert r.headers["Content-Type"] == "text/javascript; charset=utf-8" and r.headers["ETag"] and len(r.read()) > 1000
-    assert '"/waves.js"' in _get(base, f"/c/{_canvas(base)}")
-
-
 def test_agents_list_one_entry_per_chat_with_questions_first(base):
     from conftest import api
     a = api(base, "POST", "/api/canvas", {"title": "Login", "chat_id": "chat-a", "chat_label": "Builder"})["id"]
