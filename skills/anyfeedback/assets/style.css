@@ -116,3 +116,5 @@ kbd { font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); border: 1px solid
 .rz:is(:hover, .on, :focus-visible)::after { background: var(--sel); }
 .rz:focus-visible { outline: 0; }
 body.nav-open .rz.l, body:has(.bp:not([hidden]), .brief:not([hidden])) .rz.r { display: block; }
+
+:root { --ease: cubic-bezier(.2,.8,.2,1); --t-in: 180ms; --t-out: 120ms; --t-move: 220ms; }

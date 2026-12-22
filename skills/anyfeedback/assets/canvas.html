@@ -246,9 +246,9 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .ctx .rebind { padding: 10px 12px; }
 .ctx > * { animation: itemIn .28s cubic-bezier(.2,.9,.3,1) both; }
 .ctx.closing { animation: ctxOut .14s ease-in forwards; pointer-events: none; }
-@keyframes ctxIn { from { opacity: 0; transform: scale(.88) translateY(-6px); filter: blur(4px); } }
+@keyframes ctxIn { from { opacity: 0; transform: scale(.96); } }
 @keyframes itemIn { from { opacity: 0; transform: translateX(-8px); } }
-@keyframes ctxOut { to { opacity: 0; transform: scale(.94); filter: blur(2px); } }
+@keyframes ctxOut { to { opacity: 0; transform: scale(.96); } }
 .ctx button { position: relative; }
 .ctx button::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--rf-2); transform: scaleY(0); transition: transform .15s; }
 .ctx button:hover::before, .ctx button:focus-visible::before { transform: scaleY(1); }
@@ -567,6 +567,33 @@ html, body { overscroll-behavior: none; }
 .dock #t-zoom { width: 54px; font: 11.5px var(--mono); }
 .top, .stage { left: var(--rail, 0px); }
 @view-transition { navigation: auto; }
+body.live:not(.touch) :is(.nav, .bp, .brief) { transition: translate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
+.nav[hidden] { translate: -100% 0; }
+.bp[hidden], .brief[hidden] { translate: 100% 0; }
+.dock { translate: calc((var(--in-l, 0px) - var(--in-r, 0px)) / 2) 0; transition: translate var(--t-move) var(--ease); }
+body.nav-open:not(.touch) { --in-l: var(--nav-w, 264px); }
+body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
+.ab-hd { transition: opacity var(--t-in) var(--ease), display var(--t-in) allow-discrete; }
+.ab:not(.sel) .ab-hd { opacity: 0; }
+.ab-lab .vd .q { transition: opacity var(--t-in) var(--ease); }
+.ctx { animation: ctxIn var(--t-in) var(--ease) both; }
+.ctx.closing { animation: ctxOut var(--t-out) var(--ease) forwards; }
+.ctx .ctx-sub { transform-origin: 0 0; transition: opacity var(--t-in) var(--ease), scale var(--t-in) var(--ease), display var(--t-out) allow-discrete; opacity: 0; scale: .96; }
+.ctx.flip .ctx-sub { transform-origin: 100% 0; }
+.ctx .has-sub.open > .ctx-sub { opacity: 1; scale: 1; }
+@starting-style {
+  body.live:not(.touch) .nav:not([hidden]) { translate: -100% 0; }
+  body.live:not(.touch) :is(.bp, .brief):not([hidden]) { translate: 100% 0; }
+  .ab.sel .ab-hd { opacity: 0; }
+  .ctx .has-sub.open > .ctx-sub { opacity: 0; scale: .96; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.live:not(.touch) :is(.nav, .bp, .brief), .ab-hd, .ctx .ctx-sub { transition: opacity var(--t-in), display var(--t-in) allow-discrete !important; translate: none !important; scale: 1 !important; }
+  .nav[hidden], .bp[hidden], .brief[hidden] { opacity: 0; }
+  .ctx { animation: ctxFade var(--t-in) both !important; }
+  @starting-style { body.live :is(.nav, .bp, .brief):not([hidden]) { opacity: 0; } }
+}
+@keyframes ctxFade { from { opacity: 0; } }
 .nav { view-transition-name: af-nav; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
 .nav { position: fixed; left: var(--rail, 0px); top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
@@ -4073,7 +4100,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         if (briefOn) loadBrief();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
+        if (!prev) { stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -4315,7 +4342,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ctx = null;
     if (n.contains(document.activeElement) && n.opener && n.opener.isConnected) n.opener.focus({ preventScroll: true });
     n.classList.add("closing");
-    setTimeout(() => n.remove(), 150);
+    setTimeout(() => n.remove(), 120);
   };
   cv.on("camera", () => closeCtx());
   addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target)) closeCtx(); }, true);
@@ -5862,7 +5889,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const box = $("nav-pages"), sig = JSON.stringify(f);
     if ((sig === loadNav.sig && box.childElementCount) || box.querySelector(".ren")) return;
     loadNav.sig = sig;
-    box.replaceChildren(...f.canvases.map((c) => {
+    slide(() => box.replaceChildren(...f.canvases.map((c) => {
       const a = el("a", c.id === ID ? "row on" : "row");
       a.href = "/c/" + c.id;
       a.dataset.id = c.id;
@@ -5881,7 +5908,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       a.draggable = true;
       a.addEventListener("contextmenu", (e) => { e.preventDefault(); canvasMenu(a, c, f, e.clientX, e.clientY); });
       return a;
-    }));
+    })));
     box.ondragstart = (e) => { const a = e.target.closest("a[data-id]"); if (a) { a.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } };
     box.ondragover = (e) => {
       const a = box.querySelector("a.drag"), o = e.target.closest("a[data-id]");
@@ -5942,7 +5969,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const focused = box.contains(document.activeElement) && document.activeElement.dataset.board;
     $("nav-boards-l").textContent = L.boardsIn.replace("{page}", S.title);
     $("nav-boards-n").textContent = String(arts.length);
-    box.replaceChildren(...arts.map((a) => {
+    slide(() => box.replaceChildren(...arts.map((a) => {
       const [dot, word] = boardState(a);
       const b = el("button", a.id === briefArt ? "row brd on" : "row brd");
       b.type = "button";
@@ -5951,21 +5978,64 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       b.addEventListener("click", () => centerOn(a.id));
       b.addEventListener("contextmenu", (e) => { e.preventDefault(); boardRowMenu(a.id, e.clientX, e.clientY, b); });
       return b;
-    }));
+    })));
     filterNav();
     if (focused) { const b = box.querySelector(`[data-board="${focused}"]`); if (b) b.focus(); }
   };
+
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const EASE = "cubic-bezier(.2,.8,.2,1)";
+  let cascaded = false;
+
+  /**
+   * Run `change` on the left menu and animate what it moved: rows and headings that changed place glide from where they were,
+   * rows that appeared fade in, and the first rows the menu ever shows come in one after the other. With reduced motion, or
+   * while the menu is closed, only the change happens.
+   * @param {function(): void} change change to the menu's content
+   * @returns {void}
+   */
+  const slide = (change) => {
+    const nav = $("nav");
+    if (nav.hidden || calm.matches) { change(); return; }
+    const parts = () => [...nav.querySelectorAll(".nav-list .row, .nav-hd")].filter((n) => n.offsetParent);
+    const key = (n) => n.dataset.id || n.dataset.board || n.textContent;
+    const before = new Map(parts().map((n) => [key(n), n.getBoundingClientRect().top]));
+    change();
+    parts().forEach((n, i) => {
+      const was = before.get(key(n));
+      if (was === undefined) {
+        if (cascaded && !before.size) return;
+        n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: cascaded ? 0 : Math.min(i, 7) * 25, easing: EASE, fill: "backwards" });
+        return;
+      }
+      const dy = was - n.getBoundingClientRect().top;
+      if (Math.abs(dy) > 0.5) n.animate([{ translate: `0 ${dy}px` }, { translate: "0 0" }], { duration: 220, easing: EASE });
+    });
+    if (parts().length) cascaded = true;
+  };
+
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("live")));
+
+  let stageLeft = stage.offsetLeft;
+  new MutationObserver(() => {
+    const x = stage.offsetLeft;
+    if (x === stageLeft) return;
+    const from = stageLeft - x + (parseFloat(getComputedStyle(stage).translate) || 0);
+    stageLeft = x;
+    for (const a of stage.getAnimations()) a.cancel();
+    if (!calm.matches) stage.animate([{ translate: `${from}px 0` }, { translate: "0 0" }], { duration: 220, easing: EASE });
+  }).observe(document.body, { attributeFilter: ["class"] });
 
   /**
    * Hide the rows of the left menu whose name does not hold what is typed in its search field, and the pages being trashed.
    * @returns {void}
    */
-  const filterNav = () => {
+  const filterNav = () => slide(() => {
     const q = $("nav-find").value.trim().toLowerCase();
     for (const r of $("nav").querySelectorAll(".nav-list .row")) {
       r.hidden = loadNav.gone.has(r.dataset.id) || !r.querySelector(".t").textContent.toLowerCase().includes(q);
     }
-  };
+  });
 
   /**
    * Mark artboard `id` as the selected one, on the canvas, in the left menu and for the brief.
