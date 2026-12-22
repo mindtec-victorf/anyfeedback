@@ -850,7 +850,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
           a.append(text, el("span", "mono", x.art.rev == null ? "" : "v" + x.art.rev));
         } else {
           const ic = el("span");
-          ic.innerHTML = UI.icon("page");
+          ic.innerHTML = UI.icon("doc");
           a.append(ic, text, el("span", "mono", ago(x.at)));
         }
         a.addEventListener("mouseenter", () => pick(i));
