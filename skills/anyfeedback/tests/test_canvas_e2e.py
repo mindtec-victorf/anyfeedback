@@ -2747,3 +2747,29 @@ def test_app_frame_pages_fade_in_and_survive_the_history_and_a_download(browser,
     card.click(position={"x": 20, "y": 20})
     page.wait_for_function(at, arg=f"/c/{c}")
     chrome.close()
+
+
+def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Nothing", "chat_id": "chat-nothing", "chat_label": "p", "new_file": True})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#empty h1")).to_have_text("Nothing on this page yet", timeout=10000)
+    page.locator("#empty button", has_text="Import pages").click()
+    expect(page.locator("#bp textarea")).to_have_value("Import the pages of my running system.")
+    page.route("**/api/config", lambda r: r.abort())
+    expect(page.locator(".stopped-page h1")).to_have_text("AnyFeedback stopped answering", timeout=20000)
+    page.unroute("**/api/config")
+    expect(page.locator(".stopped-page")).to_have_count(0, timeout=10000)
+    page.close()
+
+
+def test_comments_kept_for_an_absent_agent_show_the_banner(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Away", "chat_id": "chat-away", "chat_label": "p", "new_file": True})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#avs")).to_be_hidden()
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
+    expect(page.locator("#avs")).to_contain_text("Your comment is saved", timeout=15000)
+    page.close()
+

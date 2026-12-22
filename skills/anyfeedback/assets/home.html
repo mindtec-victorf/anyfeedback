@@ -188,7 +188,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 <script>
 (() => {
   const STR = {
-    en: { search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
+    en: { stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
       pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
       trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
       left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
@@ -213,7 +213,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       cmd1: "Set up AnyFeedback in this agent. Follow the steps in github.com/mindtec-victorf/anyfeedback, then tell me when it is connected.",
       step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
       copy: "Copy", copied: "Copied", noFile: "No file from an agent yet" },
-    "pt-BR": { search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
+    "pt-BR": { stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
       pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
       trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
       left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
@@ -1308,6 +1308,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     for (const f of e.dataTransfer.files) if (/\.anyc$/i.test(f.name)) upload(f);
   });
   addEventListener("focus", () => load());
+  UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain }, () => load());
   addEventListener("resize", () => {
     for (const th of document.querySelectorAll(".thumb")) { const f = th.querySelector("iframe"); if (f) f.style.transform = `scale(${th.clientWidth / parseFloat(f.style.width)})`; }
   });
