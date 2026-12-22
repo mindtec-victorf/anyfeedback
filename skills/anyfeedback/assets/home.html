@@ -815,12 +815,12 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 
   /**
    * Build the recent, all files, drafts, folder, trash or For you list. Recent opens with the four counters (each filters what it
-   * counts) and the things waiting of the last 72 hours.
+   * counts) and the five newest things waiting of the last 72 hours.
    * @returns {Array<HTMLElement>} content of the main column
    */
   const listPage = () => {
     const out = [];
-    const fresh = more.items.filter((x) => Date.now() / 1000 - x.at < 72 * 3600);
+    const fresh = more.items.filter((x) => Date.now() / 1000 - x.at < 72 * 3600).sort((a, b) => b.at - a.at).slice(0, 5);
     if (view === "foryou") {
       out.push(band(L.forYou), ...more.items.map(waitRow));
       if (!more.items.length) out.push(el("div", "empty", L.nothing));
