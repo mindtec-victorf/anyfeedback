@@ -28,9 +28,24 @@ button { font: inherit; }
 .chip.recv .d { background: var(--t1); animation: dotp .7s ease-in-out infinite; }
 .chip.busy .d { background: conic-gradient(var(--live)); animation: orb 3s linear infinite; }
 .chip small { color: var(--t2); font: 400 var(--fs-help) var(--f); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.release .i { transition: color .2s; }
-.release.sent .i { color: var(--t3); }
-.release.done .i { color: var(--ok); }
+.rel { position: relative; display: flex; flex: none; }
+.rel[hidden] { display: none; }
+.rel .b.release { min-width: 232px; padding: 0 46px 0 14px; justify-content: center; }
+.rel .cv { position: absolute; right: 2px; top: 2px; bottom: 2px; width: 34px; padding: 0; display: grid; place-items: center; border: 0; border-left: 1px solid #ffffff2e; border-radius: 0 7px 7px 0; background: transparent; color: #fff; cursor: pointer; z-index: 2; }
+.rel .cv:hover, .rel .cv[aria-expanded="true"] { background: #ffffff1f; }
+.rel .cv:active { scale: .97; }
+.rel .cv svg { width: 15px; height: 15px; transition: transform var(--t-in) var(--ease); }
+.rel .cv[aria-expanded="true"] svg { transform: rotate(180deg); }
+.rel .bar { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 1px; background: #ffffff26; overflow: hidden; opacity: 0; z-index: 2; pointer-events: none; transition: opacity var(--t-in) var(--ease); }
+.rel .bar i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(0); transition: transform .5s var(--ease); background: linear-gradient(90deg, #5aa7ff, #a24dff, #ff5c8a, #ffb347); }
+.rel.dv .b.release { padding: 0 14px; }
+.rel.dv .cv { display: none; }
+.rel.dv .bar { opacity: 1; }
+.beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 58; pointer-events: none; }
+.beams path { fill: none; stroke: url(#beam-g); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 26 200; stroke-dashoffset: 26; }
+.gl-on .ab.rel-in .frame, .ab.rel-in .frame { box-shadow: 0 0 0 calc(2px * var(--inv, 1)) var(--sel); }
+.rel-why { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; pointer-events: none; border-radius: inherit; background: color-mix(in srgb, var(--bg) 55%, transparent); animation: ctxFade var(--t-in) var(--ease) both; }
+.rel-why span { display: flex; align-items: center; height: 30px; padding: 0 11px; border: 1px solid var(--line2); border-radius: 7px; background: var(--s1); color: var(--t1); font: 550 12px var(--f); white-space: nowrap; transform: scale(var(--inv, 1)); }
 .brief-btn .bd { width: 6px; height: 6px; border-radius: 50%; background: var(--sel); }
 .top #t-q { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 var(--g2); }
 .top #t-q b:empty, .top #t-q[aria-pressed="true"] b { display: none; }
@@ -52,9 +67,6 @@ button { font: inherit; }
 .clusters button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--text); color: var(--panel); font: 700 12px var(--f); border: 2px solid var(--panel); box-shadow: 0 4px 12px var(--sh2); cursor: zoom-in; }
 .clusters button.wait { background: var(--accent); }
 @keyframes pinhit { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); } }
-.release.stamp { animation: stamp .62s cubic-bezier(.2,1.5,.35,1); }
-@keyframes stamp { 0% { transform: scale(1.45) rotate(-9deg); opacity: .4; } 45% { transform: scale(.9) rotate(-2deg); opacity: 1; } 70% { transform: scale(1.05) rotate(1deg); } 100% { transform: none; } }
-.shot { position: fixed; left: 0; top: 0; z-index: 90; border: 2px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; transform-origin: 0 0; }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px var(--sel-soft); } }
 .fly { position: fixed; z-index: 80; width: 14px; height: 14px; border-radius: 50%; background: var(--rf-2); box-shadow: 0 0 0 4px var(--sel-soft), 0 0 18px var(--sel); pointer-events: none; }
@@ -421,6 +433,16 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ctx button { height: 32px; padding: 0 10px; border-radius: 6px; font-size: var(--fs-ui); gap: 10px; color: var(--t1); }
 .ctx button:hover, .ctx button:focus-visible, .ctx .has-sub.open > button { background: var(--s3); }
 .ctx button::before { display: none; }
+.ctx.rel-menu { width: 324px; padding: 6px; }
+.ctx.rel-menu button { height: auto; padding: 8px 10px; gap: 11px; }
+.ctx.rel-menu button[aria-disabled="true"] { cursor: default; }
+.ctx.rel-menu button[aria-disabled="true"] > * { opacity: .5; }
+.ctx.rel-menu .i { width: 17px; height: 17px; flex: none; color: var(--t2); }
+.ctx.rel-menu b { display: block; font-weight: 550; }
+.ctx.rel-menu small { display: block; font-size: 11.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.ctx.rel-menu small.out { white-space: normal; }
+.ctx.rel-menu button > .n { flex: none; font-variant-numeric: tabular-nums; }
+.ov:has(.rel-menu) { z-index: 75; }
 .ctx button > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctx .mi.bad { color: var(--bad); }
 .ctx .mi > .i:last-child:not(:first-child) { color: var(--t3); }
@@ -699,8 +721,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   .top { gap: 6px; padding: 0 6px; }
   .top .mk, .roster, .chip, .title-wrap .in { display: none; }
   .busy-on .status { display: flex; }
-  .b.release { width: 32px; height: 32px; margin-left: auto; }
+  .rel { margin-left: auto; gap: 4px; }
+  .rel .b.release, .rel.dv .b.release { width: 32px; min-width: 0; height: 32px; padding: 0; }
   .release .rel-l { display: none; }
+  .rel .cv { position: static; width: 32px; height: 32px; border: 1px solid var(--line2); border-radius: 8px; }
   .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
   .ctx { max-width: calc(100vw - 16px); }
 }
@@ -754,7 +778,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <button id="t-search" class="q" type="button" data-icon="search"></button>
   <button id="t-phone" class="q" type="button" data-icon="pho" hidden></button>
   <button id="t-brief" class="b no brief-btn" type="button" data-icon="doc" aria-pressed="false" aria-controls="brief"><span id="t-brief-l">Brief</span><span class="bd"></span></button>
-  <button id="t-release" class="b go release" type="button" hidden></button>
+  <span class="rel" id="rel" hidden>
+    <button id="t-release" class="b go release" type="button" data-icon="rocket"><span class="rel-l"></span></button>
+    <button id="t-release-more" class="cv" type="button" data-icon="down" aria-haspopup="menu" aria-expanded="false"></button>
+    <span class="bar" aria-hidden="true"><i></i></span>
+  </span>
   <button id="t-q" class="q" type="button" data-icon="right" aria-pressed="false" hidden><b class="n hot"></b></button>
 </header>
 <aside class="brief" id="brief" hidden></aside>
@@ -837,8 +865,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
           node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", unseen: "Replies", noUnseen: "No agent reply you have not seen.", goTo: "Open #{n} on the canvas →", tabChat: "Chat", tabQuestions: "Questions", tabUpdates: "Updates", tabQueue: "Queue", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", noChat: "Write to the agent about the whole canvas.", noQueue: "No comment waiting for the agent.", chatPlaceholder: "Message the agent (Enter sends)", agentName: "Agent", seenAll: "Mark all as seen", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
-          release: "Release for development", relSent: "Released · waiting for the agent", relBusy: "In development", relDone: "Developed ✓", relAgain: "Release again for development",
-          relNotice: "Released for development", relText: "Released for development: {list}",
+          release: "Release for development", relText: "Released for development: {list}",
           approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Hide", unarchive: "Show", cmpTitle: "Compare", cmpClose: "Close", cmpWith: "Compare with…", cmpPick: "Click the artboard to compare with (Shift-click to add more)", cmp_side: "Side by side", cmp_curtain: "Curtain", cmp_blink: "Overlay", cmp_diff: "Difference", cmp_family: "Parent and variants", cmpCurtain: "Curtain position", cmpOpacity: "Opacity of the second", cmpBlink: "Blink", cmpWorking: "Comparing pixels…", cmpDiff: "{p}% of the pixels differ", cmpFail: "Could not take the pictures", delArt: "Delete", delNotice: "Artboard deleted", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Artboard approved", rejected: "Artboard rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Artboard hidden", unarchNotice: "Artboard back on the canvas" },
     "pt-BR": { opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
@@ -854,8 +881,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
           node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", unseen: "Retornos", noUnseen: "Nenhum retorno do agente que você ainda não viu.", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", tabQuestions: "Perguntas", tabUpdates: "Atualizações", tabQueue: "Fila", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", noChat: "Escreva ao agente sobre o canvas todo.", noQueue: "Nenhum comentário esperando o agente.", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", seenAll: "Marcar tudo como visto", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
-          release: "Liberar pra desenvolvimento", relSent: "Liberado · aguardando o agente", relBusy: "Em desenvolvimento", relDone: "Desenvolvido ✓", relAgain: "Liberar de novo pra desenvolvimento",
-          relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
+          release: "Liberar pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
   Object.assign(STR.en, { more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
@@ -868,6 +894,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bHint: "Saved when you leave the field", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
   Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
     bBad: "Só links http ou https.", bFrom: "Herdado da {level}: “{text}”", bSaved: "Salvo", bSaving: "Salvando…", bHint: "Salva ao sair do campo", bRemove: "Remover link", bHas: "Tem brief", bAuto: "automático · flow-refresh" });
+  Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
+    rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}",
+    why_delivered: "Already delivered", why_developing: "Already in development", why_generating: "Still generating", why_archived: "Archived", why_rejected: "Rejected", why_unchosen: "Another version was chosen", why_unapproved: "Not approved yet" });
+  Object.assign(STR["pt-BR"], { relMore: "Escolher o que liberar", relBusy: "Em desenvolvimento, {done} de {total}", relToast: ["{n} prancheta liberada para {who}", "{n} pranchetas liberadas para {who}"], relWho: "o agente", relFail: "Nada foi liberado: as pranchetas mudaram ou o servidor não respondeu. Tente de novo.",
+    rel_approved: "Liberar todas as aprovadas", rel_page: "Liberar tudo nesta página", rel_file: "Liberar tudo neste arquivo", relNoneApproved: "Nenhuma prancheta aprovada para liberar", relNone: "Nada mais para liberar", relAlso: "Também aprova {list}", relOthers: "mais {n}", relPages: ["{n} página", "{n} páginas"], relAlsoN: ["também aprova {n} prancheta", "também aprova {n} pranchetas"], relOut: "Ficam de fora: {list}",
+    why_delivered: "Já entregue", why_developing: "Já em desenvolvimento", why_generating: "Ainda gerando", why_archived: "Arquivada", why_rejected: "Reprovada", why_unchosen: "Outra versão foi escolhida", why_unapproved: "Ainda não aprovada" });
   let L = STR.en;
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
@@ -880,7 +912,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cancelAnimationFrame(boardFrame);
     drawBoard();
   }).observe(stage);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -3908,65 +3940,204 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Return where screen `id` stands in development: "dev" from the moment it is released until the agent finishes, "done" once
-   * the agent finished, or null when it was never released, the release failed, or a person commented on it after its latest
-   * release.
+   * Return where screen `id` stands in development: "dev" from the moment it is released, on any page of the file, until the
+   * agent finishes, "done" once the agent finished, or null when it was never released, the release failed, or a person
+   * commented on it after its latest release.
    * @param {string} id artboard id
    * @returns {("dev"|"done"|null)} development state of the screen
    */
   const releaseOf = (id) => {
-    const r = S.comments.filter((c) => c.anchor && c.anchor.kind === "release" && (c.anchor.artboards || []).includes(id)).pop();
+    const r = S.releases.filter((x) => x.pages.some((p) => p.canvas_id === ID && p.artboards.includes(id))).pop();
     if (!r || r.state === "failed") return null;
-    if (r.number && S.comments.some((c) => c.artboard_id === id && c.number > r.number && !(c.meta && c.meta.via === "agent"))) return null;
-    return r.state === "resolved" || r.state === "answered" ? "done" : "dev";
+    if (r.id > 0 && S.comments.some((c) => c.artboard_id === id && c.id > r.id && !(c.meta && c.meta.via === "agent"))) return null;
+    return ["resolved", "answered", "delivered"].includes(r.state) ? "done" : "dev";
   };
 
   /**
-   * Return the screens a release hands over: the chosen version of each screen that has one and every other screen that is
-   * neither archived nor still generating.
-   * @returns {Array<{id: string, label: string}>} released screens in canvas order
+   * Return the latest release of the file while the agent still has artboards of it to deliver, or null.
+   * @returns {({id: number, total: number, done: number}|null)} release in development
    */
-  const releasedScreens = () => {
-    const live = S.artboards.filter((a) => !["archived", "generating", "rejected"].includes(a.state));
-    if (live.some((a) => a.state === "approved")) return live.filter((a) => a.state === "approved").map((a) => ({ id: a.id, label: a.label }));
-    const chosen = new Set(live.filter((a) => a.state === "chosen").map((a) => a.group || a.id));
-    return live.filter((a) => a.state === "chosen" || !chosen.has(a.group || a.id)).map((a) => ({ id: a.id, label: a.label }));
+  const releaseNow = () => {
+    const r = S.releases[S.releases.length - 1];
+    return r && r.state !== "failed" && r.done < r.total ? r : null;
   };
 
   /**
-   * Show the release button in the top bar while the canvas has screens: "Release for development" before any release, then
-   * the state of the latest release (sent and waiting, in development while the agent works on it, developed once it is
-   * resolved or answered), each click releasing again. The label is also the button's accessible name, and its tooltip until the
-   * first release, after which the tooltip offers to release again; screens up to 600 px wide show only the icon.
+   * Show the release button in the top bar while the canvas has screens: "Release for development" with the arrow that opens
+   * the scopes, or, while a release is in development, how many of its artboards are delivered, with a progress bar and no
+   * arrow. The label is also the button's accessible name and tooltip; screens up to 600 px wide show only the icon.
    * @returns {void}
    */
   const drawRelease = () => {
-    const b = $("t-release");
-    b.hidden = !S.artboards.length;
-    const last = S.comments.filter((c) => c.anchor && c.anchor.kind === "release").pop();
-    const st = !last ? "" : last.state === "claimed" ? "busy" : last.state === "resolved" || last.state === "answered" ? "done" : "sent";
-    const label = { "": L.release, sent: L.relSent, busy: L.relBusy, done: L.relDone }[st];
-    b.className = `b ${UI.width(label)} release` + (st ? " " + st : " go");
-    b.innerHTML = st === "busy" ? '<i class="orb"></i>' : UI.icon({ "": "rocket", sent: "send", done: "ok" }[st]);
-    b.append(Object.assign(document.createElement("span"), { className: "rel-l", textContent: label }));
+    const b = $("t-release"), more = $("t-release-more"), now = releaseNow();
+    const label = now ? L.relBusy.replace("{done}", now.done).replace("{total}", now.total) : L.release;
+    $("rel").hidden = !S.artboards.length;
+    $("rel").classList.toggle("dv", !!now);
+    $("rel").querySelector(".bar i").style.transform = now ? `scaleX(${now.done / now.total})` : "";
+    b.querySelector(".rel-l").textContent = label;
+    b.title = label;
     b.setAttribute("aria-label", label);
-    b.title = last ? L.relAgain : label;
+    more.title = L.relMore;
+    more.setAttribute("aria-label", L.relMore);
   };
 
   /**
-   * Release the canvas for development: after 5 s with Undo, send the agent of this chat a comment anchored as a release that
-   * names the released screens (see `releasedScreens`) by label and id.
+   * Return `pair[0]` for one and `pair[1]` for any other count, with the count in place of `{n}`.
+   * @param {string[]} pair singular and plural text
+   * @param {number} n count
+   * @returns {string} text
+   */
+  const counted = (pair, n) => pair[n === 1 ? 0 : 1].replace("{n}", n);
+
+  /**
+   * Return names joined as a sentence in the page language, the first two and then how many more.
+   * @param {string[]} names names
+   * @returns {string} sentence, empty without names
+   */
+  const sentence = (names) => new Intl.ListFormat(document.documentElement.lang).format(names.length > 3 ? [...names.slice(0, 2), L.relOthers.replace("{n}", names.length - 2)] : names);
+
+  /**
+   * Show a notice that nothing was released, read out by screen readers, for 7 s.
    * @returns {void}
    */
-  const releaseForDev = () => {
-    const screens = releasedScreens();
-    if (!screens.length) return;
-    const text = L.relText.replace("{list}", screens.map((s) => `${s.label} (${s.id})`).join(", "));
-    const anchor = { kind: "release", artboards: screens.map((s) => s.id) };
-    celebrate(screens.map((s) => s.id));
-    later(L.relNotice, (d) => { if (!d.comments.some((c) => c.id === -1)) d.comments.push({ id: -1, anchor, state: "open", replies: [] }); },
-      () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-        body: JSON.stringify({ artboard_id: null, anchor, text, author: author(), held: false, meta: { via: "release" } }) }));
+  const releaseFailed = () => {
+    const box = el("div", "undo");
+    box.setAttribute("role", "alert");
+    box.style.padding = "10px 14px";
+    document.body.append(box);
+    box.textContent = L.relFail;
+    setTimeout(() => box.remove(), 7000);
+  };
+
+  /**
+   * Fetch what each scope of a release covers now, after the change held for undo, if any, reached the server.
+   * @returns {Promise<({approved: Object, page: Object, file: Object}|null)>} plans as `GET /api/canvas/{id}/handover` returns
+   *   them, or null, with a notice, when the server did not answer
+   */
+  const releasePlans = async () => {
+    await settle();
+    const r = await fetch(`/api/canvas/${ID}/handover`).catch(() => null);
+    if (r && r.ok) return r.json();
+    releaseFailed();
+    return null;
+  };
+
+  /**
+   * Preview a release on the board: an outline on each artboard of this page that `plan` releases, and over each other one the
+   * reason it stays out.
+   * @param {(Object|null)} plan plan of a scope, or null to clear the preview
+   * @returns {void}
+   */
+  const previewRelease = (plan) => {
+    for (const n of stage.querySelectorAll(".rel-in")) n.classList.remove("rel-in");
+    for (const n of stage.querySelectorAll(".rel-why")) n.remove();
+    const page = plan && plan.pages.find((p) => p.canvas_id === ID);
+    if (!page) return;
+    for (const a of page.artboards) { const f = frames.get(a.id); if (f && f.sec) f.sec.classList.add("rel-in"); }
+    for (const a of page.skipped) {
+      const f = frames.get(a.id);
+      if (!f || !f.fr) continue;
+      const why = el("div", "rel-why");
+      why.append(el("span", "", L["why_" + a.why]));
+      f.fr.append(why);
+    }
+  };
+
+  /**
+   * Return the menu row of one scope: its name, what it also approves, and how many artboards it releases. Hovering or focusing
+   * it previews the scope (see `previewRelease`), a click releases it (see `handOver`), and its tooltip and description, or a
+   * third line on touch screens, name every artboard that stays out, on any page, with the reason. With nothing to release the
+   * row still previews but does nothing on click.
+   * @param {("approved"|"page"|"file")} scope scope
+   * @param {Object} plan plan of the scope
+   * @returns {HTMLButtonElement} row
+   */
+  const releaseRow = (scope, plan) => {
+    const b = el("button"), text = el("span"), all = plan.pages.flatMap((p) => p.artboards), fresh = all.filter((a) => a.approves);
+    const skipped = plan.pages.flatMap((p) => p.skipped.map((a) => `${a.label} (${L["why_" + a.why]})`));
+    const pages = plan.pages.filter((p) => p.artboards.length).length;
+    const sub = !plan.total ? (scope === "approved" ? L.relNoneApproved : L.relNone)
+      : scope === "file" ? counted(L.relPages, pages) + (plan.approves ? ", " + counted(L.relAlsoN, plan.approves) : "")
+      : fresh.length ? L.relAlso.replace("{list}", () => sentence(fresh.map((a) => a.label))) : sentence(all.map((a) => a.label));
+    b.type = "button";
+    b.dataset.scope = scope;
+    b.setAttribute("role", "menuitem");
+    b.setAttribute("aria-disabled", String(!plan.total));
+    b.innerHTML = UI.icon({ approved: "ok", page: "frame", file: "doc" }[scope]);
+    text.append(el("b", "", L["rel_" + scope]), el("small", "", sub));
+    if (skipped.length) {
+      const out = L.relOut.replace("{list}", () => skipped.join(", "));
+      b.title = out;
+      b.setAttribute("aria-description", out);
+      if (TOUCH) text.append(el("small", "out", out));
+    }
+    b.append(text, el("span", "n", String(plan.total)));
+    b.addEventListener("pointerenter", () => b.focus({ preventScroll: true }));
+    b.addEventListener("focus", () => previewRelease(plan));
+    b.addEventListener("click", () => { if (plan.total) { closeCtx(); handOver(plan); } });
+    return b;
+  };
+
+  /**
+   * Open under the release button the menu of the three scopes, approved artboards, this page and this file, with the focus on
+   * the first one that has something to release. Leaving the menu clears the preview. Does nothing while a release waits for
+   * its undo to end.
+   * @param {Object} [plans] plans just fetched, or none to fetch them
+   * @returns {Promise<void>} resolves once the menu is open
+   */
+  const openRelease = async (plans) => {
+    if (S.releases.some((r) => r.id === -1)) return;
+    const got = plans || await releasePlans();
+    if (!got) return;
+    closeCtx();
+    closeComposer();
+    const menu = el("div", "ctx rel-menu"), more = $("t-release-more"), r = $("rel").getBoundingClientRect();
+    menu.append(...["approved", "page", "file"].map((k) => releaseRow(k, got[k])));
+    menu.setAttribute("aria-label", L.relMore);
+    menu.toggle = more;
+    menu.addEventListener("focusout", (e) => { if (!menu.contains(e.relatedTarget)) { previewRelease(null); more.setAttribute("aria-expanded", "false"); } });
+    menu.addEventListener("focusin", () => more.setAttribute("aria-expanded", "true"));
+    showMenu(menu, r.right - 330, r.bottom + 2);
+    menu.style.top = r.bottom + 8 + "px";
+    menu.style.setProperty("--ox", "100%");
+    const first = menu.querySelector('[aria-disabled="false"]');
+    if (first) first.focus();
+  };
+
+  /**
+   * Release what `plan` names: the released artboards of this page show approved and in development at once, a beam runs from
+   * the button to each, and a notice offers Undo for 5 s; nothing reaches the server or the agent before that, so Undo takes
+   * the whole release back. Then the server approves them and leaves the agent of this chat one comment that names them all,
+   * by page, label and id. When it refuses, because the artboards changed since the preview, a notice says so.
+   * @param {Object} plan plan of a scope with at least one artboard
+   * @returns {void}
+   */
+  const handOver = (plan) => {
+    if (S.releases.some((r) => r.id === -1)) return;
+    const pages = plan.pages.filter((p) => p.artboards.length), named = pages.length > 1 || pages[0].canvas_id !== ID;
+    const text = L.relText.replace("{list}", () => pages.map((p) => (named ? p.title + ": " : "") + p.artboards.map((a) => `${a.label} (${a.id})`).join(", ")).join("; "));
+    const here = pages.filter((p) => p.canvas_id === ID).flatMap((p) => p.artboards), fresh = new Set(here.filter((a) => a.approves).map((a) => a.id));
+    const list = pages.map((p) => ({ canvas_id: p.canvas_id, artboards: p.artboards.map((a) => a.id) }));
+    later(counted(L.relToast, plan.total).replace("{who}", () => S.chat_label || L.relWho), (d) => {
+      if (d.releases.some((r) => r.id === -1)) return;
+      d.releases.push({ id: -1, canvas_id: ID, state: "open", pages: list, total: plan.total, done: 0 });
+      for (const a of d.artboards) if (fresh.has(a.id)) a.state = "approved";
+    }, () => fetch(`/api/canvas/${ID}/handover`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ scope: plan.scope, pages: list, text, author: author() }) }).catch(() => null).then((r) => { if (!r || !r.ok) releaseFailed(); }));
+    beam(here.map((a) => a.id));
+  };
+
+  /**
+   * Act on a click on the release button: release the approved artboards of this page, or open the scopes (see `openRelease`)
+   * when there are none or a release is still in development.
+   * @returns {Promise<void>} resolves once done
+   */
+  const releaseApproved = async () => {
+    if (releaseNow()) return openRelease();
+    const plans = await releasePlans();
+    if (!plans) return;
+    if (plans.approved.total) handOver(plans.approved);
+    else openRelease(plans);
   };
 
   /**
@@ -4028,7 +4199,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Send the change held for undo to the server now and drop its notice; does nothing when no change is held.
-   * @returns {void}
+   * @returns {(Promise<void>|undefined)} resolves once the server answered, undefined when no change is held
    */
   const settle = () => {
     const u = undoable;
@@ -4036,7 +4207,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     undoable = null;
     clearTimeout(u.timer);
     u.box.remove();
-    Promise.resolve(u.commit()).catch(() => null).then(refresh);
+    return Promise.resolve(u.commit()).catch(() => null).then(refresh);
   };
 
   /**
@@ -4369,7 +4540,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     setTimeout(() => n.remove(), 120);
   };
   cv.on("camera", () => closeCtx());
-  addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target)) closeCtx(); }, true);
+  addEventListener("pointerdown", (e) => { if (ctx && !ctx.contains(e.target) && !(ctx.toggle && ctx.toggle.contains(e.target))) closeCtx(); }, true);
 
   /**
    * Convert a point inside artboard `id` (page px) into viewport px, measured on its live page or, before that loads, on its frame.
@@ -4605,39 +4776,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Play the release animation unless the system asks for reduced motion: the release button lands like a stamp, and an outline
-   * of each released screen on view (up to 8) flies in an arc into the chat chip, one after another, the chip pulsing when the
-   * last one arrives.
+   * Run a beam of light from the release button to the top of each released screen in view, one after another; nothing with
+   * reduced motion or with the effects off.
    * @param {string[]} ids released artboard ids
    * @returns {void}
    */
-  const celebrate = (ids) => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const b = $("t-release");
-    b.classList.remove("stamp"); void b.offsetWidth; b.classList.add("stamp");
-    setTimeout(() => b.classList.remove("stamp"), 800);
-    const chip = document.querySelector(".chip").getBoundingClientRect();
-    const tx = chip.left + 14, ty = chip.top + chip.height / 2;
-    const boxes = ids.map((id) => frames.get(id) && frames.get(id).sec && frames.get(id).sec.getBoundingClientRect())
-      .filter((r) => r && r.width > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight).slice(0, 8);
-    boxes.forEach((r, i) => {
-      const s = el("div", "shot");
-      Object.assign(s.style, { width: r.width + "px", height: r.height + "px" });
-      document.body.append(s);
-      const k = 16 / Math.max(r.width, r.height), mx = (r.left + tx) / 2, my = Math.min(r.top, ty) - 140;
-      const a = s.animate([
-        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 0 },
-        { transform: `translate(${r.left}px, ${r.top}px) scale(1)`, opacity: 1, offset: 0.12 },
-        { transform: `translate(${mx}px, ${my}px) scale(${Math.min(1, k * 6)}) rotate(-6deg)`, opacity: 1, offset: 0.55 },
-        { transform: `translate(${tx - 8}px, ${ty - 8}px) scale(${k})`, opacity: 0.2 },
-      ], { duration: 900, delay: 220 + i * 90, easing: "cubic-bezier(.55,0,.25,1)", fill: "backwards" });
-      a.onfinish = () => {
-        s.remove();
-        if (i !== boxes.length - 1) return;
-        const c = document.querySelector(".chip");
-        c.classList.remove("hit"); void c.offsetWidth; c.classList.add("hit");
-      };
-    });
+  const beam = (ids) => {
+    if (still()) return;
+    const from = $("rel").getBoundingClientRect(), x = from.left + from.width / 2, y = from.bottom;
+    const boxes = ids.map((id) => frames.get(id) && frames.get(id).fr && frames.get(id).fr.getBoundingClientRect())
+      .filter((r) => r && r.width > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight);
+    if (!boxes.length) return;
+    const box = el("div");
+    box.innerHTML = `<svg class="beams" aria-hidden="true"><defs><linearGradient id="beam-g" gradientUnits="userSpaceOnUse" x1="0" x2="${innerWidth}" y1="0" y2="0"><stop stop-color="#5aa7ff"/><stop offset=".45" stop-color="#b06bff"/><stop offset=".75" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ffb347"/></linearGradient></defs>${boxes.map((r) => {
+      const tx = r.left + r.width / 2, ty = Math.max(r.top, 60);
+      return `<path pathLength="100" d="M${x} ${y}C${x} ${y + 90} ${tx} ${ty - 120} ${tx} ${ty}"/>`;
+    }).join("")}</svg>`;
+    document.body.append(box);
+    const runs = [...box.querySelectorAll("path")].map((p, i) => p.animate([{ strokeDashoffset: 26 }, { strokeDashoffset: -100 }], { duration: 760, delay: i * 130, easing: "cubic-bezier(.5,0,.3,1)", fill: "both" }).finished);
+    Promise.allSettled(runs).then(() => box.remove());
   };
 
   /**
@@ -6275,7 +6432,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     document.body.classList.add("phone");
     const grab = el("div", "grab"), sheet = el("div", "sheet"), sg = el("div", "sh-grab"), head = el("div", "sh-head"), tabs = el("div", "sh-tabs");
     sheet.hidden = true;
-    head.append($("tw"), $("t-release"));
+    head.append($("tw"), $("rel"));
     const pick = (k) => {
       document.body.classList.toggle("sh-pages", k === "pages");
       document.body.classList.toggle("sh-comments", k === "comments");
@@ -6316,7 +6473,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("nav").addEventListener("click", (e) => { if (e.target.closest("a[data-id]")) close(); });
   };
   phoneSheet();
-  $("t-release").addEventListener("click", releaseForDev);
+  $("t-release").addEventListener("click", releaseApproved);
+  $("t-release").addEventListener("contextmenu", (e) => { e.preventDefault(); openRelease(); });
+  $("t-release-more").addEventListener("click", () => { if (ctx && ctx.toggle) closeCtx(); else openRelease(); });
   $("t-arrange").addEventListener("click", () => {
     later(L.arranged, (d) => { for (const a of [...d.artboards, ...(d.backend ? d.backend.nodes : [])]) { a.x = null; a.y = null; } },
       () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
