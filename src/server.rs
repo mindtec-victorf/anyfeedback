@@ -737,6 +737,7 @@ impl App {
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
             "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
+            "layout" => (st.layout(id, &need(b, "artboard_id")?, &need(b, "layout")?)?, "artboard"),
             "label" => (st.relabel(id, &need(b, "artboard_id")?, &need(b, "label")?)?, "artboard"),
             "shapes" => (json!({"shapes": st.shape(id, b.get("shape").unwrap_or(&Value::Null), b.get("drop").and_then(Value::as_str))?}), "artboard"),
             "links" => {

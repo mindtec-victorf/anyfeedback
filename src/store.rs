@@ -1021,6 +1021,15 @@ impl Store {
         Ok(json!({"id": artboard_id}))
     }
 
+    /// Stack ("stack") or lay side by side ("side") the versions of the screen holding `artboard_id` in the flow canvas
+    /// `canvas_id`, written into flow.json, and return {id, layout}; fail with `NotFound` when the canvas has no folder or the flow
+    /// has no such version in a screen with variants, and with `Bad` for another layout.
+    pub fn layout(&self, canvas_id: &str, artboard_id: &str, layout: &str) -> Result<Value> {
+        let d = self.flow_dir(canvas_id)?.ok_or_else(|| Error::NotFound(canvas_id.into()))?;
+        flow::set_layout(Path::new(&d), artboard_id, layout)?;
+        Ok(json!({"id": artboard_id, "layout": layout}))
+    }
+
     /// Return the name the states, verdicts and verifies of artboard `artboard_id` of canvas `canvas_id` go by: its id or, for a
     /// version of a flow, whose ids are unique only inside it, "<canvas>/<id>". Fail with `NotFound` for an unknown canvas or
     /// when the canvas has no such artboard.

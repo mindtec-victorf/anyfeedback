@@ -399,6 +399,16 @@ class Store:
         flow.choose(c["flow_dir"], artboard_id)
         return {"id": artboard_id}
 
+    def layout(self, canvas_id: str, artboard_id: str, layout: str) -> dict:
+        """Stack ("stack") or lay side by side ("side") the versions of the screen holding `artboard_id` in the flow canvas
+        `canvas_id`, written into flow.json, and return {id, layout}; raise KeyError when the canvas has no folder or the flow has
+        no such version in a screen with variants, and ValueError for another layout."""
+        c = self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))
+        if not c["flow_dir"]:
+            raise KeyError(canvas_id)
+        flow.set_layout(c["flow_dir"], artboard_id, layout)
+        return {"id": artboard_id, "layout": layout}
+
     def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"]) -> dict:
         """Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and
         delivered keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state

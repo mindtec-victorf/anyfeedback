@@ -11,6 +11,8 @@ WRITE = threading.Lock()
 KINDS = ("request", "server", "service", "queue", "worker", "db", "external")
 
 
+LAYOUTS = ("stack", "side")
+
 def _file(root: Path, rel: object) -> Path:
     """Return the resolved path of the HTML file `rel` inside the flow folder `root`; raise ValueError when `rel` is not a relative path, points outside `root`, does not exist or is larger than MAX_HTML."""
     if not isinstance(rel, str) or not rel.strip():
@@ -162,12 +164,17 @@ def load(folder: str | Path) -> dict:
         versions = [(sid, s, None)] + [(_id(v.get("id"), seen, "variant"), v, sid) for v in variants]
         if chosen not in [v[0] for v in versions]:
             raise ValueError(f"chosen {chosen!r} is not a version of screen {sid}")
+        layout = s.get("layout")
+        if layout is not None and layout not in LAYOUTS:
+            raise ValueError(f"layout of screen {sid} must be stack or side")
         for vid, v, group in versions:
             files[vid] = _file(root, v.get("file"))
             screens.append({"id": vid, "label": str(v.get("label") or vid), "note": _text(v.get("note") or (s.get("note") if group else ""), 200), "path": files[vid].relative_to(root).as_posix(), "width": _size(v.get("width"), width),
                             "height": _size(v.get("height"), height), "x": _coord(v.get("x")), "y": _coord(v.get("y")), "group": group,
                             "state": ("chosen" if vid == chosen else "archived") if variants else "active",
                             "rev": max(files[vid].stat().st_mtime_ns, assets) // 1_000_000})
+            if layout and variants and group is None:
+                screens[-1]["layout"] = layout
     decisions = []
     for d in data.get("decisions") or []:
         did = _id(d.get("id"), seen, "decision")
@@ -275,6 +282,21 @@ def choose(folder: str | Path, version_id: str) -> None:
         if not screen.get("variants"):
             raise KeyError(version_id)
         screen["chosen"] = version_id
+    _rewrite(folder, version_id, change)
+
+
+def set_layout(folder: str | Path, version_id: str, layout: str) -> None:
+    """Show the versions of the screen holding `version_id` in `folder`/flow.json stacked ("stack") or side by side ("side"), kept
+    as the screen's `layout`, keeping every other field, with the same atomic write as `place`; raise ValueError for another
+    layout or when flow.json cannot be read as JSON, and KeyError when flow.json has no such version or its screen has no
+    variants."""
+    if layout not in LAYOUTS:
+        raise ValueError("layout must be stack or side")
+
+    def change(screen: dict, version: dict) -> None:
+        if not screen.get("variants"):
+            raise KeyError(version_id)
+        screen["layout"] = layout
     _rewrite(folder, version_id, change)
 
 
