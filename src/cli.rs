@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 const BEAT: Duration = Duration::from_secs(5);
-const PINNED: &str = "github:mindtec-victorf/anysnap#v1.9.1";
+const PINNED: &str = "github:mindtec-victorf/anysnap#v1.10.0";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
 People comment on the artboards you publish in a local canvas. Each comment reaches you through this CLI:

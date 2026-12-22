@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.8.0
 
 - **Imported screens hold their place:** `flow-import` shows every screen at once, in its final place and size, waiting. Each
   turns into its page when it arrives, and one that fails, or an import that stops, says so. Nothing moves afterwards, and a
