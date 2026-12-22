@@ -355,12 +355,39 @@ def test_choose_button_on_an_archived_version(browser, base, flow_dir):
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"]').hover()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
-    page.locator('.ab[data-id="new-b"] .vp').click()
+    page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
     page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
     page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('can-pick')", timeout=10000)
     assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
+    page.close()
+
+
+def test_layout_is_written_to_the_screen_and_asks_for_versions(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/layout", {"artboard_id": "new-b", "layout": "side"})
+    assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["layout"] == "side"
+    arts = {a["id"]: a for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]}
+    assert arts["new"]["layout"] == "side" and "layout" not in arts["new-b"] and "layout" not in arts["list"]
+    with pytest.raises(Exception, match="400"):
+        api(base, "POST", f"/api/canvas/{c}/layout", {"artboard_id": "new", "layout": "grid"})
+    with pytest.raises(Exception, match="404"):
+        api(base, "POST", f"/api/canvas/{c}/layout", {"artboard_id": "list", "layout": "stack"})
+
+
+def test_a_stacked_screen_asks_only_for_the_page_of_its_top_version(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    open_canvas(page, f"{base}/c/{c}")
+    page.frame_locator('iframe[data-artboard="new-b"]').locator("a.go").wait_for(timeout=8000)
+    assert not any(u.split("?")[0].endswith("/screens/new.html") for u in asked)
+    page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
+    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for(timeout=8000)
     page.close()
 
 
@@ -509,16 +536,16 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, fl
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 2 and page.locator(".ac-group").count() == 0
-    page.locator('.ab[data-id="new-b"] .vx').click()
+    page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
     page.locator('.ab[data-id="new"]').wait_for()
     assert page.locator('.ab[data-id="new-b"]').count() == 0
-    assert page.locator('.ab[data-id="new"] .vn').text_content() == "1/2"
+    assert page.locator('.ab[data-id="new"] .ab-pile [data-id="new-b"]').count() == 1
     assert not page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
     page.wait_for_function("document.querySelectorAll('.ac-edge').length === 1")
     page.locator('.ab[data-id="new"] .ve').click()
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 3
-    assert page.locator('.ab[data-id="new"] .vp').is_hidden()
+    assert page.locator(".ab-pile button").count() == 0
     assert page.locator(".ac-group").count() == 1
     page.reload()
     page.locator('.ab[data-id="new-b"]').wait_for()

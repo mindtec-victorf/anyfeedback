@@ -486,6 +486,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.choose(m[1], str(b["artboard_id"]))
                     hub.emit(m[1], "artboard")
                     return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/layout", p):
+                    r = store.layout(m[1], str(b["artboard_id"]), str(b["layout"]))
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/duplicate", p):
                     r = store.duplicate_artboard(m[1], str(b["artboard_id"]), b.get("x"), b.get("y"))
                     hub.emit(m[1], "artboard")

@@ -446,6 +446,10 @@ pub fn load(folder: &Path) -> Result<Flow> {
         if !versions.iter().any(|(id, _, _)| *id == chosen) {
             return Err(Error::Bad(format!("chosen {chosen:?} is not a version of screen {sid}")));
         }
+        let layout = &s["layout"];
+        if !layout.is_null() && !matches!(layout.as_str(), Some("stack" | "side")) {
+            return Err(Error::Bad(format!("layout of screen {sid} must be stack or side")));
+        }
         for (vid, v, group) in versions {
             let f = screen_file(&root, v.get("file"))?;
             let rel = f.strip_prefix(&root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
@@ -458,6 +462,9 @@ pub fn load(folder: &Path) -> Result<Flow> {
                                 "height": size(v.get("height"), height)?, "view_h": view_h, "x": coord(v.get("x"))?, "y": coord(v.get("y"))?, "group": group,
                                 "state": state, "rev": rev,
                                 "noted": v["brief"].as_str().is_some_and(|b| !b.is_empty()) || v["links"].as_array().is_some_and(|l| !l.is_empty())}));
+            if !layout.is_null() && !variants.is_empty() && vid == sid {
+                if let Some(head) = screens.last_mut() { head["layout"] = layout.clone(); }
+            }
             files.insert(vid, f);
         }
     }
@@ -879,6 +886,21 @@ pub fn choose(folder: &Path, version_id: &str) -> Result<()> {
         }
         data["screens"][si]["chosen"] = json!(version_id);
         if let Some(v) = version(data, version_id)?.as_object_mut() { v.remove("state"); }
+        Ok(())
+    })
+}
+
+/// Show the versions of the screen holding `version_id` in the flow at `folder` stacked ("stack") or side by side ("side"), kept
+/// as the screen's `layout` in flow.json. Fail with `Bad` for another layout and `NotFound` when the flow has no such version or
+/// its screen has no variants.
+pub fn set_layout(folder: &Path, version_id: &str, layout: &str) -> Result<()> {
+    if !matches!(layout, "stack" | "side") { return Err(Error::Bad("layout must be stack or side".into())); }
+    edit(folder, |data| {
+        let (si, _) = find(data, version_id)?;
+        if items(&data["screens"][si], "variants").is_empty() {
+            return Err(Error::NotFound(version_id.into()));
+        }
+        data["screens"][si]["layout"] = json!(layout);
         Ok(())
     })
 }
