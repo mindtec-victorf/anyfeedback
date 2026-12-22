@@ -41,6 +41,10 @@
     } catch {}
   };
 
+  addEventListener("message", (e) => {
+    if (e.source !== page.contentWindow || e.origin !== location.origin || !e.data || e.data.anyfeedback !== "computer") return;
+    if (window.chrome && chrome.webview) chrome.webview.postMessage(JSON.stringify(e.data));
+  });
   addEventListener("hashchange", go);
   page.addEventListener("load", () => { follow(); page.focus(); });
   setInterval(follow, 1000);
