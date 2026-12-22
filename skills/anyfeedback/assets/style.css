@@ -143,6 +143,17 @@ body.nav-open .rz.l, body:has(.bp:not([hidden]), .brief:not([hidden])) .rz.r { d
 :root { --ease: cubic-bezier(.2,.8,.2,1); --t-in: 180ms; --t-out: 120ms; --t-move: 220ms; }
 :root { --working: #c08bff; --mark: #ffd08a; --folder-1: #4fc3c9; --folder-2: #a78bfa; --folder-3: #f07fb0; --folder-4: #e8c26a; --folder-5: #8fd36b; }
 @keyframes enter { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; scale: .96; } }
+.em { width: min(440px, calc(100vw - 32px)); text-align: center; animation: rise var(--t-in) var(--ease); }
+.em-ic { width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 14px; display: grid; place-items: center; background: var(--s2); border: 1px solid var(--line2); color: var(--t1); }
+.em-ic .i { width: 26px; height: 26px; }
+.em h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; color: var(--t1); }
+.em p { margin: 8px 0 0; color: var(--t2); font-size: 14px; line-height: 1.5; }
+.em .act { display: flex; justify-content: center; gap: 6px; margin-top: 20px; }
+.stopped-page { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--bg); animation: enter var(--t-in) var(--ease); }
+.stopped-page .mk { position: absolute; left: 20px; top: 14px; }
+.stopped-page.out { opacity: 0; transition: opacity var(--t-out) var(--ease); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .em { animation-name: enter; } }
 body { animation: enter var(--t-in) var(--ease); }
 :root[data-effects="light"] .b.go::before, :root[data-effects="light"] .orb { animation: none; }
 :root[data-effects="light"] .dock { backdrop-filter: none; }
