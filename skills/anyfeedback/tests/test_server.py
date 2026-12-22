@@ -329,6 +329,19 @@ def test_screens_show_vh_as_pixels_of_a_window_sized_viewport(base):
     assert "height:844px" in _get(base, f"/a/{phone}")
 
 
+def test_the_chosen_language_is_kept_and_only_pages_of_this_computer_change_it(base):
+    from conftest import api
+    assert _post(base, "/api/config", {"lang": "pt-BR"}) == {"lang": "pt-BR"}
+    assert api(base, "GET", "/api/config")["lang"] == "pt-BR"
+    for body, origin, status in (({"lang": "fr"}, None, 400), ({"lang": "en"}, "https://example.com", 403)):
+        headers = {"Content-Type": "application/json", **({"Origin": origin} if origin else {})}
+        req = urllib.request.Request(base + "/api/config", data=json.dumps(body).encode(), method="POST", headers=headers)
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=10)
+        assert e.value.code == status
+    assert api(base, "GET", "/api/config")["lang"] == "pt-BR"
+
+
 def test_openapi_describes_the_routes_the_server_answers(base):
     doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
     assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40

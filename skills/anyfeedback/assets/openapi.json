@@ -47,6 +47,23 @@
       "description": "unknown id, {error}"
      }
     }
+   },
+   "post": {
+    "summary": "Keep the interface language, from this computer only: {lang: en or pt-BR}.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "403": {
+      "description": "page of another origin, {error}"
+     }
+    }
    }
   },
   "/api/openapi.json": {

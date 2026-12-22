@@ -566,7 +566,6 @@ html, body { overscroll-behavior: none; }
 .stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: 54px; font: 11.5px var(--mono); }
 .top, .stage { left: var(--rail, 0px); }
-@view-transition { navigation: auto; }
 html.live body:not(.touch) :is(.nav, .bp, .brief) { transition: translate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
 .nav[hidden] { translate: -100% 0; }
 .bp[hidden], .brief[hidden] { translate: 100% 0; }
@@ -872,6 +871,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
   const world = $("world"), stage = $("stage"), ov = $("ov");
+  if (window === top) document.head.append(Object.assign(document.createElement("style"), { textContent: "@view-transition { navigation: auto; }" }));
   const STAGE = { w: stage.clientWidth, h: stage.clientHeight };
   new ResizeObserver(() => {
     STAGE.w = stage.clientWidth;
@@ -4106,7 +4106,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         if (briefOn) loadBrief();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
+        if (!prev) { if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -5992,6 +5992,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const EASE = "cubic-bezier(.2,.8,.2,1)";
+  const still = () => calm.matches || document.documentElement.dataset.effects === "off";
   let cascaded = false;
 
   /**
@@ -6003,7 +6004,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const slide = (change) => {
     const nav = $("nav");
-    if (nav.hidden || calm.matches) { change(); return; }
+    if (nav.hidden || still()) { change(); return; }
     const parts = () => [...nav.querySelectorAll(".nav-list .row, .nav-hd")].filter((n) => n.offsetParent);
     const key = (n) => n.dataset.id || n.dataset.board || n.textContent;
     const before = new Map(parts().map((n) => [key(n), n.getBoundingClientRect().top]));
@@ -6040,7 +6041,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const now = held[0] || held[1] ? { l: at, r: stageNow.r } : stageNow;
     stageGoal = goal;
     for (const a of stage.getAnimations()) a.cancel();
-    if (calm.matches || TOUCH) { stageNow = goal; return; }
+    if (still() || TOUCH) { stageNow = goal; return; }
     const l = Math.min(now.l + shift, goal.l), r = Math.min(now.r, goal.r);
     stageNow = { l, r };
     if (l !== goal.l) stage.style.left = l + "px";

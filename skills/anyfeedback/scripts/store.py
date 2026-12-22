@@ -193,6 +193,15 @@ class Store:
         self._write("INSERT INTO files (id, title, chat_id, created_at) VALUES (?,?,?,?)", (fid, title or "Untitled", chat_id, self.now()))
         return fid
 
+    def lang(self) -> str | None:
+        """Return the interface language chosen in the settings, or None when none was chosen."""
+        rows = self._all("SELECT v FROM meta WHERE k='lang'")
+        return rows[0]["v"] if rows else None
+
+    def set_lang(self, lang: str) -> None:
+        """Keep `lang` as the interface language chosen in the settings."""
+        self._write("INSERT OR REPLACE INTO meta VALUES ('lang', ?)", (lang,))
+
     def create_canvas(self, title: str, chat_id: str, chat_label: str, file: str = "", new_file: bool = False) -> dict:
         """Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, chat_label or title)` and return
         {id, title, chat_id, chat_label, file_id}."""
