@@ -229,6 +229,9 @@ def test_a_release_covers_what_its_plan_named_and_reaches_the_agent_once(store):
     assert (r["id"], r["total"], r["done"]) == (m["id"], 3, 0)
     store.resolve(m["id"])
     assert store.get_canvas(b)["releases"][-1]["done"] == 3
+    assert split(store.handover_plan(b, "page")) == ([], {stock: "delivered"})
+    store.add_comment(b, stock, {}, "one more thing", "Ana")
+    assert split(store.handover_plan(b, "page"))[0] == [stock]
 
 
 def test_agent_avatar_is_a_letter_emoji_or_image_and_nothing_else(base):

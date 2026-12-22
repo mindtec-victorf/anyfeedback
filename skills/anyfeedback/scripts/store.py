@@ -647,14 +647,15 @@ class Store:
         the canvas; "page", every artboard of it; "file", every artboard of every canvas of its file outside the trash. The answer is
         {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label,
         why}]}, in the order of `ordered`. `approves` is true for an artboard not approved yet, and at the top counts them. `why`
-        says what keeps an artboard out: "delivered" (it is, or it is the copy a verify republished), "developing" (in a release
+        says what keeps an artboard out: "delivered" (it is, it is the copy a verify republished, or the agent finished its latest
+        release and no person commented on it since), "developing" (in a release
         the agent did not end, or marked developing with no release), "generating", "archived", "rejected", "unchosen" (another
         version of its screen was chosen) or, only for "approved", "unapproved". Raise ValueError for another scope and KeyError
         for an unknown canvas."""
         if scope not in ("approved", "page", "file"):
             raise ValueError(f"scope must be approved, page or file: {scope}")
         file_id = self._one("SELECT file_id FROM canvases WHERE id=?", (canvas_id,))["file_id"]
-        latest = {art: r["state"] not in ("resolved", "answered", "delivered", "failed") for r in self.releases(canvas_id) for art in _named(r["pages"])}
+        latest = {art: r for r in self.releases(canvas_id) for art in _named(r["pages"])}
         kept = {r["k"][len("approved:"):] for r in self._all("SELECT k FROM meta WHERE k LIKE 'approved:%'")}
         pages = []
         for cid in self.ordered(file_id) if scope == "file" else [canvas_id]:
@@ -664,11 +665,13 @@ class Store:
             page: dict = {"canvas_id": cid, "title": c["title"], "artboards": [], "skipped": []}
             for a in c["artboards"]:
                 ok, release = a["id"] in decided, latest.get((cid, a["id"]))
+                finished = release and release["state"] in ("resolved", "answered", "delivered") and not any(
+                    m["artboard_id"] == a["id"] and m["id"] > release["id"] and (m.get("meta") or {}).get("via") != "agent" for m in c["comments"])
                 if a["state"] in ("delivered", "generating", "archived", "rejected"):
                     why = a["state"]
-                elif a["label"].endswith(" · Delivered"):
+                elif finished or a["label"].endswith(" · Delivered"):
                     why = "delivered"
-                elif release or (a["state"] == "developing" and release is None):
+                elif (release and release["state"] not in ("resolved", "answered", "delivered", "failed")) or (a["state"] == "developing" and release is None):
                     why = "developing"
                 elif not ok and (a.get("group") or a["id"]) in settled:
                     why = "unchosen"
