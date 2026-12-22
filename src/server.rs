@@ -271,6 +271,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
      ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|delete)$"),
+     ("dup", r"^/api/canvas/([a-z0-9]+)/duplicate$"),
      ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
@@ -625,6 +626,11 @@ impl App {
         }
         if let Some(m) = route("sbrief", path) {
             let out = st.annotate_screen(m[0], m[1], b)?;
+            self.emit(m[0], "artboard");
+            return Ok(out);
+        }
+        if let Some(m) = route("dup", path) {
+            let out = st.duplicate_artboard(m[0], &need(b, "artboard_id")?, b.get("x").and_then(Value::as_f64), b.get("y").and_then(Value::as_f64))?;
             self.emit(m[0], "artboard");
             return Ok(out);
         }

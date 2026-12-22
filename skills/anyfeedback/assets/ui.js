@@ -13,6 +13,7 @@ window.UI = (() => {
     inbox: "M3 11l2-7h10l2 7v5H3zM3 11h4l1 2h4l1-2h4", people: "M7 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2 17c0-3 2-5 5-5s5 2 5 5M13 4.5a3 3 0 0 1 0 5.5M14.5 12.5c2 .5 3.5 2 3.5 4.5", plus: "M10 4v12M4 10h12",
     up: "M10 13V3M6 7l4-4 4 4M3 13v4h14v-4", cloud: "M6 15a4 4 0 0 1 0-8 5 5 0 0 1 9.5 1.5A3.3 3.3 0 0 1 15 15z", more: "M5 10h.01M10 10h.01M15 10h.01",
     drag: "M8 5h.01M12 5h.01M8 10h.01M12 10h.01M8 15h.01M12 15h.01", link: "M8 12l4-4M9 6l2-2a3.5 3.5 0 0 1 5 5l-2 2M11 14l-2 2a3.5 3.5 0 0 1-5-5l2-2", ask: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM8 8a2 2 0 1 1 2.5 2c-.4.2-.5.5-.5 1M10 14h.01",
+    full: "M4 8V4h4M12 4h4v4M16 12v4h-4M8 16H4v-4",
     redo: "M15 6a6 6 0 1 0 1 6M15 2v4h-4", stop: "M5 5h10v10H5z", gear: "M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.2 2.2M13.5 13.5l2.2 2.2M4.3 15.7l2.2-2.2M13.5 6.5l2.2-2.2",
     page: "M4 3h12v14H4zM4 7h12", warn: "M10 3l8 14H2zM10 8v4M10 14.5h.01", eyeOff: "M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5zM4 16L16 4",
     box: "M3 3h14v5H3zM4.5 8v9h11V8M8 11.5h4", arrow: "M3 15c6 0 5-10 12-10M12 2l3.5 3L12 8", time: "M3 14h14M6 14v-3M10 14V8M14 14V5",
@@ -145,7 +146,69 @@ window.UI = (() => {
     return v;
   };
 
+  /**
+   * Build an empty or error state: an icon, what happened, what to do and its buttons side by side.
+   * @param {string} name icon name
+   * @param {string} title what happened
+   * @param {string} text what to do
+   * @param {{label: string, icon: string, act: Function, go: (boolean|undefined)}[]} buttons one or two; `go` marks the main one
+   * @returns {HTMLDivElement} the `.em` block
+   */
+  const state = (name, title, text, buttons) => {
+    const box = document.createElement("div");
+    box.className = "em";
+    box.innerHTML = `<i class="em-ic">${icon(name)}</i><h1></h1><p></p><div class="act"></div>`;
+    box.querySelector("h1").textContent = title;
+    box.querySelector("p").textContent = text;
+    for (const b of buttons) {
+      const n = document.createElement("button");
+      n.type = "button";
+      n.className = "b w3" + (b.go ? " go" : "");
+      n.innerHTML = icon(b.icon);
+      n.append(b.label);
+      n.addEventListener("click", b.act);
+      box.querySelector(".act").append(n);
+    }
+    return box;
+  };
+
+  /**
+   * Watch the server of this page by reading `/api/config` every 5 seconds, every second after a failure. After two reads in a
+   * row without an answer the stopped state covers the page; when the server answers again the state leaves and `back` runs.
+   * @param {{title: string, text: string, retry: string}} words the texts of the stopped state
+   * @param {Function} [back] called when the server answers again
+   * @returns {void}
+   */
+  const alive = (words, back) => {
+    let missed = 0, veil = null, timer = 0;
+    const look = async () => {
+      clearTimeout(timer);
+      let ok = true;
+      try { await fetch("/api/config", { cache: "no-store", signal: AbortSignal.timeout(8000) }); } catch (e) { ok = false; }
+      missed = ok ? 0 : missed + 1;
+      if (ok && veil) {
+        const gone = veil;
+        veil = null;
+        gone.classList.add("out");
+        setTimeout(() => gone.remove(), 120);
+        if (back) back();
+      }
+      if (missed > 1 && !veil) {
+        veil = document.createElement("div");
+        veil.className = "stopped-page";
+        veil.setAttribute("role", "alert");
+        veil.append(state("warn", words.title, words.text, [{ label: words.retry, icon: "redo", act: look, go: true }]));
+        veil.insertAdjacentHTML("afterbegin", '<i class="mk"></i>');
+        document.body.append(veil);
+        veil.querySelector("button").focus();
+      }
+      clearTimeout(timer);
+      timer = setTimeout(look, missed ? 1000 : 5000);
+    };
+    timer = setTimeout(look, 5000);
+  };
+
   effects();
   for (const n of document.querySelectorAll("[data-icon]")) n.insertAdjacentHTML("afterbegin", icon(n.dataset.icon));
-  return { icon, width, follow, resizer, effects };
+  return { icon, width, follow, resizer, effects, state, alive };
 })();

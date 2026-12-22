@@ -3083,6 +3083,35 @@
     }
    }
   },
+  "/api/canvas/{id}/duplicate": {
+   "post": {
+    "summary": "Copy artboard {artboard_id} into a new draft at {x, y}, with its HTML, size and brief and without comments or approval; returns the copy.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "the new artboard"
+     },
+     "400": {
+      "description": "screen of a flow or artboard still generating, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
   "/api/artboards/{id}/source": {
    "get": {
     "summary": "Return how the artboard was last frozen from a running page, {source} ({label, url, width, height, viewport_height, wait, click, before, state, clip, clip_seconds}; null when it never was).",

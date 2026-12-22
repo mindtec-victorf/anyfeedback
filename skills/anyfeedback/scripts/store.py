@@ -349,6 +349,19 @@ class Store:
                     (aid, canvas_id, label, html or "", state, width or 1100, height or 700, pos, self.now(), x, y, view_h))
         return self._artboard(aid)
 
+    def duplicate_artboard(self, canvas_id: str, artboard_id: str, x: float | None = None, y: float | None = None) -> dict:
+        """Copy artboard `artboard_id` of canvas `canvas_id` into a new draft labelled "<label> copy" at (`x`, `y`), with its HTML,
+        size, viewport height and brief, and without its comments, approval or release; return it as `publish` does.
+        Raise ValueError for a flow canvas or an artboard still generating and KeyError when the canvas has no such artboard."""
+        if self._one("SELECT flow_dir FROM canvases WHERE id=?", (canvas_id,))["flow_dir"]:
+            raise ValueError("a screen of a flow cannot be duplicated")
+        r = self._one("SELECT label, html, state, width, height, view_h, brief FROM artboards WHERE id=? AND canvas_id=?", (artboard_id, canvas_id))
+        if r["state"] == "generating":
+            raise ValueError("a generating artboard cannot be duplicated")
+        new = self.publish(canvas_id, f"{r['label']} copy", r["html"], None, r["width"], r["height"], x, y, r["view_h"])
+        self.set_brief("artboard", new["id"], r["brief"] or "")
+        return new
+
     def move(self, canvas_id: str, artboard_id: str, x: float, y: float) -> dict:
         """Place artboard `artboard_id` of canvas `canvas_id` at world position (`x`, `y`) and return {id, x, y}: written into flow.json
         for a flow canvas, kept in the database otherwise; an id of the form "b:<node>" places that back-end node of the flow instead.

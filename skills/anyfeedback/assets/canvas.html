@@ -9,7 +9,7 @@
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--canvas); font-family: var(--f); color: var(--ink); -webkit-font-smoothing: antialiased; }
-body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .ab.working .frame::after, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
+body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .glow::before, body.af-away .glow i, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
 button { font: inherit; }
 [hidden] { display: none !important; }
 .top { position: fixed; inset: 0 0 auto; z-index: 50; }
@@ -46,7 +46,6 @@ button { font: inherit; }
 .gl-on .ab.rel-in .frame, .ab.rel-in .frame { box-shadow: 0 0 0 calc(2px * var(--inv, 1)) var(--sel); }
 .rel-why { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; pointer-events: none; border-radius: inherit; background: color-mix(in srgb, var(--bg) 55%, transparent); animation: ctxFade var(--t-in) var(--ease) both; }
 .rel-why span { display: flex; align-items: center; height: 30px; padding: 0 11px; border: 1px solid var(--line2); border-radius: 7px; background: var(--s1); color: var(--t1); font: 550 12px var(--f); white-space: nowrap; transform: scale(var(--inv, 1)); }
-.brief-btn .bd { width: 6px; height: 6px; border-radius: 50%; background: var(--sel); }
 .top #t-q { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 var(--g2); }
 .top #t-q b:empty, .top #t-q[aria-pressed="true"] b { display: none; }
 .pin { transform: translate(0, -24px); z-index: 8; }
@@ -101,7 +100,7 @@ button { font: inherit; }
 .ab.archived { opacity: .45; filter: grayscale(.7); transition: opacity .15s, filter .15s; }
 .ab.archived.can-pick:hover { opacity: 1; filter: none; }
 .frame { position: relative; border-radius: 14px; background: var(--paper); box-shadow: 0 1px 3px var(--sh1), 0 18px 50px var(--sh1); transition: box-shadow .4s; }
-.frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: var(--paper); transition: opacity .38s ease, filter .38s ease; }
+.frame iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 14px; background: var(--paper); filter: brightness(1); transition: opacity .38s ease; }
 .frame.waiting:not(.has-still) { background: transparent; box-shadow: none; }
 .frame.waiting iframe { opacity: 0; }
 .frame iframe.next { position: absolute; inset: 0; opacity: 0; z-index: 1; transition: none; }
@@ -122,19 +121,23 @@ button { font: inherit; }
 .ab.shipped .frame::before { background: var(--ok); }
 @keyframes orbit { to { --ang: 360deg; } }
 @keyframes blinkb { 50% { opacity: .5; } }
-.ab.working .frame { box-shadow: 0 0 0 3px var(--rf), 0 0 0 10px var(--sel-soft), 0 18px 50px var(--sel-soft); }
-.ab.working .frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 14px var(--sel-soft); pointer-events: none; animation: breathe 1.6s ease-in-out infinite; }
-@keyframes breathe { 0%, 100% { transform: scale(1); opacity: 0; } 50% { transform: scale(1.015); opacity: 1; } }
-.dither { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; pointer-events: none; image-rendering: pixelated; opacity: 0; transition: opacity .35s; z-index: 6; }
-.dither.on { opacity: 1; }
 #status-dither { width: 72px; height: 10px; image-rendering: pixelated; border-radius: 2px; display: none; flex: none; }
 #status-dither.on { display: block; }
-.sk { position: absolute; inset: 0; padding: 26px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; content-visibility: auto; background: var(--s2); border-radius: 14px; }
-.sk div { border-radius: 10px; background: var(--s3); }
+.sk { position: absolute; inset: 0; overflow: hidden; content-visibility: auto; background: var(--s1); }
+.sk div { position: absolute; left: 6%; width: 88%; border-radius: calc(4px * var(--inv, 1)); background: var(--s3); }
+.sk div:nth-of-type(1) { top: 9%; width: 22%; height: 5%; }
+.sk div:nth-of-type(2) { top: 22%; height: 24%; }
+.sk div:nth-of-type(3) { top: 54%; height: 36%; }
 .sk::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, var(--hl1) 50%, transparent 70%); transform: translateX(-100%); animation: skl 1.6s linear infinite; }
 @keyframes skl { to { transform: translateX(100%); } }
 .sk.stopped::after { display: none; }
-.sk p { position: absolute; inset: auto 26px 26px; margin: 0; padding: 20px 24px; border-radius: 10px; background: var(--panel); color: var(--bad); font: 500 26px/1.4 var(--f); overflow-wrap: anywhere; }
+.sk.stopped { container-type: inline-size; justify-content: center; }
+.sk.stopped > div { display: none; }
+.sk figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2cqw; text-align: center; color: var(--bad); animation: enter var(--t-in) var(--ease); }
+.sk figure > .i { width: max(22px, 4cqw); height: max(22px, 4cqw); }
+.sk h3 { margin: 0; color: var(--t1); font: 600 max(17px, 2.8cqw)/1.3 var(--f); }
+.sk p { margin: 0; color: var(--t2); font: 400 max(13px, 2.2cqw)/1.45 var(--f); overflow-wrap: anywhere; }
+.sk figure .b { margin-top: 1cqw; zoom: max(1, 2.4); }
 .changed { animation: chg 1.8s ease-out; }
 @keyframes chg { 0% { box-shadow: 0 0 0 0 var(--sel); } 100% { box-shadow: 0 0 0 22px transparent; } }
 
@@ -323,7 +326,13 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .hint { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); z-index: 55; background: var(--menu); color: var(--t1); font: 600 12.5px var(--f); padding: 8px 14px; border-radius: 99px; pointer-events: none; display: none; gap: 14px; align-items: center; }
 .hint.on { display: flex; animation: pop .2s ease-out both; }
 .hint kbd { font: 700 11px var(--mono); color: var(--term); }
-.empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); font-size: 15px; }
+.empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.avs { position: fixed; left: 0; right: 0; top: var(--top); height: 44px; z-index: 7; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #2a1617; border-bottom: 1px solid #ff767040; white-space: nowrap; overflow: hidden; pointer-events: none; animation: enter var(--t-in) var(--ease); }
+.avs[hidden] { display: none; }
+.avs i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+.avs b { font-weight: 600; }
+.avs span { color: var(--t2); overflow: hidden; text-overflow: ellipsis; }
+.avs .b { margin-left: auto; flex: none; pointer-events: auto; }
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
 .stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
@@ -344,6 +353,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .tag.gen { background: var(--accent-soft); color: var(--accent); }
 .tag.win { background: var(--ok-soft); color: var(--ok); }
 .tag.arc { background: var(--hover); color: var(--muted); }
+.tag.wait { margin-left: auto; padding: 0; color: var(--t3); font: var(--fs-mono) var(--mono); }
 .ab-lab .pick { display: none; width: 18px; height: 18px; place-items: center; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 4px; padding: 0; cursor: pointer; }
 .ab.can-pick:hover .ab-lab .pick { display: inline-grid; }
 .ab-lab .pick svg { width: 12px; height: 12px; }
@@ -360,13 +370,26 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 @media (prefers-reduced-motion: reduce) { .ab.ver-r, .ab.ver-l { animation: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
+.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / max(1, var(--inv, 1))); height: 30px; margin-top: 8px; scale: max(1, var(--inv, 1)); transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
+.ab-ft button[hidden], .ab > .ab-ft[hidden], .ab:has(> .ab-note) > .ab-ft { display: none; }
+.ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
+.ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); }
+.ab-ft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ab-ft button { margin-left: auto; display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; height: 22px; padding: 0 8px; border-radius: 5px; }
+.ab-ft button:hover { background: var(--s3); }
+@container (max-width: 220px) { .ab-ft button { display: none; } }
+.full { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow: hidden; }
+.full iframe { border: 0; transform-origin: 0 0; background: #fff; }
+.full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border-radius: 22px; background: var(--s1); color: var(--t1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); font: 500 13px var(--f); white-space: nowrap; }
+.full nav span { color: var(--t3); }
+.full nav button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 16px; background: none; color: inherit; cursor: pointer; }
+.full nav button:hover { background: var(--s3); }
 .ab-lab .pick:hover { background: var(--accent); color: var(--on-sel); }
 .tag.rej { background: var(--bad-soft); color: var(--bad); }
 .ab.rejected-s .frame { box-shadow: 0 0 0 2px var(--bad); }
 .frame { border-radius: 0; box-shadow: 0 0 0 1px var(--hl1); }
-.frame iframe, .sk, .dither { border-radius: 0; }
+.frame iframe, .sk { border-radius: 0; }
 .picking .frame { box-shadow: 0 0 0 1px var(--accent); }
-.ab.working .frame { box-shadow: 0 0 0 2px var(--accent); animation: none; }
 .presets { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 1px; }
 .presets button { font: 500 10px var(--f); color: var(--muted); padding: 2px 6px; border-radius: 3px; display: inline-flex; align-items: center; gap: 3px; }
 .presets button svg { width: 12px; height: 12px; }
@@ -377,13 +400,6 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .grip { background: var(--panel); border-color: var(--line); border-radius: 3px; width: 6px; right: -10px; }
 .grip:hover, .resizing .grip { background: var(--accent); border-color: var(--accent); }
 .canvas-pin { transform: translate(0, -24px) scale(var(--inv, 1)); transform-origin: 0 24px; z-index: 4; }
-.bp-f { display: flex; gap: 6px; }
-.bp-f button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 13px; border: 1px solid var(--line); background: none; color: inherit; font: 600 11px var(--f); cursor: pointer; }
-.bp-f button[aria-pressed="true"] { background: var(--hover); border-color: var(--accent); }
-.bp-f i { width: 10px; height: 10px; border-radius: 50%; background: none; box-shadow: inset 0 0 0 2px var(--muted); }
-.bp-f i.doing { background: conic-gradient(from 200deg, var(--live)); box-shadow: none; }
-.bp-f i.rev { background: var(--ask); box-shadow: none; }
-.bp-f i.ok { background: var(--ok); box-shadow: none; }
 .bp-q.review { border-color: var(--ask); box-shadow: inset 3px 0 0 var(--ask); }
 .th-hd .st.answered { background: var(--sel-soft); color: var(--sel); }
 @keyframes snap { 0% { transform: translate(0, -44px) scale(.4); opacity: 0; } 60% { transform: translate(0, -22px) scale(1.06); opacity: 1; } 100% { transform: translate(0, -24px) scale(1); } }
@@ -589,9 +605,9 @@ html, body { overscroll-behavior: none; }
 .ctx .act.sel::after { content: "✓"; margin-left: auto; }
 .stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: 54px; font: 11.5px var(--mono); }
-html.live body:not(.touch) :is(.nav, .bp, .brief) { transition: translate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
+html.live body:not(.touch) :is(.nav, .bp) { transition: translate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
 .nav[hidden] { translate: -100% 0; }
-.bp[hidden], .brief[hidden] { translate: 100% 0; }
+.bp[hidden] { translate: 100% 0; }
 .dock { translate: calc((var(--in-l, 0px) - var(--in-r, 0px)) / 2) 0; transition: translate var(--t-move) var(--ease); }
 body.nav-open:not(.touch) { --in-l: var(--nav-w, 264px); }
 body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
@@ -605,15 +621,15 @@ body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
 .ctx .has-sub.open > .ctx-sub { opacity: 1; scale: 1; }
 @starting-style {
   html.live body:not(.touch) .nav:not([hidden]) { translate: -100% 0; }
-  html.live body:not(.touch) :is(.bp, .brief):not([hidden]) { translate: 100% 0; }
+  html.live body:not(.touch) .bp:not([hidden]) { translate: 100% 0; }
   .ab.sel .ab-hd { opacity: 0; }
   .ctx .has-sub.open > .ctx-sub { opacity: 0; scale: .96; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html.live body:not(.touch) :is(.nav, .bp, .brief), .ab-hd, .ctx .ctx-sub { transition: opacity var(--t-in), display var(--t-in) allow-discrete !important; translate: none !important; scale: 1 !important; }
-  .nav[hidden], .bp[hidden], .brief[hidden] { opacity: 0; }
+  html.live body:not(.touch) :is(.nav, .bp), .ab-hd, .ctx .ctx-sub { transition: opacity var(--t-in), display var(--t-in) allow-discrete !important; translate: none !important; scale: 1 !important; }
+  .nav[hidden], .bp[hidden] { opacity: 0; }
   .ctx { animation: ctxFade var(--t-in) both !important; }
-  @starting-style { html.live :is(.nav, .bp, .brief):not([hidden]) { opacity: 0; } }
+  @starting-style { html.live :is(.nav, .bp):not([hidden]) { opacity: 0; } }
 }
 @keyframes ctxFade { from { opacity: 0; } }
 .warm { position: fixed; left: 0; bottom: 0; width: 40px; height: 20px; opacity: .01; pointer-events: none; }
@@ -649,6 +665,45 @@ body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
 .touch .composer .ft { padding: 10px 16px 14px; }
 .touch .composer .send, .touch .composer .save { min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 15px; justify-content: center; }
 body.be #t-width, body.be #t-arch { display: none; }
+.ph-head { display: none; }
+.phone .top { display: none; }
+.phone .avs { top: calc(56px + env(safe-area-inset-top, 0px)); height: 52px; padding: 0 8px; }
+.phone .avs span { display: none; }
+.phone .avs .b { min-height: 44px; }
+.phone .pin::after { content: ""; position: absolute; inset: -10px; }
+.phone .ab-lab { display: none; }
+.phone .ctx .mi { min-height: 44px; }
+.phone .rel .b.release, .phone .rel.dv .b.release, .phone .rel .cv { width: 44px; height: 44px; }
+.phone .undo { z-index: 75; }
+.phone .ab-ft > :last-child { display: none; }
+.phone .thread.asked { padding: 0 16px 16px; }
+.phone .thread.asked::before { margin-bottom: 8px; }
+.phone .thread.asked .th-hd { display: flex; align-items: center; gap: 10px; padding: 0; border: 0; }
+.phone .thread.asked .th-hd b { flex: 1; font-size: 16px; }
+.phone .thread.asked .q-mark { width: 22px; height: 22px; border-radius: 50% 50% 50% 3px; display: grid; place-items: center; background: var(--ask); color: #0c0d10; font: 700 13px var(--f); font-style: normal; }
+.phone .thread.asked .q-text { margin: 4px 0 12px; font-size: 16px; line-height: 1.4; }
+.phone .thread.asked .opts { padding: 0; }
+.phone .thread.asked .opts button { display: flex; align-items: center; width: 100%; padding: 0 14px; border: 1px solid var(--line2); background: var(--s2); color: var(--text); font-weight: 550; }
+.phone .thread.asked .opts small { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); opacity: 1; }
+.phone .thread.asked .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; }
+.phone .thread.asked .answer .btns { display: contents; }
+.phone .thread.asked .answer .save { display: none; }
+.phone .thread.asked .answer textarea { flex: 1; min-width: 0; width: auto; order: 1; }
+.phone .thread.asked .answer .send { order: 2; width: 44px; padding: 0; display: grid; place-items: center; }
+.phone .thread.asked .answer .btns > :first-child { order: 0; }
+.phone .thread.asked .answer > :not(textarea, .btns) { flex-basis: 100%; order: 3; }
+.phone .ph-head { display: flex; position: fixed; inset: 0 0 auto; z-index: 50; height: calc(56px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 8px 0; align-items: center; gap: 4px; background: var(--s1); border-bottom: 1px solid var(--line); }
+.phone .ph-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px var(--f); }
+.phone .ph-head button, .phone .ph-head a { width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text); }
+.phone .dock { left: auto; right: 18px; bottom: calc(34px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 12px; padding: 0; background: none; border: 0; box-shadow: none; }
+.phone .dock > :not(#t-com, #t-send, #t-mode), .phone .dock #t-mode[hidden], .phone .dock #t-send[hidden] { display: none !important; }
+.phone .dock #t-com { display: grid !important; width: 60px; height: 60px; border-radius: 30px; background: var(--t1); color: #0c0d10; box-shadow: 0 10px 28px #0008; }
+.phone .dock #t-com[aria-pressed="true"] { outline: 3px solid var(--accent); }
+.phone .dock #t-send { width: auto; height: 48px; border-radius: 24px; }
+.phone :is(.thread, .composer) button, .phone .sheet .sh-tabs button { min-width: 44px; min-height: 44px; }
+.phone .thread .opts { flex-direction: column; gap: 8px; padding: 0 16px 8px; }
+.phone .opts button { min-height: 50px; border-radius: 10px; font-size: 16px; text-align: left; }
+.phone :is(.thread, .composer, .bp) textarea { font-size: 16px; min-height: 44px; }
 body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bn { width: 260px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--k); border-radius: 10px; box-shadow: 0 1px 4px var(--sh1); overflow: hidden; font: 400 12px var(--f); color: var(--text); transition: box-shadow .2s; }
 .dn { width: 168px; padding-top: 40px; position: relative; }
@@ -669,15 +724,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
 .bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
 .bp-open .stage { right: var(--bp-w, 348px); }
-.bp-tabs { display: flex; align-items: center; gap: 2px; padding: 8px; border-bottom: 1px solid var(--line); }
-.bp-tabs button { border: 0; background: transparent; color: var(--muted); font: 500 12px var(--f); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
-.bp-tabs button.on { color: var(--text); background: var(--hover); }
-.bp-tabs button b { margin-left: 5px; background: var(--amber); color: var(--on-ask); border-radius: 7px; font: 700 9px/14px var(--f); padding: 0 4px; display: inline-block; }
-.bp-tabs { gap: 0; padding: 8px 4px 8px 6px; }
-.bp-tabs button { white-space: nowrap; padding: 6px 6px; }
-.bp-tabs .x { padding: 4px 6px; }
-.bp-tabs button b { margin-left: 3px; }
-.bp-tabs .x { margin-left: auto; font-size: 16px; line-height: 1; padding: 4px 8px; }
+.bp-tabs { display: flex; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--line); }
+.bp-tabs button { flex: 1; white-space: nowrap; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 12px 4px 10px; cursor: pointer; }
+.bp-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
+.bp-tabs button b { margin-left: 5px; background: var(--hover); border-radius: 7px; font: 700 9px/14px var(--f); padding: 0 4px; display: inline-block; }
+.bp-tabs button b.hot { background: var(--amber); color: var(--on-ask); }
+.bp-body.fade { animation: bpFade var(--t-in) var(--ease); }
+@keyframes bpFade { from { opacity: 0; } }
 .bp-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .bp-walk { align-self: flex-start; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 6px 12px; font: 500 12px var(--f); cursor: pointer; }
 .bp-walk.on { background: var(--accent); border-color: var(--accent); color: var(--on-sel); }
@@ -693,21 +746,49 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-q .wr { display: inline-flex; align-items: center; gap: 4px; }
 .bp-q .tx { line-height: 1.45; white-space: pre-wrap; }
 .bp-q .got { color: var(--muted); }
-.bp-chat { display: flex; flex-direction: column; gap: 8px; flex: 1; }
-.bp-chat .msg { max-width: 88%; padding: 8px 10px; border-radius: 10px; background: var(--hover); align-self: flex-end; }
-.bp-chat .msg.agent { align-self: flex-start; background: var(--accent-soft); }
-.bp-chat .msg .who { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+.bp-chat { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; overflow-y: auto; }
+.bp-chat .msg .who { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 3px; }
+.bp-chat .msg.agent .who::before { content: ""; width: 8px; height: 8px; border-radius: 50%; margin: 4px 6px 0 0; background: conic-gradient(from 200deg, var(--live)); }
+.bp-chat .msg.agent .who time { margin-left: auto; }
+.bp-chat .msg .who time, .bp-q .w time { color: var(--muted); font: 400 11px var(--mono, monospace); }
 .bp-chat .msg .tx { white-space: pre-wrap; line-height: 1.45; }
+.bp-send .line { display: flex; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+.bp-send .line:focus-within { border-color: var(--line2); }
+.bp-send .line textarea { flex: 1; min-width: 0; border: 0; background: none; color: inherit; font: 13px/1.45 var(--f); padding: 5px 2px; resize: none; max-height: 45vh; }
+.bp-send .line button { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 5px; }
+.bp-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; margin: auto 0; padding: 24px 12px; color: var(--muted); }
+.bp-empty b { color: var(--text); }
+.bp-empty p { margin: 0; }
+.bp-body .bp-q { flex: none; }
+.bp-q .wr .bp-go { border: 0; background: none; padding: 0; color: var(--text); font: 600 11px var(--f); cursor: pointer; }
+.bp-pin { flex: none; width: 20px; height: 20px; border-radius: 50% 50% 50% 4px; display: grid; place-items: center; font: 700 10px var(--f); font-style: normal; border: 1px solid var(--line2); }
+.bp-pin.ask { background: var(--amber); color: var(--on-ask); border: 0; }
+.bp-pin.ok { background: var(--ok); color: var(--on-ask); border: 0; }
+.bp-q .opts button kbd { margin-left: auto; }
+.bp-row { display: flex; gap: 6px; }
+.bp-btn { flex: 1 0 0; justify-content: center; }
+.bp-body > .bp-btn { flex: none; }
+.bp-body .bp-q { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 6px 4px 12px; }
+.bp-body .bp-q .opts { flex-direction: column; align-items: stretch; }
+.bp-body .bp-q .opts button { display: flex; align-items: center; gap: 8px; border-radius: 6px; text-align: left; }
+.bp-h { margin: 6px 0 0; font: 600 12px var(--f); display: flex; gap: 6px; }
+.bp-h b { color: var(--muted); }
+.bp-q.task { display: grid; grid-template-columns: auto 1fr auto; align-items: start; }
+.bp-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bp-t .bp-go { border: 0; background: none; color: inherit; font: 600 13px var(--f); text-align: left; padding: 0; cursor: pointer; }
+.bp-steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; font-size: 11px; color: var(--muted); }
+.bp-steps span { border-top: 3px solid var(--line); padding-top: 4px; }
+.bp-steps span.done, .bp-steps span.on { color: var(--text); border-color: var(--text); }
+.bp-seen { display: flex; justify-content: space-between; border: 0; background: none; color: var(--muted); font: 500 12px var(--f); padding: 8px 2px; cursor: pointer; }
+.bp-foot { display: flex; align-items: center; gap: 6px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--muted); font: 500 12px var(--f); padding: 10px 14px; cursor: pointer; }
+.bp-foot span:last-child { margin-left: auto; }
 .bp-send { display: flex; flex-direction: column; gap: 6px; border-radius: 8px; }
 .bp-send .att { padding: 0; }
-.bp-send .clip { align-self: flex-start; margin: 0; }
+.bp-send .clip { margin: 0; }
 .bp-send .err { color: var(--red); font-size: 12.5px; }
-.bp-body > textarea { border: 1px solid var(--line2); border-radius: 8px; padding: 8px; font: inherit; resize: vertical; background: var(--bg); color: var(--text); }
 .bp-q.new { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .bp-go { align-self: flex-start; border: 0; border-radius: 6px; background: var(--hover); color: var(--text); font: 600 11px var(--f); padding: 5px 9px; cursor: pointer; }
 .bp-go:hover { background: var(--accent); color: var(--on-sel); }
-.bp-all { align-self: flex-end; border: 0; background: transparent; color: var(--muted); font: 500 11px var(--f); cursor: pointer; padding: 2px 4px; }
-.bp-all:hover { color: var(--text); }
 .bp-q textarea, .thread .opts + .answer textarea { width: 100%; box-sizing: border-box; }
 .bp-q textarea { resize: none; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); color: var(--text); font: 400 12px var(--f); padding: 6px 8px; }
 .opts { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -716,7 +797,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .opts button:hover { border-color: var(--accent); color: var(--accent); }
 .opts button.sug { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .opts button small { margin-left: 6px; font-size: 10px; opacity: .8; }
-.bp-empty { color: var(--muted); padding: 16px 6px; text-align: center; }
 @media (max-width: 600px) {
   .top { gap: 6px; padding: 0 6px; }
   .top .mk, .roster, .chip, .title-wrap .in { display: none; }
@@ -728,16 +808,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   .thread, .composer { position: fixed !important; left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); max-height: 55vh; overflow: auto; }
   .ctx { max-width: calc(100vw - 16px); }
 }
-.brief { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); background: var(--panel); color: var(--text); border-left: 1px solid var(--line); z-index: 45; display: flex; flex-direction: column; font: 13px var(--f); }
-.brief[hidden] { display: none; }
-.brief .tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); }
-.brief .tabs button { border: 0; background: transparent; padding: 8px 10px; font: 600 12px var(--f); color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: flex; gap: 6px; align-items: center; }
-.brief .tabs button.on { color: var(--text); border-color: var(--text); }
-.brief .tabs button i { font-style: normal; font: 600 10px var(--f); background: var(--hover); border-radius: 8px; padding: 1px 6px; }
-.brief .tabs button[hidden] { display: none; }
+.brief { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: bpFade var(--t-in) var(--ease); }
+.brief .seg { display: flex; gap: 2px; margin: 12px 12px 0; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
+.brief .seg button { flex: 1; border: 0; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 5px; border-radius: 6px; cursor: pointer; }
+.brief .seg button.on { background: var(--hover); color: var(--text); }
+.brief .seg button[hidden] { display: none; }
+.brief .seg button i { font-style: normal; font: 600 10px var(--f); background: var(--hover); border-radius: 8px; padding: 1px 6px; margin-left: 5px; }
+.brief .h.name { font-size: 13px; color: var(--text); align-items: center; }
+.brief .plus { border: 0; background: none; color: inherit; cursor: pointer; padding: 2px; margin-right: auto; margin-left: 6px; }
+.brief .add[hidden] { display: none; }
 .brief .bbody { padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
-.brief .crumb { color: var(--muted); font-size: 11px; }
-.brief .crumb b { color: var(--text); font-weight: 600; }
 .brief .h { font: 600 11px var(--f); color: var(--muted); display: flex; justify-content: space-between; }
 .brief .h .cnt { font-weight: 400; }
 .brief textarea { width: 100%; box-sizing: border-box; height: 150px; border: 1px solid var(--line2); border-radius: 8px; padding: 10px; font: 13px/1.5 var(--f); resize: vertical; background: var(--bg); color: var(--text); }
@@ -758,7 +838,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .brief .msg:empty { display: none; }
 .brief .up { border-top: 1px dashed var(--line); padding-top: 10px; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; gap: 4px; }
 .brief .up b { color: var(--text); font-weight: 600; }
-.brief .bfoot { margin-top: auto; border-top: 1px solid var(--line); padding: 10px 12px; color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
 .ab-lab .bi { display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 1px solid var(--accent); border-radius: 4px; background: transparent; color: var(--accent); font: 700 10px var(--f); cursor: pointer; }
 .ab-lab .bi[hidden] { display: none; }
 </style>
@@ -777,7 +856,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
   <button id="t-search" class="q" type="button" data-icon="search"></button>
   <button id="t-phone" class="q" type="button" data-icon="pho" hidden></button>
-  <button id="t-brief" class="b no brief-btn" type="button" data-icon="doc" aria-pressed="false" aria-controls="brief"><span id="t-brief-l">Brief</span><span class="bd"></span></button>
   <span class="rel" id="rel" hidden>
     <button id="t-release" class="b go release" type="button" data-icon="rocket"><span class="rel-l"></span></button>
     <button id="t-release-more" class="cv" type="button" data-icon="down" aria-haspopup="menu" aria-expanded="false"></button>
@@ -785,7 +863,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   </span>
   <button id="t-q" class="q" type="button" data-icon="right" aria-pressed="false" hidden><b class="n hot"></b></button>
 </header>
-<aside class="brief" id="brief" hidden></aside>
 <nav class="nav" id="nav" hidden>
   <div class="nav-find"><label class="fld" data-icon="search"><input id="nav-find" type="search" autocomplete="off"></label></div>
   <div class="nav-list">
@@ -845,14 +922,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="hint" id="hint"></div>
 <div class="log" id="log" aria-live="polite"></div>
 <div class="empty" id="empty" hidden></div>
+<div class="avs" id="avs" role="alert" hidden><i></i><b></b><span></span><button class="b s" type="button" data-icon="com"></button></div>
 <script src="/ui.js"></script>
+<script src="/waves.js"></script>
 <script src="/anycanvas.js"></script>
 <script src="/local.js"></script>
 <script>
 (() => {
   const STR = {
-    en: { opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
-          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
+    en: { emptyTitle: "Nothing on this page yet", emptyText: "Tell the agent what you want to see, or bring in pages that already run.", askAgent: "Ask the agent", importPages: "Import pages", importAsk: "Import the pages of my running system.",
+          notOpened: "The page did not open", askAgain: "Ask to retry", askAgainText: "Try to import the page “{label}” again.", notAnswering: "The agent is not answering", savedOne: "Your comment is saved and goes out when it comes back.", savedMany: "Your {n} comments are saved and go out when it comes back.", openChat: "Open the chat",
+          stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
+          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", tabAgent: "Agent", questionOn: "Question on", doneOn: "Done on", replyOn: "Reply on", youAsked: "You asked: “{text}”", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eAgentT: "The agent is free", eAgent: "Comment on an artboard and it starts here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bInherited: "Inherited", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", showAll: "Show all", kComment: "Comments", kReply: "Replies", kQuestion: "Questions", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards and resolved comments", showArch: "Show archived artboards and resolved comments", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verPrev: "Previous version", verNext: "Next version", verExpand: "Show every version side by side", verCollapse: "Show one version at a time", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", answer: "Reply to the agent…", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
@@ -863,12 +944,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
-          node: "Block", wire: "Wire", general: "General", suggested: "suggested", noQuestions: "The agent has no questions right now.", unseen: "Replies", noUnseen: "No agent reply you have not seen.", goTo: "Open #{n} on the canvas →", tabChat: "Chat", tabQuestions: "Questions", tabUpdates: "Updates", tabQueue: "Queue", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", noChat: "Write to the agent about the whole canvas.", noQueue: "No comment waiting for the agent.", chatPlaceholder: "Message the agent (Enter sends)", agentName: "Agent", seenAll: "Mark all as seen", otherAnswer: "Another answer… (Enter sends)",
+          node: "Block", wire: "Wire", general: "General", suggested: "suggested", unseen: "Replies", goTo: "Open #{n} on the canvas →", tabChat: "Chat", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", chatPlaceholder: "Message the agent", agentName: "Agent", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
           release: "Release for development", relText: "Released for development: {list}",
           approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Hide", unarchive: "Show", cmpTitle: "Compare", cmpClose: "Close", cmpWith: "Compare with…", cmpPick: "Click the artboard to compare with (Shift-click to add more)", cmp_side: "Side by side", cmp_curtain: "Curtain", cmp_blink: "Overlay", cmp_diff: "Difference", cmp_family: "Parent and variants", cmpCurtain: "Curtain position", cmpOpacity: "Opacity of the second", cmpBlink: "Blink", cmpWorking: "Comparing pixels…", cmpDiff: "{p}% of the pixels differ", cmpFail: "Could not take the pictures", delArt: "Delete", delNotice: "Artboard deleted", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Artboard approved", rejected: "Artboard rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Artboard hidden", unarchNotice: "Artboard back on the canvas" },
-    "pt-BR": { opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
-          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
+    "pt-BR": { emptyTitle: "Nada nesta página ainda", emptyText: "Diga ao agente o que você quer ver, ou traga páginas que já funcionam.", askAgent: "Pedir ao agente", importPages: "Importar páginas", importAsk: "Importe as páginas do meu sistema em execução.",
+          notOpened: "A página não abriu", askAgain: "Pedir de novo", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
+          stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
+          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", tabAgent: "Agente", questionOn: "Pergunta em", doneOn: "Pronto em", replyOn: "Resposta em", youAsked: "Você pediu: “{text}”", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eAgentT: "O agente está livre", eAgent: "Comente numa prancheta e ele começa aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bInherited: "Herdado", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", showAll: "Mostrar todos", kComment: "Comentários", kReply: "Respostas", kQuestion: "Dúvidas", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas e comentários resolvidos", showArch: "Mostrar pranchetas arquivadas e comentários resolvidos", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verPrev: "Versão anterior", verNext: "Próxima versão", verExpand: "Ver todas as versões lado a lado", verCollapse: "Ver uma versão por vez", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", answer: "Responder ao agente…", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
@@ -879,11 +962,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
-          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", noQuestions: "O agente não tem dúvidas agora.", unseen: "Retornos", noUnseen: "Nenhum retorno do agente que você ainda não viu.", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", tabQuestions: "Perguntas", tabUpdates: "Atualizações", tabQueue: "Fila", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", noChat: "Escreva ao agente sobre o canvas todo.", noQueue: "Nenhum comentário esperando o agente.", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", seenAll: "Marcar tudo como visto", otherAnswer: "Outra resposta… (Enter envia)",
+          node: "Bloco", wire: "Ligação", general: "Geral", suggested: "sugerida", unseen: "Retornos", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
           release: "Liberar pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
+  Object.assign(STR.en, { duplicate: "Duplicate", recommended: "recommended", questionForYou: "Question for you", anotherAnswer: "Another answer" });
+  Object.assign(STR["pt-BR"], { recommended: "recomendada", questionForYou: "Pergunta para você", anotherAnswer: "Outra resposta" });
+  Object.assign(STR["pt-BR"], { duplicate: "Duplicar" });
   Object.assign(STR.en, { more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
   Object.assign(STR["pt-BR"], { more: "Mais", commentHere: "Comentar aqui", editText: "Editar texto", approveName: "Aprovar {name}", unapproveName: "Desfazer aprovação de {name}", rejectName: "Recusar {name}", unrejectName: "Desfazer recusa de {name}", moreFor: "Mais para {name}", copyLink: "Copiar link", exportFile: "Exportar .anyc", goTo: "Ir até", fitAll: "Enquadrar tudo", allBoards: "Todas as pranchetas", onlyName: "Só {name}", widthBar: "Largura" });
   Object.assign(STR.en, { findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
@@ -891,9 +977,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
     stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito", pageLayer: "Página" });
   Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
-    bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bHint: "Saved when you leave the field", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
+    bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
   Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
-    bBad: "Só links http ou https.", bFrom: "Herdado da {level}: “{text}”", bSaved: "Salvo", bSaving: "Salvando…", bHint: "Salva ao sair do campo", bRemove: "Remover link", bHas: "Tem brief", bAuto: "automático · flow-refresh" });
+    bBad: "Só links http ou https.", bFrom: "Herdado da {level}: “{text}”", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bHas: "Tem brief", bAuto: "automático · flow-refresh" });
   Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
     rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}",
     why_delivered: "Already delivered", why_developing: "Already in development", why_generating: "Still generating", why_archived: "Archived", why_rejected: "Rejected", why_unchosen: "Another version was chosen", why_unapproved: "Not approved yet" });
@@ -912,7 +998,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cancelAnimationFrame(boardFrame);
     drawBoard();
   }).observe(stage);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount }));
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-ft, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   cv.on("camera", () => onCamera());
   cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
@@ -929,7 +1016,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const snapped = new Set();
   let group = [], shiftHeld = false;
   const TOUCH = matchMedia("(pointer: coarse)").matches;
+  let phoneHead = () => {};
   let S = null, prev = null, picking = false, texting = false, sectioning = false, composer = null, ctx = null, openId = null, camFrame = 0;
+  Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}" });
+  Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}" });
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -993,12 +1083,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {boolean} whether it was a shortcut
    */
   const onCombo = (e) => {
+    if (full) return false;
+    if (e.code === "KeyF" && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift)) { openFull(briefArt); return true; }
+    if (isCombo(e, { code: "KeyD", ctrl: true })) { if (!composer) duplicateScreen(briefArt); return true; }
     if (isCombo(e, binds.move)) { setPick(false); setText(false); setSec(false); return true; }
     if (isCombo(e, binds.sec)) { if (!composer) setSec(!sectioning); return true; }
     if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
     if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
     if (isCombo(e, binds.compare)) { if (!composer && !comparing && frames.has(briefArt)) pickCompare(briefArt); return true; }
     if (isCombo(e, binds.next)) { if (!composer) nextWaiting(); return true; }
+    if (/^Digit[1-9]$/.test(e.code) && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && panelTab === "you" && !$("bp").hidden) {
+      const o = $("bp").querySelectorAll(".bp-q.asking .opts")[0];
+      if (o && o.children[e.code.slice(5) - 1]) { o.children[e.code.slice(5) - 1].click(); return true; }
+    }
     return false;
   };
 
@@ -1350,6 +1447,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const setStill = (f, blob, box, key, ms, tex) => {
     const was = f.still, urls = [f.fullUrl, f.thumbUrl].filter(Boolean);
+    if (f.next && was && pageShows(f) && f.shown.split(":")[0] !== key.split(":")[0]) f.prior = Waves.copy(f.fr, was);
     const img = f.still = el("img", "still");
     img.alt = "";
     img.decoding = "async";
@@ -1358,6 +1456,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.thumbUrl = null;
     img.src = url;
     f.shown = key;
+    if (f.onStill) f.onStill(blob);
+    f.onStill = null;
     const drop = () => { if (was) was.remove(); for (const u of urls) URL.revokeObjectURL(u); };
     if (gl || !was) drop();
     else img.decode().catch(() => {}).then(() => { if (ms) was.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: "forwards" }).onfinish = drop; else drop(); });
@@ -1382,19 +1482,63 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Take the placeholder of frame `f` away, if it still has one, now that its page or picture is there: it fades in 200 ms, or
-   * leaves at once with reduced motion. The page and shadow under it (class `held`) pass to the board in the same step (see `drawBoard`), so the frame always has one.
+   * Take the placeholder of frame `f` away, if it still has one, now that its page or picture is there: in its turn, from the centre
+   * of the view outwards, with a wave (see `Waves.arrive`), or fading in 200 ms when there is none. The page and shadow under it (class
+   * `held`) pass to the board in the same step (see `drawBoard`), so the frame always has one.
    * @param {Object} f frame record
    * @returns {void}
    */
   const unveil = (f) => {
     const sk = f.sk;
-    if (!sk || f.waits) return;
-    f.sk = null;
-    f.fr.classList.remove("held");
-    drawBoard();
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) sk.remove();
-    else sk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).onfinish = () => sk.remove();
+    if (!sk || f.waits || f.leaving) return;
+    f.leaving = true;
+    Waves.arrive(f.fr, { from: sk, to: f.still || nextStill(f), swap: () => {
+      f.leaving = false;
+      if (f.sk !== sk || f.waits) return;
+      f.sk = null;
+      f.fr.classList.remove("held");
+      drawBoard();
+      if (f.fr.querySelector(":scope > .wave")) sk.remove();
+      else sk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).onfinish = () => sk.remove();
+      render();
+    } });
+  };
+
+  /**
+   * Resolve with the next picture frame `f` gets (see `setStill`).
+   * @param {Object} f frame record
+   * @returns {Promise<Blob>} picture
+   */
+  const nextStill = (f) => new Promise((ok) => { f.onStill = ok; });
+
+  /**
+   * Whether artboard `a` was announced by an import and its page has not arrived yet.
+   * @param {Object} a artboard
+   * @returns {boolean} whether it is still awaited
+   */
+  const awaited = (a) => a.state === "generating" && !a.rev && !a.src && a.error == null;
+
+  /**
+   * Change what frame `f` shows with a wave (see `Waves.change`), unless the agent is still working on it: then the change is
+   * plain, and the wave comes once, when the work ends (see `finish`).
+   * @param {Object} f frame record
+   * @param {Object} o options of `Waves.change`
+   * @returns {boolean} whether a wave started
+   */
+  const wave = (f, o) => {
+    if (f.sec.classList.contains("working")) return false;
+    f.finale = false;
+    return Waves.change(f.fr, o);
+  };
+
+  /**
+   * Run the wave that closes the agent's work on artboard `a` in frame `f`, over the page it left, once that page and its picture are both shown.
+   * @param {Object} f frame record
+   * @param {Object} a artboard
+   * @returns {void}
+   */
+  const finish = (f, a) => {
+    if (f.finale && f.still && !f.next && !f.fresh && f.shown.split(":")[0] === String(a.rev) && (!f.iframe || f.rev0 === a.rev)) wave(f, { from: f.still });
   };
 
   /**
@@ -1752,12 +1896,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * picture for SWAP_MS and starts SWAP_GAP after the frame that first drew the one before; one out of view or under its live page changes at once. A picture
    * waits for the earlier ones that arrived and are being made ready (`f.readying`), and at most SWAP_WAIT for the earlier ones still
    * being taken or loaded; those are late from then on and hold nobody again, so a slow or failed one costs the others one wait at
-   * most. With reduced motion, or in a hidden tab, the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
+   * most. Each change comes with a wave where one runs (see `wave`), and fades otherwise. In a hidden tab the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
    * @returns {void}
    */
   const cascade = () => {
     clearTimeout(swapTimer);
-    const calm = document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = document.hidden;
     if (swapped && !calm) return;
     for (;;) {
       const order = byRank(), now = performance.now();
@@ -1772,7 +1916,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (wait > 0) { swapTimer = setTimeout(cascade, wait); return; }
       for (const o of held) o.f.late = true;
       f.fresh = null;
-      setStill(f, n.blob, { x: 0, y: 0, w: 1, h: 1 }, n.key, plain ? 0 : SWAP_MS, n.tex);
+      const put = (ms) => setStill(f, n.blob, { x: 0, y: 0, w: 1, h: 1 }, n.key, ms, n.tex);
+      if (plain) put(0);
+      else if (!wave(f, { from: f.still, to: n.blob, swap: () => put(0) })) put(SWAP_MS);
       if (plain) continue;
       swapAt = now;
       if (gl) { swapped = f; return; }
@@ -2371,6 +2517,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const vdOk = vdBtn("ok", UI.icon("ok"), () => decide(f.aid, "approved"));
       const vdNo = vdBtn("no", UI.icon("no"), () => decide(f.aid, "rejected"));
       const vdCmp = vdBtn("vcmp", UI.icon("cmp"), () => pickCompare(f.aid));
+      const vdFull = vdBtn("vfull", UI.icon("full"), () => openFull(f.aid));
       const vdMore = vdBtn("vmore", UI.icon("more"), () => openMore(f.aid, vdMore));
       const bi = el("button", "bi", "i");
       bi.type = "button";
@@ -2388,9 +2535,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         editInPlace(name, (v) => relabel(a.id, v));
       });
       const fr = el("div", "frame");
-      const dither = el("canvas", "dither");
-      dither.setAttribute("aria-hidden", "true");
-      fr.append(dither);
       const handles = el("div", "ab-hd");
       handles.setAttribute("aria-hidden", "true");
       for (const at of ["0 0", "50% 0", "100% 0", "0 50%", "100% 50%", "0 100%", "50% 100%", "100% 100%"]) {
@@ -2399,7 +2543,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         handles.append(i);
       }
       fr.append(handles);
-      sec.append(lab, fr);
+      const foot = el("div", "ab-ft"), state = el("span"), diff = el("button");
+      diff.type = "button";
+      diff.addEventListener("click", (e) => { e.stopPropagation(); pickCompare(f.aid); });
+      foot.addEventListener("pointerdown", (e) => e.stopPropagation());
+      foot.append(el("i"), state, diff);
+      sec.append(lab, fr, foot);
       const grip = el("div", "grip");
       grip.title = "↔";
       fr.append(grip);
@@ -2423,7 +2572,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", up, { once: true });
       });
-      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdCmp, vdMore, fr, pre, wl, dither, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
+      f = { sec, name, rev, ver, verPrev, verN, verNext, verExp, aid: a.id, tag, pick, vdOk, vdNo, vdCmp, vdMore, fr, pre, wl, iframe: null, rev0: 0, ready: false, sk: null, pins: new Map(), areas: new Map() };
       f.bi = bi;
       frames.set(a.id, f);
       if (verIn && verIn.id === a.id) {
@@ -2474,32 +2623,49 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       put(b, "title", on ? yes : no);
       put(b, "@aria-label", on ? yes : no);
     }
-    const working = (S.status.artboards || []).includes(a.id);
+    const working = (S.status.artboards || []).includes(a.id), worked = f.sec.classList.contains("working");
     f.sec.classList.toggle("working", working);
+    if (working && !worked) f.from = a.rev;
+    if (worked && !working && a.rev !== f.from) f.finale = true;
+    const coming = awaited(a), opening = !!f.sk && a.state !== "generating";
+    Waves.glow(f.fr, working || opening);
     const rel = releaseOf(a.id);
     f.sec.classList.toggle("dev", rel === "dev" || a.state === "developing");
     f.sec.classList.toggle("shipped", rel === "done" || a.state === "delivered");
-    Dither.set(f.dither, working ? ditherStyle : null);
     const stopped = a.state === "generating" && a.error != null;
-    const tags = { generating: stopped ? ["rej", L.failed] : ["gen", L.generating], delivered: ["win", L.delivered], chosen: ["win", L.chosen], approved: ["win", L.approved], rejected: ["rej", L.rejected], archived: vg ? null : ["arc", L.archived] }[a.state];
+    const tags = opening ? ["wait", L.impOpen] : coming ? ["wait", L.impWait] : { generating: stopped ? ["rej", L.failed] : ["gen", L.generating], archived: vg ? null : ["arc", L.archived] }[a.state];
     put(f.tag, "className", "tag" + (tags ? " show " + tags[0] : ""));
     put(f.tag, "innerHTML", a.state === "archived" && !vg ? UI.icon("box") : esc(tags ? tags[1] : ""));
     put(f.tag, "title", a.state === "archived" && !vg ? L.archived : "");
+    drawFoot(a, f, rel);
     f.waits = a.state === "generating";
     if (f.waits) {
       if (!f.sk) {
         f.sk = el("div", "sk");
-        for (const h of ["52px", "88px", ""]) { const d = el("div"); if (h) d.style.height = h; else d.style.flex = "1"; f.sk.append(d); }
+        f.sk.append(el("div"), el("div"), el("div"));
         f.fr.append(f.sk);
         f.fr.classList.add("held");
       }
       f.sk.classList.toggle("stopped", stopped);
-      const why = f.sk.querySelector("p");
-      if (!stopped) { if (why) why.remove(); }
-      else put(why || f.sk.appendChild(el("p")), "textContent", a.error || L.importStopped);
+      let why = f.sk.querySelector("figure");
+      if (!stopped) { if (why) why.remove(); return; }
+      if (!why) {
+        why = f.sk.appendChild(el("figure"));
+        why.innerHTML = UI.icon("warn");
+        const again = el("button", "b");
+        again.type = "button";
+        again.innerHTML = UI.icon("com");
+        again.append(L.askAgain);
+        again.addEventListener("pointerdown", (e) => e.stopPropagation());
+        again.addEventListener("click", (e) => { e.stopPropagation(); openChat(L.askAgainText.replace("{label}", again.dataset.label)); });
+        why.append(el("h3", "", L.notOpened), el("p"), again);
+      }
+      why.querySelector("button").dataset.label = a.label;
+      put(why.querySelector("p"), "textContent", a.error || L.importStopped);
       return;
     }
     shotStill(f, a);
+    finish(f, a);
     if (!f.iframe && !nearView(a.id)) return;
     if (!f.iframe) {
       f.iframe = el("iframe");
@@ -2896,6 +3062,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     btns.prepend(att.clip);
     ans.append(ta, att.strip, btns);
     th.append(ans);
+    if (document.body.classList.contains("phone") && c.state === "asking") {
+      th.classList.add("asked");
+      hd.replaceChildren(el("i", "q-mark", "?"), el("b", "", L.questionForYou), x);
+      meta.remove();
+      msgs.replaceWith(el("p", "q-text", c.text));
+      ta.placeholder = L.anotherAnswer;
+      send.innerHTML = UI.icon("send");
+      send.setAttribute("aria-label", L.sendNow);
+    }
     ov.append(th);
     const p = wasId !== String(c.id) && pos.get(c.id);
     sheet(th, p && frames.get(c.artboard_id) ? toScreen(c.artboard_id, p.x, p.y) : undefined);
@@ -2936,136 +3111,45 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     followFrame = requestAnimationFrame(step);
   };
 
-  const DITHER_STYLES = ["scan", "sonar", "rain"];
-  let ditherStyle = "scan";
   const Dither = (() => {
     const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
       3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21].map((v) => (v + 0.5) / 64);
-    const GREEN = (150 << 24) | (255 << 16) | (153 << 8) | 13;
-    const live = new Map();
+    const COLOR = (150 << 24) | (255 << 16) | (153 << 8) | 13, FRAME_MS = 50;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0, last = 0;
+    let on = null, raf = 0, last = 0;
 
     /**
-     * Return the brightness (0..1) of one dither cell for a mode at time t: a soft band sweeping down for "scan", a travelling pulse for "bar".
-     * @param {string} mode effect mode
-     * @param {number} u x in 0..1
-     * @param {number} v y in 0..1
-     * @param {number} t time in seconds
-     * @returns {number} brightness
-     */
-    const hash = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
-    const field = (mode, u, v, t) => {
-      if (mode === "sonar") {
-        const dx = (u - 0.5) * 1.5, dy = v - 0.42, d = Math.sqrt(dx * dx + dy * dy);
-        let s = 0;
-        for (let k = 0; k < 3; k++) {
-          const r = ((t * 0.5 + k / 3) % 1) * 1.15;
-          s += Math.exp(-((d - r) ** 2) * 340) * (1 - r / 1.15);
-        }
-        return s * 1.1;
-      }
-      if (mode === "rain") {
-        const col = Math.floor(u * 70), sp = 0.25 * (1 + Math.floor(hash(col + 1) * 2.7)), head = ((t * sp + hash(col * 7.13)) % 1) * 1.5 - 0.25;
-        return v <= head ? Math.exp(-(head - v) * 7) * (0.55 + 0.45 * hash(col * 3.7)) : 0;
-      }
-      if (mode === "scan") {
-        const band = ((t * 0.325) % 1.3) - 0.15;
-        const d = v - band;
-        return Math.exp(-d * d * 260) * 0.8 * (0.75 + 0.25 * Math.sin(u * 18 + t * Math.PI));
-      }
-      const p = (t * 0.9) % 1.4 - 0.2;
-      return Math.exp(-((u - p) ** 2) * 40) + 0.18;
-    };
-
-    const FPS = 20, LOOP = 4, FRAMES = FPS * LOOP;
-    const sprites = new Map();
-
-    /**
-     * Return a W × H canvas with the ordered (Bayer 8x8) dithering of `mode` at time `t`.
-     * @param {number} W width in dots
-     * @param {number} H height in dots
-     * @param {string} mode effect mode
-     * @param {number} t time in seconds
-     * @param {HTMLCanvasElement} [into] canvas to paint into instead of a new one
-     * @returns {HTMLCanvasElement} the painted canvas
-     */
-    const paint = (W, H, mode, t, into) => {
-      const c = into || document.createElement("canvas");
-      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-      const g = c.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer);
-      for (let y = 0; y < H; y++) {
-        const v = y / H, row = (y & 7) << 3;
-        for (let x = 0; x < W; x++) {
-          const b = field(mode, x / W, v, t), th = BAYER[row | (x & 7)];
-          px[y * W + x] = b > th ? GREEN : 0;
-        }
-      }
-      g.putImageData(img, 0, 0);
-      return c;
-    };
-
-    /**
-     * Return frame `i` of the 4-second loop of `mode` (240 × 150 dots, or 120 × 240 for a portrait screen), painting it the first
-     * time it is asked for and keeping it, so each frame is computed once whatever the number of screens. Every mode
-     * also breathes: a white veil under the dots rises to half opacity and back once per loop, the sign that the screen is being
-     * worked on.
-     * @param {string} mode effect mode
-     * @param {boolean} portrait whether the screen is taller than wide
-     * @param {number} i frame index, 0 to FRAMES - 1
-     * @returns {HTMLCanvasElement} the frame
-     */
-    const sprite = (mode, portrait, i) => {
-      const key = mode + (portrait ? ":p" : ":l");
-      if (!sprites.has(key)) sprites.set(key, []);
-      const frames = sprites.get(key);
-      if (frames[i]) return frames[i];
-      const c = paint(portrait ? 120 : 240, portrait ? 240 : 150, mode, i / FPS);
-      const g = c.getContext("2d");
-      g.globalCompositeOperation = "destination-over";
-      g.fillStyle = `rgba(255,255,255,${(0.25 - 0.25 * Math.cos(2 * Math.PI * i / FRAMES)).toFixed(3)})`;
-      g.fillRect(0, 0, c.width, c.height);
-      return (frames[i] = c);
-    };
-
-    /**
-     * Show the current frame on every active dither canvas, 20 times a second: screens copy the shared frame of their effect, and
-     * the status bar paints its own small strip.
+     * Paint a pulse of dots that travels along the strip `on`, 20 times a second while it is on, or once with reduced motion.
      * @param {number} now animation timestamp in ms
      * @returns {void}
      */
     const frame = (now) => {
       raf = 0;
-      if (now - last < 1000 / FPS && !still) { raf = requestAnimationFrame(frame); return; }
-      last = now;
-      const i = Math.floor(now / 1000 * FPS) % FRAMES;
-      for (const [el, mode] of live) {
-        if (mode === "bar") { paint(el.width, el.height, mode, now / 1000, el); continue; }
-        const src = sprite(mode, el.clientHeight > el.clientWidth, i);
-        if (el.width !== src.width || el.height !== src.height) { el.width = src.width; el.height = src.height; }
-        const g = el.getContext("2d");
-        g.clearRect(0, 0, el.width, el.height);
-        g.drawImage(src, 0, 0);
+      if (!on) return;
+      if (now - last >= FRAME_MS || still) {
+        last = now;
+        const { width: W, height: H } = on, g = on.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer), p = (now / 1000 * 0.9) % 1.4 - 0.2;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px[y * W + x] = Math.exp(-((x / W - p) ** 2) * 40) + 0.18 > BAYER[((y & 7) << 3) | (x & 7)] ? COLOR : 0;
+        g.putImageData(img, 0, 0);
       }
-      if (live.size && !still) raf = requestAnimationFrame(frame);
+      if (!still) raf = requestAnimationFrame(frame);
     };
 
     return {
       /**
-       * Start a dither effect on a canvas, or stop it with mode null; the shared loop runs only while at least one effect is active.
-       * @param {HTMLCanvasElement} cv target canvas
-       * @param {(string|null)} mode "scan", "bar" or null
+       * Turn the strip of dots of the status on or off.
+       * @param {HTMLCanvasElement} cv strip
+       * @param {boolean} show whether it is on
        * @returns {void}
        */
-      set(cv, mode) {
-        if (!cv) return;
-        if (!mode) { live.delete(cv); cv.classList.remove("on"); return; }
-        live.set(cv, mode);
-        cv.classList.add("on");
-        if (!raf) raf = requestAnimationFrame(frame);
+      set(cv, show) {
+        cv.classList.toggle("on", show);
+        on = show ? cv : null;
+        if (show && !raf) raf = requestAnimationFrame(frame);
       },
     };
   })();
+
 
   /**
    * Log what changed between the previous and the current canvas state: deliveries, claims, resolutions, failures and new revisions.
@@ -3458,7 +3542,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Regroup the pins (see `clusterPins`) on the next frame, once however often it is asked before.
    * @returns {void}
    */
-  let queueFilter = "";
   const queueClusters = () => { if (!clusterRaf) clusterRaf = requestAnimationFrame(clusterPins); };
   cv.on("camera", queueClusters);
   addEventListener("keydown", (e) => {
@@ -3507,23 +3590,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const sug = c.meta.suggest === i + 1;
       const b = el("button", sug ? "sug" : "", o);
       b.type = "button";
-      if (sug) b.append(el("small", "", L.suggested));
+      if (sug) b.append(el("small", "", document.body.classList.contains("phone") ? L.recommended : L.suggested));
       b.addEventListener("click", (e) => { e.stopPropagation(); b.disabled = true; answerWith(c, o).then((ok) => { b.disabled = ok; }); });
       box.append(b);
     });
     return box;
-  };
-
-  /**
-   * Build the button of a panel card that opens comment `c` on the canvas (see `goTo`).
-   * @param {Object} c comment
-   * @returns {HTMLButtonElement} the button
-   */
-  const goButton = (c) => {
-    const b = el("button", "bp-go", L.goTo.replace("{n}", c.number));
-    b.type = "button";
-    b.addEventListener("click", () => goTo(c));
-    return b;
   };
 
   /**
@@ -3577,61 +3648,278 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     refresh();
     return Boolean(res && res.ok);
   };
-  let panelForced = false, panelPicked = false, chatFail = false;
+  let panelForced = false, panelPicked = false, chatFail = false, seenOpen = false, drawnTab = "";
+  const RECENT = 72 * 3600, YOU_MAX = 5;
+  const briefBox = Object.assign(el("div", "brief"), { id: "brief" });
 
   /**
-   * Draw the right panel, with tabs: Chat (the canvas-wide conversation with the agent and a box to write to it, see `chatOf`),
-   * Questions (the agent's questions waiting for the person, each with its place, its offered answers and a box for another
-   * answer), Updates (the agent replies the person has not seen, see `unseen`, then the answered questions) and Queue (the
-   * comments still waiting for the agent, see `queueOf`), plus the step-by-step list of the back-end view with its walk-through
-   * button; cards that point at the canvas have a button that opens their comment. The header button is always there and shows how
-   * many questions wait plus how many replies are unseen. The panel shows by itself while it is open and has steps, questions or
-   * replies to show, and once showing it stays until the person closes it; until the person picks a tab it moves to the first that needs them (steps,
-   * questions, updates, then queue) and otherwise stays where it is (chat when it opens with nothing waiting), and it keeps a
-   * half-typed answer
-   * and its focus across redraws. A chat message that fails to send keeps its text and images in the box, which shows
-   * `L.sendFail` under it until the person types again or a message goes through.
+   * Return the hour and minute of server time `t` in the language of the page, "" without a time.
+   * @param {number} [t] seconds since the epoch
+   * @returns {string} time
+   */
+  const clockOf = (t) => t ? new Date(t * 1000).toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "";
+
+  /**
+   * Return what the For you tab lists: the questions that wait for an answer, the work the agent finished and the person has not
+   * accepted (state review), and the replies the person has not seen (see `unseen`), each with its time, split in
+   * `fresh` (the first YOU_MAX of the last 72 hours, questions first, then finished work, then replies, newest first in each) and
+   * `old` (everything else, and the questions already answered).
+   * @returns {{fresh: Object[], old: Object[]}} entries {c, kind, at}, kind being ask, done, new or answered
+   */
+  const forYou = () => {
+    const qs = questions();
+    const done = S.comments.filter((c) => c.state === "review" && !(c.meta && c.meta.via === "agent"));
+    const entry = (kind) => (c) => { const r = kind === "ask" ? null : agentReply(c); return { c, kind, at: (r && r.created_at) || c.created_at || 0 }; };
+    const newest = (list) => list.sort((a, b) => b.at - a.at || b.c.id - a.c.id);
+    const all = [...newest(qs.filter((c) => c.state === "asking").map(entry("ask"))), ...newest(done.map(entry("done"))),
+      ...newest(unseen().filter((c) => !done.includes(c)).map(entry("new")))];
+    const recent = (e) => !e.at || Date.now() / 1000 - e.at < RECENT;
+    const fresh = all.filter(recent).slice(0, YOU_MAX);
+    return { fresh, old: [...all.filter((e) => !fresh.includes(e)), ...qs.filter((c) => c.state !== "asking").map(entry("answered"))] };
+  };
+
+  /**
+   * Build the empty state of a panel tab.
+   * @param {string} icon icon name
+   * @param {string} title what is missing
+   * @param {string} text how it shows up
+   * @returns {HTMLElement} the block
+   */
+  const emptyState = (icon, title, text) => {
+    const box = el("div", "bp-empty");
+    box.innerHTML = UI.icon(icon);
+    box.append(el("b", "", title), el("p", "", text));
+    return box;
+  };
+
+  /**
+   * Build the pin that stands for comment `c` in a panel row: its number, or "?" for a question.
+   * @param {Object} c comment
+   * @param {string} kind extra class
+   * @returns {HTMLElement} the pin
+   */
+  const rowPin = (c, kind) => el("i", "bp-pin " + kind, kind === "ask" ? "?" : String(c.number));
+
+  /**
+   * Build the card of a For you entry: a question with its offered answers and a box for another one, finished work with Accept
+   * (resolves the comment) and Ask for a change (opens it on the canvas, where a reply reopens it), or a reply not seen yet. The
+   * place in its head opens the comment on the canvas (see `goTo`).
+   * @param {{c: Object, kind: string, at: number}} e entry of `forYou`
+   * @returns {HTMLElement} the card
+   */
+  const youCard = (e) => {
+    const c = e.c, q = el("div", "bp-q " + (e.kind === "new" ? "new" : c.state));
+    q.dataset.id = c.id;
+    const w = el("div", "w"), where = el("button", "bp-go", whereOf(c));
+    where.type = "button";
+    where.addEventListener("click", () => goTo(c));
+    const head = el("span", "wr");
+    head.append(rowPin(c, e.kind === "ask" || e.kind === "answered" ? "ask" : "ok"), el("span", "", e.kind === "done" ? L.doneOn : e.kind === "new" ? L.replyOn : L.questionOn), where);
+    w.append(head, el("time", "", e.at ? ago(Date.now() / 1000 - e.at) : ""));
+    q.append(w);
+    const reply = agentReply(c), last = (c.replies || []).filter((r) => r.author !== "agent").pop();
+    if (e.kind === "done" || e.kind === "new") {
+      q.append(el("div", "tx", reply ? reply.text : c.text), el("div", "got", L.youAsked.replace("{text}", c.text)));
+      if (e.kind === "done") {
+        const row = el("div", "bp-row"), yes = el("button", "b bp-btn"), no = el("button", "b bp-btn");
+        yes.type = no.type = "button";
+        yes.innerHTML = UI.icon("ok");
+        yes.append(L.accept);
+        yes.addEventListener("click", () => fetch(`/api/comments/${c.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh()));
+        no.innerHTML = UI.icon("com");
+        no.append(L.askChange);
+        no.addEventListener("click", () => goTo(c));
+        row.append(yes, no);
+        q.append(row);
+      }
+      return q;
+    }
+    q.append(el("div", "tx", c.text));
+    if (e.kind === "answered" || c.state !== "asking") { if (last) q.append(el("div", "got", "↳ " + last.text)); return q; }
+    if (c.meta.options && c.meta.options.length) {
+      const opts = optionsOf(c);
+      [...opts.children].forEach((b, i) => b.append(el("kbd", "", String(i + 1))));
+      q.append(opts);
+    }
+    const ta = el("textarea");
+    ta.rows = 1;
+    ta.dataset.id = c.id;
+    ta.placeholder = L.otherAnswer;
+    ta.value = drafts.get(c.id) || "";
+    ta.addEventListener("input", () => drafts.set(c.id, ta.value));
+    ta.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || ev.shiftKey) return;
+      ev.preventDefault();
+      if (ta.value.trim()) answerWith(c, ta.value.trim());
+    });
+    q.append(ta);
+    return q;
+  };
+
+  /**
+   * Build the row of a comment in the Agent tab: its pin, its text (which opens it on the canvas), its place and the button that
+   * resolves it.
+   * @param {Object} c comment
+   * @returns {HTMLElement} the row
+   */
+  const taskRow = (c) => {
+    const q = el("div", "bp-q task " + c.state), t = el("div", "bp-t"), go = el("button", "bp-go tx", c.text);
+    go.type = "button";
+    go.addEventListener("click", () => goTo(c));
+    t.append(go, el("span", "got", whereOf(c)));
+    q.append(rowPin(c, ""), t, resolveButton(c));
+    return q;
+  };
+
+  /**
+   * Fill the Agent tab: what the agent works on now with its step, what is next in its queue, and the comments the person saved
+   * with the button that sends them all.
+   * @param {HTMLElement} body tab body
+   * @param {Object[]} queue comments waiting for the agent, see `queueOf`
+   * @returns {void}
+   */
+  const agentTab = (body, queue) => {
+    const held = queue.filter((c) => c.state === "held"), now = queue.filter((c) => c.state === "claimed" || c.state === "doing" || (c.state !== "held" && c.queue && c.queue.now));
+    const next = queue.filter((c) => c.state !== "held" && !now.includes(c)).sort((a, b) => ((a.queue || {}).pos || 0) - ((b.queue || {}).pos || 0) || a.number - b.number);
+    if (!queue.length) { body.append(emptyState("com", L.eAgentT, L.eAgent)); return; }
+    const section = (title, n) => { const h = el("h6", "bp-h", title); if (n) h.append(el("b", "", String(n))); body.append(h); };
+    if (now.length) {
+      section(L.nowL, 0);
+      for (const c of now) {
+        const row = taskRow(c), steps = el("div", "bp-steps");
+        const step = (c.queue || {}).step || S.status.text;
+        if (step) row.querySelector(".got").append(". " + step);
+        const editing = c.state === "doing" || (c.queue || {}).step;
+        [[L.stepReceived, c.delivered_at || c.claimed_at ? "done" : ""], [L.stepEditing, editing ? "on" : ""], [L.stepPublishes, ""]].forEach(([s, cls]) => steps.append(el("span", cls, s)));
+        row.append(steps);
+        body.append(row);
+      }
+    }
+    if (next.length) { section(L.upNext, 0); for (const c of next) body.append(taskRow(c)); }
+    if (held.length) {
+      section(L.savedByYou, held.length);
+      for (const c of held) body.append(taskRow(c));
+      const send = el("button", "b bp-btn");
+      send.type = "button";
+      send.innerHTML = UI.icon("send");
+      send.append(L.sendSaved.replace("{n}", held.length));
+      send.addEventListener("click", () => release(null));
+      body.append(send);
+    }
+  };
+
+  /**
+   * Fill the Chat tab: the canvas-wide conversation with the agent (see `chatOf`) and the box to write to it, which grows with
+   * the text, takes pasted or dropped images and sends with Enter or its button. A message that fails to send keeps its text and
+   * images in the box, which shows `L.sendFail` under it until the person types again or a message goes through.
+   * @param {HTMLElement} body tab body
+   * @returns {void}
+   */
+  const chatTab = (body) => {
+    const list = el("div", "bp-chat"), chat = chatOf();
+    if (!chat.length) list.append(emptyState("com", L.eChatT, L.eChat));
+    const message = (m, mine, who) => {
+      const box = el("div", "msg " + (mine ? "me" : "agent")), head = el("span", "who", who);
+      head.append(el("time", "", clockOf(m.created_at)));
+      box.append(head, el("div", "tx", m.text));
+      if (m.images && m.images.length) box.append(imageThumbs(m.images));
+      list.append(box);
+    };
+    for (const c of chat) {
+      message(c, true, c.author || L.you);
+      for (const r of c.replies || []) message(r, r.author !== "agent", r.author === "agent" ? L.agentName : r.author);
+    }
+    const ta = el("textarea"), box = el("div", "bp-send"), line = el("div", "line"), go = el("button", "send");
+    ta.rows = 1;
+    ta.dataset.id = "chat";
+    ta.placeholder = L.chatPlaceholder;
+    ta.value = drafts.get("chat") || "";
+    const grow = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; };
+    ta.addEventListener("input", () => { drafts.set("chat", ta.value); chatFail = false; box.querySelector(".err")?.remove(); grow(); });
+    if (!imgDrafts.has("chat")) imgDrafts.set("chat", []);
+    const pics = imgDrafts.get("chat"), att = imageDraft(box, ta, pics);
+    const send = async () => {
+      const t = ta.value.trim();
+      if (!t) return;
+      const sent = pics.splice(0);
+      drafts.delete("chat");
+      ta.value = "";
+      if (await sendChat(t, sent)) { chatFail = false; return; }
+      drafts.set("chat", t);
+      pics.push(...sent);
+      chatFail = true;
+      drawPanel();
+    };
+    ta.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey) return;
+      e.preventDefault();
+      send();
+    });
+    go.type = "button";
+    go.title = L.sendN;
+    go.setAttribute("aria-label", L.sendN);
+    go.innerHTML = UI.icon("send");
+    go.addEventListener("click", send);
+    line.append(att.clip, ta, go);
+    box.append(att.strip, line);
+    if (chatFail) box.append(el("div", "err", L.sendFail));
+    body.append(list, box);
+    requestAnimationFrame(() => { grow(); list.scrollTop = list.scrollHeight; });
+  };
+
+  /**
+   * Draw the right panel, with the tabs For you (see `forYou`), Agent (see `agentTab`), Chat (see `chatTab`) and Brief (see
+   * `drawBrief`), plus the step-by-step list of the back-end view with its walk-through button. The header button shows how many
+   * items wait for the person. The panel shows by itself while it is open and has steps, questions, finished work or replies,
+   * and once showing it stays until the person closes it; until the person picks a tab it moves to the first that needs them
+   * (steps, For you, then Agent) and otherwise stays where it is (For you when it opens with nothing waiting), and it keeps a
+   * half-typed answer and its focus across redraws. The brief is kept in one node that redraws of the panel leave in place.
    * @returns {void}
    */
   const drawPanel = () => {
     const p = $("bp"), tq = $("t-q");
-    const qs = questions(), asking = qs.filter((c) => c.state === "asking"), answered = qs.filter((c) => c.state !== "asking"), news = unseen();
-    const chat = chatOf(), queue = queueOf();
+    const { fresh, old } = forYou(), queue = queueOf(["open", "claimed", "held", "doing"]), waiting = fresh.length;
     const steps = mode === "backend" && S.backend ? S.backend.steps : [];
     tq.hidden = false;
-    tq.querySelector("b").textContent = asking.length + news.length ? String(asking.length + news.length) : "";
+    tq.querySelector("b").textContent = waiting ? String(waiting) : "";
     tq.title = L.panelTip;
     tq.setAttribute("aria-label", L.panelTip);
-    const any = steps.length || qs.length || news.length;
+    const any = steps.length || waiting || questions().length;
     const show = panelOpen && (panelForced || !!any || !p.hidden);
     tq.setAttribute("aria-pressed", String(show));
     p.hidden = !show;
     document.body.classList.toggle("bp-open", show);
-    if (!show) return;
-    const need = steps.length ? "steps" : asking.length ? "q" : news.length ? "new" : queue.length ? "queue" : "";
-    if (!["steps", "chat", "q", "new", "queue"].includes(panelTab) || (panelTab === "steps" && !steps.length)) panelTab = need || "chat";
+    if (!show) { drawnTab = ""; return; }
+    const need = steps.length ? "steps" : waiting ? "you" : queue.length ? "agent" : "";
+    if (!["steps", "you", "agent", "chat", "brief"].includes(panelTab) || (panelTab === "steps" && !steps.length)) panelTab = need || "you";
     else if (!panelPicked && need) panelTab = need;
-    const focus = document.activeElement && document.activeElement.closest("#bp textarea") ? document.activeElement.dataset.id : null;
+    const focus = document.activeElement && document.activeElement.closest("#bp .bp-body textarea") ? document.activeElement.dataset.id : null;
     const tabs = el("div", "bp-tabs");
+    tabs.setAttribute("role", "tablist");
     const tab = (key, text, n) => {
       const b = el("button", panelTab === key ? "on" : "", text);
       b.type = "button";
       b.dataset.tab = key;
-      if (n) b.append(el("b", "", String(n)));
-      b.addEventListener("click", () => { panelTab = key; panelPicked = true; drawPanel(); });
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(panelTab === key));
+      if (n) b.append(el("b", key === "you" ? "hot" : "", String(n)));
+      b.addEventListener("click", () => { if (key === "brief" && panelTab !== key) briefTab = briefArt ? "artboard" : "page"; panelTab = key; panelPicked = true; drawPanel(); });
       tabs.append(b);
     };
     if (steps.length) tab("steps", L.steps, 0);
+    tab("you", L.tabYou, waiting);
+    tab("agent", L.tabAgent, queue.filter((c) => c.state !== "held").length);
     tab("chat", L.tabChat, 0);
-    tab("q", L.tabQuestions, asking.length);
-    tab("new", L.tabUpdates, news.length);
-    tab("queue", L.tabQueue, queue.length);
-    const x = el("button", "x", "×");
-    x.type = "button";
-    x.setAttribute("aria-label", L.close);
-    x.addEventListener("click", () => { panelOpen = false; setPref("anyfeedback.panel", "0"); drawPanel(); });
-    tabs.append(x);
-    const body = el("div", "bp-body");
+    tab("brief", L.brief, 0);
+    const changed = drawnTab !== panelTab;
+    drawnTab = panelTab;
+    if (panelTab === "brief") {
+      if (briefBox.parentNode === p) p.firstChild.replaceWith(tabs);
+      else { p.replaceChildren(tabs, briefBox); loadBrief(true); }
+      return;
+    }
+    const body = el("div", "bp-body" + (changed ? " fade" : ""));
+    let foot = null;
     if (panelTab === "steps") {
       const w = el("button", "bp-walk" + (walkTimer ? " on" : ""), walkTimer ? "■ " + L.stop : "▶ " + L.walk);
       w.type = "button";
@@ -3646,120 +3934,115 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         it.addEventListener("click", () => { walk(false); lightStep(hotStep === i + 1 ? 0 : i + 1); drawPanel(); });
         body.append(it);
       });
-    } else if (panelTab === "chat") {
-      const list = el("div", "bp-chat");
-      if (!chat.length) list.append(el("div", "bp-empty", L.noChat));
-      for (const c of chat) {
-        const m = el("div", "msg me");
-        m.append(el("span", "who", c.author || L.you), el("div", "tx", c.text));
-        if (c.images && c.images.length) m.append(imageThumbs(c.images));
-        list.append(m);
-        for (const r of c.replies || []) {
-          const a = el("div", "msg" + (r.author === "agent" ? " agent" : " me"));
-          a.append(el("span", "who", r.author === "agent" ? L.agentName : r.author), el("div", "tx", r.text));
-          if (r.images && r.images.length) a.append(imageThumbs(r.images));
-          list.append(a);
-        }
+    } else if (panelTab === "chat") chatTab(body);
+    else if (panelTab === "agent") agentTab(body, queue);
+    else {
+      if (!fresh.length) body.append(emptyState("ok", L.eYouT, L.eYou));
+      for (const e of fresh) body.append(youCard(e));
+      if (old.length) {
+        const fold = el("button", "bp-seen", L.seen);
+        fold.type = "button";
+        fold.setAttribute("aria-expanded", String(seenOpen));
+        fold.append(el("b", "", String(old.length)));
+        fold.addEventListener("click", () => { seenOpen = !seenOpen; drawPanel(); });
+        body.append(fold);
+        if (seenOpen) for (const e of old) body.append(youCard(e));
       }
-      const ta = el("textarea"), box = el("div", "bp-send");
-      ta.rows = 2;
-      ta.dataset.id = "chat";
-      ta.placeholder = L.chatPlaceholder;
-      ta.value = drafts.get("chat") || "";
-      ta.addEventListener("input", () => { drafts.set("chat", ta.value); chatFail = false; box.querySelector(".err")?.remove(); });
-      if (!imgDrafts.has("chat")) imgDrafts.set("chat", []);
-      const pics = imgDrafts.get("chat"), att = imageDraft(box, ta, pics);
-      ta.addEventListener("keydown", async (e) => {
-        if (e.key !== "Enter" || e.shiftKey) return;
-        e.preventDefault();
-        const t = ta.value.trim();
-        if (!t) return;
-        const sent = pics.splice(0);
-        drafts.delete("chat");
-        ta.value = "";
-        if (await sendChat(t, sent)) { chatFail = false; return; }
-        drafts.set("chat", t);
-        pics.push(...sent);
-        chatFail = true;
-        drawPanel();
-      });
-      box.append(att.strip, ta, att.clip);
-      if (chatFail) box.append(el("div", "err", L.sendFail));
-      body.append(list, box);
-      requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
-    } else if (panelTab === "queue") {
-      const kinds = [["agent", "", ["open", "claimed", "held"]], ["doing", "doing", ["doing"]], ["review", "rev", ["review"]], ["delivered", "ok", ["delivered", "resolved"]]];
-      const bar = el("div", "bp-f");
-      for (const [k, dot, states] of kinds) {
-        const b = el("button");
-        b.type = "button";
-        b.setAttribute("aria-pressed", String(queueFilter === k));
-        b.setAttribute("aria-label", L[k] || L.tabQueue);
-        b.title = L[k] || "";
-        b.append(el("i", dot), document.createTextNode(String(queueOf(states).length)));
-        b.addEventListener("click", () => { queueFilter = queueFilter === k ? "" : k; drawPanel(); });
-        bar.append(b);
+      if (fresh.length) {
+        foot = el("button", "bp-foot");
+        foot.type = "button";
+        foot.append(el("kbd", "", comboLabel(binds.next)), el("span", "", L.nextL), el("span", "", L.waitingN.replace("{n}", waiting)));
+        foot.addEventListener("click", () => nextWaiting());
       }
-      body.append(bar);
-      const shown = queueFilter ? queueOf(kinds.find((x) => x[0] === queueFilter)[2]) : queue;
-      if (!shown.length) body.append(el("div", "bp-empty", L.noQueue));
-      for (const c of shown) {
-        const q = el("div", "bp-q " + c.state);
-        const w = el("div", "w");
-        const rt = el("span", "wr");
-        rt.append(el("span", "", stateOf(c).label), resolveButton(c));
-        w.append(el("span", "", "#" + c.number + " · " + whereOf(c)), rt);
-        q.append(w, el("div", "tx", c.text), goButton(c));
-        body.append(q);
-      }
-    } else if (panelTab === "new") {
-      if (!news.length && !answered.length) body.append(el("div", "bp-empty", L.noUnseen));
-      else {
-        const all = el("button", "bp-all", L.seenAll);
-        all.type = "button";
-        all.addEventListener("click", () => markSeen(news));
-        body.append(all);
-      }
-      for (const c of news) {
-        const q = el("div", "bp-q new");
-        q.dataset.id = c.id;
-        const w = el("div", "w");
-        w.append(el("span", "", "#" + c.number + " · " + whereOf(c)), el("span", "", stateOf(c).label));
-        q.append(w, el("div", "tx", c.text), el("div", "got", "↳ " + agentReply(c).text), goButton(c));
-        body.append(q);
-      }
-    } else if (!asking.length) body.append(el("div", "bp-empty", L.noQuestions));
-    for (const c of panelTab === "q" ? asking : panelTab === "new" ? answered : []) {
-      const q = el("div", "bp-q " + c.state);
-      q.dataset.id = c.id;
-      const w = el("div", "w");
-      w.append(el("span", "", whereOf(c)), el("span", "", stateOf(c).label));
-      q.append(w, el("div", "tx", c.text));
-      if (c.anchor && c.anchor.kind !== "question") q.append(goButton(c));
-      const last = (c.replies || []).filter((r) => r.author !== "agent").pop();
-      if (c.state !== "asking") { if (last) q.append(el("div", "got", "↳ " + last.text)); }
-      else {
-        if (c.meta.options && c.meta.options.length) q.append(optionsOf(c));
-        const ta = el("textarea");
-        ta.rows = 1;
-        ta.dataset.id = c.id;
-        ta.placeholder = L.otherAnswer;
-        ta.value = drafts.get(c.id) || "";
-        ta.addEventListener("input", () => drafts.set(c.id, ta.value));
-        ta.addEventListener("keydown", (e) => {
-          if (e.key !== "Enter" || e.shiftKey) return;
-          e.preventDefault();
-          if (ta.value.trim()) answerWith(c, ta.value.trim());
-        });
-        q.append(ta);
-      }
-      body.append(q);
     }
-    const top = p.querySelector(".bp-body") ? p.querySelector(".bp-body").scrollTop : 0;
-    p.replaceChildren(tabs, body);
+    const top = !changed && p.querySelector(".bp-body") ? p.querySelector(".bp-body").scrollTop : 0;
+    p.replaceChildren(...[tabs, body, foot].filter(Boolean));
     body.scrollTop = top;
     if (focus != null) { const t = p.querySelector(`textarea[data-id="${focus}"]`); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
   };
+  let full = null;
+
+  /**
+   * Show artboard `id`, or the first one, over the whole window: its page alive at its own width scaled to the window, with a bar
+   * that names it, counts it and moves to the previous or next artboard (also the left and right arrows). Escape or × goes back
+   * to the canvas. Archived and generating artboards are left out; without any other, nothing opens.
+   * @param {string} [id] artboard id
+   * @returns {void}
+   */
+  const openFull = (id) => {
+    const list = S.artboards.filter((a) => !["archived", "generating"].includes(a.state));
+    if (!list.length || full) return;
+    const box = el("section", "full"), page = el("iframe"), bar = el("nav"), name = el("b"), count = el("span");
+    box.setAttribute("aria-label", L.fullL);
+    page.setAttribute("sandbox", "allow-scripts");
+    let at = Math.max(0, list.findIndex((a) => a.id === id));
+    const fit = () => {
+      const w = widthOf(list[at]), k = Math.min(innerWidth / w, Math.max(1, innerWidth / 1440));
+      page.style.cssText = `width:${w}px;height:${innerHeight / k}px;scale:${k};margin-left:${(innerWidth - w * k) / 2}px`;
+    };
+    const show = (i) => {
+      at = (i + list.length) % list.length;
+      page.src = list[at].src || "/a/" + list[at].id;
+      name.textContent = list[at].label || list[at].id;
+      count.textContent = `${at + 1} ${L.ofN} ${list.length}`;
+      fit();
+    };
+    const btn = (icon, label, fn) => {
+      const b = el("button");
+      b.type = "button";
+      b.innerHTML = UI.icon(icon);
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.addEventListener("click", fn);
+      return b;
+    };
+    bar.append(btn("no", L.backL, () => closeFull()), name, count, btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
+    box.append(page, bar);
+    document.body.append(box);
+    full = { box, page, fit, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
+    addEventListener("resize", fit);
+    show(at);
+    fly(box, list[at].id, false);
+    bar.lastChild.focus();
+  };
+
+  /**
+   * Animate the full screen view from the frame of artboard `id` on the canvas to the whole window, or back to it; it only fades
+   * when motion is off (see `still`) or the artboard has no frame.
+   * @param {HTMLElement} box full screen view
+   * @param {string} id artboard id
+   * @param {boolean} back leaving instead of entering
+   * @returns {Animation} the animation
+   */
+  const fly = (box, id, back) => {
+    const f = frames.get(id), r = f && !still() && f.fr.getBoundingClientRect();
+    const keys = r ? [{ transform: `translate(${r.left}px,${r.top}px) scale(${r.width / innerWidth},${r.height / innerHeight})` }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }];
+    box.style.transformOrigin = "0 0";
+    return box.animate(back ? keys.reverse() : keys, { duration: back ? 220 : 300, easing: "cubic-bezier(.2,.8,.2,1)", fill: back ? "forwards" : "none" });
+  };
+
+  /**
+   * Leave full screen and give the keyboard back to where it was.
+   * @returns {void}
+   */
+  const closeFull = () => {
+    if (!full) return;
+    removeEventListener("resize", full.fit);
+    const box = full.box;
+    box.style.pointerEvents = "none";
+    fly(box, full.id(), true).onfinish = () => box.remove();
+    if (full.opener && full.opener.isConnected) full.opener.focus({ preventScroll: true });
+    full = null;
+  };
+
+  addEventListener("keydown", (e) => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!full || !d) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    full.step(d);
+  }, true);
+
   $("t-mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); });
   $("t-q").addEventListener("click", () => {
     panelOpen = !$("bp").hidden ? false : true;
@@ -3781,6 +4064,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const received = S.comments.some((c) => c.state === "open" && c.delivered_at);
     document.querySelector(".chip").classList.toggle("off", !on);
     $("chat-note").textContent = S.status.text || (waiting ? L.waitAgent : received ? L.agentGot : on ? L.listening : L.offline);
+    const saved = on ? 0 : S.comments.filter((c) => c.state === "open" && !c.delivered_at).length;
+    $("avs").hidden = !saved;
+    if (saved) put($("avs").querySelector("span"), "textContent", saved === 1 ? L.savedOne : L.savedMany.replace("{n}", saved));
+  };
+
+  /**
+   * Open the right panel on the chat tab, with `text` as the message being written when given, and give it the keyboard.
+   * @param {string} [text] the message to start from
+   * @returns {void}
+   */
+  const openChat = (text) => {
+    panelOpen = panelForced = panelPicked = true;
+    panelTab = "chat";
+    if (text) drafts.set("chat", text);
+    drawPanel();
+    const box = $("bp").querySelector("textarea");
+    if (box) box.focus();
   };
   /**
    * Read the agent list and take the one of this canvas's chat: whether it listens now (see `drawListening`) and the picture it
@@ -3884,7 +4184,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     $("status").classList.toggle("note", !busy && !!(S.flow_error || unplaced));
     $("status-text").title = !busy && S.flow_error ? S.flow_error : "";
-    Dither.set($("status-dither"), busy ? "bar" : null);
+    Dither.set($("status-dither"), busy);
+    Waves.importing(S.artboards.filter(awaited).map((a) => a.id));
     if (mode === "backend" && !S.backend) mode = "wire";
     document.body.classList.toggle("be", mode === "backend");
     $("t-mode").hidden = !S.backend;
@@ -3895,6 +4196,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (mode === "backend") cv.set(backView());
     else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
       .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
+    phoneHead();
     keepCache = { key: "", ids: new Set() };
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
     lazyCheck();
@@ -3937,6 +4239,29 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawThread();
     drawPanel();
     if (hotStep) lightStep(hotStep);
+  };
+
+  /**
+   * Draw the strip under artboard `a`, the fixed place for where it stands (delivered, in development, chosen, approved with its
+   * version, rejected or draft) with the button that compares it. It is hidden while the artboard is generating or archived, and
+   * the Full screen button takes its name here.
+   * @param {Object} a artboard
+   * @param {Object} f frame entry of the artboard
+   * @param {("dev"|"done"|null)} rel development state, see `releaseOf`
+   * @returns {void}
+   */
+  const drawFoot = (a, f, rel) => {
+    const foot = f.sec.querySelector(":scope > .ab-ft"), full = f.sec.querySelector(".ab-lab .vfull"), rev = S.flow || !a.rev ? "" : "v" + a.rev;
+    const [cls, text] = rel === "done" || a.state === "delivered" ? ["ok", L.delivered] : rel === "dev" || a.state === "developing" ? ["dev", L.developing]
+      : a.state === "chosen" ? ["sel", L.chosen] : a.state === "approved" ? ["sel", L.approvedV.replace("{v}", rev).trim()]
+      : a.state === "rejected" ? ["rej", L.rejected] : ["", L.draftState];
+    put(foot, "hidden", a.state === "generating" || a.state === "archived");
+    put(foot.firstChild, "className", cls);
+    put(foot.children[1], "textContent", text);
+    put(foot.lastChild, "innerHTML", UI.icon("cmp") + esc(L.compareL));
+    put(foot.lastChild, "hidden", a.state !== "approved");
+    put(full, "title", L.fullL);
+    put(full, "@aria-label", L.fullL);
   };
 
   /**
@@ -4105,6 +4430,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Return the name of the agent that works on this canvas: the one whose cursor moved last, else the label of its chat, or "the
+   * agent" when that label only repeats the title of the page.
+   * @returns {string} name
+   */
+  const agentHere = () => {
+    const last = [...agents.values()].sort((a, b) => b.data.at - a.data.at)[0];
+    return last ? last.data.agent : S.chat_label && S.chat_label !== S.title ? S.chat_label : L.relWho;
+  };
+
+  /**
    * Release what `plan` names: the released artboards of this page show approved and in development at once, a beam runs from
    * the button to each, and a notice offers Undo for 5 s; nothing reaches the server or the agent before that, so Undo takes
    * the whole release back. Then the server approves them and leaves the agent of this chat one comment that names them all,
@@ -4118,7 +4453,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const text = L.relText.replace("{list}", () => pages.map((p) => (named ? p.title + ": " : "") + p.artboards.map((a) => `${a.label} (${a.id})`).join(", ")).join("; "));
     const here = pages.filter((p) => p.canvas_id === ID).flatMap((p) => p.artboards), fresh = new Set(here.filter((a) => a.approves).map((a) => a.id));
     const list = pages.map((p) => ({ canvas_id: p.canvas_id, artboards: p.artboards.map((a) => a.id) }));
-    later(counted(L.relToast, plan.total).replace("{who}", () => S.chat_label || L.relWho), (d) => {
+    later(counted(L.relToast, plan.total).replace("{who}", agentHere), (d) => {
       if (d.releases.some((r) => r.id === -1)) return;
       d.releases.push({ id: -1, canvas_id: ID, state: "open", pages: list, total: plan.total, done: 0 });
       for (const a of d.artboards) if (fresh.has(a.id)) a.state = "approved";
@@ -4290,7 +4625,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied || saving || before !== edits) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
-        if (briefOn) loadBrief();
+        loadBrief();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
@@ -4478,6 +4813,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const onEscape = () => {
+    if (full) return closeFull();
     if ($("dock").classList.contains("rul")) return setRuler(false);
     if (ctx) return closeCtx();
     if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
@@ -4730,7 +5066,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
-   * Halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
+   * It comes with a wave where one runs (see `wave`). Otherwise, halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
    * @param {string} id artboard id
    * @param {Object} m ready message from the new frame
    * @returns {void}
@@ -4738,6 +5074,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const crossfade = (id, m) => {
     const f = frames.get(id), next = f.next, old = f.iframe;
     if (!next) return;
+    const shows = pageShows(f);
     f.next = null;
     f.fr.classList.remove("waiting");
     old.removeAttribute("data-artboard");
@@ -4749,9 +5086,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     post(f, { type: "pick", on: picking });
     sendLinks(id);
     askPositions(id);
+    const a = S.artboards.find((x) => x.id === id), has = !!f.still && !!a && f.shown.split(":")[0] === String(a.rev), prior = has ? f.prior : f.still;
+    f.prior = null;
+    const settle = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; };
+    if (prior && shows && wave(f, { from: prior, to: has ? f.still : nextStill(f), swap: settle, soft: true })) return;
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
     const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });
-    fade.onfinish = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; fade.cancel(); };
+    fade.onfinish = () => { settle(); fade.cancel(); if (a) finish(f, a); };
   };
 
   /**
@@ -4995,6 +5336,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     wrap.addEventListener("pointerenter", () => openSub(wrap, false));
     wrap.addEventListener("pointerleave", () => wrap.classList.remove("open"));
     sub.setAttribute("role", "menu");
+    if (canDuplicate(a)) sub.append(menuItem("duplicate", "doc", L.duplicate, () => duplicateScreen(id), "Ctrl+D"));
     sub.append(menuItem("link", "link", L.copyLink, () => copy(`${location.origin}/c/${ID}?artboard=${encodeURIComponent(id)}`)));
     if (layer) sub.append(menuItem("selector", "clip", L.copySel, () => copy(layer.anchor.selector)));
     sub.append(exportItem(), el("hr"));
@@ -5434,6 +5776,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   }, true);
 
   /**
+   * Return whether artboard `a` can be duplicated: it is loose, not a screen of a flow, and not still generating.
+   * @param {Object} [a] artboard
+   * @returns {boolean}
+   */
+  const canDuplicate = (a) => !!a && !a.path && !("error" in a) && a.state !== "generating";
+
+  /**
+   * Copy artboard `id`, when it can be duplicated, to the first free place to its right.
+   * @param {string} [id] artboard id
+   * @returns {Promise<void>}
+   */
+  const duplicateScreen = async (id) => {
+    const a = S.artboards.find((x) => x.id === id), b = canDuplicate(a) && cv.box(id);
+    if (!b) return;
+    const boxes = S.artboards.map((o) => cv.box(o.id)).filter(Boolean);
+    let x = b.x + b.w + 80, hit;
+    while ((hit = boxes.find((o) => o.x < x + b.w && o.x + o.w > x && o.y < b.y + b.h && o.y + o.h > b.y))) x = hit.x + hit.w + 80;
+    await fetch(`/api/canvas/${ID}/duplicate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, x, y: b.y }) });
+    refresh();
+  };
+
+  /**
    * Append the actions that are not on an artboard's label to `menu`: hide or show it, and delete it.
    * @param {HTMLElement} menu menu element
    * @param {string} id artboard id
@@ -5519,6 +5883,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   addEventListener("message", (e) => {
     const m = e.data;
     if (!m || m.anyfeedback !== 1) return;
+    if (full && full.page.contentWindow === e.source) { if (m.type === "key" && m.key === "Escape") closeFull(); return; }
     let id = null;
     let incoming = false;
     for (const [k, f] of frames) {
@@ -6251,7 +6616,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     briefArt = id;
     for (const [k, f] of frames) f.sec.classList.toggle("sel", k === id);
     for (const r of $("nav-boards").children) r.classList.toggle("on", r.dataset.board === id);
-    if (changed && briefOn) loadBrief(true);
+    if (changed) loadBrief(true);
   };
 
   /**
@@ -6430,6 +6795,40 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const phoneSheet = () => {
     if (!TOUCH || innerWidth >= 700) return;
     document.body.classList.add("phone");
+    const top = el("header", "ph-head"), name = el("b"), back = el("a"), cmp = el("button"), more = el("button");
+    back.href = "/";
+    back.title = L.allFiles;
+    back.innerHTML = UI.icon("back");
+    cmp.type = more.type = "button";
+    cmp.title = L.cmpTitle;
+    cmp.innerHTML = UI.icon("cmp");
+    more.title = L.more;
+    more.innerHTML = UI.icon("more");
+    cmp.addEventListener("click", () => { const id = shown(); if (frames.has(id)) pickCompare(id); });
+    more.addEventListener("click", () => {
+      const id = shown(), menu = el("div", "ctx"), r = more.getBoundingClientRect();
+      closeCtx();
+      closeComposer();
+      if (frames.has(id)) { boardActions(menu, id); menu.append(el("hr")); }
+      menu.append(menuItem("pages", "doc", L.canvases, () => open("pages")));
+      showMenu(menu, r.right, r.bottom);
+    });
+    top.append(back, name, cmp, more);
+    document.body.append(top);
+    const shown = () => briefArt || (S && S.artboards[0] && S.artboards[0].id);
+    let framed = false;
+    phoneHead = () => {
+      const a = S.artboards.find((x) => x.id === shown());
+      name.textContent = a ? a.label : S.title || "";
+      if (framed || !a) return;
+      framed = true;
+      setTimeout(() => {
+        const b = cv.box(a.id);
+        if (!b) return;
+        const z = STAGE.w / b.w;
+        cv.look({ x: -b.x * z, y: ($("avs").hidden ? 56 : 108) - b.y * z, s: z });
+      }, 300);
+    };
     const grab = el("div", "grab"), sheet = el("div", "sheet"), sg = el("div", "sh-grab"), head = el("div", "sh-head"), tabs = el("div", "sh-tabs");
     sheet.hidden = true;
     head.append($("tw"), $("rel"));
@@ -6575,7 +6974,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }, 100);
   };
 
-  let briefOn = false, briefTab = "page", briefArt = null, briefData = null, briefSeq = 0;
+  let briefTab = "page", briefArt = null, briefData = null, briefSeq = 0;
 
   /**
    * Return the API route of the brief shown on tab `tab`: the file of the canvas, the canvas (page) or the artboard
@@ -6587,26 +6986,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     : briefArt ? `/api/canvas/${ID}/artboards/${encodeURIComponent(briefArt)}/brief` : null;
 
   /**
-   * Open the brief panel on tab `tab` (file, page or artboard) and load it.
-   * @param {string} tab tab to show
+   * Return whether the Brief tab of the right panel is on screen.
+   * @returns {boolean} true while it shows
+   */
+  const briefShown = () => !$("bp").hidden && panelTab === "brief";
+
+  /**
+   * Open the right panel on the Brief tab, on level `tab` (file, page or artboard).
+   * @param {string} tab level to show
    * @returns {void}
    */
   const openBrief = (tab) => {
-    briefOn = true;
     briefTab = tab;
-    $("brief").hidden = false;
-    $("t-brief").setAttribute("aria-pressed", "true");
+    panelOpen = panelForced = panelPicked = true;
+    panelTab = "brief";
+    drawPanel();
     loadBrief(true);
-  };
-
-  /**
-   * Close the brief panel.
-   * @returns {void}
-   */
-  const closeBrief = () => {
-    briefOn = false;
-    $("brief").hidden = true;
-    $("t-brief").setAttribute("aria-pressed", "false");
   };
 
   /**
@@ -6616,17 +7011,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {Promise<void>}
    */
   const loadBrief = async (asked) => {
-    if (!briefOn || !S) return;
+    if (!S || !briefShown()) return;
     if (briefArt && !S.artboards.some((a) => a.id === briefArt)) briefArt = null;
     if (briefTab === "artboard" && !briefArt) briefTab = "page";
-    const box = $("brief");
+    const box = briefBox;
     const busy = () => !asked && ((box.contains(document.activeElement) && document.activeElement.matches("textarea, input"))
       || [...box.querySelectorAll(".add input")].some((i) => i.value.trim()));
     if (busy()) return;
     const mine = ++briefSeq;
     let data = null;
     try { const r = await fetch(briefUrl(briefTab)); if (r.ok) data = await r.json(); } catch (e) { data = null; }
-    if (mine !== briefSeq || !briefOn || busy()) return;
+    if (mine !== briefSeq || !briefShown() || busy()) return;
     briefData = data;
     drawBrief();
   };
@@ -6638,10 +7033,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {Promise<string>} error text, "" when saved
    */
   const saveBrief = async (body) => {
-    $("brief-st").textContent = L.bSaving;
+    const st = briefBox.querySelector("#brief-st");
+    if (st) st.textContent = L.bSaving;
     const r = await saveEdit(briefUrl(briefTab), body);
     const data = r ? await r.json().catch(() => ({})) : {};
-    if (!r || !r.ok) { $("brief-st").textContent = ""; return data.error || L.bBad; }
+    if (!r || !r.ok) { if (st) st.textContent = ""; return data.error || L.bBad; }
     briefData = data;
     briefSeq++;
     drawBrief();
@@ -6649,15 +7045,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Draw the brief panel from `briefData`: the tabs (the artboard tab only while an artboard is picked), where the item sits, its
-   * text with a character count, its links (opened in a new tab, each with a remove button), the row to add a link and the
-   * briefs of the items that hold it. Every text the server gives is shown as text.
+   * Draw the Brief tab from `briefData`: the levels (the artboard one only while an artboard is picked), the name of the item, its
+   * text with a character count and whether it is saved, the briefs of the items that hold it and its links (opened in a new tab,
+   * each with a remove button), with a button that shows the row to add one. Every text the server gives is shown as text.
    * @returns {void}
    */
   const drawBrief = () => {
-    const box = $("brief"), d = briefData || {}, links = d.links || {};
+    const box = briefBox, d = briefData || {}, links = d.links || {};
     const art = S.artboards.find((a) => a.id === briefArt);
-    const tabs = el("div", "tabs");
+    const tabs = el("div", "seg");
     for (const [k, label] of [["file", L.bFile], ["page", L.bPage], ["artboard", L.bArtboard]]) {
       const b = el("button", k === briefTab ? "on" : "", label);
       b.type = "button";
@@ -6669,17 +7065,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       tabs.append(b);
     }
     const body = el("div", "bbody");
-    const crumb = el("div", "crumb");
-    const path = [S.file_title || "", S.title || ""].filter(Boolean);
-    crumb.append(path.join(" › ") + (art && briefTab === "artboard" ? " › " : ""));
-    if (art && briefTab === "artboard") crumb.append(el("b", "", art.label || art.id));
+    const name = briefTab === "artboard" && art ? art.label || art.id : briefTab === "file" ? S.file_title || L.bFile : S.title || L.bPage;
     const text = typeof d[briefTab] === "string" ? d[briefTab] : "";
-    const cnt = el("span", "cnt", `${[...text].length} / 800`);
-    const h = el("div", "h", "Brief");
-    h.append(cnt);
+    const cnt = el("span", "cnt", L.bOf.replace("{n}", [...text].length));
+    const h = el("div", "h name", name);
     const ta = el("textarea");
     ta.value = text;
-    ta.addEventListener("input", () => { cnt.textContent = `${[...ta.value].length} / 800`; });
+    ta.addEventListener("input", () => { cnt.textContent = L.bOf.replace("{n}", [...ta.value].length); });
     ta.addEventListener("change", () => saveBrief({ brief: ta.value }));
     const list = el("div", "links");
     for (const l of links[briefTab] || []) {
@@ -6713,16 +7105,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const up = el("div", "up");
     const above = briefTab === "artboard" ? [["page", L.bPage], ["file", L.bFile]] : briefTab === "page" ? [["file", L.bFile]] : [];
     for (const [k, label] of above) if (d[k]) up.append(el("span", "", L.bFrom.replace("{level}", label).replace("{text}", d[k])));
-    body.append(crumb, h, ta, el("div", "h", L.bLinks), list, add, msg);
-    if (up.childNodes.length) body.append(up);
-    const foot = el("div", "bfoot");
-    foot.append(el("span", "", L.bHint), el("span", "", ""));
-    foot.lastChild.id = "brief-st";
-    foot.lastChild.textContent = briefData ? L.bSaved : "";
-    box.replaceChildren(tabs, body, foot);
+    const saved = el("div", "h"), st = el("span", "", briefData ? L.bSaved : "");
+    st.id = "brief-st";
+    saved.append(st, cnt);
+    const head = el("div", "h name", L.bLinks), plus = el("button", "plus");
+    plus.type = "button";
+    plus.title = L.bAdd;
+    plus.setAttribute("aria-label", L.bAdd);
+    plus.innerHTML = UI.icon("plus");
+    add.hidden = true;
+    plus.addEventListener("click", () => { add.hidden = !add.hidden; if (!add.hidden) u.focus(); });
+    head.append(plus);
+    body.append(h, ta, saved);
+    if (up.childNodes.length) { up.prepend(el("div", "h name", L.bInherited)); body.append(up); }
+    body.append(head, list, add, msg);
+    box.replaceChildren(tabs, body);
   };
-
-  $("t-brief").addEventListener("click", () => (briefOn ? closeBrief() : openBrief(briefArt ? "artboard" : "page")));
 
   (async () => {
     cv.look(savedCam());
@@ -6744,14 +7142,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("nav-trash-l").textContent = L.trashL;
     for (const k of ["nav", "bp"]) $("rz-" + k).setAttribute("aria-label", L[k === "nav" ? "resizeL" : "resizeR"]);
     setNav(getPref("anyfeedback.nav", "0") === "1");
-    const want = new URLSearchParams(location.search).get("dither") || cfg.dither;
-    ditherStyle = DITHER_STYLES.includes(want) ? want : "scan";
-    window.__ditherStyle = ditherStyle;
     document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
     $("t-com-l").textContent = L.comment;
-    $("t-brief-l").textContent = L.brief;
     $("chat-note").textContent = L.linked;
-    $("empty").textContent = L.empty;
+    $("empty").replaceChildren(UI.state("frame", L.emptyTitle, L.emptyText, [
+      { label: L.askAgent, icon: "com", act: () => openChat() },
+      { label: L.importPages, icon: "up", act: () => openChat(L.importAsk) }]));
+    $("avs").querySelector("b").textContent = L.notAnswering;
+    $("avs").querySelector("button").append(L.openChat);
+    $("avs").querySelector("button").addEventListener("click", () => openChat());
+    UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain }, () => { listen(); refresh(); fetchAgents(); });
     $("hint").replaceChildren(...(TOUCH ? [el("span", "", L.touchHint)] : [el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move))]));
     listen();
     setInterval(fetchAgents, 10000);

@@ -404,3 +404,18 @@ def test_mcp_over_http_answers_on_the_local_address_only(base, env):
     with pytest.raises(urllib.error.HTTPError) as e:
         rpc({"jsonrpc": "2.0", "id": 4, "method": "tools/list"}, origin="http://evil.test")
     assert e.value.code == 403
+
+
+def test_a_duplicate_is_a_draft_without_comments_or_approval(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-dup", "chat_label": "l", "new_file": True})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "List", "html": "<p>x</p>", "width": 800, "height": 600})["id"]
+    api(base, "POST", f"/api/artboards/{a}/brief", {"brief": "orders"})
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "c", "author": "Ana", "anchor": {"css": "p"}})
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    d = api(base, "POST", f"/api/canvas/{c}/duplicate", {"artboard_id": a, "x": 900, "y": 0})
+    assert (d["label"], d["state"], d["width"], d["height"], d["x"], d["y"]) == ("List copy", "active", 800, 600, 900, 0)
+    data = api(base, "GET", f"/api/canvas/{c}")
+    assert [m["artboard_id"] for m in data["comments"]] == [a]
+    assert api(base, "GET", f"/api/artboards/{d['id']}/brief")["artboard"] == "orders"
+
