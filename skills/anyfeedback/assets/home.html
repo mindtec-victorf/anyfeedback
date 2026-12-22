@@ -313,7 +313,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const ago = (t) => L.ago(Date.now() / 1000 - t);
   const folderOf = (id) => folders.find((x) => x.id === id);
   const hue = (id) => { const i = folders.findIndex((x) => x.id === id); return i < 0 ? "var(--t3)" : HUES[i % HUES.length]; };
-  const compareHref = (canvas, art, latest) => latest.delivered_artboard ? `/c/${canvas}?compare=${art},${latest.delivered_artboard}&mode=diff` : `/c/${canvas}`;
+  const compareHref = (canvas, art, latest) => latest.delivered_artboard ? `/c/${canvas}?compare=${art}${latest.delivered_artboard === art ? "" : "," + latest.delivered_artboard}&mode=diff` : `/c/${canvas}`;
   const verifyOf = (art) => json(`/api/artboards/${art}/verify`).catch(() => null);
   const shot = (a) => a.rev == null ? null : `/api/shot?src=${encodeURIComponent(a.src)}&r=${encodeURIComponent(a.rev)}&w=${a.width}&h=${a.height}&s=0.25`;
 
