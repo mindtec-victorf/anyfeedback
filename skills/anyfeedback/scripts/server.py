@@ -333,6 +333,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "rail.js", "text/javascript; charset=utf-8")
                 if p == "/ui.js":
                     return self._file(ASSETS / "ui.js", "text/javascript; charset=utf-8")
+                if p == "/waves.js":
+                    return self._file(ASSETS / "waves.js", "text/javascript; charset=utf-8")
                 if p == "/style.css":
                     return self._file(ASSETS / "style.css", "text/css; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
