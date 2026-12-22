@@ -359,7 +359,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("resolve", help="resolve a comment"); s.add_argument("--comment", type=int, required=True)
     s = sub.add_parser("fail", help="give a comment back with the reason it could not be done"); s.add_argument("--comment", type=int, required=True); s.add_argument("--reason", required=True)
     s = sub.add_parser("adopt", help="take over a canvas that belongs to another chat; its pending comments move here"); s.add_argument("--canvas", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
-    s = sub.add_parser("avatar", help="choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials")
+    s = sub.add_parser("avatar", help="choose this agent's picture on the canvas: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials")
     s.add_argument("--chat", required=True); s.add_argument("--text", default=""); s.add_argument("--image", default=""); s.add_argument("--clear", action="store_true")
     s = sub.add_parser("rename-canvas", help="rename a canvas (a flow canvas gets the new title in its flow.json)")
     s.add_argument("--canvas", required=True); s.add_argument("--title", required=True)

@@ -364,6 +364,7 @@ def test_artboard_menu_sends_only_that_board(setup):
     page.keyboard.press("Escape")
     _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
+    page.locator('.ctx [data-act="more"]').click()
     page.locator('.ctx [data-act="send-board"]').click()
     time.sleep(0.5)
     assert [i["text"] for i in _inbox(base)] == ["on A"]
@@ -2133,61 +2134,41 @@ def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dra
     expect(page.locator(".scrim")).to_have_count(0)
 
 
-def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_card(setup):
+def test_agent_question_is_answered_in_the_questions_tab(setup):
     page, base, c, a = setup
-    other = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "Pay flow"})["id"]
-    q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
+    api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
     page.reload()
-    expect(page.locator(".af-rail")).to_have_count(0)
-    page.goto(base + "/")
-    rail = page.locator(".af-rail")
-    expect(rail.locator(".af-dot")).to_have_count(2)
-    first = rail.locator(".af-dot").first
-    expect(first).to_have_attribute("data-chat", "chat-x")
-    expect(first.locator("b")).to_have_text("1")
-    assert page.evaluate("getComputedStyle(document.body).paddingLeft") == "44px"
-    first.hover()
-    card = page.locator(".af-card")
+    card = page.locator("#bp .bp-q.asking")
     expect(card).to_contain_text("Keep the export button?")
-    card.locator("input").fill("Yes")
-    card.locator("input").press("Enter")
-    expect(first.locator("b:not(.af-n)")).to_have_count(0, timeout=4000)
-    expect(first.locator("b.af-n")).to_have_text("1")
+    card.locator("textarea").fill("Yes")
+    card.locator("textarea").press("Enter")
+    expect(card).to_have_count(0, timeout=4000)
     assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
-    second = rail.locator('.af-dot[data-chat="chat-y"]')
-    second.click(button="right")
-    page.locator(".af-menu button", has_text="Hide").click()
-    expect(second).to_have_count(0)
-    page.goto(f"{base}/c/{c}?comment={q['id']}")
-    expect(page.locator(".thread")).to_contain_text("Keep the export button?", timeout=4000)
-    assert other
 
 
-def test_agent_rail_lists_pending_comments_and_resolves_one_from_the_hover_card(setup):
+def test_pending_comment_is_resolved_in_the_queue_tab(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t, "author": "V"})["id"] for t in ("Bigger title", "Darker footer")]
-    page.goto(base + "/")
-    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
-    expect(dot.locator("b.af-n")).to_have_text("2")
-    dot.hover()
-    rows = page.locator(".af-card .af-p")
+    page.reload()
+    page.locator("#t-q").click()
+    page.locator('#bp [data-tab="queue"]').click()
+    rows = page.locator("#bp .bp-q")
     expect(rows).to_have_count(2)
-    expect(rows.first.locator("a")).to_have_attribute("href", f"/c/{c}?comment={ids[0]}")
-    rows.first.locator("button").click()
-    expect(dot.locator("b.af-n")).to_have_text("1", timeout=4000)
+    rows.first.locator("button.th-ok").click()
+    expect(rows).to_have_count(1, timeout=4000)
     assert [x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == ids[0]] == ["resolved"]
 
 
-def test_agent_rail_shows_the_picture_the_agent_chose(setup):
+def test_canvas_shows_the_picture_the_agent_chose(setup):
     page, base, c, a = setup
-    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
+    pic = page.locator("#agent-pic")
+    expect(pic).to_be_hidden()
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "🦊"})
-    page.goto(base + "/")
-    expect(dot).to_have_text("🦊")
+    page.reload()
+    expect(pic).to_have_text("🦊")
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "data:image/svg+xml;base64,PHN2Zy8+"})
     page.reload()
-    expect(dot.locator("img")).to_have_attribute("src", "data:image/svg+xml;base64,PHN2Zy8+")
-    expect(dot).to_have_class(re.compile("(^| )pic( |$)"))
+    expect(pic.locator("img")).to_have_attribute("src", "data:image/svg+xml;base64,PHN2Zy8+")
 
 
 def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash(setup):

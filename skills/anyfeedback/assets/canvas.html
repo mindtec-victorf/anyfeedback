@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-rail="off">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -9,7 +9,7 @@
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--canvas); font-family: var(--f); color: var(--ink); -webkit-font-smoothing: antialiased; }
-body.af-away .af-dot.asking::after, body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .ab.working .frame::after, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
+body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .frame::before, body.af-away .ab.working .frame::after, body.af-away .sk::after, body.af-away .typing i, body.af-away .composer .tgt.pending b, body.af-away .live::after, body.af-away .agent-cursor .wob > div, body.af-away .agent-caret { animation-play-state: paused !important; }
 button { font: inherit; }
 [hidden] { display: none !important; }
 .top { position: fixed; inset: 0 0 auto; z-index: 50; }
@@ -267,6 +267,8 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .ctx .opt.on .box { background: var(--rf-2); border-color: var(--rf-2); color: var(--ink); }
 .ctx kbd { margin-left: auto; font: 600 10.5px var(--mono); color: var(--t3); }
 
+.agent-pic { flex: none; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--s3); font: 600 12px var(--f); }
+.agent-pic img { width: 100%; height: 100%; object-fit: cover; }
 .roster { display: flex; align-items: center; gap: 6px; }
 .roster:empty { display: none; }
 .roster .who { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 260px; padding: 0 var(--g2); font: var(--fs-help) var(--f); color: var(--t2); animation: pop .25s ease-out both; }
@@ -429,7 +431,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ctx .presets button { width: auto; height: auto; }
 .ctx .mi.on { background: var(--s3); }
 .ctx .has-sub { position: relative; }
-.ctx .ctx-sub { position: absolute; left: calc(100% + 13px); top: -6px; width: 224px; display: none; background: var(--s1); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 18px 50px var(--sh3); padding: 5px; }
+.ctx .ctx-sub { position: absolute; left: calc(100% + 13px); top: -6px; width: 288px; display: none; background: var(--s1); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 18px 50px var(--sh3); padding: 5px; }
 .ctx .ctx-sub::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 14px; }
 .ctx.flip .ctx-sub { left: auto; right: calc(100% + 13px); }
 .ctx.flip .ctx-sub::before { right: auto; left: 100%; }
@@ -565,7 +567,6 @@ html, body { overscroll-behavior: none; }
 .ctx .act.sel::after { content: "✓"; margin-left: auto; }
 .stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: 54px; font: 11.5px var(--mono); }
-.top, .stage { left: var(--rail, 0px); }
 html.live body:not(.touch) :is(.nav, .bp, .brief) { transition: translate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
 .nav[hidden] { translate: -100% 0; }
 .bp[hidden], .brief[hidden] { translate: 100% 0; }
@@ -596,8 +597,8 @@ body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
 .warm { position: fixed; left: 0; bottom: 0; width: 40px; height: 20px; opacity: .01; pointer-events: none; }
 .nav { view-transition-name: af-nav; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
-.nav { position: fixed; left: var(--rail, 0px); top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
-.nav-open .stage { left: calc(var(--rail, 0px) + var(--nav-w, 264px)); }
+.nav { position: fixed; left: 0; top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
+.nav-open .stage { left: var(--nav-w, 264px); }
 .nav-find { padding: 10px 10px 6px; flex: none; }
 .nav-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--g2); }
 .nav-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); height: 44px; padding: 0 var(--g2) 0 var(--g4); border-top: 1px solid var(--line); font: 600 var(--fs-help) var(--f); }
@@ -747,6 +748,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     <div id="title"></div>
     <div class="status" id="status"><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
   </div>
+  <span class="agent-pic" id="agent-pic" hidden></span>
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
   <button id="t-search" class="q" type="button" data-icon="search"></button>
@@ -817,7 +819,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <div class="empty" id="empty" hidden></div>
 <script src="/ui.js"></script>
 <script src="/anycanvas.js"></script>
-<script src="/rail.js"></script>
 <script src="/local.js"></script>
 <script>
 (() => {
@@ -3737,7 +3738,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Show on the chat chip whether an agent of this canvas's chat is listening now (it runs `watch`), from `S.listening` and the
-   * agent list the rail reads every 5 seconds: a green dot when it listens, a grey one when it is offline; the note says what
+   * agent list read every 5 seconds: a green dot when it listens, a grey one when it is offline; the note says what
    * the agent is doing now, else that comments wait for the agent, that it received them, or that it listens or is offline.
    * @returns {void}
    */
@@ -3749,10 +3750,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     document.querySelector(".chip").classList.toggle("off", !on);
     $("chat-note").textContent = S.status.text || (waiting ? L.waitAgent : received ? L.agentGot : on ? L.listening : L.offline);
   };
-  addEventListener("af-agents", (e) => {
-    const a = S && e.detail.find((x) => x.chat_id === S.chat_id);
-    if (a) { S.listening = a.listening; drawListening(); }
-  });
+  /**
+   * Read the agent list and take the one of this canvas's chat: whether it listens now (see `drawListening`) and the picture it
+   * chose, a short text or an image, shown in the top bar and hidden when it chose none.
+   * @returns {Promise<void>}
+   */
+  const pollAgent = async () => {
+    let list = [];
+    try { list = await (await fetch("/api/agents")).json(); } catch (e) { return; }
+    const a = S && list.find((x) => x.chat_id === S.chat_id);
+    if (!a) return;
+    S.listening = a.listening;
+    drawListening();
+    const pic = $("agent-pic"), v = a.avatar || "";
+    pic.hidden = !v;
+    pic.title = a.label;
+    pic.replaceChildren(/^data:image\//.test(v) ? Object.assign(el("img"), { src: v, alt: a.label }) : v);
+  };
+  setInterval(pollAgent, 5000);
 
   /**
    * Render the whole canvas from the latest API state.
@@ -4106,7 +4121,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         if (briefOn) loadBrief();
         if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
+        if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
   };
@@ -4346,7 +4361,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!ctx) return;
     const n = ctx;
     ctx = null;
-    if (n.contains(document.activeElement) && n.opener && n.opener.isConnected) n.opener.focus({ preventScroll: true });
+    if (n.contains(document.activeElement)) {
+      document.activeElement.blur();
+      if (n.opener && n.opener.isConnected) n.opener.focus({ preventScroll: true });
+    }
     n.classList.add("closing");
     setTimeout(() => n.remove(), 120);
   };
@@ -4679,7 +4697,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     menu.style.top = top + "px";
     menu.style.setProperty("--ox", (x - left) + "px");
     menu.style.setProperty("--oy", (y - top) + "px");
-    menu.classList.toggle("flip", left + w + 245 > innerWidth);
+    menu.classList.toggle("flip", left + w + 309 > innerWidth);
     ctx = menu;
     const first = menu.querySelector("button:not([disabled])");
     if (first) first.focus();
@@ -4696,6 +4714,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const at = list.indexOf(document.activeElement), step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     const key = e.ctrlKey || e.metaKey || e.altKey ? "" : e.key === "Delete" ? "del" : e.key.toLowerCase();
     const hit = key && menu.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (e.ctrlKey || e.metaKey) return;
     e.stopPropagation();
     if (e.key === "Escape" || e.key === "Tab") closeCtx();
     else if (step) list[at < 0 ? 0 : (at + step + list.length) % list.length].focus();
@@ -4767,7 +4786,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       b.type = "button";
       b.setAttribute("role", "menuitem");
       b.style.paddingLeft = 10 + i * 14 + "px";
-      b.append(el("code", "", ly.label));
+      b.append(el("code", "", ly.label.replace(/^tr\b/, "row").replace(/^td\b/, "cell")));
       const name = ly.board ? L.board : ly.name || (/^main\b/.test(ly.label) ? L.pageLayer : "");
       if (name) b.append(el("span", "", name));
       b.addEventListener("mouseenter", () => hilite(ly.anchor));
@@ -4807,7 +4826,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     menu.append(el("hr"));
     menu.append(menuItem("approve", "ok", (a && a.state === "approved" ? L.unapproveName : L.approveName).replace("{name}", name), () => decide(id, "approved")));
     menu.append(menuItem("reject", "no", (a && a.state === "rejected" ? L.unrejectName : L.rejectName).replace("{name}", name), () => decide(id, "rejected")));
-    if (heldCount(null)) sendActions(menu, id);
     const wrap = el("div", "has-sub"), sub = el("div", "ctx-sub"), more = el("button", "mi");
     more.type = "button";
     more.dataset.act = "more";
@@ -4824,6 +4842,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (layer) sub.append(menuItem("selector", "clip", L.copySel, () => copy(layer.anchor.selector)));
     sub.append(exportItem(), el("hr"));
     moreActions(sub, id);
+    if (heldCount(null)) sendActions(sub, id);
     wrap.append(more, sub);
     menu.append(wrap);
   };

@@ -329,8 +329,6 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anyfeedback-bridge.js", "text/javascript; charset=utf-8")
                 if p == "/anycanvas.js":
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
-                if p == "/rail.js":
-                    return self._file(ASSETS / "rail.js", "text/javascript; charset=utf-8")
                 if p == "/ui.js":
                     return self._file(ASSETS / "ui.js", "text/javascript; charset=utf-8")
                 if p == "/style.css":
