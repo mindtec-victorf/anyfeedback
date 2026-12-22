@@ -423,6 +423,17 @@ impl Store {
         Ok(fid)
     }
 
+    /// Return the interface language chosen in the settings, or None when none was chosen.
+    pub fn lang(&self) -> Option<String> {
+        self.all("SELECT v FROM meta WHERE k='lang'", []).ok()?.first().map(|r| s(r, "v"))
+    }
+
+    /// Keep `lang` as the interface language chosen in the settings.
+    pub fn set_lang(&self, lang: &str) -> Result<()> {
+        self.write("INSERT OR REPLACE INTO meta VALUES ('lang', ?)", params![lang])?;
+        Ok(())
+    }
+
     /// Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, name, new_file)` and return
     /// {id, title, chat_id, chat_label, file_id}; `name` is `title` for a new file and the chat label (or `title`) otherwise.
     pub fn create_canvas(&self, title: &str, chat_id: &str, chat_label: &str, file: &str, new_file: bool) -> Result<Value> {

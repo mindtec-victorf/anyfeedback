@@ -594,7 +594,8 @@ impl App {
         if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id(), "version": VERSION}))); }
         if path == "/api/config" {
             let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
-            return Ok(js(200, &json!({"lang": env("ANYFEEDBACK_LANG", "en"), "dither": env("ANYFEEDBACK_DITHER", "scan")})));
+            let lang = self.store.lang().unwrap_or_else(|| env("ANYFEEDBACK_LANG", "en"));
+            return Ok(js(200, &json!({"lang": lang, "dither": env("ANYFEEDBACK_DITHER", "scan")})));
         }
         Ok(js(404, &json!({"error": "not found"})))
     }
@@ -819,6 +820,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
         }
     }
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
+    if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
     serve(app, req, &nets).await
 }
 
@@ -827,13 +829,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
 /// addresses in `nets` reach it, never the phone's network link.
 async fn mcp(req: Request, nets: &[String]) -> Resp {
     let (parts, body) = req.into_parts();
-    if let Some(o) = parts.headers.get(header::ORIGIN) {
-        let o = o.to_str().unwrap_or("");
-        if !nets.iter().any(|n| o.split_once("://").is_some_and(|(_, r)| r.split('/').next() == Some(n.as_str()))) { return js(403, &json!({"error": "bad origin"})); }
-    }
-    if !parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
-        return js(415, &json!({"error": "application/json required"}));
-    }
+    if let Some(no) = refused(&parts.headers, nets) { return no; }
     let Ok(raw) = to_bytes(body, MAX_BODY).await else { return fail(Error::TooLarge) };
     let v: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return js(200, &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})) };
     match tokio::task::spawn_blocking(move || crate::mcp::answer(&v)).await {
@@ -841,6 +837,30 @@ async fn mcp(req: Request, nets: &[String]) -> Resp {
         Ok(None) => js(202, &json!({})),
         Err(e) => fail(Error::Internal(e.to_string())),
     }
+}
+
+/// Return the refusal of a write meant only for this computer: 403 when `headers` carry an Origin whose host is not one of
+/// `nets`, 415 when the body is not JSON, or None when it may go on.
+fn refused(headers: &axum::http::HeaderMap, nets: &[String]) -> Option<Resp> {
+    if let Some(o) = headers.get(header::ORIGIN) {
+        let o = o.to_str().unwrap_or("");
+        if !nets.iter().any(|n| o.split_once("://").is_some_and(|(_, r)| r.split('/').next() == Some(n.as_str()))) { return Some(js(403, &json!({"error": "bad origin"}))); }
+    }
+    if !headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
+        return Some(js(415, &json!({"error": "application/json required"})));
+    }
+    None
+}
+
+/// Answer `POST /api/config` `{"lang": "en" or "pt-BR"}` from this computer (see `refused`): keep the language and answer
+/// {lang}; 400 for any other value.
+async fn set_config(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
+    let (parts, body) = req.into_parts();
+    if let Some(no) = refused(&parts.headers, nets) { return no; }
+    let Ok(raw) = to_bytes(body, 1024).await else { return fail(Error::TooLarge) };
+    let v: Value = serde_json::from_slice(&raw).unwrap_or_default();
+    let Some(lang) = v["lang"].as_str().filter(|l| ["en", "pt-BR"].contains(l)) else { return fail(Error::Bad("lang must be en or pt-BR".into())) };
+    match app.store.set_lang(lang) { Ok(()) => js(200, &json!({"lang": lang})), Err(e) => fail(e) }
 }
 
 /// Return whether a write from page origin `o` (the Origin header) may reach the API: its host is one of `nets`, or `o` is

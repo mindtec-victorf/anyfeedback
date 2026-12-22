@@ -376,7 +376,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/api/openapi.json":
                     return self._file(ASSETS / "openapi.json", "application/json")
                 if p == "/api/config":
-                    return self._json(200, {"lang": os.environ.get("ANYFEEDBACK_LANG", "en"), "dither": os.environ.get("ANYFEEDBACK_DITHER", "scan")})
+                    return self._json(200, {"lang": store.lang() or os.environ.get("ANYFEEDBACK_LANG", "en"), "dither": os.environ.get("ANYFEEDBACK_DITHER", "scan")})
                 self._json(404, {"error": "not found"})
             except KeyError as e:
                 self._json(404, {"error": f"not found: {e}"})
@@ -397,6 +397,11 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, store.record_verify(m[1], b))
                 if m := re.fullmatch(r"/api/(files|canvas|artboards)/([a-z0-9]+)/brief", p):
                     return self._json(200, store.set_brief({"files": "file", "canvas": "page", "artboards": "artboard"}[m[1]], m[2], str(b.get("brief") or "")))
+                if p == "/api/config":
+                    if b.get("lang") not in ("en", "pt-BR"):
+                        raise ValueError("lang must be en or pt-BR")
+                    store.set_lang(b["lang"])
+                    return self._json(200, {"lang": b["lang"]})
                 if p == "/mcp":
                     import anyfeedback
                     reply = anyfeedback.mcp_answer(anyfeedback.parser()[1], b)

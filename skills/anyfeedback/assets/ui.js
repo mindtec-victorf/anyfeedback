@@ -20,6 +20,8 @@ window.UI = (() => {
     dl: "M10 3v10M6 9l4 4 4-4M3 13v4h14v-4",
   };
 
+  PATHS.copy = "M7 7h10v10H7zM13 7V3H3v10h4";
+
   /**
    * Return the markup of the line icon `name`, drawn on a 20 × 20 grid in the text color and sized by the `.i` rule.
    * @param {string} name icon name, a key of PATHS
@@ -81,6 +83,24 @@ window.UI = (() => {
     document.documentElement.addEventListener("pointerleave", off);
   };
 
+  /**
+   * Return the effects the person chose, "full" (when none), "light" or "off", kept in localStorage `anyfeedback.effects`;
+   * with `choice`, keep it first. The choice is also set as `data-effects` on the root element, which the style sheet reads.
+   * @param {string} [choice] full, light or off
+   * @returns {string} the chosen effects
+   */
+  const effects = (choice) => {
+    let v = choice;
+    try {
+      if (choice) localStorage.setItem("anyfeedback.effects", choice);
+      else v = localStorage.getItem("anyfeedback.effects");
+    } catch (e) { v = choice; }
+    v = v === "light" || v === "off" ? v : "full";
+    document.documentElement.dataset.effects = v;
+    return v;
+  };
+
+  effects();
   for (const n of document.querySelectorAll("[data-icon]")) n.insertAdjacentHTML("afterbegin", icon(n.dataset.icon));
-  return { icon, width, follow };
+  return { icon, width, follow, effects };
 })();

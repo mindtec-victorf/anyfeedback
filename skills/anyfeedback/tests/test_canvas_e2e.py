@@ -1711,10 +1711,12 @@ def test_home_lists_files_searches_and_opens_a_canvas(setup):
     page.locator("#menu button", has_text="Approved").click()
     expect(proto.locator(".st.approved")).to_have_text("Approved")
     assert next(f for f in api(base, "GET", "/api/files") if f["title"] == "proto")["status"] == "approved"
-    page.locator("#q").fill("coupon")
-    expect(cards).to_have_count(1)
-    expect(cards.first.locator(".t")).to_have_text("shop")
-    page.locator("#q").fill("")
+    page.keyboard.press("Control+k")
+    expect(page.locator("#q")).to_be_focused()
+    page.keyboard.type("coupon")
+    expect(page.locator(".rs")).to_have_count(1)
+    expect(page.locator(".rs mark")).to_have_text("coupon")
+    page.keyboard.press("Escape")
     expect(cards).to_have_count(2)
     proto.click()
     page.wait_for_url(f"**/c/{c}")
@@ -1985,6 +1987,85 @@ def test_a_browser_that_kept_the_light_theme_opens_dark_without_errors(setup, pa
     assert errors == []
 
 
+def test_home_saves_shortcuts_and_effects_that_the_canvas_reads(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator('#side [data-view="settings"] .nm').click()
+    page.locator(".kb[data-id=com]").click()
+    page.keyboard.press("m")
+    expect(page.locator(".kb[data-id=com] kbd")).to_have_text("M")
+    page.locator(".seg button", has_text="Off").click()
+    assert page.evaluate("JSON.parse(localStorage.getItem('anyfeedback.keys')).com.code") == "KeyM"
+    assert page.evaluate("localStorage.getItem('anyfeedback.effects')") == "off"
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#t-com")).to_have_attribute("data-tip", re.compile(r"  M$"))
+    assert page.evaluate("document.documentElement.dataset.effects") == "off"
+
+
+def test_home_creates_a_file_and_opens_its_canvas(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator("#new").click()
+    page.wait_for_url(re.compile(r"/c/[a-z0-9]+$"))
+    new = page.url.rsplit("/", 1)[1]
+    assert api(base, "GET", f"/api/canvas/{new}")["title"] == "Untitled"
+    assert [f["title"] for f in api(base, "GET", "/api/files")].count("Untitled") == 1
+
+
+def test_home_saves_the_language_that_the_canvas_reads(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator('#side [data-view="settings"] .nm').click()
+    page.locator(".seg button", has_text="Português").click()
+    expect(page.locator("#new")).to_have_text("Novo arquivo")
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#t-nav")).to_have_attribute("aria-label", "Páginas")
+
+
+def test_home_offers_the_settings_of_this_computer_only_inside_the_app(setup):
+    page, base, c, a = setup
+    page.goto(base + "/app#/")
+    home = page.frame_locator("#page")
+    home.locator('#side [data-view="settings"] .nm').click()
+    expect(home.locator(".kb[data-id=next] kbd")).to_have_text("N")
+    expect(home.locator(".sw")).to_have_count(0)
+    page.add_init_script("""if (window === top) { window.chrome = window.chrome || {}; window.chrome.webview = { postMessage: (s) => {
+        const op = JSON.parse(s).op; (window.asked = window.asked || []).push(op);
+        document.getElementById("page").contentWindow.postMessage({ anyfeedback: "computer", auto: window.asked.includes("autostart"), size: 2400000000 }, location.origin);
+    } }; }""")
+    page.reload()
+    home = page.frame_locator("#page")
+    home.locator('#side [data-view="settings"] .nm').click()
+    home.locator(".sw").click()
+    expect(home.locator(".sw")).to_have_attribute("aria-checked", "true")
+    expect(home.locator(".sr", has_text="Your files")).to_contain_text("2.4 GB")
+    home.locator(".sr button", has_text="Open folder").click()
+    home.locator(".sr button", has_text="Check for updates").click()
+    page.wait_for_function("window.asked.includes('update')")
+    assert page.evaluate("window.asked.slice(-3)") == ["autostart", "folder", "update"]
+
+
+def test_home_keeps_a_question_older_than_72_hours_behind_older(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?"})
+    page.clock.set_fixed_time(time.time() * 1000 + 4 * 86400 * 1000)
+    page.goto(base + "/")
+    page.locator(".bn button", has_text="Older, 1").click()
+    expect(page.locator(".wl", has_text="Which region?")).to_be_visible()
+
+
+def test_home_moves_between_sections_and_stands_still_with_effects_off(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator("#grid .card").first.wait_for()
+    running = "document.getAnimations().filter((x) => x.effect.target.id === 'main').length"
+    page.locator('#side [data-view="all"] .nm').click()
+    assert page.evaluate(running) == 1
+    page.evaluate("UI.effects('off'); document.getAnimations().forEach((x) => x.cancel())")
+    page.locator('#side [data-view="drafts"] .nm').click()
+    assert page.evaluate(running) == 0
+
+
 def test_every_button_of_the_bars_has_one_icon(setup):
     page, base, c, a = setup
     bare = page.evaluate("""() => [...document.querySelectorAll('.top button, .dock > button')]
@@ -2095,7 +2176,7 @@ def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash
     page.goto(base + "/")
     cards = page.locator("#grid .card")
     expect(cards).to_have_count(2)
-    expect(page.locator("#trash-tab")).to_be_hidden()
+    expect(page.locator("#tn")).to_have_text("")
     card = cards.filter(has_text="shop")
     card.hover()
     card.locator('button[aria-label="Move to trash"]').click()
@@ -2112,7 +2193,7 @@ def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash
     expect(cards.first).to_contain_text("deleted for good in 14 days")
     cards.first.hover()
     cards.first.locator('button[aria-label="Restore"]').click()
-    expect(page.locator("#trash-tab")).to_be_hidden(timeout=4000)
+    expect(page.locator("#tn")).to_have_text("", timeout=4000)
     expect(cards).to_have_count(2)
 
 
@@ -2558,3 +2639,31 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
     expect(page.locator(".bp-send .err")).to_have_count(0)
     expect(box).to_have_value("")
+
+
+def test_app_frame_fades_between_home_and_canvas_and_never_stays_dark(browser, base):
+    empty = api(base, "POST", "/api/canvas", {"title": "Blank", "chat_id": "chat-blank", "chat_label": "p", "new_file": True})["id"]
+    c = api(base, "POST", "/api/canvas", {"title": "Faded", "chat_id": "chat-fade", "chat_label": "p", "new_file": True})["id"]
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    shown = "getComputedStyle(document.getElementById('page')).opacity === '1'"
+    at = "(path) => { try { return document.getElementById('page').contentWindow.location.pathname === path; } catch { return false; } }"
+    watch = """() => { window.dimmest = 1; const look = () => { window.dimmest = Math.min(window.dimmest,
+        Number(getComputedStyle(document.getElementById('page')).opacity)); requestAnimationFrame(look); }; look(); }"""
+    page.goto(f"{base}/app#/c/{empty}")
+    expect(page.frame_locator("#page").locator("#stage")).to_be_attached(timeout=10000)
+    page.wait_for_function(shown)
+    page.evaluate(watch)
+    page.frame_locator("#page").locator("body").evaluate("() => { location.href = '/' }")
+    page.wait_for_function(at, arg="/")
+    page.wait_for_function(shown)
+    assert page.evaluate("window.dimmest") < 0.5
+    page.evaluate("window.dimmest = 1")
+    page.frame_locator("#page").locator(".card", has_text="Faded").first.click()
+    page.wait_for_function(at, arg=f"/c/{c}")
+    page.wait_for_function(shown)
+    assert page.evaluate("window.dimmest") < 0.5
+    page.goto(f"{base}/")
+    page.go_back()
+    page.wait_for_function(shown)
+    page.close()

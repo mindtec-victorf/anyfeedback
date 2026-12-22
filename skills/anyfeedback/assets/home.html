@@ -8,151 +8,266 @@
 <link rel="stylesheet" href="/style.css">
 <style>
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bgc); color: var(--text); font: 12px var(--f); }
-.top { position: sticky; top: 0; z-index: 5; padding: 0 var(--g4); gap: var(--g3); }
-.top h1 { margin: 0; font: 600 var(--fs-ui) var(--f); }
-.top .fld { flex: 0 1 360px; margin-left: var(--g3); }
-.top .grow { flex: 1; }
-.wrap { display: flex; align-items: flex-start; max-width: 1720px; margin: 0 auto; }
-main { flex: 1; min-width: 0; padding: 24px 24px 60px; }
-.side { position: sticky; top: var(--top); flex: none; width: 220px; padding: 20px 8px 20px 16px; display: flex; flex-direction: column; gap: 2px; }
-.side h3 { margin: 14px 10px 6px; font: 600 11px var(--f); color: var(--muted); }
-.side .it { display: flex; align-items: center; border-radius: 6px; }
-.side .it:hover { background: var(--hover); }
-.side .it.on { background: var(--accent-soft); }
-.side .it.on .nm { color: var(--accent); font-weight: 600; }
-.side .it.over { box-shadow: inset 0 0 0 2px var(--accent); }
-.side .nm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; background: none; color: var(--text); font: 12px var(--f); cursor: pointer; text-align: left; }
+html, body { margin: 0; background: var(--bg); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; font: inherit; }
+.grow { flex: 1; min-width: 0; }
+.el { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mut { color: var(--t3); }
+.mono { font: var(--fs-mono) var(--mono); color: var(--t3); white-space: nowrap; }
+.top { position: fixed; inset: 0 0 auto; z-index: 5; padding-left: 14px; }
+.top .nm { width: 206px; margin-left: 4px; font-weight: 600; }
+.top .fld { width: 420px; flex: 0 1 420px; }
+.side { position: fixed; top: var(--top); bottom: 0; left: 0; width: 248px; padding: 10px 0; border-right: 1px solid var(--line); background: var(--s1); display: flex; flex-direction: column; overflow-y: auto; }
+.me { display: flex; gap: 10px; align-items: center; height: 44px; margin: 0 6px 8px; padding: 0 10px; }
+.me .lg { width: 26px; height: 26px; border-radius: 6px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--line2); display: grid; place-items: center; font-weight: 650; font-size: var(--fs-help); flex: none; }
+.me b { display: block; font-weight: 600; line-height: 1.3; }
+.me small { display: block; font-size: 11.5px; color: var(--t3); }
+.hd { height: 40px; margin-top: 12px; padding: 0 8px 0 16px; display: flex; align-items: center; font-weight: 600; font-size: var(--fs-help); flex: none; }
+.hd .q { margin-left: auto; }
+.side .it { position: relative; flex: none; }
+.side .it:hover .row:not(.on) { background: var(--s2); color: var(--t1); }
+.side .it.over .row { box-shadow: inset 0 0 0 2px var(--sel); }
 .side .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side svg { width: 15px; height: 15px; flex: none; }
-.side .sm { width: 26px; height: 26px; border: 0; border-radius: 5px; background: none; color: var(--muted); display: none; place-items: center; cursor: pointer; }
+.side .nm :is(.n, .mono) { flex: none; }
+.side .nm .i { width: 15px; height: 15px; }
+.side .sm { position: absolute; top: 4px; right: 8px; width: 24px; height: 24px; display: none; }
+.side .sm:nth-of-type(2) { right: 34px; }
+.side .sm:nth-of-type(3) { right: 8px; }
 .side .it:hover .sm, .side .it:focus-within .sm { display: grid; }
-.side .sm:hover { color: var(--text); background: var(--line); }
-.side .ren { flex: 1; min-width: 0; height: 26px; margin: 2px 4px; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--accent); background: var(--panel); color: var(--text); font: 12px var(--f); padding: 0 6px; outline: none; }
-.side .add { color: var(--muted); }
-.menu { position: fixed; z-index: 11; min-width: 180px; max-height: 60vh; overflow: auto; background: var(--menu); color: var(--menu-text); border-radius: 8px; padding: 4px; box-shadow: var(--shadow); }
-.menu[hidden] { display: none; }
-.menu button { display: block; width: 100%; text-align: left; height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: inherit; font: 12px var(--f); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.menu button:hover, .menu button:focus-visible { background: var(--accent); color: var(--on-sel); outline: none; }
-@media (max-width: 720px) {
-  .wrap { flex-direction: column; align-items: stretch; }
-  .side { position: static; width: auto; flex-direction: row; overflow-x: auto; padding: 10px 12px 0; }
-  .side h3 { display: none; }
-  .side .it { flex: none; }
-}
-body { padding-left: var(--rail, 0px); }
-@view-transition { navigation: auto; }
-.top { view-transition-name: af-top; }
-::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .16s; }
-.head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 16px; }
-.head h2 { margin: 0; font: 600 15px var(--f); }
-.head small { color: var(--muted); }
-.head .tab { border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); font: 600 15px var(--f); display: inline-flex; align-items: baseline; gap: 6px; }
-.head .tab small { font: 400 12px var(--f); }
-.head .tab.on, .head .tab:hover { color: var(--text); }
-.head .tab[hidden] { display: none; }
+.side .it:hover .nm .mono, .side .it:focus-within .nm .mono { display: none; }
+.side .ren { display: block; width: calc(100% - 12px); height: 28px; margin: 2px 6px; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--sel); background: var(--bg); color: var(--t1); font: inherit; padding: 0 6px; outline: none; }
+.side .foot { margin-top: auto; padding-top: 12px; }
+main { margin: var(--top) 0 0 248px; min-width: 0; padding-bottom: 60px; }
+main.pad { padding: 24px 32px 60px; }
+.sts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.sts button { position: relative; display: flex; align-items: center; gap: 12px; height: 68px; min-width: 0; padding: 0 24px; border: 0; border-right: 1px solid var(--line); background: none; color: var(--t2); font: inherit; text-align: left; cursor: pointer; }
+.sts button:last-child { border-right: 0; }
+.sts button::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--c); }
+.sts button:hover { background: color-mix(in srgb, var(--c) 8%, transparent); }
+.sts b { font-size: 26px; font-weight: 600; color: var(--c); letter-spacing: -.02em; min-width: 20px; }
+.sts .lv::before { background: linear-gradient(90deg, var(--live)); }
+.bn { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 20px 6px 24px; border-bottom: 1px solid var(--line); background: var(--s1); }
+.bn h2 { font-size: 14px; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn small { font-size: var(--fs-help); color: var(--t3); }
+.wl { display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 20px 0 22px; border-bottom: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--c); }
+.wl:hover { background: color-mix(in srgb, var(--c) 6%, transparent); }
+.wl b { font-weight: 550; flex: 0 1 auto; }
+.wl .mut { flex: 0 1 auto; }
+.wl .mono { min-width: 92px; text-align: right; }
+.wl .pin.in { margin: 0; }
+.wl .dot { margin: 0 9px; }
+.wl a.b { text-decoration: none; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.card, .cell { position: relative; display: block; min-width: 0; color: inherit; text-decoration: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.card:hover { background: var(--s1); }
+.card:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
+.bk { display: block; height: 158px; padding: 18px 18px 0; overflow: hidden; background: color-mix(in srgb, var(--c) 15%, var(--bg)); border-bottom: 1px solid var(--line); }
+.thumb { position: relative; display: block; width: 100%; height: 150px; overflow: hidden; background: var(--paper); border-radius: 5px 5px 0 0; filter: brightness(.8); transition: filter .16s, transform .2s cubic-bezier(.2,.8,.2,1); }
+.card:hover .thumb { filter: none; transform: translateY(-4px); }
+.thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--paper); }
+.thumb img.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.thumb img.cover.tall { object-fit: contain; }
+.thumb:has(img.tall) { background: var(--t2); }
+.thumb .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--t3); background: var(--s2); font-size: 11px; }
 .card.binned { cursor: default; }
 .card.binned .thumb { filter: grayscale(1); opacity: .6; }
-.acts .danger:hover { background: var(--bad); color: var(--on-bad); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
-.card { position: relative; display: block; color: inherit; text-decoration: none; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow .15s, transform .15s; }
-.card:hover { box-shadow: 0 0 0 2px var(--accent); }
-.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.thumb { position: relative; aspect-ratio: 16 / 10; background: var(--hover); overflow: hidden; border-bottom: 1px solid var(--line); }
-.thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--paper); }
-.thumb img.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--paper); }
-.thumb .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 11px; }
-.info { padding: 10px 12px 12px; }
-.info .t { font: 600 13px var(--f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 4px; }
-.info .t[contenteditable="true"] { box-shadow: 0 0 0 2px var(--accent); padding: 0 3px; cursor: text; }
-.info .tr { display: flex; align-items: center; gap: 6px; }
-.info .tr .t { flex: 1; min-width: 0; }
-.st { flex: none; border: 0; border-radius: 99px; padding: 2px 8px; font: 600 10.5px var(--f); cursor: pointer; background: var(--hover); color: var(--muted); }
-.st.none { opacity: 0; }
-.card:hover .st.none, .st.none:focus-visible { opacity: 1; }
-.st.doing { background: var(--sel-soft); color: var(--sel); }
-.st.abandoned { background: var(--s3); color: var(--t3); }
-.st.rejected { background: var(--bad-soft); color: var(--bad); }
-.st.approved { background: var(--ok-soft); color: var(--ok); }
-.st.delivered { background: var(--sel-soft); color: var(--sel); }
-.info .m { margin-top: 3px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.badges { position: absolute; top: 8px; left: 8px; display: flex; gap: 5px; }
-.badge { height: 20px; min-width: 20px; padding: 0 6px; border-radius: 10px 10px 10px 2px; font: 700 10.5px/20px var(--f); text-align: center; color: var(--on-sel); background: var(--accent); box-shadow: 0 1px 4px var(--sh2); }
-.badge.ask { background: var(--amber); color: var(--on-ask); }
+.info { padding: 11px 14px 12px 18px; }
+.info .tr { display: flex; align-items: center; gap: 8px; height: 24px; }
+.info .t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 4px; }
+.info .t[contenteditable="true"] { box-shadow: 0 0 0 2px var(--sel); padding: 0 3px; cursor: text; }
+.badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px 9px 9px 2px; background: var(--sel); color: var(--on-sel); font: 700 10.5px/18px var(--f); text-align: center; flex: none; }
+.info .m { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: var(--fs-help); color: var(--t3); white-space: nowrap; min-width: 0; }
+.st { display: flex; align-items: center; gap: 6px; flex: none; padding: 0; border: 0; background: none; color: var(--t3); font: inherit; cursor: pointer; }
+.st.approved { color: var(--sel); } .st.approved .dot { background: var(--sel); }
+.st.delivered { color: var(--ok); } .st.delivered .dot { background: var(--ok); }
+.st.rejected { color: var(--bad); } .st.rejected .dot { background: var(--bad); }
+.st.ask { color: var(--ask); } .st.ask .dot { background: var(--ask); }
+.st.live { color: var(--working); max-width: 60%; }
+.info .m .when { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+.info .fo { color: var(--c); }
+.info .fo .i { width: 13px; height: 13px; }
 .acts { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
 .card:hover .acts, .card:focus-within .acts { opacity: 1; }
-.acts button, .acts a { width: 28px; height: 28px; border: 0; border-radius: 6px; background: var(--panel); color: var(--text); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); }
-.acts svg { width: 15px; height: 15px; }
-.empty { padding: 80px 20px; text-align: center; color: var(--muted); font-size: 14px; line-height: 1.6; }
-.drop { position: fixed; inset: 0; z-index: 9; display: none; place-items: center; background: var(--sel-soft); border: 3px dashed var(--accent); font: 600 16px var(--f); color: var(--accent); }
+.acts button, .acts a { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: var(--s1); color: var(--t1); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); }
+.acts .danger:hover { background: var(--bad); color: var(--on-bad); }
+.acts .i { width: 15px; height: 15px; }
+.empty { padding: 80px 20px; text-align: center; color: var(--t3); font-size: 14px; line-height: 1.6; }
+.menu { position: fixed; z-index: 11; min-width: 180px; max-width: 320px; max-height: 60vh; overflow: auto; background: var(--menu); color: var(--menu-text); border-radius: 8px; padding: 4px; box-shadow: var(--shadow); }
+.menu button { display: block; width: 100%; text-align: left; height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: inherit; font: var(--fs-help) var(--f); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu button:hover, .menu button:focus-visible { background: var(--sel); color: var(--on-sel); outline: none; }
+.drop { position: fixed; inset: 0; z-index: 9; display: none; place-items: center; background: var(--sel-soft); border: 3px dashed var(--sel); font: 600 16px var(--f); color: var(--sel); }
 .drop.on { display: grid; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--menu); color: var(--menu-text); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; z-index: 10; }
-.toast[hidden] { display: none; }
-.toast button { margin-left: 12px; border: 0; background: none; color: var(--accent); font: 600 12px var(--f); cursor: pointer; padding: 0; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--menu); color: var(--menu-text); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); font-size: var(--fs-help); z-index: 10; }
+.toast button { margin-left: 12px; border: 0; background: none; color: var(--sel); font: 600 var(--fs-help) var(--f); cursor: pointer; padding: 0; }
+.sk { background: var(--s3); border-radius: 4px; animation: pulse 1.1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .45; } }
+.seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--bg); border: 1px solid var(--line); }
+.seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--t3); display: flex; gap: 6px; align-items: center; justify-content: center; font: 550 var(--fs-help) var(--f); cursor: pointer; white-space: nowrap; }
+.seg button:hover { color: var(--t1); }
+.seg button[aria-pressed="true"] { background: var(--s3); color: var(--t1); }
+.b.s.drp { padding: 0 8px 0 10px; }
+.sw { width: 34px; height: 20px; padding: 2px; border: 0; border-radius: 10px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--line2); flex: none; cursor: pointer; }
+.sw::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 8px; background: var(--t2); }
+.sw[aria-checked="true"] { background: var(--t1); }
+.sw[aria-checked="true"]::after { background: var(--bg); margin-left: auto; }
+.filters { display: flex; gap: 6px; margin-bottom: 18px; }
+.results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 32px; }
+.results h2 { font-size: var(--fs-group); font-weight: 600; margin: 22px 0 12px; }
+.results h2:first-child { margin-top: 0; }
+.rs { display: flex; align-items: center; gap: 12px; height: 52px; margin: 0 -8px; padding: 0 12px 0 8px; border-radius: 6px; color: inherit; text-decoration: none; }
+.rs:hover, .rs.on { background: var(--s2); }
+.rs b { display: block; font-weight: 550; }
+.rs .mut { display: block; font-size: 12.5px; }
+.rs .mini { width: 64px; height: 40px; flex: none; object-fit: cover; object-position: top; background: var(--paper); }
+mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
+.peek { position: sticky; top: calc(var(--top) + 24px); align-self: start; margin-top: 34px; min-width: 0; }
+.peek img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; background: var(--paper); box-shadow: 0 0 0 1px var(--sel); }
+.peek h3 { font-weight: 600; margin-top: 14px; overflow-wrap: anywhere; }
+.peek .s { margin: 10px 0 14px; color: var(--t2); }
+.peek .act { display: flex; gap: 6px; flex-wrap: wrap; }
+.peek a.b { text-decoration: none; }
+.set h1 { font-size: var(--fs-area); font-weight: 600; margin-bottom: 24px; }
+.set .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 0 56px; max-width: 1080px; align-content: start; }
+.sg { margin-bottom: 28px; }
+.sg h2 { font-size: var(--fs-group); font-weight: 600; margin-bottom: 6px; }
+.sr { display: flex; align-items: center; gap: 20px; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--line); }
+.sr b { font-weight: 550; }
+.sr p { color: var(--t3); font-size: var(--fs-help); margin-top: 2px; }
+.sr :is(.fld, .seg, .b.w1) { width: 208px; flex: none; }
+.sr .seg button { flex: 1; padding: 0; }
+.sr.k { min-height: 44px; padding: 4px 0; }
+.kb { display: flex; gap: 5px; padding: 4px; margin-right: -4px; border: 0; border-radius: 8px; background: none; flex: none; cursor: pointer; }
+.kb kbd { min-width: 28px; height: 28px; padding: 0 8px; display: grid; place-items: center; border: 1px solid var(--line3); border-bottom: 0; border-radius: 6px; background: var(--s3); box-shadow: 0 2px 0 var(--bg), 0 3px 0 var(--line3); font: 600 var(--fs-help) var(--f); color: var(--t1); }
+.kb:active kbd { transform: translateY(2px); box-shadow: 0 1px 0 var(--line3); }
+.kb.on kbd { border-color: var(--sel); color: var(--sel); }
+.steps { max-width: 640px; margin: max(24px, calc((100vh - var(--top) - 360px) / 2)) auto 0; padding: 0 16px; }
+.steps h1 { font-size: var(--fs-area); font-weight: 600; margin-bottom: 18px; }
+.steps ol { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); }
+.ps { display: flex; gap: 16px; padding: 20px; }
+.ps + .ps { border-top: 1px solid var(--line); }
+.ps.dep { opacity: .5; }
+.ps .num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 600; font-size: var(--fs-help); box-shadow: inset 0 0 0 1px var(--line2); color: var(--t2); }
+.ps h2 { font-size: var(--fs-group); font-weight: 600; line-height: 26px; }
+.ps p { color: var(--t2); margin: 2px 0 12px; }
+.cx { display: flex; gap: 12px; align-items: center; padding: 10px 10px 10px 14px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); }
+.cx code { flex: 1; min-width: 0; font: var(--fs-help)/1.6 var(--mono); overflow-wrap: anywhere; }
+.es { display: flex; gap: 8px; align-items: center; margin-top: 12px; color: var(--t3); font-size: var(--fs-help); }
+@media (max-width: 900px) {
+  .side { position: static; width: auto; flex-direction: row; overflow-x: auto; margin-top: var(--top); border-right: 0; }
+  .side :is(.me, .hd) { display: none; }
+  .side .foot { display: flex; margin: 0; padding: 0; }
+  main { margin: 0; }
+  .top .nm { display: none; }
+  .sts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .results { grid-template-columns: minmax(0, 1fr); }
+  .peek { display: none; }
+}
 </style>
+<script>
+  if (window === top) document.head.append(Object.assign(document.createElement("style"), { textContent: "@view-transition { navigation: auto; }" }));
+</script>
 </head>
 <body>
 <header class="top">
   <i class="mk" aria-hidden="true"></i>
-  <h1>AnyFeedback</h1>
-  <label class="fld" data-icon="search"><input id="q" type="search" autocomplete="off"></label>
+  <b class="nm">AnyFeedback</b>
+  <label class="fld" data-icon="search"><input id="q" type="search" autocomplete="off"><kbd id="qk">Ctrl K</kbd></label>
   <span class="grow"></span>
-  <button class="b w3" id="import" type="button" data-icon="up"><span id="import-l"></span></button>
+  <button class="b w2" id="import" type="button" data-icon="up"><span id="import-l"></span></button>
+  <button class="b go w2" id="new" type="button" data-icon="plus"><span id="new-l"></span></button>
   <input id="pick" type="file" accept=".anyc" hidden>
 </header>
-<div class="wrap">
 <nav class="side" id="side"></nav>
-<main>
-  <div class="head"><button class="tab on" id="files-tab" type="button"><span id="h"></span><small id="n"></small></button><button class="tab" id="trash-tab" type="button" hidden><span id="trash-l"></span><small id="tn"></small></button></div>
-  <div class="grid" id="grid"></div>
-  <div class="empty" id="empty" hidden></div>
-</main>
-</div>
+<main id="main" aria-busy="true"></main>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="drop" id="drop"></div>
-<div class="toast" id="toast" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
 <script src="/ui.js"></script>
 <script>
 (() => {
   const STR = {
-    en: { files: "Files", search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", empty: "No files yet. Agents create one per chat when they publish artboards.",
-          none: "No matches.", noScreen: "No artboards yet", canvases: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
-          trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
-          left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
-          open: (n) => `${n} waiting for the agent`, ask: (n) => `${n} question(s) from the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file",
-          status: { "": "Set status", doing: "In progress", abandoned: "Abandoned", rejected: "Rejected", approved: "Approved", delivered: "Delivered" }, noStatus: "No status",
-          all: "All files", drafts: "Drafts", foldersH: "Folders", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
-          renameFolder: "Rename folder", deleteFolder: "Delete folder", moved: (t, f) => `“${t}” moved to ${f}`,
-          folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
-          ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago` },
-    "pt-BR": { files: "Arquivos", search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", empty: "Nenhum arquivo ainda. Os agentes criam um por chat quando publicam pranchetas.",
-          none: "Nada encontrado.", noScreen: "Sem pranchetas ainda", canvases: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
-          trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
-          left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
-          open: (n) => `${n} esperando o agente`, ask: (n) => `${n} dúvida(s) do agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc",
-          status: { "": "Situação", doing: "Em andamento", abandoned: "Abandonado", rejected: "Recusado", approved: "Aprovado", delivered: "Entregue" }, noStatus: "Sem situação",
-          all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
-          renameFolder: "Renomear pasta", deleteFolder: "Excluir pasta", moved: (t, f) => `“${t}” movido para ${f}`,
-          folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
-          ago: (s) => s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 172800 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d` },
+    en: { search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
+      pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
+      trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
+      left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
+      open: (n) => `${n} waiting for the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file",
+      status: { "": "Draft", doing: "In progress", abandoned: "Abandoned", rejected: "Rejected", approved: "Approved", delivered: "Delivered" }, noStatus: "No status", setStatus: "Status",
+      all: "All files", drafts: "Drafts", foldersH: "Folders", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
+      renameFolder: "Rename folder", deleteFolder: "Delete folder", moved: (t, f) => `“${t}” moved to ${f}`,
+      folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
+      ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`,
+      space: "My space", local: "Only on this computer", forYou: "For you", recent: "Recent", settings: "Settings",
+      waiting: "Waiting for you", editing: "Being edited", approved: "Approved", delivered: "Delivered", last72: "last 72 hours", older: (n) => `Older, ${n}`,
+      nothing: "Nothing waits for you.", reply: "Reply", view: "View", compare: "Compare", differs: (n) => `${n} differs from the approved version on the live page`,
+      forYouN: (n) => `${n} for you`, anyStatus: "Any status", newest: "Newest", oldest: "Oldest", name: "Name",
+      tabs: { all: "All", artboards: "Artboards", comments: "Comments", files: "Files" }, anyFolder: "In any folder", openCanvas: "Open on canvas", on: "on",
+      onScreen: "Text on screen", brief: "Brief", resolved: "Resolved", pending: "Waiting for the agent", waits: "Waits for you", rev: (n) => `Version ${n}`,
+      you: "You", nameH: "Your name", nameHelp: "Shows on your comments", appearance: "Appearance", effects: "Effects", effectsHelp: "Light uses less of the graphics card",
+      full: "Full", light: "Light", off: "Off", computer: "This computer", version: (v) => `Version ${v}`, shortcuts: "Shortcuts", reset: "Reset shortcuts", press: "Press a key",
+      change: (n, k) => `Change the shortcut for ${n}, now ${k}`, move: "Move", comment: "Comment", text: "Edit text", sec: "Section", find: "Search", cmp: "Compare", next: "Next waiting for you",
+      newFile: "New file", untitledFile: "Untitled", language: "Language", autostart: "Open when the computer starts", yourFiles: "Your files", size: (s) => `On this computer, ${s}`, openFolder: "Open folder",
+      checkUpdates: "Check for updates", upd: { looking: "Looking for an update…", latest: "Up to date", downloading: "Downloading the update…", error: "Could not update" },
+      twoSteps: "Two steps to your first file", step1: "Connect your agent", step1p: "Paste this in the chat. It installs the AnyFeedback skill. Works with Claude Code, Codex, Cursor and others.",
+      cmd1: "Set up AnyFeedback in this agent. Follow the steps in github.com/mindtec-victorf/anyfeedback, then tell me when it is connected.",
+      step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
+      copy: "Copy", copied: "Copied", noFile: "No file from an agent yet" },
+    "pt-BR": { search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
+      pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
+      trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
+      left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
+      open: (n) => `${n} esperando o agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc",
+      status: { "": "Rascunho", doing: "Em andamento", abandoned: "Abandonado", rejected: "Recusado", approved: "Aprovado", delivered: "Entregue" }, noStatus: "Sem situação", setStatus: "Situação",
+      all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
+      renameFolder: "Renomear pasta", deleteFolder: "Excluir pasta", moved: (t, f) => `“${t}” movido para ${f}`,
+      folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
+      ago: (s) => s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 172800 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d`,
+      space: "Meu espaço", local: "Só neste computador", forYou: "Para você", recent: "Recentes", settings: "Ajustes",
+      waiting: "Esperando você", editing: "Em edição", approved: "Aprovados", delivered: "Entregues", last72: "últimas 72 horas", older: (n) => `Antigos, ${n}`,
+      nothing: "Nada espera por você.", reply: "Responder", view: "Ver", compare: "Comparar", differs: (n) => `${n} difere da versão aprovada na página real`,
+      forYouN: (n) => `${n} para você`, anyStatus: "Qualquer situação", newest: "Mais novos", oldest: "Mais antigos", name: "Nome",
+      tabs: { all: "Tudo", artboards: "Pranchetas", comments: "Comentários", files: "Arquivos" }, anyFolder: "Em qualquer pasta", openCanvas: "Abrir no canvas", on: "em",
+      onScreen: "Texto na tela", brief: "Brief", resolved: "Resolvido", pending: "Esperando o agente", waits: "Espera você", rev: (n) => `Versão ${n}`,
+      you: "Você", nameH: "Seu nome", nameHelp: "Aparece nos seus comentários", appearance: "Aparência", effects: "Efeitos", effectsHelp: "Leves usam menos a placa de vídeo",
+      full: "Completos", light: "Leves", off: "Sem", computer: "Este computador", version: (v) => `Versão ${v}`, shortcuts: "Atalhos", reset: "Restaurar atalhos", press: "Aperte uma tecla",
+      change: (n, k) => `Mudar o atalho de ${n}, agora ${k}`, move: "Mover", comment: "Comentar", text: "Editar texto", sec: "Seção", find: "Buscar", cmp: "Comparar", next: "Próximo esperando você",
+      newFile: "Novo arquivo", untitledFile: "Sem título", language: "Idioma", autostart: "Abrir junto com o computador", yourFiles: "Seus arquivos", size: (s) => `Neste computador, ${s}`, openFolder: "Abrir pasta",
+      checkUpdates: "Procurar atualização", upd: { looking: "Procurando atualização…", latest: "Na versão mais nova", downloading: "Baixando a atualização…", error: "Não deu para atualizar" },
+      twoSteps: "Dois passos até o primeiro arquivo", step1: "Conecte o seu agente", step1p: "Cole isto no chat. Instala a skill do AnyFeedback. Funciona com Claude Code, Codex, Cursor e outros.",
+      cmd1: "Configure o AnyFeedback neste agente. Siga os passos em github.com/mindtec-victorf/anyfeedback e me avise quando estiver conectado.",
+      step2: "Peça a primeira tela", step2p: "O agente abre o arquivo aqui e você comenta nele.", cmd2: "Mostre a tela de pedidos no AnyFeedback",
+      copy: "Copiar", copied: "Copiado", noFile: "Nenhum arquivo de agente ainda" },
   };
   let L = STR.en;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; };
-  const ICON = {
-    down: UI.icon("dl"),
-    bin: UI.icon("del"),
-    back: UI.icon("redo"),
-    x: UI.icon("no"),
-    pen: UI.icon("pen"),
-    folder: UI.icon("folder"),
-    all: UI.icon("grid"),
-    draft: UI.icon("page"),
-    plus: UI.icon("plus"),
-  };
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
   const DRAG = "application/x-anyfeedback-file";
-  let folders = [], files = [], view = pref("anyfeedback.folder") || "all";
+  const HUES = ["var(--folder-1)", "var(--folder-2)", "var(--folder-3)", "var(--folder-4)", "var(--folder-5)"];
+  const BINDS = { move: { code: "KeyV" }, com: { code: "KeyC" }, text: { code: "KeyT" }, sec: { code: "KeyS", shift: true }, find: { code: "KeyK", ctrl: true }, cmp: { code: "KeyD" }, next: { code: "KeyN" } };
+  let computer = null;
+
+  /**
+   * Ask the desktop app, through the frame page around this one, for operation `op` on this computer: `state`, `autostart`
+   * (turn starting with the computer on or off), `folder` (open the folder of the files) or `update`. Nothing happens
+   * outside a frame.
+   * @param {string} op operation
+   * @returns {void}
+   */
+  const ask = (op) => { if (parent !== window) parent.postMessage({ anyfeedback: "computer", op }, location.origin); };
+  const keys = () => { try { return Object.assign({}, BINDS, JSON.parse(pref("anyfeedback.keys") || "{}")); } catch (e) { return Object.assign({}, BINDS); } };
+  const caps = (k) => [k.ctrl && (MAC ? "⌘" : "Ctrl"), k.alt && (MAC ? "⌥" : "Alt"), k.shift && (MAC ? "⇧" : "Shift"), k.code.replace(/^(Key|Digit)/, "")].filter(Boolean);
+  const isCombo = (e, k) => e.code === k.code && e.altKey === !!k.alt && e.shiftKey === !!k.shift && (e.ctrlKey || e.metaKey) === !!k.ctrl;
+
+  let folders = [], files = [], bin = [], loaded = false, version = "";
+  let view = pref("anyfeedback.folder") || "recent", statusFilter = null, order = "newest";
+  let kind = "all", inFolder = null, picked = 0, capture = null;
+  let more = { canvases: new Map(), items: [], editing: new Set() };
+  const texts = new Map(), briefs = new Map();
+
+  const json = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
 
   /**
    * POST `body` as JSON to `url` and return the parsed answer, or null when the request fails or the server refuses it.
@@ -162,6 +277,161 @@ body { padding-left: var(--rail, 0px); }
    */
   const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
     .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+  const ago = (t) => L.ago(Date.now() / 1000 - t);
+  const folderOf = (id) => folders.find((x) => x.id === id);
+  const hue = (id) => { const i = folders.findIndex((x) => x.id === id); return i < 0 ? "var(--t3)" : HUES[i % HUES.length]; };
+  const compareHref = (canvas, art, latest) => latest.delivered_artboard ? `/c/${canvas}?compare=${art},${latest.delivered_artboard}&mode=diff` : `/c/${canvas}`;
+  const verifyOf = (art) => json(`/api/artboards/${art}/verify`).catch(() => null);
+  const shot = (a) => a.rev == null ? null : `/api/shot?src=${encodeURIComponent(a.src)}&r=${encodeURIComponent(a.rev)}&w=${a.width}&h=${a.height}&s=0.25`;
+
+  /**
+   * Build a button or link holding the line icon `name` and the text `label`.
+   * @param {string} tag button or a
+   * @param {string} cls classes
+   * @param {string} name icon name of `UI.icon`
+   * @param {string} label text, "" for none
+   * @returns {HTMLElement} node
+   */
+  const iconed = (tag, cls, name, label) => {
+    const b = el(tag, cls);
+    if (tag === "button") b.type = "button";
+    b.innerHTML = UI.icon(name);
+    if (label) b.append(label);
+    return b;
+  };
+
+  /**
+   * Show `text` in the bottom notice for 3 seconds, or 6 seconds with an Undo button that runs `undo` and hides the notice.
+   * @param {string} text notice text
+   * @param {Function} [undo] action of the Undo button
+   * @returns {void}
+   */
+  const toast = (text, undo) => {
+    const t = $("toast");
+    t.textContent = text;
+    if (undo) {
+      const b = el("button", "", L.undo);
+      b.type = "button";
+      b.addEventListener("click", () => { t.hidden = true; undo(); });
+      t.append(b);
+    }
+    t.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
+  };
+
+  const root = getComputedStyle(document.documentElement);
+  const ms = (name) => parseFloat(root.getPropertyValue(name));
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /**
+   * Animate node `n` through `frames` in the time of the style variable `time` with the common easing; nothing moves while
+   * effects are off.
+   * @param {Element} n node
+   * @param {Array<Object>} frames keyframes
+   * @param {string} time name of a duration variable
+   * @param {Object} [extra] further options of Element.animate
+   * @returns {(Animation|null)} the running animation
+   */
+  const anim = (n, frames, time, extra) => UI.effects() === "off" ? null
+    : n.animate(frames, Object.assign({ duration: ms(time), easing: root.getPropertyValue("--ease").trim() }, extra));
+
+  /**
+   * Show node `n` arriving: it fades in and grows from 96%, or only fades when less motion is asked.
+   * @param {Element} n node
+   * @returns {void}
+   */
+  const appear = (n) => { anim(n, calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], "--t-in"); };
+
+  /**
+   * Fade out a picture of node `n` where it was (`r`), after the node itself is gone or hidden. The picture takes no click and
+   * carries no id, key or frame.
+   * @param {Element} n node that leaves
+   * @param {DOMRect} r its place in the window
+   * @returns {void}
+   */
+  const leave = (n, r) => {
+    const g = n.cloneNode(true);
+    for (const x of [g, ...g.querySelectorAll("[id], [data-key]")]) { x.removeAttribute("id"); x.removeAttribute("data-key"); }
+    for (const x of g.querySelectorAll("iframe")) x.remove();
+    g.inert = true;
+    g.hidden = false;
+    g.setAttribute("aria-hidden", "true");
+    Object.assign(g.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", margin: "0", zIndex: "4", pointerEvents: "none", boxSizing: "border-box", overflow: "hidden" });
+    document.body.append(g);
+    const a = anim(g, [{ opacity: 1 }, { opacity: 0 }], "--t-out", { fill: "forwards" });
+    if (a) a.onfinish = () => g.remove();
+    else g.remove();
+  };
+
+  /**
+   * Return every keyed node of the page with its place in the window.
+   * @returns {Map<string, {n: Element, r: DOMRect}>} places by key
+   */
+  const spots = () => new Map([...document.querySelectorAll("[data-key]")].map((n) => [n.dataset.key, { n, r: n.getBoundingClientRect() }]));
+
+  /**
+   * Carry the keyed nodes from where they were (`before`, from `spots`) to where they are now: the ones that stay slide, the new
+   * ones arrive and the gone ones fade out. A node caught in the middle of a slide goes on from where it is.
+   * @param {Map<string, {n: Element, r: DOMRect}>} before places before the change
+   * @returns {void}
+   */
+  const slide = (before) => {
+    const now = spots();
+    for (const [k, { n, r }] of now) {
+      const was = before.get(k);
+      if (!was) { appear(n); continue; }
+      const dx = was.r.left - r.left, dy = was.r.top - r.top;
+      if ((dx || dy) && !calm()) anim(n, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], "--t-move");
+    }
+    for (const [k, was] of before) if (!now.has(k)) leave(was.n, was.r);
+  };
+
+  /**
+   * Show the first list of a browser tab: its first eight keyed nodes rise in one after the other, 25 ms apart.
+   * @returns {void}
+   */
+  const cascade = () => {
+    [...$("main").querySelectorAll("[data-key]")].slice(0, 8).forEach((n, i) => anim(n,
+      calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], "--t-in", { delay: i * 25, fill: "backwards" }));
+  };
+
+  /**
+   * Close the open menu, leaving its picture to fade out.
+   * @returns {void}
+   */
+  const shut = () => {
+    const m = $("menu");
+    if (m.hidden) return;
+    leave(m, m.getBoundingClientRect());
+    m.hidden = true;
+  };
+
+  /**
+   * Open a menu under `btn` with one item per entry of `options`; choosing one closes the menu and runs its action. Escape or
+   * a click elsewhere closes it.
+   * @param {HTMLElement} btn button the menu opens under
+   * @param {Array<[string, Function]>} options label and action of each item
+   * @returns {void}
+   */
+  const popup = (btn, options) => {
+    const m = $("menu");
+    m.replaceChildren(...options.map(([label, fn]) => {
+      const b = el("button", "", label);
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.addEventListener("click", () => { shut(); fn(); });
+      return b;
+    }));
+    const r = btn.getBoundingClientRect();
+    m.hidden = false;
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+    m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + "px";
+    m.style.transformOrigin = `${r.left + r.width / 2 - parseFloat(m.style.left)}px 0`;
+    appear(m);
+    if (m.firstChild) m.firstChild.focus();
+  };
 
   /**
    * Put file `id` in folder `folder` (null for Drafts), say so in the notice with Undo, and reload the lists.
@@ -173,86 +443,37 @@ body { padding-left: var(--rail, 0px); }
     const f = files.find((x) => x.id === id), from = f ? f.folder_id || null : null;
     if (from === folder) return;
     const r = await post(`/api/files/${id}/move`, { folder_id: folder });
-    load.sig = null;
-    load();
+    await load();
     if (!r) return;
-    const name = folder ? (folders.find((x) => x.id === folder) || {}).name : L.drafts;
-    toast(L.moved(f ? f.title : "", name), () => post(`/api/files/${id}/move`, { folder_id: from }).then(() => { load.sig = null; load(); }));
+    const name = folder ? (folderOf(folder) || {}).name : L.drafts;
+    toast(L.moved(f ? f.title : "", name), () => post(`/api/files/${id}/move`, { folder_id: from }).then(load));
   };
 
   /**
-   * Open the Move to… menu under `btn` for file `f`: Drafts and every folder but the one holding it; choosing one moves the file
-   * there. Escape or a click elsewhere closes it.
-   * @param {Object} f file from /api/files
-   * @param {HTMLElement} btn button the menu opens under
-   * @returns {void}
+   * POST to the action `verb` (trash, restore or purge) of file `f`, or of canvas `f` when `f.kind` is "canvas", then reload the
+   * lists.
+   * @param {Object} f file from /api/files or canvas from /api/canvases/trash
+   * @param {string} verb trash, restore or purge
+   * @returns {Promise<boolean>} whether the server accepted it
    */
-  const moveMenu = (f, btn) => {
-    const m = $("menu");
-    const opts = [[null, L.drafts], ...folders.map((x) => [x.id, x.name])].filter(([id]) => id !== (f.folder_id || null));
-    m.replaceChildren(...opts.map(([id, name]) => {
-      const b = el("button", "", name);
-      b.type = "button";
-      b.setAttribute("role", "menuitem");
-      b.addEventListener("click", () => { m.hidden = true; moveFile(f.id, id); });
-      return b;
-    }));
-    const r = btn.getBoundingClientRect();
-    m.hidden = false;
-    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + "px";
-    m.style.top = r.bottom + 4 + "px";
-    if (m.firstChild) m.firstChild.focus();
-  };
-  /**
-   * Open the status menu under `btn` for file `f`: the five situations and No status; choosing one saves it and redraws `btn`.
-   * @param {Object} f file from /api/files
-   * @param {HTMLElement} btn status pill of its card
-   * @returns {void}
-   */
-  const statusMenu = (f, btn) => {
-    const m = $("menu");
-    m.replaceChildren(...["doing", "approved", "delivered", "rejected", "abandoned", ""].filter((k) => k !== (f.status || "")).map((k) => {
-      const b = el("button", "", k ? L.status[k] : L.noStatus);
-      b.type = "button";
-      b.setAttribute("role", "menuitem");
-      b.addEventListener("click", async () => {
-        m.hidden = true;
-        if (await post(`/api/files/${f.id}/status`, { status: k })) { f.status = k; paintStatus(btn, k); load.sig = null; }
-      });
-      return b;
-    }));
-    const r = btn.getBoundingClientRect();
-    m.hidden = false;
-    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
-    m.style.top = r.bottom + 4 + "px";
-    if (m.firstChild) m.firstChild.focus();
+  const act = async (f, verb) => {
+    const r = await fetch(`/api/${f.kind === "canvas" ? "canvas" : "files"}/${f.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    load();
+    return !!(r && r.ok);
   };
 
   /**
-   * Show situation `k` ("" for none) on status pill `btn`.
-   * @param {HTMLElement} btn status pill
-   * @param {string} k doing, abandoned, rejected, approved, delivered or ""
-   * @returns {void}
-   */
-  const paintStatus = (btn, k) => {
-    btn.className = "st " + (k || "none");
-    btn.textContent = L.status[k] || L.status[""];
-  };
-  addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) $("menu").hidden = true; }, true);
-  addEventListener("keydown", (e) => { if (e.key === "Escape") $("menu").hidden = true; });
-
-  /**
-   * Show the list of file `view` (all, drafts or a folder id) in the Files tab, remembering it in localStorage.
+   * Show the list `v` (recent, foryou, all, drafts, trash, settings or a folder id), remembering it in localStorage except for
+   * the trash and the settings, and clear the search box.
    * @param {string} v view
    * @returns {void}
    */
   const choose = (v) => {
     view = v;
-    binView = false;
-    pref("anyfeedback.folder", v);
-    load.sig = null;
+    statusFilter = null;
+    if (v !== "trash" && v !== "settings") pref("anyfeedback.folder", v);
+    $("q").value = "";
     draw();
-    load();
   };
 
   /**
@@ -283,22 +504,23 @@ body { padding-left: var(--rail, 0px); }
   };
 
   /**
-   * Draw the side list: All files, Drafts, the folders (each with buttons to rename and delete it; deleting sends its files back
-   * to Drafts) and New folder, which creates one and opens its name for editing. The shown list is marked, and a file card
-   * dragged onto Drafts or a folder moves there.
+   * Draw the side column: who owns the space, For you with the number of things waiting, Recent, All files, Drafts, the folders
+   * (each in its color, with buttons to rename and delete it; deleting sends its files back to Drafts), a button that creates
+   * one and opens its name for editing, then Trash and Settings. The shown list is marked, and a file card dragged onto Drafts
+   * or a folder moves there.
    * @returns {void}
    */
   const side = () => {
-    const row = (id, name, icon, extra) => {
-      const it = el("div", "it" + (!binView && view === id ? " on" : ""));
+    const current = $("q").value.trim() ? "" : view;
+    const row = (id, name, icon, count, extra) => {
+      const it = el("div", "it");
       it.dataset.view = id;
-      const b = el("button", "nm");
-      b.type = "button";
-      b.innerHTML = icon;
+      const b = iconed("button", "row nm" + (current === id ? " on" : ""), icon, "");
       b.append(el("span", "", name));
+      if (count) b.append(count);
       b.addEventListener("click", () => choose(id));
       it.append(b, ...(extra || []));
-      if (id !== "all") {
+      if (id === "drafts" || folderOf(id)) {
         it.addEventListener("dragover", (e) => { if (!e.dataTransfer.types.includes(DRAG)) return; e.preventDefault(); e.stopPropagation(); it.classList.add("over"); });
         it.addEventListener("dragleave", () => it.classList.remove("over"));
         it.addEventListener("drop", (e) => {
@@ -311,87 +533,52 @@ body { padding-left: var(--rail, 0px); }
       }
       return it;
     };
-    const rows = [row("all", L.all, ICON.all), row("drafts", L.drafts, ICON.draft), el("h3", "", L.foldersH)];
-    for (const fo of folders) {
-      const it = row(fo.id, fo.name, ICON.folder, [
-        actBtn(ICON.pen, L.renameFolder, () => renameFolder(it, fo), "sm"),
-        actBtn(ICON.x, L.deleteFolder, async () => {
-          if (!(await post(`/api/folders/${fo.id}/delete`))) return;
-          if (view === fo.id) view = "all";
-          toast(L.folderGone(fo.name));
-          load.sig = null;
-          load();
-        }, "sm"),
-      ]);
-      rows.push(it);
-    }
-    const add = el("div", "it");
-    const ab = el("button", "nm add");
-    ab.type = "button";
-    ab.innerHTML = ICON.plus;
-    ab.append(el("span", "", L.newFolder));
-    ab.addEventListener("click", async () => {
+    const num = (n, cls) => n ? el("span", cls || "mono", String(n)) : null;
+    const me = el("div", "me");
+    const who = el("span", "grow");
+    who.append(el("b", "el", L.space), el("small", "el", L.local));
+    me.append(el("span", "lg", (pref("anyfeedback.name") || L.space).trim().charAt(0).toUpperCase()), who);
+    const hd = el("div", "hd", L.foldersH);
+    const add = iconed("button", "q s add", "plus", "");
+    add.title = L.newFolder;
+    add.setAttribute("aria-label", L.newFolder);
+    add.addEventListener("click", async () => {
       const fo = await post("/api/folders", { name: L.untitled });
       if (!fo) return;
       side.edit = fo.id;
-      load.sig = null;
-      load();
+      await load();
     });
-    add.append(ab);
-    rows.push(add);
+    hd.append(add);
+    const rows = [me, row("foryou", L.forYou, "inbox", num(more.items.length, "n hot")), row("recent", L.recent, "clock"),
+      row("all", L.all, "grid", num(files.length)), row("drafts", L.drafts, "doc"), hd];
+    for (const fo of folders) {
+      const rn = iconed("button", "q s sm", "pen", ""), rm = iconed("button", "q s sm", "no", "");
+      const it = row(fo.id, fo.name, "folder", num(files.filter((f) => f.folder_id === fo.id).length), [rn, rm]);
+      it.querySelector(".i").style.color = hue(fo.id);
+      it.title = fo.name;
+      it.dataset.key = "s:" + fo.id;
+      for (const [b, label] of [[rn, L.renameFolder], [rm, L.deleteFolder]]) { b.title = label; b.setAttribute("aria-label", label); }
+      rn.addEventListener("click", () => renameFolder(it, fo));
+      rm.addEventListener("click", async () => {
+        if (!(await post(`/api/folders/${fo.id}/delete`))) return;
+        if (view === fo.id) view = "recent";
+        toast(L.folderGone(fo.name));
+        await load();
+      });
+      rows.push(it);
+    }
+    const foot = el("div", "foot");
+    const tn = el("span", "mono", bin.length ? String(bin.length) : "");
+    tn.id = "tn";
+    const trash = row("trash", L.trash, "del", tn);
+    trash.id = "trash-tab";
+    foot.append(trash, row("settings", L.settings, "gear"));
+    rows.push(foot);
     $("side").replaceChildren(...rows);
-    const fresh = side.edit && folders.find((x) => x.id === side.edit);
+    const fresh = side.edit && folderOf(side.edit);
     if (fresh) { side.edit = null; renameFolder($("side").querySelector(`[data-view="${fresh.id}"]`), fresh); }
   };
-  /**
-   * Show `text` in the bottom notice for 3 seconds, or 6 seconds with an Undo button that runs `undo` and hides the notice.
-   * @param {string} text notice text
-   * @param {Function} [undo] action of the Undo button
-   * @returns {void}
-   */
-  const toast = (text, undo) => {
-    const t = $("toast");
-    t.textContent = text;
-    if (undo) {
-      const b = el("button", "", L.undo);
-      b.type = "button";
-      b.addEventListener("click", () => { t.hidden = true; undo(); });
-      t.append(b);
-    }
-    t.hidden = false;
-    clearTimeout(toast.t);
-    toast.t = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
-  };
-  /**
-   * POST to the action `verb` (trash, restore or purge) of file `f`, or of canvas `f` when `f.kind` is "canvas", then reload the
-   * lists.
-   * @param {Object} f file from /api/files or canvas from /api/canvases/trash
-   * @param {string} verb trash, restore or purge
-   * @returns {Promise<boolean>} whether the server accepted it
-   */
-  const act = async (f, verb) => {
-    const r = await fetch(`/api/${f.kind === "canvas" ? "canvas" : "files"}/${f.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
-    load();
-    return !!(r && r.ok);
-  };
-  /**
-   * Build a card action button showing icon `svg` with the tip `label` that runs `fn` without opening the card.
-   * @param {string} svg icon markup
-   * @param {string} label tip and accessible name
-   * @param {Function} fn click action
-   * @param {string} [cls] extra class
-   * @returns {HTMLButtonElement} button
-   */
-  const actBtn = (svg, label, fn, cls) => {
-    const b = el("button", cls);
-    b.type = "button";
-    b.title = label;
-    b.setAttribute("aria-label", label);
-    b.innerHTML = svg;
-    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
-    return b;
-  };
-  let binView = false;
+
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
@@ -402,14 +589,29 @@ body { padding-left: var(--rail, 0px); }
   }, { rootMargin: "200px" });
 
   /**
-   * Build the card of file `f`: a small picture of its first artboard, cached by the server under the artboard's revision (a
-   * reduced live view, loaded when the card comes near the view, when the cover has no revision or its picture fails), its
-   * situation pill (see `statusMenu`; shown on hover when none is set), its badges of
-   * open comments and agent questions, its title (renamed in place), its folder (in the All files list), chat, canvas count and age, and buttons to download it as
-   * .anyc, to rename it and to move it to the trash (it leaves the list at once, with Undo in the notice); clicking the card
-   * opens its first canvas. A file in the trash (`deleted_at` set) gets a grey cover, the days left before it is deleted for
-   * good, and buttons to restore it or delete it now, and does not open. A trashed canvas (`kind` "canvas") shows the same way,
-   * with its file's title in place of the canvas count.
+   * Fill status button `st` of file `f`: the number of things waiting for the person, else the live status of one of its
+   * pages, else its situation (Draft when none was set).
+   * @param {HTMLElement} st status button
+   * @param {Object} f file from /api/files
+   * @returns {void}
+   */
+  const paintStatus = (st, f) => {
+    const mine = more.items.filter((x) => x.file === f.id).length;
+    const live = [...more.canvases.values()].find((c) => c.file_id === f.id && c.status.text);
+    st.className = "st " + (mine ? "ask" : live ? "live" : f.status || "");
+    st.replaceChildren(el("span", live && !mine ? "orb" : "dot"), el("span", "el", mine ? L.forYouN(mine) : live ? live.status.text : L.status[f.status || ""]));
+    st.title = L.setStatus;
+  };
+
+  /**
+   * Build the card of file `f`: on a band of its folder color, a small picture of its first artboard, cached by the server under
+   * the artboard's revision (a reduced live view, loaded when the card comes near the view, when the cover has no revision or
+   * its picture fails); its title (renamed in place) with the number of comments waiting for the agent; its status (see
+   * `paintStatus`; clicking it chooses the situation), page count and age; its folder; and buttons to move it, rename it,
+   * download it as .anyc and move it to the trash (it leaves the list at once, with Undo in the notice). Clicking the card opens
+   * its first page. A file in the trash (`deleted_at` set) gets a grey cover, the days left before it is deleted for good and
+   * buttons to restore it or delete it now, and does not open. A trashed canvas (`kind` "canvas") shows the same way, with its
+   * file's title.
    * @param {Object} f file from /api/files, or trashed canvas from /api/canvases/trash with `kind` "canvas"
    * @returns {HTMLElement} card
    */
@@ -419,7 +621,10 @@ body { padding-left: var(--rail, 0px); }
     a.href = f.first_canvas && !binned ? `/c/${f.first_canvas}` : "#";
     if (binned) a.addEventListener("click", (e) => e.preventDefault());
     a.dataset.id = f.id;
-    const th = el("div", "thumb");
+    a.dataset.key = "f:" + f.id;
+    a.style.setProperty("--c", hue(f.folder_id));
+    const bk = el("span", "bk"), th = el("span", "thumb");
+    bk.append(th);
     const live = () => {
       const fr = document.createElement("iframe");
       fr.setAttribute("sandbox", "allow-scripts");
@@ -431,70 +636,77 @@ body { padding-left: var(--rail, 0px); }
       return fr;
     };
     if (f.cover && f.cover.rev != null) {
-      const c = f.cover, img = el("img", "cover");
+      const img = el("img", "cover");
       img.alt = "";
       img.loading = "lazy";
       img.decoding = "async";
-      img.src = `/api/shot?src=${encodeURIComponent(c.src)}&r=${encodeURIComponent(c.rev)}&w=${c.width}&h=${c.height}&s=0.25`;
+      img.src = shot(f.cover);
+      if (f.cover.height > f.cover.width) img.classList.add("tall");
       img.addEventListener("error", () => { const fr = live(); fr.src = fr.dataset.src; img.replaceWith(fr); }, { once: true });
       th.append(img);
     } else if (f.cover) th.append(live());
-    else th.append(el("div", "none", L.noScreen));
-    const badges = el("div", "badges");
-    if (f.open) { const b = el("span", "badge", String(f.open)); b.title = L.open(f.open); badges.append(b); }
-    if (f.asking) { const b = el("span", "badge ask", "? " + f.asking); b.title = L.ask(f.asking); badges.append(b); }
+    else th.append(el("span", "none", L.noScreen));
+
     const acts = el("div", "acts");
-    const dl = el("a");
-    dl.href = `/api/files/${f.id}/download`;
-    dl.title = L.download;
-    dl.setAttribute("aria-label", L.download);
-    dl.innerHTML = ICON.down;
-    dl.addEventListener("click", (e) => e.stopPropagation());
-    const rn = el("button");
-    rn.type = "button";
-    rn.title = L.rename;
-    rn.setAttribute("aria-label", L.rename);
-    rn.innerHTML = ICON.pen;
-    const bin = actBtn(ICON.bin, L.toTrash, async () => {
-      a.remove(); load.sig = null;
-      if (await act(f, "trash")) toast(L.trashed(f.title), () => act(f, "restore"));
-    }, "danger");
+    const action = (icon, label, fn, cls) => {
+      const b = iconed("button", cls || "", icon, "");
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fn(b); });
+      return b;
+    };
+    const t = el("div", "t", f.title);
+    t.title = f.title;
     if (binned) {
-      acts.append(actBtn(ICON.back, L.restore, async () => { a.remove(); load.sig = null; if (await act(f, "restore")) toast(L.restored(f.title)); }),
-                  actBtn(ICON.x, L.purge, async () => { a.remove(); load.sig = null; if (await act(f, "purge")) toast(L.purged(f.title)); }, "danger"));
+      acts.append(action("redo", L.restore, async () => { a.remove(); load.sig = null; if (await act(f, "restore")) toast(L.restored(f.title)); }),
+                  action("no", L.purge, async () => { a.remove(); load.sig = null; if (await act(f, "purge")) toast(L.purged(f.title)); }, "danger"));
     } else {
-      if (folders.length) { const mv = actBtn(ICON.folder, L.moveTo, () => moveMenu(f, mv)); acts.append(mv); }
-      acts.append(rn, dl, bin);
+      if (folders.length) acts.append(action("folder", L.moveTo, (b) => popup(b, [[null, L.drafts], ...folders.map((x) => [x.id, x.name])]
+        .filter(([id]) => id !== (f.folder_id || null)).map(([id, name]) => [name, () => moveFile(f.id, id)]))));
+      const dl = iconed("a", "", "dl", "");
+      dl.href = `/api/files/${f.id}/download`;
+      dl.title = L.download;
+      dl.setAttribute("aria-label", L.download);
+      dl.addEventListener("click", (e) => e.stopPropagation());
+      acts.append(action("pen", L.rename, () => { t.contentEditable = "true"; t.focus(); document.getSelection().selectAllChildren(t); }), dl,
+        action("del", L.toTrash, async () => {
+          a.remove(); load.sig = null;
+          if (await act(f, "trash")) toast(L.trashed(f.title), () => act(f, "restore"));
+        }, "danger"));
       a.addEventListener("dragstart", (e) => e.dataTransfer.setData(DRAG, f.id));
     }
-    const info = el("div", "info");
-    const t = el("div", "t", f.title);
-    const left = binned ? Math.max(1, Math.ceil(14 - (Date.now() / 1000 - f.deleted_at) / 86400)) : 0;
-    const fo = !binned && view === "all" && f.folder_id ? (folders.find((x) => x.id === f.folder_id) || {}).name : "";
-    const m = el("div", "m", [fo, f.kind === "canvas" ? f.file_title : f.chat_label, f.kind === "canvas" ? "" : L.canvases(f.canvases), binned ? L.left(left) : L.ago(Date.now() / 1000 - f.updated_at)].filter(Boolean).join(" · "));
-    if (binned) info.append(t, m);
-    else {
+    const info = el("div", "info"), tr = el("div", "tr"), m = el("div", "m");
+    tr.append(t);
+    if (f.open && !binned) { const b = el("span", "badge", String(f.open)); b.title = L.open(f.open); tr.append(b); }
+    info.append(tr, m);
+    if (binned) {
+      const left = Math.max(1, Math.ceil(14 - (Date.now() / 1000 - f.deleted_at) / 86400));
+      m.append(el("span", "el", [f.file_title, L.left(left)].filter(Boolean).join(", ")));
+    } else {
       const st = el("button");
       st.type = "button";
-      paintStatus(st, f.status || "");
-      st.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); statusMenu(f, st); });
-      const tr = el("div", "tr");
-      tr.append(t, st);
-      info.append(tr, m);
+      paintStatus(st, f);
+      st.addEventListener("click", (e) => {
+        e.preventDefault(); e.stopPropagation();
+        popup(st, ["doing", "approved", "delivered", "rejected", "abandoned", ""].filter((k) => k !== (f.status || "")).map((k) => [
+          k ? L.status[k] : L.noStatus,
+          async () => { if (await post(`/api/files/${f.id}/status`, { status: k })) { f.status = k; paintStatus(st, f); load.sig = null; load(); } },
+        ]));
+      });
+      m.append(st, el("span", "when", `${L.pages(f.canvases)}, ${ago(f.updated_at)}`));
+      const fo = folderOf(f.folder_id);
+      const line = el("div", "m fo");
+      line.innerHTML = UI.icon("folder");
+      line.append(el("span", "el", fo ? fo.name : L.drafts));
+      line.title = fo ? fo.name : "";
+      info.append(line);
     }
-    rn.addEventListener("click", (e) => {
-      e.preventDefault(); e.stopPropagation();
-      t.contentEditable = "true";
-      t.focus();
-      document.getSelection().selectAllChildren(t);
-    });
     const save = async () => {
       if (t.contentEditable !== "true") return;
       t.contentEditable = "false";
       const title = t.textContent.trim();
       if (!title || title === f.title) { t.textContent = f.title; return; }
-      const r = await fetch(`/api/files/${f.id}/rename`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) }).catch(() => null);
-      if (r && r.ok) f.title = title; else t.textContent = f.title;
+      if (await post(`/api/files/${f.id}/rename`, { title })) f.title = title; else t.textContent = f.title;
     };
     t.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); save(); }
@@ -502,64 +714,542 @@ body { padding-left: var(--rail, 0px); }
     });
     t.addEventListener("blur", save);
     t.addEventListener("click", (e) => { if (t.contentEditable === "true") { e.preventDefault(); e.stopPropagation(); } });
-    a.append(th, badges, acts, info);
+    a.append(bk, info, acts);
     io.observe(a);
     return a;
   };
 
-  let asked = 0;
   /**
-   * Fetch the folders, the files and the trash matching the search box, draw the side list (see `side`) and the cards of the
-   * shown list (the trash while it is chosen, otherwise the files of the chosen view: all, Drafts or one folder, whose name
-   * titles the Files tab) and count both in their tabs, ignoring answers to older searches. The trash also lists the trashed canvases whose file is not
-   * trashed, matched by title against the search. The Trash tab shows only while the trash holds something. Cards
-   * are rebuilt only when the lists, the view or the search changed, so a refresh on focus keeps the live thumbnails as they are; removing a card by hand clears that signature, so the next answer redraws even when it matches the list drawn before.
+   * Build the row of one thing waiting for the person: its pin or dot, what it says, where it is, how old it is and the button
+   * that opens it (Reply for a question, Compare for a failed check, View for a change ready for review).
+   * @param {Object} x item of `more.items`
+   * @returns {HTMLElement} row
+   */
+  const waitRow = (x) => {
+    const r = el("div", "wl");
+    r.dataset.key = `w:${x.kind}:${x.href}`;
+    r.style.setProperty("--c", x.kind === "review" ? "var(--ok)" : "var(--ask)");
+    const mark = x.kind === "verify" ? el("i", "dot st-dot") : el("span", "pin in " + (x.kind === "ask" ? "ask" : "ok"), x.kind === "ask" ? "?" : String(x.number));
+    if (x.kind === "verify") mark.style.background = "var(--ask)";
+    const text = el("b", "el", x.text), where = el("span", "mut el", x.where);
+    text.title = x.text;
+    const [icon, label] = x.kind === "ask" ? ["com", L.reply] : x.kind === "verify" ? ["cmp", L.compare] : ["eye", L.view];
+    const go = iconed("a", "b w1 s", icon, label);
+    go.href = x.href;
+    r.append(mark, text, where, el("span", "grow"), el("span", "mono", ago(x.at)), go);
+    return r;
+  };
+
+  /**
+   * Build the small button that opens a list of choices: the text `label` with a down arrow after it.
+   * @param {string} label current choice
+   * @returns {HTMLButtonElement} button
+   */
+  const dropper = (label) => { const b = iconed("button", "b s no drp", "down", label); b.append(b.firstElementChild); return b; };
+
+  /**
+   * Build a band with the title `title` followed by `extra` nodes.
+   * @param {string} title heading
+   * @param {...(Node|null)} extra nodes after the heading
+   * @returns {HTMLElement} band
+   */
+  const band = (title, ...extra) => {
+    const b = el("div", "bn"), h = el("h2", "", title);
+    b.dataset.key = "b:" + title;
+    h.id = "h";
+    h.title = title;
+    b.append(h, ...extra.filter(Boolean));
+    return b;
+  };
+
+  /**
+   * Build the grid of the files of `list`, after the chosen situation filter and order, or the sentence `none` when nothing is
+   * left.
+   * @param {Array<Object>} list files
+   * @param {string} none text of the empty list
+   * @returns {HTMLElement} grid or notice
+   */
+  const gridOf = (list, none) => {
+    if (statusFilter === "editing") list = list.filter((f) => more.editing.has(f.id));
+    else if (statusFilter !== null) list = list.filter((f) => (f.status || "") === statusFilter);
+    if (order === "oldest") list = list.slice().reverse();
+    if (order === "name") list = list.slice().sort((a, b) => a.title.localeCompare(b.title));
+    const g = el("div", "grid");
+    g.id = "grid";
+    g.append(...list.map(card));
+    if (list.length) return g;
+    const wrap = el("div");
+    wrap.append(g, el("div", "empty", none));
+    return wrap;
+  };
+
+  /**
+   * Build the recent, all files, drafts, folder, trash or For you list. Recent opens with the four counters (each filters what it
+   * counts) and the things waiting of the last 72 hours.
+   * @returns {Array<HTMLElement>} content of the main column
+   */
+  const listPage = () => {
+    const out = [];
+    const fresh = more.items.filter((x) => Date.now() / 1000 - x.at < 72 * 3600);
+    if (view === "foryou") {
+      out.push(band(L.forYou), ...more.items.map(waitRow));
+      if (!more.items.length) out.push(el("div", "empty", L.nothing));
+      return out;
+    }
+    if (view === "trash") return [band(L.trash), gridOf(bin, L.emptyTrash)];
+    const list = view === "recent" || view === "all" ? files : files.filter((f) => (f.folder_id || "drafts") === view);
+    if (view === "recent") {
+      const sts = el("div", "sts");
+      for (const [n, label, color, fn, cls] of [
+        [more.items.length, L.waiting, "var(--ask)", () => choose("foryou")],
+        [more.editing.size, L.editing, "var(--working)", () => { statusFilter = "editing"; draw(); }, "lv"],
+        [files.filter((f) => f.status === "approved").length, L.approved, "var(--sel)", () => { statusFilter = "approved"; draw(); }],
+        [files.filter((f) => f.status === "delivered").length, L.delivered, "var(--ok)", () => { statusFilter = "delivered"; draw(); }],
+      ]) {
+        const b = el("button", cls || "");
+        b.type = "button";
+        b.style.setProperty("--c", color);
+        b.append(el("b", "", String(n)), el("span", "el", label));
+        b.addEventListener("click", fn);
+        sts.append(b);
+      }
+      sts.dataset.key = "sts";
+      out.push(sts);
+      if (more.items.length) {
+        const older = more.items.length - fresh.length;
+        const all = older ? iconed("button", "b s no", "next", L.older(older)) : null;
+        if (all) all.addEventListener("click", () => choose("foryou"));
+        const b = band(L.forYou, el("small", "", L.last72), el("span", "grow"), all);
+        b.querySelector("h2").removeAttribute("id");
+        out.push(b, ...fresh.map(waitRow));
+      }
+    }
+    const title = view === "recent" ? L.recent : view === "all" ? L.all : view === "drafts" ? L.drafts : folderOf(view).name;
+    const n = el("small", "", String(list.length));
+    n.id = "n";
+    const filter = dropper(statusFilter === null ? L.setStatus : statusFilter === "editing" ? L.editing : L.status[statusFilter]);
+    filter.addEventListener("click", () => popup(filter, [null, "doing", "approved", "delivered", "rejected", "abandoned", ""].map((k) => [
+      k === null ? L.anyStatus : k ? L.status[k] : L.noStatus, () => { statusFilter = k; draw(); }])));
+    const sort = dropper(L[order]);
+    sort.addEventListener("click", () => popup(sort, ["newest", "oldest", "name"].map((k) => [L[k], () => { order = k; draw(); }])));
+    out.push(band(title, n, el("span", "grow"), filter, sort), gridOf(list, view === "recent" || view === "all" ? L.none : L.emptyFolder));
+    return out;
+  };
+
+  /**
+   * Return `text` cut around the first match of `q`, with the match in a mark element.
+   * @param {string} text full text
+   * @param {string} q lower case search
+   * @returns {Array<Node|string>} nodes
+   */
+  const marked = (text, q) => {
+    const i = text.toLowerCase().indexOf(q);
+    if (i < 0) return [text];
+    const from = Math.max(0, i - 40);
+    return [(from ? "…" : "") + text.slice(from, i), el("mark", "", text.slice(i, i + q.length)), text.slice(i + q.length)];
+  };
+
+  /**
+   * Find `q` in artboard names, comments and replies, and file and folder names, inside the chosen folder.
+   * @param {string} q lower case search
+   * @returns {{artboards: Array<Object>, comments: Array<Object>, files: Array<Object>}} results, each with `title`, `sub`,
+   *   `href` and, where there is one, the artboard `art` it shows
+   */
+  const find = (q) => {
+    const has = (t) => (t || "").toLowerCase().includes(q);
+    const inside = (f) => inFolder === null || (f.folder_id || "drafts") === inFolder;
+    const out = { artboards: [], comments: [], files: [] };
+    for (const f of files.filter(inside)) {
+      const fo = (folderOf(f.folder_id) || {}).name || L.drafts;
+      if (has(f.title) || has(fo)) out.files.push({ title: f.title, sub: `${fo}, ${L.pages(f.canvases)}`, href: f.first_canvas ? `/c/${f.first_canvas}` : "#", file: f, at: f.updated_at });
+      for (const c of [...more.canvases.values()].filter((x) => x.file_id === f.id)) {
+        for (const a of c.artboards) {
+          const screen = texts.get(a.src + a.rev), brief = briefs.get(a.id);
+          const hit = has(a.label) ? null : has(screen) ? [L.onScreen, screen] : has(brief) ? [L.brief, brief] : undefined;
+          if (hit === undefined) continue;
+          out.artboards.push({ title: a.label, sub: `${f.title}, ${c.chat_label || c.title}`, quote: hit, href: `/c/${c.id}`, art: a });
+        }
+        for (const m of c.comments) {
+          const hit = [m.text, ...m.replies.map((r) => r.text)].find(has);
+          if (!hit) continue;
+          const art = c.artboards.find((a) => a.id === m.artboard_id);
+          const state = m.state === "resolved" || m.state === "answered" ? L.resolved : m.state === "asking" || m.state === "review" ? L.waits : L.pending;
+          out.comments.push({ title: hit, sub: `${m.author === "agent" ? "agent" : m.author || L.you}, ${L.on} ${art ? art.label : c.chat_label || c.title}. ${state}`,
+            href: `/c/${c.id}?comment=${m.id}`, art, comment: m, at: m.created_at });
+        }
+      }
+    }
+    return out;
+  };
+
+  /**
+   * Read, once per artboard revision, the text each artboard shows and its brief, then draw the search again if it is still
+   * open.
    * @returns {Promise<void>}
    */
-  const load = async () => {
-    const mine = ++asked, q = $("q").value.trim();
-    let list = [], bin = [], gone = [], fos = [];
-    try {
-      [list, bin, gone, fos] = await Promise.all(["/api/files?q=" + encodeURIComponent(q), "/api/files?trash=1&q=" + encodeURIComponent(q), "/api/canvases/trash", "/api/folders"]
-        .map(async (u) => (await fetch(u)).json()));
-    } catch (e) { return; }
-    bin = bin.concat(gone.filter((c) => c.title.toLowerCase().includes(q.toLowerCase())).map((c) => Object.assign(c, { kind: "canvas" })));
-    if (mine !== asked) return;
-    load.data = { list, bin, fos, q };
+  const readScreens = async () => {
+    const jobs = [];
+    for (const a of [...more.canvases.values()].flatMap((c) => c.artboards)) {
+      const key = a.src + a.rev;
+      if (!texts.has(key)) {
+        texts.set(key, "");
+        jobs.push(fetch(a.src).then((r) => (r.ok ? r.text() : "")).then((html) => {
+          const doc = new DOMParser().parseFromString(html, "text/html");
+          for (const n of doc.querySelectorAll("script, style")) n.remove();
+          for (const n of doc.querySelectorAll("body *")) { n.prepend(" "); n.append(" "); }
+          texts.set(key, doc.body.textContent.replace(/\s+/g, " ").trim());
+        }).catch(() => texts.delete(key)));
+      }
+      if (a.noted && !briefs.has(a.id)) {
+        briefs.set(a.id, "");
+        jobs.push(json(`/api/artboards/${a.id}/brief`).then((b) => briefs.set(a.id, b.artboard || "")).catch(() => briefs.delete(a.id)));
+      }
+    }
+    if (!jobs.length) return;
+    await Promise.all(jobs);
+    const q = $("q").value.trim().toLowerCase();
+    if (q) searchPage(q);
+  };
+
+  /**
+   * Draw the preview of result `x`: the picture of its artboard, its name, where it is, what its last check found, and the
+   * buttons that open it on the canvas and, when a check kept a comparison, compare it.
+   * @param {HTMLElement} box preview column
+   * @param {Object} x result of `find`
+   * @returns {Promise<void>}
+   */
+  const peek = async (box, x) => {
+    box.replaceChildren();
+    if (!x) return;
+    const src = x.art ? shot(x.art) : x.file && x.file.cover && x.file.cover.rev != null ? shot(x.file.cover) : null;
+    if (src) { const img = el("img"); img.alt = ""; img.src = src; box.append(img); }
+    const open = iconed("a", "b w3 main", "frame", L.openCanvas);
+    open.href = x.href;
+    const acts = el("div", "act"), s = el("p", "s", x.art && x.art.rev != null ? L.rev(x.art.rev) : "");
+    acts.append(open);
+    box.append(el("h3", "", x.art ? x.art.label : x.title), el("p", "mut", x.sub), s, acts);
+    if (!x.art) return;
+    const v = await verifyOf(x.art.id);
+    if (!v || !v.latest || !v.latest.delivered_artboard || !acts.isConnected) return;
+    if (v.latest.ok === false) s.textContent = [s.textContent, L.differs(x.art.label)].filter(Boolean).join(". ");
+    const cmp = iconed("a", "b w1", "cmp", L.compare);
+    cmp.href = compareHref(x.art.canvas_id, x.art.id, v.latest);
+    acts.append(cmp);
+  };
+
+  /**
+   * Draw the search results for `q`: the tabs with their counts and the folder filter, the three lists and the preview of the
+   * picked result. Up and Down pick a result, Enter opens it, Escape clears the search.
+   * @param {string} q lower case search
+   * @returns {void}
+   */
+  const searchPage = (q) => {
+    const found = find(q), main = $("main");
+    const total = found.artboards.length + found.comments.length + found.files.length;
+    const bar = el("div", "filters"), seg = el("span", "seg");
+    for (const k of ["all", "artboards", "comments", "files"]) {
+      const b = el("button", "", `${L.tabs[k]} ${k === "all" ? total : found[k].length}`);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(kind === k));
+      b.addEventListener("click", () => { kind = k; picked = 0; searchPage(q); });
+      seg.append(b);
+    }
+    const where = dropper(inFolder === null ? L.anyFolder : inFolder === "drafts" ? L.drafts : (folderOf(inFolder) || {}).name);
+    where.addEventListener("click", () => popup(where, [[null, L.anyFolder], ["drafts", L.drafts], ...folders.map((f) => [f.id, f.name])]
+      .map(([id, name]) => [name, () => { inFolder = id; picked = 0; searchPage(q); }])));
+    bar.append(seg, el("span", "grow"), where);
+    const cols = el("div", "results"), left = el("div"), box = el("aside", "peek"), rows = [];
+    for (const k of ["artboards", "comments", "files"]) {
+      if ((kind !== "all" && kind !== k) || !found[k].length) continue;
+      left.append(el("h2", "", L.tabs[k]));
+      for (const x of found[k]) {
+        const i = rows.length, a = el("a", "rs"), text = el("span", "grow"), title = el("b", "el"), sub = el("span", "mut el", x.quote ? "" : x.sub);
+        if (x.quote) sub.append(x.quote[0] + ": “", ...marked(x.quote[1], q), "”");
+        a.href = x.href;
+        title.append(...marked(x.title, q));
+        text.append(title, sub);
+        if (x.comment) a.append(el("span", "pin in" + (x.comment.state === "asking" ? " ask" : x.comment.state === "resolved" ? " ok" : ""), x.comment.state === "asking" ? "?" : String(x.comment.number)), text, el("span", "mono", ago(x.at)));
+        else if (x.art) {
+          if (shot(x.art)) { const img = el("img", "mini"); img.alt = ""; img.loading = "lazy"; img.src = shot(x.art); a.append(img); }
+          a.append(text, el("span", "mono", x.art.rev == null ? "" : "v" + x.art.rev));
+        } else {
+          const ic = el("span");
+          ic.innerHTML = UI.icon("doc");
+          a.append(ic, text, el("span", "mono", ago(x.at)));
+        }
+        a.addEventListener("mouseenter", () => pick(i));
+        a.addEventListener("focus", () => pick(i));
+        rows.push([a, x]);
+        left.append(a);
+      }
+    }
+    const pick = (i) => {
+      if (!rows.length) return;
+      const next = (i + rows.length) % rows.length;
+      const same = next === picked && box.childElementCount;
+      picked = next;
+      rows.forEach(([a], n) => a.classList.toggle("on", n === picked));
+      if (!same) peek(box, rows[picked][1]);
+    };
+    searchPage.move = (d) => { pick(picked + d); if (rows[picked]) rows[picked][0].scrollIntoView({ block: "nearest" }); };
+    searchPage.open = () => { if (rows[picked]) location.assign(rows[picked][0].href); };
+    if (!rows.length) left.append(el("div", "empty", L.none));
+    cols.append(left, box);
+    main.className = "pad";
+    main.replaceChildren(bar, cols);
+    pick(picked);
+    readScreens();
+  };
+
+  /**
+   * Draw the settings: the person's name, the effects (kept in `anyfeedback.effects` as full, light or off), the installed
+   * version and the shortcuts (kept in `anyfeedback.keys`, the key the canvas reads). Clicking a shortcut takes the next letter
+   * or digit pressed, with its modifiers; Escape keeps the old one.
+   * @returns {void}
+   */
+  const settingsPage = () => {
+    const main = $("main"), set = el("div", "set"), cols = el("div", "cols"), one = el("div"), two = el("div");
+    const group = (title, ...rows) => { const s = el("section", "sg"); s.append(el("h2", "", title), ...rows); return s; };
+    const row = (label, help, control, cls) => {
+      const r = el("div", "sr" + (cls || "")), t = el("div", "grow");
+      t.append(el("b", "", label));
+      if (help) t.append(el("p", "", help));
+      r.append(t);
+      if (control) r.append(control);
+      return r;
+    };
+    const name = el("label", "fld"), input = el("input");
+    input.value = pref("anyfeedback.name") || "";
+    input.placeholder = L.you;
+    input.maxLength = 60;
+    input.setAttribute("aria-label", L.nameH);
+    input.addEventListener("change", () => {
+      if (input.value.trim()) pref("anyfeedback.name", input.value.trim());
+      else { try { localStorage.removeItem("anyfeedback.name"); } catch (e) { input.value = ""; } }
+      side();
+    });
+    name.append(input);
+    const seg = el("span", "seg");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", L.effects);
+    for (const k of ["full", "light", "off"]) {
+      const b = el("button", "", L[k]);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(UI.effects() === k));
+      b.addEventListener("click", () => {
+        UI.effects(k);
+        for (const o of seg.children) o.setAttribute("aria-pressed", String(o === b));
+      });
+      seg.append(b);
+    }
+    const tongue = el("span", "seg");
+    tongue.setAttribute("role", "group");
+    tongue.setAttribute("aria-label", L.language);
+    for (const [code, label] of [["en", "English"], ["pt-BR", "Português"]]) {
+      const b = el("button", "", label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(L === STR[code]));
+      b.addEventListener("click", async () => {
+        if (await post("/api/config", { lang: code })) location.reload();
+        else toast(L.failed);
+      });
+      tongue.append(b);
+    }
+    one.append(group(L.you, row(L.name, L.nameHelp, name)), group(L.appearance, row(L.language, "", tongue), row(L.effects, L.effectsHelp, seg)));
+    if (computer) {
+      const sw = el("button", "sw");
+      sw.type = "button";
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", String(!!computer.auto));
+      sw.setAttribute("aria-label", L.autostart);
+      sw.addEventListener("click", () => ask("autostart"));
+      const open = iconed("button", "b w1", "folder", L.openFolder), check = iconed("button", "b w1", "redo", L.checkUpdates);
+      open.addEventListener("click", () => ask("folder"));
+      check.addEventListener("click", () => ask("update"));
+      const size = computer.size >= 1e9 ? (computer.size / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(computer.size / 1e6)) + " MB";
+      one.append(group(L.computer, row(L.autostart, "", sw), row(L.yourFiles, L.size(size), open), row(L.version(version), L.upd[computer.update] || "", check)));
+    }
+
+    const binds = keys();
+    const rows = [["move", L.move], ["com", L.comment], ["text", L.text], ["sec", L.sec], ["cmp", L.cmp], ["next", L.next], ["find", L.find]].map(([id, label]) => {
+      const b = el("button", "kb");
+      b.type = "button";
+      const paint = (list) => b.replaceChildren(...list.map((c) => el("kbd", "", c)));
+      paint(caps(binds[id]));
+      b.setAttribute("aria-label", L.change(label, caps(binds[id]).join("+")));
+      b.addEventListener("click", () => {
+        if (capture) capture(null);
+        b.classList.add("on");
+        paint([L.press]);
+        capture = (k) => {
+          capture = null;
+          if (k) { binds[id] = k; pref("anyfeedback.keys", JSON.stringify(binds)); labels(); }
+          settingsPage();
+          const again = document.querySelector(`.kb[data-id="${id}"]`);
+          if (again && k !== null) again.focus();
+        };
+      });
+      b.dataset.id = id;
+      return row(label, "", b, " k");
+    });
+    const reset = iconed("button", "b s no", "redo", L.reset);
+    reset.addEventListener("click", () => { pref("anyfeedback.keys", "{}"); labels(); settingsPage(); });
+    const foot = el("div", "sr");
+    foot.append(reset);
+    two.append(group(L.shortcuts, ...rows, foot));
+    cols.append(one, two);
+    set.append(el("h1", "", L.settings), cols);
+    main.className = "pad";
+    main.replaceChildren(set);
+  };
+
+  /**
+   * Draw the start of an installation with no file yet: the text that sets up the skill in an agent and the first request, each
+   * with a button that copies it.
+   * @returns {void}
+   */
+  const startPage = () => {
+    const box = el("div", "steps"), list = el("ol");
+    [[L.step1, L.step1p, L.cmd1], [L.step2, L.step2p, L.cmd2]].forEach(([title, help, cmd], i) => {
+      const li = el("li", "ps" + (i ? " dep" : "")), body = el("div", "grow"), cx = el("div", "cx");
+      const copy = iconed("button", "b w1", "copy", L.copy);
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(cmd); } catch (e) { return; }
+        copy.lastChild.textContent = L.copied;
+        setTimeout(() => { copy.lastChild.textContent = L.copy; }, 1600);
+      });
+      cx.append(el("code", "", cmd), copy);
+      body.append(el("h2", "", title), el("p", "", help), cx);
+      if (!i) { const es = el("div", "es"); es.setAttribute("role", "status"); es.append(el("i", "dot"), el("span", "", L.noFile)); body.append(es); }
+      li.append(el("span", "num", String(i + 1)), body);
+      list.append(li);
+    });
+    box.append(el("h1", "", L.twoSteps), list);
+    $("main").className = "";
+    $("main").replaceChildren(box);
+  };
+
+  /**
+   * Draw the shapes of the list in grey while its first answer has not arrived: the four counters, three rows of things waiting
+   * and eight cards.
+   * @returns {void}
+   */
+  const skeleton = () => {
+    const bone = (w, h, extra) => `<span class="sk" style="display:block;width:${w};height:${h}px;${extra || ""}"></span>`;
+    const counter = `<button type="button" tabindex="-1" style="--c:var(--line2)">${bone("26px", 24)}${bone("92px", 12)}</button>`;
+    const line = (w) => `<div class="wl" style="--c:var(--line2)">${bone("22px", 22, "border-radius:50%")}${bone(w, 12)}<span class="grow"></span>${bone("104px", 28)}</div>`;
+    const cell = (i) => `<div class="cell" style="--c:var(--t3)"><span class="bk">${bone("100%", 150, `border-radius:5px 5px 0 0;animation-delay:${i * 90}ms`)}</span><div class="info">${bone("56%", 12, "margin-top:6px")}${bone("80%", 10, "margin-top:14px")}${bone("30%", 10, "margin-top:10px")}</div></div>`;
+    const head = `<div class="bn">${bone("64px", 12)}</div>`;
+    $("main").innerHTML = `<div aria-hidden="true"><div class="sts">${counter.repeat(4)}</div>${head}${line("280px")}${line("340px")}${line("220px")}${head}<div class="grid">${[0, 1, 2, 3, 4, 5, 6, 7].map(cell).join("")}</div></div>`;
+  };
+
+  /**
+   * Draw the side column and the main column for the current search and view, from what `load` fetched last.
+   * @returns {void}
+   */
+  const draw = () => {
+    if (!loaded) return;
+    const q = $("q").value.trim().toLowerCase();
+    if (view === "trash" && !bin.length && draw.had) view = "recent";
+    draw.had = bin.length > 0;
+    if (!["recent", "foryou", "all", "drafts", "trash", "settings"].includes(view) && !folderOf(view)) view = "recent";
+    const main = $("main"), layout = q ? "search" : view, before = spots();
+    const bones = main.getAttribute("aria-busy") && main.firstElementChild;
+    if (bones) leave(bones, bones.getBoundingClientRect());
+    main.removeAttribute("aria-busy");
+    side();
+    paint(q);
+    if (layout === draw.layout) { if (!q) slide(before); return; }
+    const first = !draw.layout;
+    draw.layout = layout;
+    if (!first) anim(main, [{ opacity: q ? .5 : 0 }, { opacity: 1 }], "--t-in");
+    else if (!sessionStorage.getItem("anyfeedback.opened")) { sessionStorage.setItem("anyfeedback.opened", "1"); cascade(); }
+  };
+
+  /**
+   * Draw the main column: the search for `q`, else the settings, the first steps or the list of the current view.
+   * @param {string} q search text in lower case, empty when not searching
+   * @returns {void}
+   */
+  const paint = (q) => {
+    if (q) return searchPage(q);
+    if (view === "settings") return settingsPage();
+    if (!files.length && !bin.length && (view === "recent" || view === "all")) return startPage();
+    $("main").className = "";
+    $("main").replaceChildren(...listPage());
+  };
+
+  /**
+   * Draw again only when something shown changed, so a refresh leaves an open name box or the live thumbnails as they are.
+   * Removing a card by hand clears the signature, so the next answer redraws even when it matches the list drawn before.
+   * @returns {void}
+   */
+  const refresh = () => {
+    const sig = JSON.stringify([files, bin, folders, more.items, [...more.editing], [...more.canvases.values()].map((c) => c.status.text), Math.floor(Date.now() / 60000)]);
+    if (sig === load.sig && loaded) return;
+    load.sig = sig;
+    loaded = true;
+    if (view === "settings" && !$("q").value.trim()) return side();
     draw();
   };
 
   /**
-   * Draw the side list and the cards from the lists `load` fetched last, for the current view, so choosing a folder shows its
-   * files at once, without waiting for the server.
-   * @returns {void}
+   * Read every page of the listed files and return what waits for the person: the agent's questions, the changes ready for
+   * review and the artboards whose last check failed, newest first; with the pages themselves and the ids of the files being
+   * edited (a live status or a comment the agent holds).
+   * @param {Array<Object>} list files from /api/files
+   * @returns {Promise<{canvases: Map<string, Object>, items: Array<Object>, editing: Set<string>}>} details
    */
-  const draw = () => {
-    if (!load.data) return;
-    let { list, bin, fos, q } = load.data;
-    if (!bin.length && !q) binView = false;
-    if (view !== "all" && view !== "drafts" && !fos.some((x) => x.id === view)) view = "all";
-    const sig = JSON.stringify([list, bin, binView, q, fos, view]);
-    if (sig === load.sig) return;
-    load.sig = sig;
-    folders = fos;
-    files = list;
-    const named = view === "all" ? L.files : view === "drafts" ? L.drafts : folders.find((x) => x.id === view).name;
-    list = view === "all" ? list : list.filter((f) => (f.folder_id || "drafts") === view);
-    $("h").textContent = named;
-    side();
-    $("files-tab").classList.toggle("on", !binView);
-    $("trash-tab").classList.toggle("on", binView);
-    $("trash-tab").hidden = !bin.length && !binView;
-    const shown = binView ? bin : list;
-    $("grid").replaceChildren(...shown.map(card));
-    $("n").textContent = String(list.length);
-    $("tn").textContent = String(bin.length);
-    $("empty").hidden = shown.length > 0;
-    $("empty").textContent = q ? L.none : binView ? L.emptyTrash : view === "all" ? L.empty : L.emptyFolder;
+  const details = async (list) => {
+    const canvases = new Map(), items = [], editing = new Set(), checks = [];
+    await Promise.all(list.map(async (f) => {
+      const file = await json(`/api/files/${f.id}`).catch(() => null);
+      await Promise.all((file ? file.canvases : []).map(async (entry) => {
+        const c = await json(`/api/canvas/${entry.id}`).catch(() => null);
+        if (!c) return;
+        canvases.set(c.id, c);
+        if (c.status.text || entry.working) editing.add(f.id);
+        const label = (id) => (c.artboards.find((a) => a.id === id) || {}).label, page = c.chat_label || c.title;
+        for (const m of c.comments) {
+          if (m.state !== "asking" && m.state !== "review") continue;
+          const last = m.replies.filter((r) => r.author === "agent").pop();
+          items.push({ kind: m.state === "asking" ? "ask" : "review", file: f.id, number: m.number, text: (m.state === "review" && last ? last : m).text,
+            where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, href: `/c/${c.id}?comment=${m.id}` });
+        }
+        for (const a of c.artboards) if (a.state === "developing" || a.state === "delivered") checks.push(verifyOf(a.id).then((v) => {
+          const r = v && v.latest;
+          if (!r || r.ok !== false) return;
+          items.push({ kind: "verify", file: f.id, text: L.differs(a.label), where: [f.title, page].join(", "), at: Date.parse(r.at) / 1000, href: compareHref(c.id, a.id, r) });
+        }));
+      }));
+    }));
+    await Promise.all(checks);
+    items.sort((a, b) => b.at - a.at);
+    return { canvases, items, editing };
   };
-  $("files-tab").addEventListener("click", () => { binView = false; load(); });
-  $("trash-tab").addEventListener("click", () => { binView = true; load(); });
+
+  let asked = 0;
+  /**
+   * Fetch the folders, the files and the trash and draw them at once, then read the pages (see `details`) and draw what waits
+   * for the person, ignoring the answers of older calls.
+   * @returns {Promise<void>}
+   */
+  const load = async () => {
+    const mine = ++asked;
+    let list, gone, fos, trashed;
+    try {
+      [list, trashed, gone, fos] = await Promise.all(["/api/files", "/api/files?trash=1", "/api/canvases/trash", "/api/folders"].map(json));
+    } catch (e) { return; }
+    if (mine !== asked) return;
+    files = list;
+    folders = fos;
+    bin = trashed.concat(gone.map((c) => Object.assign(c, { kind: "canvas" })));
+    refresh();
+    const next = await details(list);
+    if (mine !== asked) return;
+    more = next;
+    refresh();
+  };
 
   /**
    * Send the .anyc file `file` to the server as a new file, then reload the list and say how it went.
@@ -568,15 +1258,45 @@ body { padding-left: var(--rail, 0px); }
    */
   const upload = async (file) => {
     const buf = new Uint8Array(await file.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    const r = await fetch("/api/files/import", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: btoa(bin), title: file.name.replace(/\.anyc$/i, "") }) }).catch(() => null);
-    if (r && r.ok) { toast(L.imported((await r.json()).title)); load(); } else toast(L.failed);
+    let data = "";
+    for (let i = 0; i < buf.length; i += 0x8000) data += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    const r = await post("/api/files/import", { data: btoa(data), title: file.name.replace(/\.anyc$/i, "") });
+    if (r) { toast(L.imported(r.title)); load(); } else toast(L.failed);
   };
 
-  let debounce = 0;
-  $("q").addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(load, 150); });
+  $("new").addEventListener("click", async () => {
+    const r = await post("/api/canvas", { title: L.untitledFile, chat_id: "", new_file: true });
+    if (r) location.href = `/c/${r.id}`; else toast(L.failed);
+  });
+  addEventListener("message", (e) => {
+    if (e.source !== parent || parent === window || !e.data || e.data.anyfeedback !== "computer") return;
+    computer = Object.assign({}, computer, e.data);
+    if (view === "settings" && !$("q").value.trim()) settingsPage();
+  });
+
+  const labels = () => { $("qk").textContent = caps(keys().find).join(" "); };
+
+  addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) shut(); }, true);
+  addEventListener("keydown", (e) => {
+    if (capture) {
+      if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return;
+      e.preventDefault();
+      if (e.key === "Escape") capture(undefined);
+      else if (/^(Key[A-Z]|Digit\d)$/.test(e.code)) capture({ code: e.code, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+      return;
+    }
+    if (isCombo(e, keys().find)) { e.preventDefault(); $("q").focus(); $("q").select(); return; }
+    const searching = !!$("q").value.trim();
+    if (e.key === "Escape") {
+      if (!$("menu").hidden) shut();
+      else if (searching) { $("q").value = ""; draw(); }
+      return;
+    }
+    if (!searching || !(e.target === $("q") || e.target.closest(".rs"))) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); searchPage.move(e.key === "ArrowDown" ? 1 : -1); }
+    if (e.key === "Enter" && e.target === $("q")) { e.preventDefault(); searchPage.open(); }
+  }, true);
+  $("q").addEventListener("input", () => { picked = 0; draw(); });
   $("import").addEventListener("click", () => $("pick").click());
   $("pick").addEventListener("change", () => { const f = $("pick").files[0]; if (f) upload(f); $("pick").value = ""; });
   let depth = 0;
@@ -587,25 +1307,30 @@ body { padding-left: var(--rail, 0px); }
     e.preventDefault(); depth = 0; $("drop").classList.remove("on");
     for (const f of e.dataTransfer.files) if (/\.anyc$/i.test(f.name)) upload(f);
   });
-  addEventListener("focus", load);
+  addEventListener("focus", () => load());
   addEventListener("resize", () => {
     for (const th of document.querySelectorAll(".thumb")) { const f = th.querySelector("iframe"); if (f) f.style.transform = `scale(${th.clientWidth / parseFloat(f.style.width)})`; }
   });
+  setInterval(() => { if (loaded && !files.length && !document.hidden) load(); }, 3000);
   (async () => {
-    let cfg = {};
-    try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
+    const [cfg, health] = await Promise.all(["/api/config", "/api/health"].map((u) => json(u).catch(() => ({}))));
     L = STR[cfg.lang] || STR.en;
+    version = health.version || "";
     document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
-    $("trash-l").textContent = L.trash;
     $("q").placeholder = L.search;
+    $("q").setAttribute("aria-label", L.search);
     $("import-l").textContent = L.import;
+    $("new-l").textContent = L.newFile;
+    ask("state");
     $("drop").textContent = L.drop;
     $("side").setAttribute("aria-label", L.foldersH);
+    labels();
+    side();
+    skeleton();
     load();
   })();
 })();
 </script>
-<script src="/rail.js"></script>
 <script src="/local.js"></script>
 </body>
 </html>
