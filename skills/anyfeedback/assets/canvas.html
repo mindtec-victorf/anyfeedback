@@ -875,6 +875,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           relNotice: "Liberado pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
           approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
+  Object.assign(STR.en, { duplicate: "Duplicate" });
+  Object.assign(STR["pt-BR"], { duplicate: "Duplicar" });
   Object.assign(STR.en, { more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
   Object.assign(STR["pt-BR"], { more: "Mais", commentHere: "Comentar aqui", editText: "Editar texto", approveName: "Aprovar {name}", unapproveName: "Desfazer aprovação de {name}", rejectName: "Recusar {name}", unrejectName: "Desfazer recusa de {name}", moreFor: "Mais para {name}", copyLink: "Copiar link", exportFile: "Exportar .anyc", goTo: "Ir até", fitAll: "Enquadrar tudo", allBoards: "Todas as pranchetas", onlyName: "Só {name}", widthBar: "Largura" });
   Object.assign(STR.en, { findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
@@ -978,6 +980,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {boolean} whether it was a shortcut
    */
   const onCombo = (e) => {
+    if (isCombo(e, { code: "KeyD", ctrl: true })) { if (!composer) duplicateScreen(briefArt); return true; }
     if (isCombo(e, binds.move)) { setPick(false); setText(false); setSec(false); return true; }
     if (isCombo(e, binds.sec)) { if (!composer) setSec(!sectioning); return true; }
     if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
@@ -4884,6 +4887,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     wrap.addEventListener("pointerenter", () => openSub(wrap, false));
     wrap.addEventListener("pointerleave", () => wrap.classList.remove("open"));
     sub.setAttribute("role", "menu");
+    if (canDuplicate(a)) sub.append(menuItem("duplicate", "doc", L.duplicate, () => duplicateScreen(id), "Ctrl+D"));
     sub.append(menuItem("link", "link", L.copyLink, () => copy(`${location.origin}/c/${ID}?artboard=${encodeURIComponent(id)}`)));
     if (layer) sub.append(menuItem("selector", "clip", L.copySel, () => copy(layer.anchor.selector)));
     sub.append(exportItem(), el("hr"));
@@ -5321,6 +5325,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (comparing && e.key === "Shift" && comparing.length > 1) compare(endPick());
     if (comparing && e.key === "Escape") endPick();
   }, true);
+
+  /**
+   * Return whether artboard `a` can be duplicated: it is loose, not a screen of a flow, and not still generating.
+   * @param {Object} [a] artboard
+   * @returns {boolean}
+   */
+  const canDuplicate = (a) => !!a && !a.path && !("error" in a) && a.state !== "generating";
+
+  /**
+   * Copy artboard `id`, when it can be duplicated, to the first free place to its right.
+   * @param {string} [id] artboard id
+   * @returns {Promise<void>}
+   */
+  const duplicateScreen = async (id) => {
+    const a = S.artboards.find((x) => x.id === id), b = canDuplicate(a) && cv.box(id);
+    if (!b) return;
+    const boxes = S.artboards.map((o) => cv.box(o.id)).filter(Boolean);
+    let x = b.x + b.w + 80, hit;
+    while ((hit = boxes.find((o) => o.x < x + b.w && o.x + o.w > x && o.y < b.y + b.h && o.y + o.h > b.y))) x = hit.x + hit.w + 80;
+    await fetch(`/api/canvas/${ID}/duplicate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id, x, y: b.y }) });
+    refresh();
+  };
 
   /**
    * Append the actions that are not on an artboard's label to `menu`: hide or show it, and delete it.
