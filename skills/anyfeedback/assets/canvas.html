@@ -7289,7 +7289,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (framed || !a) return;
       framed = true;
       setTimeout(() => {
-        const b = cv.box(a.id);
+        const c = S.comments.find((x) => x.id === openId);
+        if (c && frames.has(c.artboard_id)) { select(c.artboard_id); phoneHead(); }
+        const b = cv.box(shown());
         if (!b) return;
         const z = STAGE.w / b.w;
         cv.look({ x: -b.x * z, y: ($("avs").hidden ? 56 : 108) - b.y * z, s: z });

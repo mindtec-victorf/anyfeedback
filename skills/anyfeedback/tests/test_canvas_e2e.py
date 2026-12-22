@@ -3028,3 +3028,11 @@ def test_the_banner_stays_between_the_open_panels_and_above_the_hint(browser, ba
     assert banner["x"] >= nav["x"] + nav["width"] - 1 and banner["x"] + banner["width"] <= panel["x"] + 1
     assert hint["y"] >= banner["y"] + banner["height"]
     page.close()
+
+
+def test_phone_link_to_a_comment_shows_the_artboard_it_is_on(phone):
+    page, base, c, a = phone
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    n = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": b, "text": "Here", "author": "You", "anchor": {"selector": ".filters", "rel": {"x": 0.5, "y": 0.5}}})["id"]
+    page.goto(f"{base}/c/{c}?comment={n}")
+    expect(page.locator(".ph-head b")).to_have_text("Version B", timeout=10000)
