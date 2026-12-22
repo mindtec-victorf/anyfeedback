@@ -41,6 +41,8 @@ skills/anyfeedback/scripts/
   snapshot.py      freezing running screens with AnySnap
 skills/anyfeedback/assets/
   canvas.html             the canvas
+  style.css               colors, text sizes, buttons, fields, pins, top bar and toolbar of every page
+  ui.js                   the icon set and the light that follows the mouse
   anyfeedback-bridge.js   injected into each artboard: picking, anchors, layers
 docs/media/make/hero.py             records the README GIF
 ```

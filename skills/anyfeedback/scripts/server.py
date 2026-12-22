@@ -287,7 +287,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: home page of files, canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
+            """Route GET requests: home page of files, canvas page, bridge, canvas and interface scripts, style sheet, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
@@ -331,6 +331,10 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if p == "/rail.js":
                     return self._file(ASSETS / "rail.js", "text/javascript; charset=utf-8")
+                if p == "/ui.js":
+                    return self._file(ASSETS / "ui.js", "text/javascript; charset=utf-8")
+                if p == "/style.css":
+                    return self._file(ASSETS / "style.css", "text/css; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1], store.view_height(m[1])).encode(), "text/html; charset=utf-8",
                                       csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
