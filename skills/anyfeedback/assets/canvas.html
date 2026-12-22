@@ -378,10 +378,10 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-lab .ve:hover { background: var(--s3); }
 .ab-lab .ve:active { scale: .97; }
 .ab-lab .ve svg { width: 13px; height: 13px; }
-.ab-pile button { position: absolute; inset: 0; z-index: -1; padding: 0; border: 0; border-radius: 14px; background: var(--s2); box-shadow: 0 0 0 1px var(--t3), 0 6px 18px var(--sh1); filter: brightness(calc(1 - var(--d) * .15)); transform: translate(calc(var(--d) * 8px * var(--k, 1)), calc(var(--d) * -6px * var(--k, 1))); transition: transform .42s var(--ease); cursor: pointer; }
-.ab:hover .ab-pile button { transform: translate(calc(var(--d) * 14px * var(--k, 1)), calc(var(--d) * -9px * var(--k, 1))); }
-.ab-pile button:hover, .ab-pile button:focus-visible { outline: 2px solid var(--sel); }
-.ab-pile { position: absolute; left: 0; --k: var(--inv, 1); }
+.ab-pile button { --dx: calc(var(--d) * 8px * var(--k, 1)); --dy: calc(var(--d) * 6px * var(--k, 1)); position: absolute; inset: 0; z-index: calc(64 - var(--d)); box-sizing: border-box; padding: 0; border: solid var(--t3); border-width: calc(1px * var(--k, 1)); background: var(--s2); filter: brightness(calc(1 - var(--d) * .15)); transform: translate(var(--dx), calc(var(--dy) * -1)); clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - var(--dx)) 100%, calc(100% - var(--dx)) var(--dy), 0 var(--dy)); transition: transform .42s var(--ease), clip-path .42s var(--ease); cursor: pointer; }
+.ab:hover .ab-pile button { --dx: calc(var(--d) * 14px * var(--k, 1)); --dy: calc(var(--d) * 9px * var(--k, 1)); }
+.ab-pile button:hover, .ab-pile button:focus-visible { border-color: var(--sel); }
+.ab-pile { position: absolute; left: 0; z-index: 0; --k: var(--inv, 1); }
 .ab:has(> .ab-pile > button) > .ab-lab { translate: 0 calc(-20px * var(--inv, 1)); }
 @media (prefers-reduced-motion: reduce) { .ab-pile button { transition: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
