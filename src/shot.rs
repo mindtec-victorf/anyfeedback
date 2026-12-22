@@ -222,11 +222,32 @@ fn live_browser(exe: &Path, home: &Path, gpu: bool) -> Result<(u16, String)> {
     if gpu { kept(&LIVE_GPU, exe, &home.join("chrome-live-gpu"), &[]) } else { kept(&LIVE, exe, &home.join("chrome-live"), &["--disable-gpu"]) }
 }
 
-/// Return the script run in a page before its picture: after 300 ms it takes every running animation and transition that ends to its end
+/// Return the script run in a page before its picture. A page that cannot change on its own any more is ready once its fonts
+/// are loaded, its images decoded and four frames drawn. Any other page (one with a script or an event attribute of its own, an
+/// animation, an SVG animation, a GIF, media, a frame, a canvas, a lazy image or an image that does not decode) gets 300 ms, and
+/// then every running animation and transition that ends is taken to its end
 /// state, so entrance effects show finished, waits two frames, and repeats while that started new ones (an effect that begins
-/// when another ends), ten rounds at most; then waits two frames for the result to be drawn.
+/// when another ends), ten rounds at most; then waits two frames for the result to be drawn. The scripts this server adds to
+/// a page (`data-af`, and the bridge) do not count as its own.
 pub fn settle() -> &'static str {
-    "new Promise((ok) => { let n = 0; const two = (f) => requestAnimationFrame(() => requestAnimationFrame(f)); const round = () => { let left = 0; for (const a of document.getAnimations()) { if (a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations !== Infinity) { left++; try { a.finish(); } catch (e) {} } } if (left && ++n < 10) two(round); else two(ok); }; setTimeout(round, 300); })"
+    r"(async () => {
+  const two = (f) => requestAnimationFrame(() => requestAnimationFrame(f)), drawn = () => new Promise(two);
+  const moves = () => document.getAnimations().length > 0 || document.fonts.status === 'loading';
+  const wait = () => new Promise((ok) => { let n = 0; const round = () => { let left = 0; for (const a of document.getAnimations()) { if (a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations !== Infinity) { left++; try { a.finish(); } catch (e) {} } } if (left && ++n < 10) two(round); else two(ok); }; setTimeout(round, 300); });
+  const alive = () => [...document.scripts].some((s) => !s.hasAttribute('data-af') && s.getAttribute('src') !== '/bridge.js')
+    || document.querySelector(`iframe,frame,video,audio,canvas,object,embed,marquee,animate,animateTransform,animateMotion,set,[loading=lazy],img[src*='.gif' i],img[src^='data:image/gif' i]`)
+    || [...document.querySelectorAll('*')].some((e) => e.getAttributeNames().some((n) => n.startsWith('on')));
+  try {
+    if (alive() || !document.body) return await wait();
+    document.body.getBoundingClientRect();
+    await document.fonts.ready;
+    const shown = await Promise.all([...document.images].map((i) => i.decode().then(() => true, () => !i.currentSrc)));
+    if (shown.includes(false) || moves()) return await wait();
+    await drawn();
+    await drawn();
+    if (moves()) await wait();
+  } catch (e) { await wait(); }
+})()"
 }
 
 /// A tab kept open between pictures: the WebSocket path of its browser, its id and its DevTools connection.
@@ -342,7 +363,7 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep
     let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let part = out.with_extension(format!("{}-{turn}.part.png", std::process::id()));
     if keep || !cookies.is_empty() {
-        let mut slot = TURNS[turn % TURNS.len()].lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = TURNS.iter().find_map(|t| t.try_lock().ok()).unwrap_or_else(|| TURNS[turn % TURNS.len()].lock().unwrap_or_else(|e| e.into_inner()));
         match warm_shot(&exe, home, url, w, h, scale, cookies, reuse, &mut slot) {
             Ok(png) => {
                 std::fs::write(&part, png)?;
@@ -931,6 +952,17 @@ mod tests {
         assert!(stored(&home, "/a/x", "2", 1100, 900, 0.5).unwrap().is_none());
         assert!(keep(&home, "/a/x", "1", 1100, 900, 0.5, b"<html>").is_err());
         assert!(keep(&home, "https://x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFF").is_err());
+    }
+
+    #[test]
+    fn a_page_that_changes_after_it_loads_keeps_its_time_to_settle() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-alive-{}", rand::random::<u64>()));
+        let look = format!("{}.then(() => document.getElementById('m').textContent)", settle());
+        for page in ["<b id=m>old</b><script>setTimeout(() => { m.textContent = 'new' }, 150)</script>", "<body onload=\"setTimeout(() => { m.textContent = 'new' }, 150)\"><b id=m>old</b>"] {
+            assert_eq!(evaluate(&home, &format!("data:text/html,{page}"), 300, 200, &look).unwrap(), "new", "{page}");
+        }
+        assert_eq!(evaluate(&home, "data:text/html,<b id=m>old</b>", 300, 200, &look).unwrap(), "old");
     }
 
     #[test]

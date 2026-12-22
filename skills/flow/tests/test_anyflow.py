@@ -5,6 +5,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 from typing import Iterator
@@ -38,12 +39,12 @@ def env(tmp_path):
             pass
 
 
-def run(env, *args, ok=True):
-    """Run the AnyFlow verb `args[0]` with the other `args`: the binary's flow-<verb> (`open` as is) when ANYFEEDBACK_BIN is set,
+def run(env: dict, *args: object, ok: bool = True) -> dict:
+    """Run the AnyFlow verb `args[0]` with the other `args`: the binary's flow-<verb> (`open` and `changes` as they are) when ANYFEEDBACK_BIN is set,
     else anyflow.py; return its JSON answer, or {"error": stderr} for a binary verb that failed, after checking it succeeded
     exactly when `ok`."""
     verb, *rest = map(str, args)
-    cmd = [BIN, verb if verb == "open" else f"flow-{verb}", *rest] if BIN else [sys.executable, str(CLI), verb, *rest]
+    cmd = [BIN, verb if verb in ("open", "changes") else f"flow-{verb}", *rest] if BIN else [sys.executable, str(CLI), verb, *rest]
     r = subprocess.run(cmd, check=False, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
     lines = r.stdout.strip().splitlines()
     out = json.loads(lines[-1]) if lines and (ok or not BIN) else {"error": r.stderr.strip()}
@@ -544,6 +545,128 @@ def test_fill_and_select_reach_anysnap_in_order_and_refresh_repeats_them(snap: t
     Path(f"{calls}.jobs").unlink()
     assert run(env, "refresh", "--flow", flow)["refreshed"] == ["home"]
     assert json.loads(Path(f"{calls}.jobs").read_text())[0]["steps"] == order
+
+
+SLOW_SNAP = '''
+import json, os, sys, time
+from pathlib import Path
+jobs = json.loads(Path(sys.argv[sys.argv.index("--batch") + 1]).read_text())
+for n, j in enumerate(jobs):
+    if n == 1:
+        for _ in range(600):
+            if Path(os.environ["SLOW_SNAP_GO"]).exists():
+                break
+            time.sleep(0.1)
+        if os.environ.get("SLOW_SNAP_DIES"):
+            sys.exit("the browser went away")
+    shared = Path(j["cssDir"])
+    (shared / f"{n}.css").write_text(f"h1{{margin:{n}px}}")
+    Path(j["out"]).write_text(f'<html><head><link rel="stylesheet" href="../shared/{n}.css"></head><body><header><b>Acme</b></header><h1>{n}</h1></body></html>')
+    print(json.dumps({"file": j["out"], "css": [str(shared / f"{n}.css")], "url": j["url"], "width": j["width"], "height": 900}), flush=True)
+'''
+
+
+def _import_held_after_the_first_page(env: dict, tmp_path: Path, **more: str) -> tuple[str, dict, subprocess.CompletedProcess]:
+    """Import pages a, b and c into a new canvas with an AnySnap that reports a and then waits; once a is on the canvas, let it go
+    on. Return the canvas id, the artboard a as it was then, and the finished command."""
+    fake, go = tmp_path / "slowsnap.py", tmp_path / "go"
+    fake.write_text(SLOW_SNAP, encoding="utf-8")
+    pages = tmp_path / "pages.json"
+    pages.write_text(json.dumps([{"id": i, "label": i.upper(), "url": f"http://127.0.0.1:9/{i}"} for i in "abc"]), encoding="utf-8")
+    c = run(env, "open", "--title", "Live", "--chat", "chat-live", "--label", "l")["id"]
+    p = subprocess.Popen([BIN, "flow-import", "--canvas", c, "--pages", str(pages)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                         env={**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}", "SLOW_SNAP_GO": str(go), **more})
+    try:
+        for _ in range(300):
+            arts = _api(env, "GET", f"/api/canvas/{c}")["artboards"]
+            if any(a["state"] != "generating" for a in arts) or p.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert [(a["id"], a["state"]) for a in arts] == [("a", "active"), ("b", "generating"), ("c", "generating")] and p.poll() is None
+        assert set(_api(env, "GET", f"/api/canvas/{c}/files")["files"]) >= {"screens/a.html", "shared/0.css"}
+    finally:
+        go.write_text("")
+        out, err = p.communicate(timeout=60)
+    return c, arts[0], subprocess.CompletedProcess(p.args, p.returncode, out, err)
+
+
+@needs_bin
+def test_an_imported_page_shows_before_the_next_ones_are_frozen_and_keeps_its_revision(env: dict, tmp_path: Path) -> None:
+    c, first, r = _import_held_after_the_first_page(env, tmp_path)
+    out = json.loads(r.stdout.splitlines()[-1])
+    assert [e["id"] for e in out["imported"]] == ["a", "b", "c"] and out["failed"] == [], r.stderr
+    assert out["extracted"]["parts"] == [{"file": "parts/header.html", "new": True, "screens": ["a", "b", "c"]}]
+    arts = _api(env, "GET", f"/api/canvas/{c}")["artboards"]
+    assert [a["id"] for a in arts] == ["a", "b", "c"] and arts[0]["rev"] == first["rev"]
+    assert "<af-part" in base64.b64decode(_api(env, "GET", f"/api/canvas/{c}/files")["files"]["screens/a.html"]).decode()
+    assert run(env, "changes", "--canvas", c, "--screen", "a")["changes"] == []
+
+
+@needs_bin
+def test_an_import_that_loses_anysnap_keeps_the_pages_already_shown(env: dict, tmp_path: Path) -> None:
+    c, _, r = _import_held_after_the_first_page(env, tmp_path, SLOW_SNAP_DIES="1")
+    out = json.loads(r.stdout.splitlines()[-1])
+    assert [e["id"] for e in out["imported"]] == ["a"], r.stderr
+    assert [f["id"] for f in out["failed"]] == ["b", "c"] and "the browser went away" in out["failed"][0]["error"]
+    arts = _api(env, "GET", f"/api/canvas/{c}")["artboards"]
+    assert [(a["id"], "the browser went away" in (a.get("error") or "")) for a in arts] == [("a", False), ("b", True), ("c", True)]
+    assert _api(env, "POST", f"/api/canvas/{c}/artboards/b/delete", {})["id"] == "b"
+    assert [a["id"] for a in _api(env, "GET", f"/api/canvas/{c}")["artboards"]] == ["a", "c"]
+
+
+READY_SNAP = '''
+import json, os, sys, time
+from pathlib import Path
+if os.environ.get("READY_SNAP_OLD") and "--as-ready" in sys.argv:
+    sys.exit("TypeError [ERR_PARSE_ARGS_UNKNOWN_OPTION]: Unknown option '--as-ready'")
+jobs = json.loads(Path(sys.argv[sys.argv.index("--batch") + 1]).read_text())
+ready = "--as-ready" in sys.argv
+for n in (2, 0) if ready else range(3):
+    Path(jobs[n]["out"]).write_text(f"<body><h1>{n}</h1></body>")
+    print(json.dumps({"file": jobs[n]["out"], "css": [], "url": jobs[n]["url"], "width": 1440, "height": 900, **({"index": n} if ready else {})}), flush=True)
+    while ready and n == 2 and not Path(os.environ["READY_SNAP_GO"]).exists():
+        time.sleep(0.1)
+if ready:
+    sys.exit("the browser went away")
+'''
+
+
+@needs_bin
+def test_pages_that_get_ready_out_of_order_take_their_place_in_the_list(env: dict, tmp_path: Path) -> None:
+    fake, go, pages = tmp_path / "readysnap.py", tmp_path / "go", tmp_path / "pages.json"
+    fake.write_text(READY_SNAP, encoding="utf-8")
+    pages.write_text(json.dumps([{"id": i, "label": i.upper(), "url": f"http://127.0.0.1:9/{i}"} for i in "abc"]), encoding="utf-8")
+    env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}", "READY_SNAP_GO": str(go)}
+    c = run(env, "open", "--title", "Ready", "--chat", "chat-ready", "--label", "l")["id"]
+    p = subprocess.Popen([BIN, "flow-import", "--canvas", c, "--pages", str(pages)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+    shown = lambda: [(a["id"], a["state"]) for a in _api(env, "GET", f"/api/canvas/{c}")["artboards"]]
+    try:
+        for _ in range(300):
+            if ("c", "active") in shown() or p.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert shown() == [("a", "generating"), ("b", "generating"), ("c", "active")]
+    finally:
+        go.write_text("")
+        out, err = p.communicate(timeout=60)
+    out = json.loads(out.splitlines()[-1])
+    assert [e["id"] for e in out["imported"]] == ["a", "c"], err
+    assert [f["id"] for f in out["failed"]] == ["b"] and "the browser went away" in out["failed"][0]["error"]
+    files = _api(env, "GET", f"/api/canvas/{c}/files")["files"]
+    assert [s["id"] for s in json.loads(base64.b64decode(files["flow.json"]))["screens"]] == ["a", "c"]
+    assert "<h1>2</h1>" in base64.b64decode(files["screens/c.html"]).decode()
+    assert [i for i, _ in shown()] == ["a", "b", "c"]
+
+
+@needs_bin
+def test_an_anysnap_that_does_not_know_as_ready_still_imports_every_page(env: dict, tmp_path: Path) -> None:
+    fake, pages = tmp_path / "readysnap.py", tmp_path / "pages.json"
+    fake.write_text(READY_SNAP, encoding="utf-8")
+    pages.write_text(json.dumps([{"id": i, "label": i.upper(), "url": f"http://127.0.0.1:9/{i}"} for i in "abc"]), encoding="utf-8")
+    env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}", "READY_SNAP_OLD": "1"}
+    c = run(env, "open", "--title", "Old", "--chat", "chat-old", "--label", "l")["id"]
+    out = run(env, "import", "--canvas", c, "--pages", pages)
+    assert [e["id"] for e in out["imported"]] == ["a", "b", "c"] and out["failed"] == []
 
 
 REAL_SNAP = os.environ.get("ANYFEEDBACK_ANYSNAP")

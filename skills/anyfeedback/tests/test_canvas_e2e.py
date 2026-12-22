@@ -1,5 +1,8 @@
 import base64
+import http.server
+import json
 import re
+import threading
 import time
 from collections.abc import Callable, Iterator
 
@@ -101,6 +104,34 @@ def test_generating_then_active_keeps_the_camera(setup):
     time.sleep(1.5)
     after = page.evaluate("getComputedStyle(document.getElementById('world')).transform")
     assert after == before
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="the screens of a running import are in the Rust engine")
+def test_the_screens_of_a_running_import_wait_in_place_and_say_why_one_failed(browser: Browser, base: str) -> None:
+    c = api(base, "POST", "/api/canvas", {"title": "Import", "chat_id": "chat-import"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/arrivals", {"screens": [{"id": i, "label": i.upper(), "width": 390, "height": 700} for i in "abc"]})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#loader")).to_be_hidden(timeout=5000)
+    expect(page.locator(".ab .sk")).to_have_count(3)
+    place = "[...document.querySelectorAll('.ab')].map((x) => [x.dataset.id, x.offsetLeft, x.offsetTop, x.querySelector('.frame').offsetWidth])"
+    before = page.evaluate(place)
+    _settle(page)
+    box = page.locator('.ab[data-id="a"] .frame').bounding_box()
+    y = box["y"] + box["height"] - 40
+    spots = [(box["x"] + 40, y), (box["x"] - 3, y), (box["x"] - 50, y)]
+    page_, shadow, empty = _board_pixels(page, spots)
+    assert page_ == shadow == empty, "the board drew the page or the shadow of a waiting screen"
+    api(base, "POST", f"/api/canvas/{c}/arrivals", {"failed": [{"id": "b", "error": "the page did not load"}]})
+    expect(page.locator('.ab[data-id="b"] .sk.stopped p')).to_have_text("the page did not load")
+    files = {"flow.json": json.dumps({"version": 1, "title": "Import", "edges": [], "screens": [{"id": "a", "label": "A", "file": "screens/a.html", "width": 390, "height": 700}]}), "screens/a.html": PAGE_A}
+    api(base, "POST", f"/api/canvas/{c}/files", {"app": True, "files": {k: base64.b64encode(v.encode()).decode() for k, v in files.items()}})
+    expect(page.locator('.ab[data-id="a"] .sk')).to_have_count(0, timeout=15000)
+    expect(page.locator('.ab[data-id="c"] .sk:not(.stopped)')).to_have_count(1)
+    assert page.evaluate(place) == before
+    page_, shadow, empty = _board_pixels(page, spots)
+    assert page_ == [255, 255, 255] and sum(shadow) < sum(empty)
+    page.close()
 
 
 def test_twin_link(setup):
@@ -389,7 +420,8 @@ def test_dither_runs_only_while_loading(setup):
     api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
     expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(0, timeout=2000)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
-    expect(page.locator(f'.ab[data-id="{b}"] canvas.dither.on')).to_have_count(1, timeout=2000)
+    expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_have_count(1, timeout=2000)
+    expect(page.locator(f'.ab[data-id="{b}"] canvas.dither.on')).to_have_count(0)
 
 
 def test_republish_crossfades_without_blank(setup):
@@ -987,34 +1019,77 @@ def _settled_board(page):
     page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
-def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(browser, base):
+@pytest.fixture
+def held_image() -> Iterator[tuple[str, threading.Event]]:
+    """Serve one image that answers only after the event is set.
+
+    Yields:
+        The address of the image and the event that releases it.
+    """
+    free = threading.Event()
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+    class Held(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            """Answer with the image once it is released."""
+            free.wait(60)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(png)))
+                self.end_headers()
+                self.wfile.write(png)
+            except ConnectionError:
+                self.close_connection = True
+
+        def log_message(self, *args: object) -> None:
+            """Keep the output of the tests clean."""
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Held)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/held.png", free
+    free.set()
+    srv.shutdown()
+
+
+def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(browser: Browser, base: str, held_image: tuple[str, threading.Event]) -> None:
     if not shot.browser():
         pytest.skip("no Chrome or Edge to take the stills with")
+    image, free = held_image
     c = api(base, "POST", "/api/canvas", {"title": "Q", "chat_id": "chat-q", "chat_label": "p"})["id"]
-    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})["id"] for i in range(12)]
+    held = "<script>document.body.append(Object.assign(new Image(), { src: 'http:' + '%s' }))</script>" % image.removeprefix("http:")
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "width": 320, "height": 240, "html": f"<body><main>screen {i}</main>{held}</body>"})["id"] for i in range(12)]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.add_init_script("performance.setResourceTimingBufferSize(10000)")
-    open_ = {}
-    page.on("request", lambda r: open_.__setitem__(id(r), r.url) if "/api/shot" in r.url or "/api/render" in r.url else None)
-    for ev in ("requestfinished", "requestfailed"):
-        page.on(ev, lambda r: open_.pop(id(r), None))
-    page.goto(f"{base}/c/{c}")
-    most, waits = 0, []
+    page.add_init_script("""(() => { performance.setResourceTimingBufferSize(10000);
+        const ask = window.fetch, read = Response.prototype.blob, mine = new WeakMap();
+        window.shotsOpen = 0; window.mostShots = 0; window.printsOpen = 0;
+        const end = (print) => { window.shotsOpen--; window.printsOpen -= print; };
+        window.fetch = async (url, ...rest) => {
+            if (!/\\/api\\/(shot|render)/.test(String(url))) return ask(url, ...rest);
+            const print = String(url).includes('only=1') ? 0 : 1;
+            window.mostShots = Math.max(window.mostShots, ++window.shotsOpen);
+            window.printsOpen += print;
+            try { const res = await ask(url, ...rest); mine.set(res, print); return res; } catch (e) { end(print); throw e; }
+        };
+        Response.prototype.blob = async function () {
+            try { return await read.call(this); } finally { if (mine.has(this)) { end(mine.get(this)); mine.delete(this); } }
+        };
+        })()""")
+    page.goto(f"{base}/c/{c}", wait_until="commit")
+    page.wait_for_function("window.printsOpen === 4", timeout=30000)
+    waits = []
     for n in range(8):
-        deadline = time.time() + 20
-        while len(open_) < 3 and time.time() < deadline:
-            page.wait_for_timeout(20)
-        if len(open_) < 3:
-            break
         waits.append(page.evaluate("""async ([c, a, n]) => {
             const r = await fetch(`/api/canvas/${c}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ artboard_id: a, anchor: { selector: 'main' }, text: 'not behind the pictures ' + n, author: 'v', held: true }) });
             await r.text();
             const t = performance.getEntriesByType('resource').filter((e) => e.name.includes('/comments')).pop();
             return Math.round(t.requestStart - t.startTime); }""", [c, ids[0], n]))
-        most = max(most, len(open_))
-    assert len(waits) >= 3, waits
-    assert most <= 4, most
+        assert page.evaluate("window.printsOpen") == 4
+    free.set()
+    expect(page.locator(".ab .frame.has-still")).to_have_count(12, timeout=60000)
+    assert page.evaluate("window.mostShots") == 4
     assert max(waits) < 150, waits
     page.close()
 

@@ -1542,7 +1542,7 @@ def test_edit_sends_each_save_back_to_the_app_and_the_canvas_reloads(env, anyfee
     r = subprocess.run([*CMD, "edit", "--canvas", c, "--artboard", "home", "--editor", f"{sys.executable} {editor}"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
     lines = [json.loads(x) for x in r.stdout.splitlines()]
     assert lines == [{"saved": ["screens/home.html"]}, {"saved": ["shared/a.css"]}, {"artboard": "home", "file": "screens/home.html", "saves": 2}], r.stderr
-    assert flow_files(anyfeedback_home, c)["screens/home.html"] == "<h1>After</h1>" and rev() > first
+    assert flow_files(anyfeedback_home, c)["screens/home.html"] == "<h1>After</h1>" and rev() != first
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flows live in the app only in the Rust engine")

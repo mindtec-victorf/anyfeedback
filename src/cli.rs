@@ -4,10 +4,14 @@ use base64::Engine;
 use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use regex::Regex;
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use crate::flow::Import;
 use std::time::{Duration, Instant};
 
+static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+const BEAT: Duration = Duration::from_secs(5);
 const PINNED: &str = "github:mindtec-victorf/anysnap#v1.9.1";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
@@ -100,7 +104,7 @@ pub enum Verb {
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
-    #[command(about = "Freeze several pages of a running app into a flow in one browser, four at a time, each as a new screen; --pages is a JSON list of {id, label, url, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints {imported, failed}.")]
+    #[command(about = "Freeze several pages of a running app into a flow in one browser, four at a time, each as a new screen that waits in its place on the canvas from the start and shows as soon as it is frozen; --pages is a JSON list of {id, label, url, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints {imported, failed}.")]
     FlowImport { #[command(flatten)] at: FlowAt, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
     #[command(about = "Add an arrow between two screens or decisions of a flow; --selector is the element it leaves from, --logic the condition shown on hover.")]
     FlowAddEdge {
@@ -305,9 +309,12 @@ fn die(msg: impl std::fmt::Display) -> ! {
 }
 
 /// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":code,"message":msg}`
-/// as one JSON line to stdout, so a caller that parses stdout always gets JSON.
+/// as one JSON line to stdout, so a caller that parses stdout always gets JSON. The screens a running import still waits for show
+/// `msg` on the canvas (see `announce`).
 fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     let msg = msg.to_string();
+    let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(url) = waiting { hear(&url, &json!({"error": msg})); }
     eprintln!("anyfeedback: {msg}");
     println!("{}", json!({"error": code, "message": msg}));
     std::process::exit(1)
@@ -737,13 +744,18 @@ fn install_snap(own: &Path) {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-/// Run the AnySnap command line `args` with the system CA store on (Node 22.15+/23.8+), so npx and AnySnap work behind TLS
-/// inspection; a NODE_USE_SYSTEM_CA the user already set is kept.
+/// Run the AnySnap command line `args` to its end (see `snap_process`) and return what it printed.
 fn run_snap(args: &[String]) -> std::io::Result<std::process::Output> {
+    snap_process(args).output()
+}
+
+/// Return the AnySnap command line `args` ready to start with the system CA store on (Node 22.15+/23.8+), so npx and AnySnap work
+/// behind TLS inspection; a NODE_USE_SYSTEM_CA the user already set is kept.
+fn snap_process(args: &[String]) -> std::process::Command {
     let mut c = std::process::Command::new(&args[0]);
     c.args(&args[1..]);
     if std::env::var_os("NODE_USE_SYSTEM_CA").is_none() { c.env("NODE_USE_SYSTEM_CA", "1"); }
-    c.output()
+    c
 }
 
 /// Return the file name of the npm command `name` (npm or npx) on this system.
@@ -791,12 +803,14 @@ fn folder(file: &Path) -> String {
 /// `height` at AnySnap's 12000 px cap (the bottom is cut).
 pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<String> {
     let mut out = Vec::new();
-    if Regex::new(r"(?i)^https?://localhost(?:[:/]|$)").unwrap().is_match(url) {
+    static LOCAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://localhost(?:[:/]|$)").unwrap());
+    static STYLES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<style\b[^>]*>(.*?)</style>|\sstyle\s*=\s*("[^"]*"|'[^']*')"#).unwrap());
+    static TALL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\d[dsl]?vh\b").unwrap());
+    if LOCAL.is_match(url) {
         out.push("localhost: the URL uses localhost; use 127.0.0.1, since localhost can resolve to ::1 and miss a server that listens on IPv4 only, leaving the styles out".to_string());
     }
-    let blocks = Regex::new(r#"(?is)<style\b[^>]*>(.*?)</style>|\sstyle\s*=\s*("[^"]*"|'[^']*')"#).unwrap();
-    let css: String = blocks.captures_iter(html).map(|c| c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_string()).collect::<Vec<_>>().join(" ");
-    if Regex::new(r"(?i)\d[dsl]?vh\b").unwrap().is_match(&css) {
+    let css: String = STYLES.captures_iter(html).map(|c| c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_string()).collect::<Vec<_>>().join(" ");
+    if TALL.is_match(&css) {
         out.push(match view_h {
             Some(v) if v == 0.0 => "vh: the page uses vh and --keep-vh is on: vh follows the frame on the canvas, which grows with the page".to_string(),
             v => format!("vh: the page uses vh; the canvas shows it with a {} viewport (--viewport-height to change it, --keep-vh to leave vh)",
@@ -896,25 +910,52 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
 
 /// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, each page
 /// keeping all the data it shows, and return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
-/// failed; exit with AnySnap's message when no browser starts or AnySnap cannot be found.
-pub(crate) fn snapshot_batch(jobs: &[Value]) -> Vec<Value> {
+/// failed. `each` is called with the index of the job and its report as soon as AnySnap prints it, while the other pages are still
+/// being frozen: in the order the pages get ready with an AnySnap that knows `--as-ready`, whose reports carry the `index` of their
+/// job, and in the order of `jobs` with an older one, which refuses that option and is run without it. When AnySnap ends before reporting every page, the pages without a report failed with its message. Exit with
+/// that message when no page was frozen by then, as when no browser starts, or when AnySnap cannot be found.
+pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)) -> Vec<Value> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
     let kept: Vec<Value> = jobs.iter().cloned().map(|mut j| { j["data"] = json!("keep"); j }).collect();
     std::fs::write(&spec, Value::Array(kept).to_string()).unwrap_or_else(|e| die(e));
     for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
-    let mut args = snap_command();
-    args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
     let _slot = slot();
-    let r = run_snap(&args);
+    let (mut reports, mut last): (Vec<Option<Value>>, Value) = (vec![None; jobs.len()], Value::Null);
+    let mut run = |ready: bool| -> std::io::Result<(Option<i32>, String)> {
+        let piped = std::process::Stdio::piped;
+        let mut args = snap_command();
+        args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
+        if ready { args.push("--as-ready".into()); }
+        let mut child = snap_process(&args).stdin(std::process::Stdio::null()).stdout(piped()).stderr(piped()).spawn()?;
+        let err = child.stderr.take().map(|mut e| std::thread::spawn(move || { let mut b = Vec::new(); let _ = e.read_to_end(&mut b); b }));
+        let mut next = 0;
+        for line in child.stdout.take().into_iter().flat_map(|o| std::io::BufReader::new(o).split(b'\n')) {
+            let Some(r) = serde_json::from_slice::<Value>(&line?).ok().filter(Value::is_object) else { continue };
+            let n = r["index"].as_u64().map_or(next, |n| n as usize);
+            next += 1;
+            last = r.clone();
+            let Some(place) = reports.get_mut(n).filter(|p| p.is_none()) else { continue };
+            each(n, &r);
+            *place = Some(r);
+        }
+        let status = child.wait()?;
+        Ok((status.code(), String::from_utf8_lossy(&err.and_then(|t| t.join().ok()).unwrap_or_default()).trim().to_string()))
+    };
+    let ran = match run(true) {
+        Ok((code, err)) if code != Some(0) && err.contains("'--as-ready'") => run(false),
+        done => done,
+    };
     let _ = std::fs::remove_file(&spec);
-    let r = r.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
-    let reports: Vec<Value> = String::from_utf8_lossy(&r.stdout).lines().filter(|l| l.trim_start().starts_with('{')).filter_map(|l| serde_json::from_str(l).ok()).collect();
-    if reports.len() != jobs.len() {
-        let err = String::from_utf8_lossy(&r.stderr);
-        let tail: String = err.trim().chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        die(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), reports.last().and_then(|x| x["message"].as_str()).map(str::to_string).unwrap_or(tail)));
+    let (code, err) = ran.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
+    if reports.iter().any(Option::is_none) {
+        let tail: String = err.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
+        let why = format!("anysnap failed ({}): {}", code.unwrap_or(-1), last["message"].as_str().map(str::to_string).unwrap_or(tail));
+        if reports.iter().flatten().all(|r| !r["error"].is_null()) { die(why); }
+        for (n, (place, j)) in reports.iter_mut().zip(jobs).enumerate().filter(|(_, (p, _))| p.is_none()) {
+            each(n, place.insert(json!({"error": "error", "message": why, "url": j["url"]})));
+        }
     }
-    reports
+    reports.into_iter().flatten().collect()
 }
 
 /// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "steps"?}, or the older "wait"? and "click"?
@@ -931,7 +972,7 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
     let jobs: Vec<Value> = list.iter().enumerate().map(|(i, p)| json!({"url": p["url"], "width": p["width"].as_i64().unwrap_or(1100), "maxAssetKb": 2048,
         "out": home().join("snapshots").join(canvas).join(format!("{i}.html")).to_string_lossy(),
         "steps": crate::flow::steps_of(p), "before": before, "state": state})).collect();
-    let reports = snapshot_batch(&jobs);
+    let reports = snapshot_batch(&jobs, &mut |_, _| {});
     Value::Array(list.iter().zip(jobs.iter()).zip(reports).map(|((p, job), rep)| {
         if !rep["error"].is_null() {
             return json!({"label": p["label"], "url": p["url"], "error": rep["message"].as_str().unwrap_or(rep["error"].as_str().unwrap_or("error"))});
@@ -967,20 +1008,78 @@ fn is_flow(canvas: &str) -> bool {
 /// temporary folder that is deleted afterwards, the files `f` changed going back to the canvas in one step (see `on_copy`). End
 /// the process with the error of `f` or of the server, the canvas then unchanged.
 fn with_flow(at: &FlowAt, f: impl FnOnce(&Path) -> crate::Result<Value>) -> Value {
-    let Some(c) = &at.canvas else { return f(at.flow.as_deref().unwrap_or(Path::new("."))).unwrap_or_else(|e| die(e)) };
+    with_live_flow(at, |dir, _| f(dir))
+}
+
+/// Import `pages` into the flow that `at` names (see `crate::flow::import`), each page showing on its canvas as soon as it is
+/// frozen, and return the answer. End the process with the error of the import or of the server; the pages already shown stay.
+/// The screens to come show on the canvas at once (see `announce`).
+fn flow_import(at: &FlowAt, pages: &Value, before: &[String], state: Option<&str>) -> Value {
+    if let Some(c) = &at.canvas { announce(c, pages); }
+    with_live_flow(at, |dir, told| crate::flow::import(dir, pages, before, state, told))
+}
+
+/// Tell canvas `canvas` which screens an import is about to bring, `pages` ({id, label, width?, height?}), so it shows each in its
+/// place, waiting, and keep telling it every BEAT that the import runs, until `with_live_flow` or `fail` ends it; an import that
+/// is killed goes silent and the canvas shows its screens as stopped. Does nothing when `pages` is not a list.
+fn announce(canvas: &str, pages: &Value) {
+    let Some(list) = pages.as_array() else { return };
+    let url = format!("{}/api/canvas/{}/arrivals", ensure(), enc(canvas));
+    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"]})).collect();
+    hear(&url, &json!({"screens": screens}));
+    *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+    std::thread::spawn(|| loop {
+        std::thread::sleep(BEAT);
+        let Some(url) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+        hear(&url, &json!({}));
+    });
+}
+
+/// Send `body` to the arrivals address `url` of a canvas (see `crate::store::Store::announce`), ignoring any failure: the canvas
+/// then shows the import with less detail, and the import goes on.
+fn hear(url: &str, body: &Value) {
+    let _ = agent(5).post(url).set("Content-Type", "application/json").send_string(&body.to_string());
+}
+
+/// Run `f` as `with_flow` does, giving it a function that sends to the canvas, before `f` ends, the pages at the paths it is
+/// called with (see `on_copy`); on a folder that function does nothing. Ends the import `announce` started, the screens of the
+/// answer's `failed` showing why they did not come.
+fn with_live_flow(at: &FlowAt, f: impl FnOnce(&Path, &mut dyn FnMut(Import)) -> crate::Result<Value>) -> Value {
+    let Some(c) = &at.canvas else { return f(at.flow.as_deref().unwrap_or(Path::new(".")), &mut |_| {}).unwrap_or_else(|e| die(e)) };
     let dir = std::env::temp_dir().join(format!("anyfeedback-flow-{:016x}", rand::random::<u64>()));
     let out = on_copy(c, &dir, f);
     let _ = std::fs::remove_dir_all(&dir);
-    out.unwrap_or_else(|e| die(e))
+    let out = out.unwrap_or_else(|e| die(e));
+    let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(url) = waiting { hear(&url, &json!({"failed": out["failed"], "done": true})); }
+    out
 }
 
 /// Write the flow of canvas `canvas` to the new folder `dir`, run `f` on it and, when `f` changed any file, send the changed and
-/// deleted ones back to the canvas; return the answer of `f`. Fail with the error of the server or of `f`, or with `Bad` when `f`
-/// leaves an invalid flow, sending nothing.
-fn on_copy(canvas: &str, dir: &Path, f: impl FnOnce(&Path) -> crate::Result<Value>) -> crate::Result<Value> {
+/// deleted ones back to the canvas; return the answer of `f`. `f` gets a function too, which hears of each step of an import (see `Import`): it sends
+/// a new page to the canvas at once, with flow.json and the files it needs (see `crate::looks::needs`), tells the canvas which page
+/// failed, and, once every page was captured, brings to `dir` what changed on the canvas since, when everything was sent. A page it could not send goes with the next one or at the
+/// end. Fail with the error of the server or of `f`, or with `Bad` when `f`
+/// leaves an invalid flow, sending nothing more.
+fn on_copy(canvas: &str, dir: &Path, f: impl FnOnce(&Path, &mut dyn FnMut(Import)) -> crate::Result<Value>) -> crate::Result<Value> {
     let mut held = pull(canvas, dir)?;
-    let out = f(dir)?;
-    push(canvas, dir, &mut held)?;
+    let mut due = std::collections::BTreeSet::new();
+    let out = f(dir, &mut |step| {
+        if let Import::Failed(id, why) = step {
+            let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(url) = waiting { hear(&url, &json!({"failed": [{"id": id, "error": why}]})); }
+            return;
+        }
+        let root = crate::flow::canon(dir);
+        let pages = if let Import::Page(p) = step { p } else { &[] };
+        for p in pages { due.extend(crate::looks::needs(&root, p).unwrap_or_else(|_| [p.clone()].into())); }
+        if !due.is_empty() {
+            due.insert("flow.json".into());
+            if push(canvas, dir, &mut held, Some(&due)).is_ok() { due.clear(); }
+        }
+        if pages.is_empty() && due.is_empty() { let _ = renew(canvas, dir, &mut held); }
+    })?;
+    push(canvas, dir, &mut held, None)?;
     Ok(out)
 }
 
@@ -988,22 +1087,42 @@ type Files = std::collections::BTreeMap<String, Vec<u8>>;
 
 /// Write the flow of canvas `canvas` to the folder `dir` and return its files, with whether the canvas has no flow yet.
 fn pull(canvas: &str, dir: &Path) -> crate::Result<(Files, bool)> {
+    let got = fetch(canvas)?;
+    shelf::write_all(dir, &got.0.iter().map(|(rel, b)| (rel.clone(), Some(b.clone()))).collect::<Vec<_>>())?;
+    Ok(got)
+}
+
+/// Make the folder `dir`, which has what canvas `canvas` was known to hold, `held`, have what the canvas holds now, writing only the
+/// files that differ, and make `held` that.
+fn renew(canvas: &str, dir: &Path, held: &mut (Files, bool)) -> crate::Result<()> {
+    let got = fetch(canvas)?;
+    let mut changes: Vec<shelf::Change> = got.0.iter().filter(|(rel, b)| held.0.get(*rel) != Some(*b)).map(|(rel, b)| (rel.clone(), Some(b.clone()))).collect();
+    changes.extend(held.0.keys().filter(|rel| !got.0.contains_key(*rel)).map(|rel| (rel.clone(), None)));
+    shelf::write_all(dir, &changes)?;
+    *held = got;
+    Ok(())
+}
+
+/// Return the files of the flow of canvas `canvas`, with whether the canvas has no flow yet.
+fn fetch(canvas: &str) -> crate::Result<(Files, bool)> {
     let got = try_call("GET", &format!("/api/canvas/{}/files", enc(canvas)), None, 60).map_err(Error::Bad)?;
     let mut held = Files::new();
     for (rel, b) in got["files"].as_object().into_iter().flatten() {
         let b = base64::engine::general_purpose::STANDARD.decode(b.as_str().unwrap_or("")).map_err(|e| Error::Bad(e.to_string()))?;
         held.insert(rel.clone(), b);
     }
-    shelf::write_all(dir, &held.iter().map(|(rel, b)| (rel.clone(), Some(b.clone()))).collect::<Vec<_>>())?;
     Ok((held, got["new"] == json!(true)))
 }
 
 /// Send the files of the folder `dir` that differ from `held`, what canvas `canvas` was known to hold (see `pull`), to the canvas,
-/// deleting there the ones `dir` no longer has; return their paths and make `held` what `dir` has. Fail, sending nothing, with
+/// deleting there the ones `dir` no longer has; return their paths and make `held` what `dir` has. With `only`, no other path than
+/// those is read, sent or deleted. Fail, sending nothing, with
 /// `Bad` when `dir` is not a valid flow or the server refuses them, as when the canvas changed one of them meanwhile.
-fn push(canvas: &str, dir: &Path, held: &mut (Files, bool)) -> crate::Result<Vec<String>> {
-    let mut now = Files::new();
-    for (rel, p) in crate::flow::files(&crate::flow::canon(dir))? { now.insert(rel, std::fs::read(p)?); }
+fn push(canvas: &str, dir: &Path, held: &mut (Files, bool), only: Option<&std::collections::BTreeSet<String>>) -> crate::Result<Vec<String>> {
+    let mut now = if only.is_some() { held.0.clone() } else { Files::new() };
+    for (rel, p) in crate::flow::files(&crate::flow::canon(dir))? {
+        if only.is_none_or(|o| o.contains(&rel)) { now.insert(rel, std::fs::read(p)?); }
+    }
     let (old, new) = (&held.0, held.1);
     if now == *old { return Ok(Vec::new()); }
     crate::flow::load(dir).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
@@ -1050,7 +1169,7 @@ fn edit(canvas: &str, artboard: &str, editor: Option<String>) -> Value {
         let sig = crate::flow::signature(&dir);
         if sig != seen || closed {
             seen = sig;
-            match push(canvas, &dir, &mut held) {
+            match push(canvas, &dir, &mut held, None) {
                 Ok(files) if files.is_empty() => {}
                 Ok(files) => { saves += 1; refused = None; last = Instant::now(); println!("{}", json!({"saved": files})); }
                 Err(e) if refused.as_deref() != Some(e.to_string().as_str()) => { println!("{}", json!({"error": e.to_string()})); refused = Some(e.to_string()); }
@@ -1556,7 +1675,7 @@ pub fn run(cli: Cli) {
             with_flow(&at, |f| crate::flow::add_version(f, Some(&screen), &id, &label, (width, height), None, flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
         Verb::FlowImport { at, pages, before, state } => {
             let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
-            with_flow(&at, |f| crate::flow::import(f, &pages, &before, state.as_deref()))
+            flow_import(&at, &pages, &before, state.as_deref())
         }
         Verb::FlowAddEdge { at, from, to, label, logic, selector, id, color } =>
             with_flow(&at, |f| crate::flow::add_edge(f, &from, &to, &label, logic.as_deref(), selector.as_deref(), id.as_deref(), color.as_deref())),
@@ -1721,12 +1840,13 @@ pub fn run(cli: Cli) {
         Verb::PublishMany { canvas, pages, before, state } if is_flow(&canvas) => {
             let mut pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
             if pages.as_array().is_some_and(|l| l.iter().any(|p| p["artboard"].is_string())) { die("on a flow canvas publish-many only adds artboards: freeze one again with publish --artboard or flow-refresh --id"); }
-            with_flow(&FlowAt { canvas: Some(canvas), flow: None }, |f| {
+            with_live_flow(&FlowAt { canvas: Some(canvas.clone()), flow: None }, |f, told| {
                 let mut seen = Default::default();
                 for p in pages.as_array_mut().into_iter().flatten().filter(|p| p.is_object() && !p["id"].is_string()) {
                     p["id"] = json!(crate::flow::free_id(f, p["label"].as_str().unwrap_or(""), &mut seen)?);
                 }
-                crate::flow::import(f, &pages, &before, state.as_deref())
+                announce(&canvas, &pages);
+                crate::flow::import(f, &pages, &before, state.as_deref(), told)
             })
         }
         Verb::PublishMany { canvas, pages, before, state } => {

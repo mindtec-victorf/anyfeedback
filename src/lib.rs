@@ -6,6 +6,7 @@ pub mod contract;
 pub mod flow;
 pub mod freeze;
 pub mod images;
+pub(crate) mod looks;
 pub mod mcp;
 pub mod migrate;
 pub mod node;

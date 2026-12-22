@@ -773,7 +773,7 @@ def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_i
     page.close()
 
 FAKE_SHOTS = """
-window.__t = { asked: [], delay: {}, fail: [], first: {}, seen: {} };
+window.__t = { asked: [], delay: {}, held: {}, fail: [], first: {}, seen: {} };
 const real = window.fetch, ctx = HTMLCanvasElement.prototype.getContext;
 HTMLCanvasElement.prototype.getContext = function (k, o) { return ctx.call(this, k, k === "webgl2" ? { ...o, preserveDrawingBuffer: true } : o); };
 const plain = (color) => {
@@ -793,6 +793,7 @@ window.fetch = async (url, o) => {
   const edited = T.first[id] !== r;
   if (edited) T.asked.push(id);
   await new Promise((ok) => setTimeout(ok, edited ? T.delay[id] || 20 : 1));
+  if (edited && T.held[id]) await T.held[id];
   if (edited && T.fail.includes(id)) return new Response("", { status: 502 });
   return new Response(await (edited ? blue : red), { headers: { "Content-Type": "image/png" } });
 };
@@ -905,6 +906,25 @@ def test_a_slow_or_failed_picture_keeps_the_old_one_and_does_not_hold_the_cascad
     assert max(_starts(seen, others)) < _starts(seen, [slow])[0] - 1000
     assert all(p[1] > 195 for p in seen[failed])
     _never_blank(seen)
+    page.close()
+
+
+@NEEDS_BIN
+def test_the_screens_out_of_view_wait_for_the_ones_in_view_and_skip_the_revision_a_newer_edit_replaced(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path) -> None:
+    page, near, out = _open_cascade(browser, base, flow_dir)
+    page.evaluate("(i) => { window.__t.held[i] = new Promise((go) => { window.__t.free = go; }); }", near[0])
+    header = flow_dir / "parts" / "header.html"
+    header.write_text(HEADER.replace("Acme v1", "Acme v2"), encoding="utf-8")
+    page.wait_for_function("(n) => window.__t.asked.length === n", arg=len(near) + 1, timeout=30000)
+    page.wait_for_timeout(700)
+    assert page.evaluate("window.__t.asked") == ["s8", *near]
+    header.write_text(HEADER.replace("Acme v1", "Acme v3"), encoding="utf-8")
+    page.wait_for_function("(i) => window.__t.asked.filter((x) => x === i).length === 2", arg="s8", timeout=30000)
+    assert not set(page.evaluate("window.__t.asked")) & set(out)
+    page.evaluate("window.__t.free()")
+    page.wait_for_function("(ids) => ids.every((i) => window.__t.asked.includes(i))", arg=out, timeout=30000)
+    asked = page.evaluate("window.__t.asked")
+    assert [asked.count(i) for i in out] == [1] * len(out)
     page.close()
 
 
