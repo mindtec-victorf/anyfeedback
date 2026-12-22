@@ -1,4 +1,5 @@
 import base64
+import datetime
 import http.server
 import json
 import re
@@ -2121,7 +2122,7 @@ def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dra
     expect(page.locator(".scrim")).to_have_count(0)
 
 
-def test_agent_question_is_answered_in_the_questions_tab(setup):
+def test_agent_question_is_answered_in_the_for_you_tab(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
     page.reload()
@@ -2133,12 +2134,12 @@ def test_agent_question_is_answered_in_the_questions_tab(setup):
     assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
 
 
-def test_pending_comment_is_resolved_in_the_queue_tab(setup):
+def test_pending_comment_is_resolved_in_the_agent_tab(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t, "author": "V"})["id"] for t in ("Bigger title", "Darker footer")]
     page.reload()
     page.locator("#t-q").click()
-    page.locator('#bp [data-tab="queue"]').click()
+    page.locator('#bp [data-tab="agent"]').click()
     rows = page.locator("#bp .bp-q")
     expect(rows).to_have_count(2)
     rows.first.locator("button.th-ok").click()
@@ -2362,13 +2363,25 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
     expect(page.locator(".bp-q.new")).to_have_count(0)
 
 
+def test_for_you_folds_what_is_older_than_72_hours_under_seen(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
+    page.clock.set_fixed_time(datetime.datetime.now() + datetime.timedelta(hours=73))
+    page.reload()
+    page.locator('#bp [data-tab="you"]').click()
+    expect(page.locator("#bp .bp-empty")).to_be_visible()
+    expect(page.locator("#bp .bp-q")).to_have_count(0)
+    page.locator("#bp .bp-seen").click()
+    expect(page.locator("#bp .bp-q.asking")).to_contain_text("Keep the export button?")
+
+
 def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "make it blue", "author": "V"})
     expect(page.locator("#t-q b")).to_have_text("", timeout=5000)
     assert page.locator("#bp").is_hidden()
     page.locator("#t-q").click()
-    expect(page.locator('.bp-tabs button[data-tab="queue"].on')).to_be_visible(timeout=5000)
+    expect(page.locator('.bp-tabs button[data-tab="agent"].on')).to_be_visible(timeout=5000)
     expect(page.locator(".bp-q.open")).to_contain_text("make it blue")
     page.locator('.bp-tabs button[data-tab="chat"]').click()
     box = page.locator('#bp textarea[data-id="chat"]')
