@@ -37,6 +37,7 @@ button:active:not([disabled], .pin, .pin-sub) { scale: .97; }
 .b.main { background: var(--t1); border-color: var(--t1); color: var(--on-t1); }
 .b.main:is(:hover, .hov) { background: var(--paper); }
 .b.bad { color: var(--bad); }
+.b.s { height: 28px; padding: 0 10px 0 8px; font-size: var(--fs-help); }
 .b.no { background: none; border-color: transparent; color: var(--t2); }
 .b.no:is(:hover, [aria-pressed="true"]) { background: var(--s3); color: var(--t1); }
 .b[disabled] { background: var(--s2); border-color: var(--line); color: var(--t4); cursor: default; }
@@ -55,6 +56,7 @@ button:active:not([disabled], .pin, .pin-sub) { scale: .97; }
 .q { min-width: 32px; height: 32px; padding: 0; border: 0; background: none; display: grid; place-items: center; border-radius: 6px; color: var(--t2); cursor: pointer; flex: none; }
 .q:is(:hover, .on, [aria-expanded="true"], [aria-pressed="true"]) { background: var(--s3); color: var(--t1); }
 .q .i { width: 17px; height: 17px; }
+.q.s { min-width: 24px; height: 24px; }
 
 .fld { height: 32px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--t3); min-width: 0; }
 .fld:focus-within { border-color: var(--line4); }
@@ -64,6 +66,19 @@ button:active:not([disabled], .pin, .pin-sub) { scale: .97; }
 .fld .i { width: 15px; height: 15px; }
 :is(input, textarea)::placeholder { color: var(--t3); opacity: 1; }
 .err { color: var(--bad); font-size: var(--fs-help); }
+kbd { font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); border: 1px solid var(--line2); border-radius: 4px; padding: 1px 5px; }
+:is(.b.main, .send) kbd { color: inherit; border-color: currentColor; }
+
+:is(a, button).row { width: calc(100% - 12px); height: 32px; margin: 0 6px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--t2); font: var(--fs-ui)/1.45 var(--f); text-align: left; text-decoration: none; white-space: nowrap; display: flex; align-items: center; gap: 9px; cursor: pointer; }
+:is(a, button).row:hover { background: var(--s2); color: var(--t1); }
+:is(a, button).row:is(.on, [aria-current]) { background: var(--s3); color: var(--t1); font-weight: 550; }
+:is(a, button).row:active:not([disabled]) { scale: .985; }
+.row > :is(.n, .mono, kbd) { margin-left: auto; }
+
+[role="tablist"] { height: 44px; padding: 0 var(--g2); border-bottom: 1px solid var(--line); display: flex; gap: 2px; flex: none; }
+[role="tab"] { flex: 1 1 auto; padding: 0 9px; border: 0; background: none; color: var(--t3); font: 550 12.5px/1.45 var(--f); white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; position: relative; cursor: pointer; }
+[role="tab"]:is(:hover, .on, [aria-selected="true"]) { color: var(--t1); }
+[role="tab"]:is(.on, [aria-selected="true"])::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--t1); }
 
 .n { min-width: 18px; height: 18px; border-radius: 9px; background: var(--s3); color: var(--t2); font: 600 11px/18px var(--f); text-align: center; padding: 0 5px; }
 .n.hot { background: var(--ask); color: var(--on-ask); }
@@ -90,6 +105,6 @@ button:active:not([disabled], .pin, .pin-sub) { scale: .97; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  button:active:not([disabled], .pin, .pin-sub) { scale: 1; }
+  :is(a, button):active:not([disabled], .pin, .pin-sub) { scale: 1 !important; }
   .b.go { translate: none; }
 }
