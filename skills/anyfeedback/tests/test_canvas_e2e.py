@@ -3009,3 +3009,22 @@ def test_a_stage_scrolled_by_the_browser_moves_the_camera_instead(setup):
     page.wait_for_timeout(300)
     assert page.evaluate("document.getElementById('stage').scrollTop") == 0
     assert abs(before["y"] - 300 - page.locator(f'.ab[data-id="{a}"]').bounding_box()["y"]) < 2
+
+
+def test_the_banner_stays_between_the_open_panels_and_above_the_hint(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Away", "chat_id": "chat-away2", "chat_label": "p", "new_file": True})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#avs")).to_be_visible(timeout=15000)
+    for side, key in (("nav", "#t-nav"), ("bp", "#t-q")):
+        if side + "-open" not in page.evaluate("document.body.className"):
+            page.locator(key).click()
+    page.keyboard.press("c")
+    expect(page.locator("#hint")).to_be_visible()
+    page.wait_for_timeout(600)
+    banner, nav, panel, hint = (page.locator(s).bounding_box() for s in ("#avs", "#nav", "#bp", "#hint"))
+    assert banner["x"] >= nav["x"] + nav["width"] - 1 and banner["x"] + banner["width"] <= panel["x"] + 1
+    assert hint["y"] >= banner["y"] + banner["height"]
+    page.close()
