@@ -5,7 +5,8 @@
 - **Imported screens hold their place:** `flow-import` shows every screen at once, in its final place and size, waiting. Each
   turns into its page when it arrives, and one that fails, or an import that stops, says so. Nothing moves afterwards.
 - **Imported pages show one by one:** `flow-import` puts each page on the canvas as soon as AnySnap reports it, and its picture
-  is drawn while the next pages are captured. It waited for the whole batch before. When the capture stops halfway, the
+  is drawn while the next pages are captured. With an AnySnap that knows `--as-ready`, a slow page no longer holds the ones
+  after it. It waited for the whole batch before. When the capture stops halfway, the
   pages already shown stay and the others come back in `failed`; before, nothing was imported.
 - **Only what changed is drawn again:** the revision of an artboard kept in the app comes from what it draws, not from the
   time of its files. Moving images and blocks to shared files keeps the pictures, and editing a part redraws only the

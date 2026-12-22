@@ -911,42 +911,51 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
 /// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, each page
 /// keeping all the data it shows, and return AnySnap's report of each job in order: the report of `snapshot`, or {"error", "message", "url"} for a page that
 /// failed. `each` is called with the index of the job and its report as soon as AnySnap prints it, while the other pages are still
-/// being frozen. When AnySnap ends before reporting every page, the pages without a report failed with its message. Exit with
+/// being frozen: in the order the pages get ready with an AnySnap that knows `--as-ready`, whose reports carry the `index` of their
+/// job, and in the order of `jobs` with an older one, which refuses that option and is run without it. When AnySnap ends before reporting every page, the pages without a report failed with its message. Exit with
 /// that message when no page was frozen by then, as when no browser starts, or when AnySnap cannot be found.
 pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)) -> Vec<Value> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
     let kept: Vec<Value> = jobs.iter().cloned().map(|mut j| { j["data"] = json!("keep"); j }).collect();
     std::fs::write(&spec, Value::Array(kept).to_string()).unwrap_or_else(|e| die(e));
     for j in jobs { if let Some(p) = Path::new(j["out"].as_str().unwrap_or("")).parent() { let _ = std::fs::create_dir_all(p); } }
-    let mut args = snap_command();
-    args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
     let _slot = slot();
-    let mut reports: Vec<Value> = Vec::new();
-    let ran = (|| -> std::io::Result<(Option<i32>, String)> {
+    let (mut reports, mut last): (Vec<Option<Value>>, Value) = (vec![None; jobs.len()], Value::Null);
+    let mut run = |ready: bool| -> std::io::Result<(Option<i32>, String)> {
         let piped = std::process::Stdio::piped;
+        let mut args = snap_command();
+        args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
+        if ready { args.push("--as-ready".into()); }
         let mut child = snap_process(&args).stdin(std::process::Stdio::null()).stdout(piped()).stderr(piped()).spawn()?;
         let err = child.stderr.take().map(|mut e| std::thread::spawn(move || { let mut b = Vec::new(); let _ = e.read_to_end(&mut b); b }));
+        let mut next = 0;
         for line in child.stdout.take().into_iter().flat_map(|o| std::io::BufReader::new(o).split(b'\n')) {
             let Some(r) = serde_json::from_slice::<Value>(&line?).ok().filter(Value::is_object) else { continue };
-            if reports.len() < jobs.len() { each(reports.len(), &r); }
-            reports.push(r);
+            let n = r["index"].as_u64().map_or(next, |n| n as usize);
+            next += 1;
+            last = r.clone();
+            let Some(place) = reports.get_mut(n).filter(|p| p.is_none()) else { continue };
+            each(n, &r);
+            *place = Some(r);
         }
         let status = child.wait()?;
         Ok((status.code(), String::from_utf8_lossy(&err.and_then(|t| t.join().ok()).unwrap_or_default()).trim().to_string()))
-    })();
+    };
+    let ran = match run(true) {
+        Ok((code, err)) if code != Some(0) && err.contains("'--as-ready'") => run(false),
+        done => done,
+    };
     let _ = std::fs::remove_file(&spec);
     let (code, err) = ran.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
-    if reports.len() != jobs.len() {
+    if reports.iter().any(Option::is_none) {
         let tail: String = err.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        let why = format!("anysnap failed ({}): {}", code.unwrap_or(-1), reports.last().and_then(|x| x["message"].as_str()).map(str::to_string).unwrap_or(tail));
-        if reports.len() > jobs.len() || reports.iter().all(|r| !r["error"].is_null()) { die(why); }
-        for (n, j) in jobs.iter().enumerate().skip(reports.len()) {
-            let r = json!({"error": "error", "message": why, "url": j["url"]});
-            each(n, &r);
-            reports.push(r);
+        let why = format!("anysnap failed ({}): {}", code.unwrap_or(-1), last["message"].as_str().map(str::to_string).unwrap_or(tail));
+        if reports.iter().flatten().all(|r| !r["error"].is_null()) { die(why); }
+        for (n, (place, j)) in reports.iter_mut().zip(jobs).enumerate().filter(|(_, (p, _))| p.is_none()) {
+            each(n, place.insert(json!({"error": "error", "message": why, "url": j["url"]})));
         }
     }
-    reports
+    reports.into_iter().flatten().collect()
 }
 
 /// Freeze every page of `pages` ({"label", "url", "artboard"?, "width"?, "height"?, "steps"?}, or the older "wait"? and "click"?

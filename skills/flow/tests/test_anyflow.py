@@ -614,6 +614,61 @@ def test_an_import_that_loses_anysnap_keeps_the_pages_already_shown(env: dict, t
     assert [a["id"] for a in _api(env, "GET", f"/api/canvas/{c}")["artboards"]] == ["a", "c"]
 
 
+READY_SNAP = '''
+import json, os, sys, time
+from pathlib import Path
+if os.environ.get("READY_SNAP_OLD") and "--as-ready" in sys.argv:
+    sys.exit("TypeError [ERR_PARSE_ARGS_UNKNOWN_OPTION]: Unknown option '--as-ready'")
+jobs = json.loads(Path(sys.argv[sys.argv.index("--batch") + 1]).read_text())
+ready = "--as-ready" in sys.argv
+for n in (2, 0) if ready else range(3):
+    Path(jobs[n]["out"]).write_text(f"<body><h1>{n}</h1></body>")
+    print(json.dumps({"file": jobs[n]["out"], "css": [], "url": jobs[n]["url"], "width": 1440, "height": 900, **({"index": n} if ready else {})}), flush=True)
+    while ready and n == 2 and not Path(os.environ["READY_SNAP_GO"]).exists():
+        time.sleep(0.1)
+if ready:
+    sys.exit("the browser went away")
+'''
+
+
+@needs_bin
+def test_pages_that_get_ready_out_of_order_take_their_place_in_the_list(env: dict, tmp_path: Path) -> None:
+    fake, go, pages = tmp_path / "readysnap.py", tmp_path / "go", tmp_path / "pages.json"
+    fake.write_text(READY_SNAP, encoding="utf-8")
+    pages.write_text(json.dumps([{"id": i, "label": i.upper(), "url": f"http://127.0.0.1:9/{i}"} for i in "abc"]), encoding="utf-8")
+    env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}", "READY_SNAP_GO": str(go)}
+    c = run(env, "open", "--title", "Ready", "--chat", "chat-ready", "--label", "l")["id"]
+    p = subprocess.Popen([BIN, "flow-import", "--canvas", c, "--pages", str(pages)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+    shown = lambda: [(a["id"], a["state"]) for a in _api(env, "GET", f"/api/canvas/{c}")["artboards"]]
+    try:
+        for _ in range(300):
+            if ("c", "active") in shown() or p.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert shown() == [("a", "generating"), ("b", "generating"), ("c", "active")]
+    finally:
+        go.write_text("")
+        out, err = p.communicate(timeout=60)
+    out = json.loads(out.splitlines()[-1])
+    assert [e["id"] for e in out["imported"]] == ["a", "c"], err
+    assert [f["id"] for f in out["failed"]] == ["b"] and "the browser went away" in out["failed"][0]["error"]
+    files = _api(env, "GET", f"/api/canvas/{c}/files")["files"]
+    assert [s["id"] for s in json.loads(base64.b64decode(files["flow.json"]))["screens"]] == ["a", "c"]
+    assert "<h1>2</h1>" in base64.b64decode(files["screens/c.html"]).decode()
+    assert [i for i, _ in shown()] == ["a", "b", "c"]
+
+
+@needs_bin
+def test_an_anysnap_that_does_not_know_as_ready_still_imports_every_page(env: dict, tmp_path: Path) -> None:
+    fake, pages = tmp_path / "readysnap.py", tmp_path / "pages.json"
+    fake.write_text(READY_SNAP, encoding="utf-8")
+    pages.write_text(json.dumps([{"id": i, "label": i.upper(), "url": f"http://127.0.0.1:9/{i}"} for i in "abc"]), encoding="utf-8")
+    env = {**env, "ANYFEEDBACK_ANYSNAP": f"{sys.executable} {fake}", "READY_SNAP_OLD": "1"}
+    c = run(env, "open", "--title", "Old", "--chat", "chat-old", "--label", "l")["id"]
+    out = run(env, "import", "--canvas", c, "--pages", pages)
+    assert [e["id"] for e in out["imported"]] == ["a", "b", "c"] and out["failed"] == []
+
+
 REAL_SNAP = os.environ.get("ANYFEEDBACK_ANYSNAP")
 
 

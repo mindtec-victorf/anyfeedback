@@ -1222,7 +1222,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
 /// size, its `source` kept for `refresh` and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
-/// AnySnap reports it, and `told` hears of each step: `Page` with the paths of the screen file and the base of an added page, `Failed` with the id of a
+/// AnySnap reports it, before the later pages of the list that are already there, and `told` hears of each step: `Page` with the paths of the screen file and the base of an added page, `Failed` with the id of a
 /// screen whose page could not be added and why, and `Captured` once every page was reported. Once every page was
 /// reported, move the images repeated across the screens into shared/assets/ (see
 /// `crate::images::extract_images`) and the blocks repeated across them into parts (see `extract_parts`).
@@ -1272,6 +1272,9 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
                 Err(x) => unkept = Some(x.to_string()),
             }
             push(data, "screens", entry);
+            if let Some(l) = data["screens"].as_array_mut() {
+                if let Some(at) = l.iter().position(|s| entries[i + 1..].iter().any(|e| e["id"] == s["id"])) { l[at..].rotate_right(1); }
+            }
             Ok(())
         });
         match landed {
