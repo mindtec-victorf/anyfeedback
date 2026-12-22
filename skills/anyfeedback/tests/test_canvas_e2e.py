@@ -1,6 +1,8 @@
 import base64
+import http.server
 import json
 import re
+import threading
 import time
 from collections.abc import Callable, Iterator
 
@@ -1009,38 +1011,76 @@ def _settled_board(page):
     page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
-def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(browser, base):
+@pytest.fixture
+def held_image() -> Iterator[tuple[str, threading.Event]]:
+    """Serve one image that answers only after the event is set.
+
+    Yields:
+        The address of the image and the event that releases it.
+    """
+    free = threading.Event()
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+    class Held(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            """Answer with the image once it is released."""
+            free.wait(60)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(png)))
+                self.end_headers()
+                self.wfile.write(png)
+            except ConnectionError:
+                self.close_connection = True
+
+        def log_message(self, *args: object) -> None:
+            """Keep the output of the tests clean."""
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Held)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/held.png", free
+    free.set()
+    srv.shutdown()
+
+
+def test_a_comment_never_waits_behind_the_pictures_however_many_are_wanted(browser: Browser, base: str, held_image: tuple[str, threading.Event]) -> None:
     if not shot.browser():
         pytest.skip("no Chrome or Edge to take the stills with")
+    image, free = held_image
     c = api(base, "POST", "/api/canvas", {"title": "Q", "chat_id": "chat-q", "chat_label": "p"})["id"]
-    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "html": f"<main>screen {i}</main>"})["id"] for i in range(12)]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"S{i}", "width": 320, "height": 240, "html": f'<main>screen {i}<img src="{image}?{i}"></main>'})["id"] for i in range(12)]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.add_init_script("""(() => { performance.setResourceTimingBufferSize(10000);
-        const ask = window.fetch, read = Response.prototype.blob, mine = new WeakSet();
-        window.shotsOpen = 0; window.mostShots = 0;
+        const ask = window.fetch, read = Response.prototype.blob, mine = new WeakMap();
+        window.shotsOpen = 0; window.mostShots = 0; window.printsOpen = 0;
+        const end = (print) => { window.shotsOpen--; window.printsOpen -= print; };
         window.fetch = async (url, ...rest) => {
             if (!/\\/api\\/(shot|render)/.test(String(url))) return ask(url, ...rest);
+            const print = String(url).includes('only=1') ? 0 : 1;
             window.mostShots = Math.max(window.mostShots, ++window.shotsOpen);
-            try { const res = await ask(url, ...rest); mine.add(res); return res; } catch (e) { window.shotsOpen--; throw e; }
+            window.printsOpen += print;
+            try { const res = await ask(url, ...rest); mine.set(res, print); return res; } catch (e) { end(print); throw e; }
         };
-        Response.prototype.blob = async function () { try { return await read.call(this); } finally { if (mine.delete(this)) window.shotsOpen--; } };
+        Response.prototype.blob = async function () {
+            try { return await read.call(this); } finally { if (mine.has(this)) { end(mine.get(this)); mine.delete(this); } }
+        };
         })()""")
-    page.goto(f"{base}/c/{c}")
+    page.goto(f"{base}/c/{c}", wait_until="commit")
+    page.wait_for_function("window.printsOpen === 4", timeout=30000)
     waits = []
     for n in range(8):
-        deadline = time.time() + 20
-        while page.evaluate("window.shotsOpen") < 3 and time.time() < deadline:
-            page.wait_for_timeout(20)
-        if page.evaluate("window.shotsOpen") < 3:
-            break
         waits.append(page.evaluate("""async ([c, a, n]) => {
             const r = await fetch(`/api/canvas/${c}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ artboard_id: a, anchor: { selector: 'main' }, text: 'not behind the pictures ' + n, author: 'v', held: true }) });
             await r.text();
             const t = performance.getEntriesByType('resource').filter((e) => e.name.includes('/comments')).pop();
             return Math.round(t.requestStart - t.startTime); }""", [c, ids[0], n]))
-    assert len(waits) >= 3, waits
-    assert 3 <= page.evaluate("window.mostShots") <= 4
+        assert page.evaluate("window.printsOpen") == 4
+    free.set()
+    expect(page.locator(".ab .frame.has-still")).to_have_count(12, timeout=60000)
+    assert page.evaluate("window.mostShots") == 4
     assert max(waits) < 150, waits
     page.close()
 
