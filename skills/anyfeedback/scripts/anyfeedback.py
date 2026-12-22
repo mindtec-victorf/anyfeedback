@@ -650,7 +650,7 @@ def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: 
         f"<h1>{'OK' if ok else 'Not OK'}: {h.escape(ref['label'])}</h1><p>{diff:.2%} of the pixels differ (max {max_diff:.2%}); "
         f"reference {'approved' if info['approved'] else 'NOT approved'}, version {ref['rev']}; {at}</p><ul>{rows}</ul>"
         "<p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p></body>", encoding="utf-8")
-    call("POST", f"/api/artboards/{artboard}/verify", {"delivered_artboard": did, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at})
+    call("POST", f"/api/artboards/{artboard}/verify", {"delivered_artboard": did, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at, "url": url, "approved_version": ref["rev"]})
     if ok or any(d["state"] == "accepted" for d in divergences):
         call("POST", f"/api/artboards/{did}/state", {"state": "delivered"})
     return {"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": ref["rev"], "delivered_artboard": did, "diff": diff,

@@ -538,7 +538,7 @@ impl Store {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute("UPDATE canvases SET flow_dir=?, title=? WHERE id=?", params![shelf::APP, title, canvas_id])?;
             tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?)", params![canvas_id])?;
-            for (a, kind) in old.iter().flat_map(|a| [(a, "approved"), (a, "verify"), (a, "built")]) {
+            for (a, kind) in old.iter().flat_map(|a| [(a, "approved"), (a, "verify"), (a, "check"), (a, "built")]) {
                 tx.execute("UPDATE meta SET k=? WHERE k=?", params![format!("{kind}:{canvas_id}/{a}"), format!("{kind}:{a}")])?;
             }
             tx.execute("DELETE FROM artboards WHERE canvas_id=?", params![canvas_id])?;
@@ -788,7 +788,7 @@ impl Store {
         let host = self.all("SELECT v FROM meta WHERE k=?", params![format!("host:{}", s(&c, "chat_id"))])?.first().map(|r| s(r, "v")).unwrap_or_default();
         Ok(json!({
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host,
-            "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "releases": self.releases(canvas_id)?, "shapes": self.shapes(canvas_id)?,
+            "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "releases": self.releases(canvas_id)?, "checks": self.checks(canvas_id, &arts, flow_at.is_some())?, "shapes": self.shapes(canvas_id)?,
             "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
@@ -1183,6 +1183,45 @@ impl Store {
         Ok(result.clone())
     }
 
+    /// Change what the person sees of the latest check of artboard `artboard_id` against its page, apart from the outcome that
+    /// `record_verify` keeps, and return it. `change` with `running` (a time) only marks that a check started; with `answer` ("fix",
+    /// "keep" or null) it sets what the person said of difference number `index` of `found.list`; anything else replaces it: {at,
+    /// url, approved_version, error, found, pictures}. Fail with `Conflict` when an answer is for another check than the one kept, whose
+    /// `at` it must repeat, and with `Bad` for any other answer or for an `index` it does not have.
+    pub fn record_check(&self, artboard_id: &str, change: &Value) -> Result<Value> {
+        let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("check:{artboard_id}")])?;
+        let mut kept: Value = r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or_else(|| json!({}));
+        if !change["running"].is_null() {
+            kept["running"] = change["running"].clone();
+        } else if let Some(answer) = change.get("answer") {
+            if kept["at"].is_null() || kept["at"] != change["at"] { return Err(Error::Conflict("the page was checked again since".into())); }
+            if !answer.is_null() && answer != "fix" && answer != "keep" { return Err(Error::Bad("answer must be fix, keep or null".into())); }
+            let at = change["index"].as_u64().unwrap_or(u64::MAX) as usize;
+            let one = kept["found"]["list"].as_array_mut().and_then(|l| l.get_mut(at)).ok_or_else(|| Error::Bad("no such difference".into()))?;
+            one["answer"] = answer.clone();
+        } else {
+            kept = change.clone();
+        }
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("check:{artboard_id}"), kept.to_string()])?;
+        Ok(kept)
+    }
+
+    /// Return the latest check of each artboard of `arts`, those of canvas `canvas_id`, that has one, by artboard id: the outcome kept
+    /// by `record_verify` with what `record_check` keeps over it. `flow` says whether they are screens of a flow.
+    fn checks(&self, canvas_id: &str, arts: &[Value], flow: bool) -> Result<Value> {
+        let mut out = Map::new();
+        for a in arts {
+            let id = a["id"].as_str().unwrap_or("");
+            let key = if flow { format!("{canvas_id}/{id}") } else { id.to_string() };
+            let mut one = Map::new();
+            for r in self.all("SELECT v FROM meta WHERE k IN (?1, ?2) ORDER BY k DESC", params![format!("verify:{key}"), format!("check:{key}")])? {
+                if let Ok(Value::Object(m)) = serde_json::from_str(&s(&r, "v")) { one.extend(m); }
+            }
+            if !one.is_empty() { out.insert(id.into(), Value::Object(one)); }
+        }
+        Ok(Value::Object(out))
+    }
+
     /// Keep `source`, how artboard `artboard_id` was frozen from a running page ({label, url, width, height, viewport_height,
     /// wait, click, before, state, clip, clip_seconds}), so it can be frozen again by its id alone, and return it; fail with
     /// `NotFound` for an unknown artboard.
@@ -1219,7 +1258,7 @@ impl Store {
             tx.execute(&format!("DELETE FROM comments WHERE parent_id IN ({mine})"), params![canvas_id, g])?;
             tx.execute("DELETE FROM comments WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
             tx.execute("DELETE FROM links WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
-            for kind in ["approved", "verify", "built"] { tx.execute("DELETE FROM meta WHERE k=?", params![format!("{kind}:{canvas_id}/{g}")])?; }
+            for kind in ["approved", "verify", "check", "built"] { tx.execute("DELETE FROM meta WHERE k=?", params![format!("{kind}:{canvas_id}/{g}")])?; }
         }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
@@ -3015,6 +3054,29 @@ mod tests {
         assert_eq!((page()["review"].clone(), page()["asking"].clone()), (json!(1), json!(0)));
         assert_eq!(st.reopen_comment(c, "").unwrap()["state"], json!("open"));
         assert!(st.set_comment_state(c, "done", "").is_err());
+    }
+
+    #[test]
+    fn what_the_person_says_of_a_difference_stays_with_its_check_and_never_proves_a_delivery() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-check-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let cid = st.create_canvas("Orders", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let art = st.publish(&cid, "List", Some("<h1>x</h1>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let shown = || st.get_canvas(&cid).unwrap()["checks"][&art].clone();
+        assert_eq!(shown(), Value::Null);
+        st.record_verify(&art, &json!({"ok": false, "at": "1", "mode": "structure"})).unwrap();
+        st.record_check(&art, &json!({"at": "1", "url": "http://x", "found": {"total": 1, "list": [{"t": "gone"}]}})).unwrap();
+        assert_eq!((shown()["mode"].clone(), shown()["url"].clone()), (json!("structure"), json!("http://x")));
+        st.record_check(&art, &json!({"at": "1", "index": 0, "answer": "keep"})).unwrap();
+        assert_eq!(shown()["found"]["list"][0]["answer"], json!("keep"));
+        assert!(matches!(st.record_check(&art, &json!({"at": "0", "index": 0, "answer": "keep"})), Err(Error::Conflict(_))));
+        assert!(matches!(st.record_check(&art, &json!({"at": "1", "index": 3, "answer": "keep"})), Err(Error::Bad(_))));
+        assert!(matches!(st.record_check(&art, &json!({"at": "1", "index": 0, "answer": "yes"})), Err(Error::Bad(_))));
+        st.record_check(&art, &json!({"running": "2"})).unwrap();
+        assert_eq!((shown()["running"].clone(), shown()["at"].clone()), (json!("2"), json!("1")));
+        assert_eq!(st.delivery_proof(&art).unwrap(), Value::Null);
+        assert_eq!(st.last_verify(&art).unwrap(), json!({"ok": false, "at": "1", "mode": "structure"}));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

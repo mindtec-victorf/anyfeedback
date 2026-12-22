@@ -20,6 +20,16 @@ pub fn measure(home: &Path, url: &str, width: u32) -> Result<Value> {
     Ok(v)
 }
 
+/// Return the pieces a person sees on the page `url` in a window `width` px wide, as `measure` opens it: {size, pieces}, see
+/// `readPieces` in pieces.js. Fail as `measure` does.
+pub fn pieces(home: &Path, url: &str, width: u32) -> Result<Value> {
+    let height = crate::flow::window_height(None, width as i64) as u32;
+    let read = include_str!("pieces.js");
+    let v = crate::shot::evaluate(home, url, width, height, &format!("{}.then(() => {{ {read}\n return readPieces(); }})", crate::shot::settle()))?;
+    if !v["pieces"].is_array() { return Err(Error::Internal(format!("the pieces of {url} could not be read"))); }
+    Ok(v)
+}
+
 /// Return what the layout `page` differs from the layout `approved` in, as a list of {item, approved, page}, empty when they
 /// match; both come from `measure` at the same width. The `container` differs when its kind or side does, or its size or
 /// place by more than what other data can cause (3% of the viewport's width; 10% of its height; a panel is compared by its

@@ -882,8 +882,16 @@ pub(crate) fn is_loopback(url: &str) -> bool {
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
 fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
+    try_snapshot(url, out, width, steps, before, state, clip, clip_seconds, css_dir, None).unwrap_or_else(|e| die(e))
+}
+
+/// Do what `snapshot` does and return AnySnap's report, or its message when it fails. With `seed`, the personal data on the page
+/// is replaced with made-up data, the same for the same seed, and nothing is written when AnySnap finds any left.
+#[allow(clippy::too_many_arguments)]
+fn try_snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>, seed: Option<&str>) -> std::result::Result<Value, String> {
     let mut args = snap_command();
-    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), "keep".into(), "--json".into()]);
+    args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), if seed.is_some() { "pii" } else { "keep" }.into(), "--json".into()]);
+    if let Some(s) = seed { args.extend(["--seed".into(), s.into()]); }
     for b in before { args.extend(["--before".into(), b.clone()]); }
     if let Some(s) = state { args.extend(["--state".into(), s.into()]); }
     for s in crate::flow::steps_of(&json!({"steps": steps})) {
@@ -897,15 +905,15 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
-    let r = run_snap(&args).unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
+    let r = run_snap(&args).map_err(|_| format!("snapshot needs AnySnap: npm i -g {PINNED}"))?;
     let stdout = String::from_utf8_lossy(&r.stdout);
     let report: Value = stdout.lines().rfind(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str(l).ok()).unwrap_or_else(|| json!({}));
     if !r.status.success() {
         let err = String::from_utf8_lossy(&r.stderr);
         let tail: String = err.trim().chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        die(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), report["message"].as_str().map(str::to_string).unwrap_or(tail)));
+        return Err(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), report["message"].as_str().map(str::to_string).unwrap_or(tail)));
     }
-    report
+    Ok(report)
 }
 
 /// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, each page
@@ -1344,7 +1352,12 @@ fn verify(k: Check) -> Value {
     let (before, state, steps) = if src["url"] == k.url {
         (src["before"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect(), src["state"].as_str().map(str::to_string), crate::flow::steps_of(&src))
     } else { (k.before, k.state, k.steps) };
-    let snap = snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None);
+    let now = || iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+    let _ = try_call("POST", &format!("{route}/check"), Some(json!({"running": now()})), 15);
+    let snap = try_snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None, None).unwrap_or_else(|e| {
+        let _ = try_call("POST", &format!("{route}/check"), Some(json!({"at": now(), "url": k.url, "approved_version": r["rev"], "error": e})), 15);
+        die(e)
+    });
     let html = read(Path::new(snap["file"].as_str().unwrap_or("")));
     let out = k.out.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
@@ -1418,7 +1431,7 @@ fn verify(k: Check) -> Value {
     res["chat"] = json!(k.chat);
     let brief = call("GET", &format!("{route}/brief"), None, 15);
     let brief = json!({"artboard": brief["artboard"], "page": brief["page"], "file": brief["file"]});
-    let at = iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+    let at = now();
     let label = esc(r["label"].as_str().unwrap_or(""));
     let rows: String = brief.as_object().map(|m| m.iter().filter_map(|(k, v)| Some(format!("<li><b>{k}</b>: {}</li>", esc(v.as_str()?)))).collect()).unwrap_or_default();
     let why: String = log.iter().map(|l| format!("<li>{}</li>", esc(l))).collect();
@@ -1428,10 +1441,58 @@ fn verify(k: Check) -> Value {
     let mut kept = json!({"mode": k.mode, "ok": ok, "matches": matches, "chat": k.chat, "at": at, "approved_version": r["rev"]});
     for key in ["delivered_artboard", "diff", "max_diff", "differences"] { if !res[key].is_null() { kept[key] = res[key].clone(); } }
     call("POST", &format!("{route}/verify"), Some(kept), 15);
+    let mut seen = look(canvas, &r, k.url, w, &steps, &before, state.as_deref(), &cv["checks"][artboard]).unwrap_or_else(|e| json!({"unseen": e}));
+    (seen["at"], seen["url"], seen["approved_version"]) = (json!(at), json!(k.url), r["rev"].clone());
+    let _ = try_call("POST", &format!("{route}/check"), Some(seen), 15);
     if !did.is_empty() && (ok || divergences.iter().any(|d| d["state"] == "accepted")) { call("POST", &format!("/api/artboards/{did}/state"), Some(json!({"state": "delivered"})), 15); }
     if let Some(f) = res["files"].as_array_mut() { f.push(json!(abs("report.html"))); }
     (res["ok"], res["log"], res["report"], res["brief"], res["divergences"], res["at"]) = (json!(ok), json!(log), json!(abs("report.html")), brief, json!(divergences), json!(at));
     res
+}
+
+/// Look at the page `url` as the person will: freeze it again with its personal data replaced (see `try_snapshot`), take its
+/// picture and that of the approved artboard `r` of canvas `canvas`, `w` px wide and as tall as each page up to 4000 px, read the pieces of both
+/// (see `crate::contract::pieces`) and find what differs (see `find` in compare.js). Keep the two pictures with the other ones as
+/// page `/a/check/<canvas>/<artboard>`, 1 px by 1 px, at revisions `approved` and `page`, in place of the ones of the check before, at most 8 MB
+/// each, and return {found: {total, list}, pictures: true}, each difference `prior`, the check before, says the person keeps still
+/// kept. Fail with the reason when a page cannot be read or AnySnap leaves personal data, and then keep no picture.
+#[allow(clippy::too_many_arguments)]
+fn look(canvas: &str, r: &Value, url: &str, w: i64, steps: &[Value], before: &[String], state: Option<&str>, prior: &Value) -> std::result::Result<Value, String> {
+    let artboard = r["id"].as_str().unwrap_or("");
+    let dir = std::env::temp_dir().join(format!("anyfeedback-look-{:x}", rand::random::<u64>()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let run = || -> std::result::Result<Value, String> {
+        let snap = try_snapshot(url, &dir.join("page.html"), w, steps, before, state, &[], None, None, Some(artboard))?;
+        let html = std::fs::read_to_string(snap["file"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+        let page = dir.join("shown.html");
+        std::fs::write(&page, crate::server::at_height(&html, crate::flow::window_height(r["view_h"].as_f64(), w))).map_err(|e| e.to_string())?;
+        let src = r["src"].as_str().map(str::to_string).unwrap_or_else(|| format!("/a/{artboard}"));
+        let sides = [("approved", format!("{}{src}?r={}", ensure(), r["rev"].to_string().trim_matches('"'))), ("page", crate::contract::file_url(&page))];
+        let mut data = Vec::new();
+        for (name, at) in &sides {
+            let read = crate::contract::pieces(&home(), at, w as u32).map_err(|e| e.to_string())?;
+            let (tall, file) = (read["size"][1].as_u64().unwrap_or(900).clamp(100, 4000) as u32, dir.join(format!("{name}.png")));
+            crate::shot::shot(&home(), at, w as u32, tall, 1.0, &file, false, false, &[]).map_err(|e| e.to_string())?;
+            let img = std::fs::read(&file).map_err(|e| e.to_string())?;
+            data.push((base64::engine::general_purpose::STANDARD.encode(img), read["pieces"].clone()));
+        }
+        let side = |i: usize| json!({"img": format!("data:image/png;base64,{}", data[i].0), "pieces": data[i].1}).to_string().replace("</", "<\\/");
+        let sheet = dir.join("compare.html");
+        std::fs::write(&sheet, format!("<!doctype html><meta charset=utf-8><script>{}</script><script>const A = {}, B = {};</script>",
+            include_str!("../skills/anyfeedback/assets/compare.js"), side(0), side(1))).map_err(|e| e.to_string())?;
+        let mut found = crate::shot::evaluate(&home(), &crate::contract::file_url(&sheet), 800, 600, "Compare.find(A, B)").map_err(|e| e.to_string())?;
+        let same = |a: &Value, b: &Value| ["t", "k", "n", "from", "to"].iter().all(|k| a[k] == b[k]);
+        for d in found["list"].as_array_mut().into_iter().flatten() {
+            if prior["found"]["list"].as_array().into_iter().flatten().any(|p| p["answer"] == "keep" && same(p, d)) { d["answer"] = json!("keep"); }
+        }
+        for ((name, _), (img, _)) in sides.iter().zip(&data) {
+            try_call("POST", "/api/shot", Some(json!({"src": format!("/a/check/{canvas}/{artboard}"), "r": name, "w": 1, "h": 1, "data": img})), 60)?;
+        }
+        Ok(json!({"found": found, "pictures": true}))
+    };
+    let out = run();
+    let _ = std::fs::remove_dir_all(&dir);
+    out
 }
 
 /// Return the layout contract of the artboard `a` of the state of its canvas, see `crate::contract::measure`, or the reason it

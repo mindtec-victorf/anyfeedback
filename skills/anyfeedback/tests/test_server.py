@@ -277,6 +277,22 @@ def test_home_and_canvas_share_the_style_sheet_and_the_icons(base, path, ctype):
     assert f'"{path}"' in _get(base, "/") and f'"{path}"' in _get(base, f"/c/{_canvas(base)}")
 
 
+@pytest.mark.parametrize("path", ["/compare.js", "/checks.js"])
+def test_the_canvas_loads_the_comparison(base, path):
+    with urllib.request.urlopen(base + path, timeout=5) as r:
+        assert r.headers["Content-Type"] == "text/javascript; charset=utf-8"
+    assert f'"{path}"' in _get(base, f"/c/{_canvas(base)}")
+
+
+def test_the_canvas_lists_the_latest_check_of_each_artboard(base):
+    from conftest import api
+    cid = _canvas(base)
+    aid = api(base, "POST", f"/api/canvas/{cid}/artboards", {"label": "List", "html": "<p>x</p>"})["id"]
+    assert api(base, "GET", f"/api/canvas/{cid}")["checks"] == {}
+    api(base, "POST", f"/api/artboards/{aid}/verify", {"ok": False, "at": "2026-01-02T10:12:00+00:00"})
+    assert api(base, "GET", f"/api/canvas/{cid}")["checks"][aid]["ok"] is False
+
+
 def test_agents_list_one_entry_per_chat_with_questions_first(base):
     from conftest import api
     a = api(base, "POST", "/api/canvas", {"title": "Login", "chat_id": "chat-a", "chat_label": "Builder"})["id"]

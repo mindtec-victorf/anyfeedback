@@ -270,7 +270,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
-     ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|delete)$"),
+     ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|check|delete)$"),
      ("dup", r"^/api/canvas/([a-z0-9]+)/duplicate$"),
      ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
@@ -512,6 +512,8 @@ impl App {
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
         if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }
         if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
         if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
@@ -642,6 +644,7 @@ impl App {
             let art = st.ref_of(m[0], m[1])?;
             let out = match m[2] {
                 "verify" => st.record_verify(&art, b)?,
+                "check" => st.record_check(&art, b)?,
                 "delete" => st.drop_artboard(m[0], m[1])?,
                 _ => {
                     let a = st.set_artboard_state(&art, &need(b, "state")?)?;

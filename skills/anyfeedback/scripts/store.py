@@ -292,7 +292,7 @@ class Store:
 
     def get_canvas(self, canvas_id: str) -> dict:
         """Return the canvas with its artboards (each with the `src` its page loads from), edges, links {key: [{artboard, selector}]},
-        comments (each with replies), live status, flow error, `releases` (see `releases`), and `file_held`, the number of held comments in every canvas of its file. A canvas bound to a flow folder takes its artboards (with `group`) and
+        comments (each with replies), live status, flow error, `checks` (see `_checks`), `releases` (see `releases`), and `file_held`, the number of held comments in every canvas of its file. A canvas bound to a flow folder takes its artboards (with `group`) and
         edges from flow.json, or from its last valid flow.json while the file is invalid, and `flow_error` names the problem; other
         canvases have their published artboards, no edges and an empty `flow_error`. `decisions` lists the decision points of the flow
         (see `flow.load`), empty for other canvases. `backend` is the back-end view of flow.json ({nodes, wires, steps}), or None
@@ -322,7 +322,7 @@ class Store:
         held = self._all("SELECT COUNT(*) n FROM comments WHERE parent_id IS NULL AND state='held' AND canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?))", (canvas_id,))[0]["n"]
         return {
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"],
-            "file_id": c["file_id"], "file_title": f[0]["title"] if f else "", "file_held": held, "releases": self.releases(canvas_id),
+            "file_id": c["file_id"], "file_title": f[0]["title"] if f else "", "file_held": held, "releases": self.releases(canvas_id), "checks": self._checks(arts),
             "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "links": links, "comments": top,
             "status": {"text": c["status_text"] if active else "", "artboards": json.loads(c["status_artboards"]) if active else []},
         }
@@ -465,6 +465,12 @@ class Store:
         and the rest), as its latest one, and return it."""
         self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("verify:" + artboard_id, json.dumps(result)))
         return result
+
+    def _checks(self, arts: list[dict]) -> dict:
+        """Return the latest verify of each artboard of `arts` that has one, by artboard id. A verify of this engine keeps no picture
+        and no list of differences, so the page finds them itself."""
+        runs = {a["id"]: self.last_verify(a["id"]) for a in arts}
+        return {k: v for k, v in runs.items() if v}
 
     def set_source(self, artboard_id: str, source: dict) -> dict:
         """Keep `source`, how artboard `artboard_id` was frozen from a running page ({label, url, width, height, viewport_height,
