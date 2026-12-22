@@ -2639,3 +2639,31 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
     expect(page.locator(".bp-send .err")).to_have_count(0)
     expect(box).to_have_value("")
+
+
+def test_app_frame_fades_between_home_and_canvas_and_never_stays_dark(browser, base):
+    empty = api(base, "POST", "/api/canvas", {"title": "Blank", "chat_id": "chat-blank", "chat_label": "p", "new_file": True})["id"]
+    c = api(base, "POST", "/api/canvas", {"title": "Faded", "chat_id": "chat-fade", "chat_label": "p", "new_file": True})["id"]
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    shown = "getComputedStyle(document.getElementById('page')).opacity === '1'"
+    at = "(path) => { try { return document.getElementById('page').contentWindow.location.pathname === path; } catch { return false; } }"
+    watch = """() => { window.dimmest = 1; const look = () => { window.dimmest = Math.min(window.dimmest,
+        Number(getComputedStyle(document.getElementById('page')).opacity)); requestAnimationFrame(look); }; look(); }"""
+    page.goto(f"{base}/app#/c/{empty}")
+    expect(page.frame_locator("#page").locator("#stage")).to_be_attached(timeout=10000)
+    page.wait_for_function(shown)
+    page.evaluate(watch)
+    page.frame_locator("#page").locator("body").evaluate("() => { location.href = '/' }")
+    page.wait_for_function(at, arg="/")
+    page.wait_for_function(shown)
+    assert page.evaluate("window.dimmest") < 0.5
+    page.evaluate("window.dimmest = 1")
+    page.frame_locator("#page").locator(".card", has_text="Faded").first.click()
+    page.wait_for_function(at, arg=f"/c/{c}")
+    page.wait_for_function(shown)
+    assert page.evaluate("window.dimmest") < 0.5
+    page.goto(f"{base}/")
+    page.go_back()
+    page.wait_for_function(shown)
+    page.close()

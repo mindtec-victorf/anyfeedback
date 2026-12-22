@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>AnyFeedback</title>
-<style>html, body { margin: 0; height: 100%; overflow: hidden; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }</style>
+<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0c0e; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }</style>
 </head>
 <body>
 <iframe id="page" title="AnyFeedback"></iframe>
@@ -41,13 +41,85 @@
     } catch {}
   };
 
+  let veil = null, leaving = "", wait = 0;
+
+  /**
+   * Fade the frame from its present opacity to `opacity` in `time` ms and hold it there. With the effects off
+   * (`anyfeedback.effects`) the change is immediate.
+   * @param {number} opacity
+   * @param {number} time
+   * @returns {Promise<Animation>} settled when the frame reaches `opacity`, rejected when another fade takes over
+   */
+  const fade = (opacity, time) => {
+    let off = false;
+    try { off = localStorage.getItem("anyfeedback.effects") === "off"; } catch {}
+    const from = getComputedStyle(page).opacity;
+    if (veil) veil.cancel();
+    veil = page.animate([{ opacity: from }, { opacity }], { duration: off ? 0 : time, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+    return veil.finished;
+  };
+
+  /**
+   * Watch where the document in the frame goes next, so that leaving it fades.
+   * @returns {void}
+   */
+  const watch = () => { try { page.contentWindow.navigation?.addEventListener("navigate", leave); } catch {} };
+
+  /**
+   * Wait for the frame to hold a ready document other than `old`, then fade it in and watch it. After 10 s it shows whatever
+   * the frame holds.
+   * @param {Document} old the document being left
+   * @returns {void}
+   */
+  const arrive = (old) => {
+    cancelAnimationFrame(wait);
+    const started = performance.now();
+    const look = () => {
+      const d = page.contentDocument;
+      if (!(d && d !== old && d.URL !== "about:blank" && d.readyState !== "loading") && performance.now() - started < 10000) {
+        wait = requestAnimationFrame(look);
+        return;
+      }
+      watch();
+      fade(1, 180).catch(() => {});
+    };
+    wait = requestAnimationFrame(look);
+  };
+
+  /**
+   * Fade the page out when the frame goes to another document of this server. A link or a script navigation waits for the
+   * 120 ms fade and is then carried out; a step in the history or a reload goes at once.
+   * @param {NavigateEvent} e
+   * @returns {void}
+   */
+  const leave = (e) => {
+    const to = e.destination.url;
+    if (to === leaving) { leaving = ""; return; }
+    if (e.destination.sameDocument || e.downloadRequest !== null || e.formData || new URL(to).origin !== location.origin) return;
+    const w = page.contentWindow, old = w.document, how = e.navigationType;
+    if (!e.cancelable || (how !== "push" && how !== "replace")) {
+      fade(0, 120).catch(() => {});
+      arrive(old);
+      return;
+    }
+    e.preventDefault();
+    fade(0, 120).then(() => {
+      leaving = to;
+      w.location[how === "replace" ? "replace" : "assign"](to);
+      arrive(old);
+    }, () => {});
+  };
+
+  addEventListener("pageshow", (e) => { if (e.persisted) { leaving = ""; fade(1, 0).catch(() => {}); } });
   addEventListener("message", (e) => {
     if (e.source !== page.contentWindow || e.origin !== location.origin || !e.data || e.data.anyfeedback !== "computer") return;
     if (window.chrome && chrome.webview) chrome.webview.postMessage(JSON.stringify(e.data));
   });
   addEventListener("hashchange", go);
-  page.addEventListener("load", () => { follow(); page.focus(); });
+  page.addEventListener("load", () => { watch(); follow(); page.focus(); });
   setInterval(follow, 1000);
+  fade(0, 0).catch(() => {});
+  arrive(page.contentDocument);
   go();
 </script>
 </body>
