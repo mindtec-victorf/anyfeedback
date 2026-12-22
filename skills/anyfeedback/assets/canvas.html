@@ -120,8 +120,6 @@ button { font: inherit; }
 .ab.shipped .frame::before { background: var(--ok); }
 @keyframes orbit { to { --ang: 360deg; } }
 @keyframes blinkb { 50% { opacity: .5; } }
-#status-dither { width: 72px; height: 10px; image-rendering: pixelated; border-radius: 2px; display: none; flex: none; }
-#status-dither.on { display: block; }
 .sk { position: absolute; inset: 0; overflow: hidden; content-visibility: auto; background: var(--s1); }
 .sk div { position: absolute; left: 6%; width: 88%; border-radius: calc(4px * var(--inv, 1)); background: var(--s3); }
 .sk div:nth-of-type(1) { top: 9%; width: 22%; height: 5%; }
@@ -434,7 +432,6 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ctx.rel-menu .i { width: 17px; height: 17px; flex: none; color: var(--t2); }
 .ctx.rel-menu b { display: block; font-weight: 550; }
 .ctx.rel-menu small { display: block; font-size: 11.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
-.ctx.rel-menu small.out { white-space: normal; }
 .ctx.rel-menu button > .n { flex: none; font-variant-numeric: tabular-nums; }
 .ov:has(.rel-menu) { z-index: 75; }
 .ctx button > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -549,11 +546,12 @@ html, body { overscroll-behavior: none; }
 .sheet .sh-grab { height: 26px; display: grid; place-items: center; touch-action: none; flex: none; }
 .sheet .sh-head { display: flex; align-items: center; gap: 10px; padding: 0 14px 10px; }
 .sheet .sh-head .title-wrap { flex: 1; min-width: 0; }
+.sheet #title { flex: none; max-width: 100%; }
 .sheet .sh-tabs { display: flex; gap: 4px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
 .sheet .sh-tabs button { flex: 1; height: 38px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 600 14px var(--f); }
 .sheet .sh-tabs button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
 .phone .nav, .phone .bp { display: none !important; }
-.phone.sh-pages .nav, .phone.sh-comments .bp { display: flex !important; flex-direction: column; position: fixed; z-index: 71; left: 0; right: 0; width: auto; top: var(--sh-h, 140px); bottom: 0; border: 0; }
+.phone.sh-pages .nav, .phone.sh-comments .bp { display: flex !important; flex-direction: column; position: fixed; z-index: 71; left: 0; right: 0; width: auto; top: var(--sh-h, 140px); bottom: 0; border: 0; translate: none; opacity: 1; }
 .phone.sh-pages .nav { padding-bottom: env(safe-area-inset-bottom, 0px); font-size: 15px; }
 .phone .rz { display: none !important; }
 .touch .dock > * { flex: none; }
@@ -855,7 +853,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <div class="title-wrap" id="tw">
     <a class="in" id="in-file" href="/"></a><span class="in" id="in-sep" hidden>/</span>
     <div id="title"></div>
-    <div class="status" id="status"><canvas id="status-dither" width="36" height="5" aria-hidden="true"></canvas><span id="status-text"></span></div>
+    <div class="status" id="status"><i class="orb" id="status-orb" aria-hidden="true" hidden></i><span id="status-text"></span></div>
   </div>
   <span class="agent-pic" id="agent-pic" hidden></span>
   <div class="roster" id="roster"></div>
@@ -988,10 +986,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
     bBad: "Só links http ou https.", bFrom: "Herdado da {level}: “{text}”", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bHas: "Tem brief", bAuto: "automático · flow-refresh" });
   Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
-    rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}",
+    rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}", relOutN: ["{n} stays out", "{n} stay out"],
     why_delivered: "Already delivered", why_developing: "Already in development", why_generating: "Still generating", why_archived: "Archived", why_rejected: "Rejected", why_unchosen: "Another version was chosen", why_unapproved: "Not approved yet" });
   Object.assign(STR["pt-BR"], { relMore: "Escolher o que liberar", relBusy: "Em desenvolvimento, {done} de {total}", relToast: ["{n} prancheta liberada para {who}", "{n} pranchetas liberadas para {who}"], relWho: "o agente", relFail: "Nada foi liberado: as pranchetas mudaram ou o servidor não respondeu. Tente de novo.",
-    rel_approved: "Liberar todas as aprovadas", rel_page: "Liberar tudo nesta página", rel_file: "Liberar tudo neste arquivo", relNoneApproved: "Nenhuma prancheta aprovada para liberar", relNone: "Nada mais para liberar", relAlso: "Também aprova {list}", relOthers: "mais {n}", relPages: ["{n} página", "{n} páginas"], relAlsoN: ["também aprova {n} prancheta", "também aprova {n} pranchetas"], relOut: "Ficam de fora: {list}",
+    rel_approved: "Liberar todas as aprovadas", rel_page: "Liberar tudo nesta página", rel_file: "Liberar tudo neste arquivo", relNoneApproved: "Nenhuma prancheta aprovada para liberar", relNone: "Nada mais para liberar", relAlso: "Também aprova {list}", relOthers: "mais {n}", relPages: ["{n} página", "{n} páginas"], relAlsoN: ["também aprova {n} prancheta", "também aprova {n} pranchetas"], relOut: "Ficam de fora: {list}", relOutN: ["{n} fica de fora", "{n} ficam de fora"],
     why_delivered: "Já entregue", why_developing: "Já em desenvolvimento", why_generating: "Ainda gerando", why_archived: "Arquivada", why_rejected: "Reprovada", why_unchosen: "Outra versão foi escolhida", why_unapproved: "Ainda não aprovada" });
   let L = STR.en;
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
@@ -3224,46 +3222,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     followFrame = requestAnimationFrame(step);
   };
 
-  const Dither = (() => {
-    const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
-      3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21].map((v) => (v + 0.5) / 64);
-    const COLOR = (150 << 24) | (255 << 16) | (153 << 8) | 13, FRAME_MS = 50;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let on = null, raf = 0, last = 0;
-
-    /**
-     * Paint a pulse of dots that travels along the strip `on`, 20 times a second while it is on, or once with reduced motion.
-     * @param {number} now animation timestamp in ms
-     * @returns {void}
-     */
-    const frame = (now) => {
-      raf = 0;
-      if (!on) return;
-      if (now - last >= FRAME_MS || still) {
-        last = now;
-        const { width: W, height: H } = on, g = on.getContext("2d"), img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer), p = (now / 1000 * 0.9) % 1.4 - 0.2;
-        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px[y * W + x] = Math.exp(-((x / W - p) ** 2) * 40) + 0.18 > BAYER[((y & 7) << 3) | (x & 7)] ? COLOR : 0;
-        g.putImageData(img, 0, 0);
-      }
-      if (!still) raf = requestAnimationFrame(frame);
-    };
-
-    return {
-      /**
-       * Turn the strip of dots of the status on or off.
-       * @param {HTMLCanvasElement} cv strip
-       * @param {boolean} show whether it is on
-       * @returns {void}
-       */
-      set(cv, show) {
-        cv.classList.toggle("on", show);
-        on = show ? cv : null;
-        if (show && !raf) raf = requestAnimationFrame(frame);
-      },
-    };
-  })();
-
-
   /**
    * Log what changed between the previous and the current canvas state: deliveries, claims, resolutions, failures and new revisions.
    * @returns {void}
@@ -4297,7 +4255,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("status-text").textContent = busy ? S.status.text : S.flow_error ? "⚠ " + S.flow_error : unplaced ? L.unplaced.replace("{n}", unplaced) : L.ready;
     $("status").classList.toggle("note", !busy && !!(S.flow_error || unplaced));
     $("status-text").title = !busy && S.flow_error ? S.flow_error : "";
-    Dither.set($("status-dither"), busy);
+    $("status-orb").hidden = !busy;
     Waves.importing(S.artboards.filter(awaited).map((a) => a.id));
     if (mode === "backend" && !S.backend) mode = "wire";
     document.body.classList.toggle("be", mode === "backend");
@@ -4484,9 +4442,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Return the menu row of one scope: its name, what it also approves, and how many artboards it releases. Hovering or focusing
-   * it previews the scope (see `previewRelease`), a click releases it (see `handOver`), and its tooltip and description, or a
-   * third line on touch screens, name every artboard that stays out, on any page, with the reason. With nothing to release the
-   * row still previews but does nothing on click.
+   * it previews the scope (see `previewRelease`), a click releases it (see `handOver`), and its tooltip and description name every
+   * artboard that stays out, on any page, with the reason; on touch screens a third line says how many. With nothing to release
+   * the row still previews but does nothing on click.
    * @param {("approved"|"page"|"file")} scope scope
    * @param {Object} plan plan of the scope
    * @returns {HTMLButtonElement} row
@@ -4508,7 +4466,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const out = L.relOut.replace("{list}", () => skipped.join(", "));
       b.title = out;
       b.setAttribute("aria-description", out);
-      if (TOUCH) text.append(el("small", "out", out));
+      if (TOUCH) text.append(el("small", "", counted(L.relOutN, skipped.length)));
     }
     b.append(text, el("span", "n", String(plan.total)));
     b.addEventListener("pointerenter", () => b.focus({ preventScroll: true }));
@@ -4660,7 +4618,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Apply a change on screen at once and hold it for 5 s with a notice offering Undo (or Ctrl+Z): `mask` applies it to a canvas
+   * Apply a change on screen at once and hold it for 5 s with a notice offering Undo (or Ctrl+Z, named only where there is a keyboard): `mask` applies it to a canvas
    * state, here and on every state fetched meanwhile, and `commit` sends it to the server when the 5 s end, when another change
    * starts or when the page closes. Undo drops the change and reloads the state from the server.
    * @param {string} text notice text
@@ -4674,7 +4632,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const box = el("div", "undo");
     const b = el("button", "", L.undo);
     b.type = "button";
-    b.append(el("kbd", "", MAC ? "⌘Z" : "Ctrl+Z"));
+    if (!TOUCH) b.append(el("kbd", "", MAC ? "⌘Z" : "Ctrl+Z"));
     box.append(el("span", "", text), b);
     document.body.append(box);
     const u = { mask, commit, box, timer: setTimeout(settle, 5000) };

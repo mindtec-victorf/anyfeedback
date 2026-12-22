@@ -1461,17 +1461,17 @@ impl Store {
     /// the canvas; "page", every artboard of it; "file", every artboard of every canvas of its file outside the trash. The answer is
     /// {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label,
     /// why}]}, in the order of `ordered`. `approves` is true for an artboard not approved yet, which the release approves, and at the
-    /// top counts them. `why` says what keeps an artboard out: "delivered" (it is, or it is the copy a verify republished),
-    /// "developing" (in a release the agent did not end, or marked developing with no release), "generating", "archived",
+    /// top counts them. `why` says what keeps an artboard out: "delivered" (it is, it is the copy a verify republished, or the
+    /// agent finished its latest release and no person commented on it since), "developing" (in a release the agent did not end, or marked developing with no release), "generating", "archived",
     /// "rejected", "unchosen" (another version of its screen was chosen) or, only for "approved", "unapproved". Fail with `Bad`
     /// for another scope and `NotFound` for an unknown canvas.
     pub fn handover_plan(&self, canvas_id: &str, scope: &str) -> Result<Value> {
         if !["approved", "page", "file"].contains(&scope) { return Err(Error::Bad(format!("scope must be approved, page or file: {scope}"))); }
         let file = s(&self.one("SELECT file_id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?, "file_id");
         let ids = if scope == "file" { self.ordered(&file)? } else { vec![canvas_id.to_string()] };
-        let mut latest: HashMap<(String, String), bool> = HashMap::new();
+        let mut latest: HashMap<(String, String), (i64, String)> = HashMap::new();
         for r in self.releases(canvas_id)?.as_array().into_iter().flatten() {
-            for art in named(&r["pages"]) { latest.insert(art, !ended(r["state"].as_str().unwrap_or(""))); }
+            for art in named(&r["pages"]) { latest.insert(art, (r["id"].as_i64().unwrap_or(0), r["state"].as_str().unwrap_or("").to_string())); }
         }
         let kept: HashSet<String> = self.all("SELECT k FROM meta WHERE k LIKE 'approved:%'", params![])?.iter().map(|r| s(r, "k")["approved:".len()..].to_string()).collect();
         let (mut pages, mut total, mut approves) = (Vec::new(), 0, 0);
@@ -1494,10 +1494,12 @@ impl Store {
                 let (id, state, label) = (text(a, "id"), text(a, "state"), text(a, "label"));
                 let (ok, of) = (decided[&id], screen(a));
                 let release = latest.get(&(cid.clone(), id.clone()));
+                let finished = release.is_some_and(|(at, st)| ended(st) && st != "failed" && !c["comments"].as_array().into_iter().flatten()
+                    .any(|m| m["artboard_id"] == id.as_str() && m["id"].as_i64() > Some(*at) && m["meta"]["via"] != "agent"));
                 let why = match state.as_str() {
                     "delivered" | "generating" | "archived" | "rejected" => state.as_str(),
-                    _ if label.ends_with(" · Delivered") => "delivered",
-                    _ if release == Some(&true) || (state == "developing" && release.is_none()) => "developing",
+                    _ if finished || label.ends_with(" · Delivered") => "delivered",
+                    _ if release.is_some_and(|(_, st)| !ended(st)) || (state == "developing" && release.is_none()) => "developing",
                     _ if !ok && (settled.contains(&of) || (shown.contains(&of) && state != "chosen")) => "unchosen",
                     _ if !ok && scope == "approved" => "unapproved",
                     _ => "",
@@ -2689,7 +2691,12 @@ mod tests {
         assert_eq!(split(&plan), (vec!["list".to_string()], vec![("new".to_string(), "archived".to_string())]));
         st.hand_over(&cid, "page", &plan["pages"], "go", "Ana").unwrap();
         assert!(st.approved(&st.ref_of(&cid, "list").unwrap()).unwrap());
-        assert_eq!(st.releases(&cid).unwrap()[0]["total"], json!(1));
+        let r = st.releases(&cid).unwrap()[0].clone();
+        assert_eq!(r["total"], json!(1));
+        st.resolve(r["id"].as_i64().unwrap(), false).unwrap();
+        assert_eq!(split(&st.handover_plan(&cid, "page").unwrap()).1[0], ("list".to_string(), "delivered".to_string()));
+        st.add_comment(&cid, Some("list"), &json!({}), "one more thing", "p", false, &json!({})).unwrap();
+        assert_eq!(split(&st.handover_plan(&cid, "page").unwrap()).0, vec!["list".to_string()]);
     }
 
     #[test]

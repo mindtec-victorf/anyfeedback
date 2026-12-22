@@ -418,11 +418,11 @@ def test_the_glow_of_an_artboard_runs_only_while_the_agent_works_on_it(setup):
     expect(glow).to_have_count(0)
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
     expect(glow).to_have_count(1, timeout=2000)
-    expect(page.locator("#status-dither.on")).to_have_count(1)
+    expect(page.locator("#status-orb:not([hidden])")).to_have_count(1)
     assert page.locator(".ab canvas.dither, .ab .wave").count() == 0
     api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
     expect(glow).to_have_count(0, timeout=2000)
-    expect(page.locator("#status-dither.on")).to_have_count(0)
+    expect(page.locator("#status-orb:not([hidden])")).to_have_count(0)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
     expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_have_count(1, timeout=2000)
     expect(page.locator(f'.ab[data-id="{b}"] .tag.wait')).to_have_text("waiting")
@@ -1930,6 +1930,19 @@ def test_phone_opens_the_question_of_the_agent_as_a_sheet_with_its_answers(phone
     expect(page.locator(".thread.asked .opts button")).to_have_count(2)
     page.locator(".thread .th-x").click()
     expect(page.locator(".thread")).to_have_count(0)
+
+
+def test_phone_sheet_lists_the_pages_on_screen_and_counts_what_a_release_leaves_out(phone):
+    page, base, c, a = phone
+    page.locator(".ph-head button").last.click()
+    page.locator('.ctx [data-act="pages"]').click()
+    expect(page.locator("#nav-pages a[data-id]")).to_have_count(1)
+    expect(page.locator(f'#nav-pages a[data-id="{c}"]')).to_be_in_viewport()
+    page.locator("#t-release-more").click()
+    expect(page.locator('.rel-menu [data-scope="approved"] small').last).to_have_text("1 stays out")
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator(".undo button")).to_have_text("Undo")
+    page.locator(".undo button").click()
 
 
 def _touch(page, *steps):
