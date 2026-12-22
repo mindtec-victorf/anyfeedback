@@ -415,7 +415,9 @@ window.Checks = (() => {
     w.tools.append(swap);
 
     draw = () => {
-      const l = list(), d = l[at];
+      const l = list(), open = l.findIndex((x) => !x.answer);
+      if (at >= l.length && open >= 0 && !delivered) at = open;
+      const d = l[at];
       swap.lastChild.textContent = T.whole;
       [...steps.children].forEach((n, i) => { n.className = i === at ? "now" : l[i].answer ? "ok" : ""; });
       if (!d) { turn = "end"; end(); return; }

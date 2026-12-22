@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 ASSETS = Path(__file__).parents[1] / "assets"
 READ = (Path(__file__).parents[3] / "src" / "pieces.js").read_text("utf-8")
@@ -84,3 +84,32 @@ def test_without_pieces_the_pictures_alone_find_a_nameless_difference(page, extr
     page.add_script_tag(path=str(ASSETS / "compare.js"))
     got = page.evaluate("([a, b]) => Compare.find({ img: a }, { img: b })", shots)
     assert got["total"] == total and all(d["t"] == "look" and d["n"] == [] for d in got["list"])
+
+
+CHECKS = """<!doctype html><link rel="stylesheet" href="/style.css"><script src="/ui.js"></script><script src="/compare.js"></script><script src="/checks.js"></script><script>
+const list = ["Export", "Late"].map((n) => ({ t: "gone", k: "button", n: [n], a: [10, 10, 80, 30], b: [10, 10, 80, 30], off: "b" }));
+const S = { id: "c1", title: "Orders", comments: [], artboards: [{ id: "a1", label: "List", state: "approved", rev: 1, width: 1200, height: 800 }],
+  checks: { a1: { at: "2026-01-02T10:00:00Z", approved_version: 1, pictures: true, found: { total: 2, list } } } };
+const nothing = () => {};
+Checks.mount({ state: () => S, shot: () => "", say: nothing, toast: nothing, refresh: nothing, redraw: nothing, author: () => "V", center: nothing, go: nothing, release: nothing });
+</script>"""
+
+
+def test_the_delivery_is_offered_only_after_every_difference_has_an_answer(page, base):
+    page.set_content(_screen())
+    shot = page.screenshot()
+    page.route("**/checks-only", lambda r: r.fulfill(content_type="text/html", body=CHECKS))
+    page.route("**/api/shot?*", lambda r: r.fulfill(content_type="image/png", body=shot))
+    page.route("**/artboards/a1/check", lambda r: r.fulfill(json={}))
+    page.goto(f"{base}/checks-only")
+    page.evaluate("Checks.open('a1')")
+    title = page.locator(".ck-q h1")
+    expect(title).to_contain_text("Export")
+    page.keyboard.press("ArrowRight")
+    expect(title).to_contain_text("Late")
+    page.keyboard.press("ArrowRight")
+    expect(title).to_contain_text("Export")
+    expect(page.locator("[data-end]")).to_have_count(0)
+    page.keyboard.press("2")
+    page.keyboard.press("2")
+    expect(page.locator('[data-end="accept"]')).to_have_count(1)
