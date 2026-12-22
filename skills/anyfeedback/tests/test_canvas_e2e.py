@@ -584,7 +584,7 @@ def test_compare_opens_from_the_agent_link_in_its_mode_and_from_the_artboard_men
     page.keyboard.press("Escape")
     expect(page.locator(".cmp")).to_have_count(0)
     page.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
-    page.locator(".ctx button", has_text="Compare with").click()
+    page.locator(".ctx button", has_text="Compare").click()
     fb = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
     page.mouse.click(fb["x"] + fb["width"] / 2, fb["y"] + fb["height"] / 2)
     expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Side by side")
