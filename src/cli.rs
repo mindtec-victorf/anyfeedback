@@ -1333,15 +1333,15 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// Mode structure compares the layout contracts of both (see `crate::contract`) and adds `differences`, each {item, approved,
 /// page, accepted}: accepted when the person accepted a divergence whose item, the text before its colon, is that item. The
 /// page matches when every difference is accepted. Mode pixel compares pictures of both at the artboard's size (or
-/// `k.width` × `k.height`) and adds `diff`, the share of pixels that differ, `max_diff`, `image` and, for a loose artboard, the
-/// `delivered_artboard` "<label> · Delivered" it publishes beside it (the one of the last verify when it is still there; one
-/// this run made is deleted when its picture fails) and `compare_url`. The page matches when `diff` is at most `k.max_diff`.
+/// `k.width` × `k.height`) and adds `diff`, the share of pixels that differ, `max_diff`, `image` and, for a loose artboard,
+/// `delivered_artboard`, the approved artboard itself, where the person sees the page, and `compare_url`, which opens it there. The page matches when `diff` is at most `k.max_diff`.
 ///
 /// `ok` is true when the page matches, the artboard is approved, `k.chat`, the chat that checks it, is known and is not the one
 /// that builds it (see `Store::builder`) and, in mode structure, no divergence waits for the person or
 /// was refused and left open. `log` has a line for each reason it is not. `files` are written to `k.out` (a new temporary folder
 /// when none): report.html with contract.json, or with side-by-side.png (approved left, delivered right, differing pixels
-/// red). The result is recorded on the server, and a delivered artboard that passes is marked delivered.
+/// red). The result is recorded on the server with what the person sees of the page (see `look`), and an artboard that passes with
+/// no difference at all is marked delivered; with differences, that waits for the person's answers.
 fn verify(k: Check) -> Value {
     let (canvas, artboard) = (k.canvas, k.artboard);
     let cv = call("GET", &format!("/api/canvas/{canvas}"), None, 15);
@@ -1369,31 +1369,19 @@ fn verify(k: Check) -> Value {
     let base = ensure();
     let abs = |n: &str| crate::flow::canon(&out.join(n)).to_string_lossy().into_owned();
     let mut res = json!({"mode": k.mode, "canvas": canvas, "artboard": artboard, "approved_version": r["rev"], "url": k.url});
-    let mut did = String::new();
     if !structure {
         let shoot = |url: &str, name: &str| crate::shot::shot(&home(), url, w as u32, h as u32, 1.0, &out.join(name), false, false, &[]);
         let approved = r["src"].as_str().map(str::to_string).unwrap_or_else(|| format!("/a/{artboard}"));
         shoot(&format!("{base}{approved}?r={}", r["rev"].to_string().trim_matches('"')), "approved.png").unwrap_or_else(|e| die(e));
-        if cv["flow"] == json!(true) {
-            shoot(&crate::contract::file_url(&page), "delivered.png").unwrap_or_else(|e| die(e));
-        } else {
-            let prev = info["latest"]["delivered_artboard"].clone();
-            let created = !arts.iter().any(|x| x["id"] == prev);
-            let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": html,
-                                  "artboard_id": if created { Value::Null } else { prev }, "width": w, "height": h, "viewport_height": r["view_h"], "base": k.url});
-            if let (true, Some(x)) = (created, r["x"].as_f64()) { body["x"] = json!(x + w as f64 + 80.0); body["y"] = json!(r["y"].as_f64().unwrap_or(0.0)); }
-            let publ = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(body), 60);
-            did = publ["id"].as_str().unwrap_or("").to_string();
-            if let Err(e) = shoot(&format!("{base}/a/{did}?r={}", publ["rev"]), "delivered.png") {
-                if created { let _ = try_call("POST", &format!("/api/artboards/{did}/delete"), None, 15); }
-                die(e);
-            }
-            res["delivered_artboard"] = json!(did);
-            res["compare_url"] = json!(format!("{base}/c/{canvas}?compare={artboard},{did}&mode=diff"));
+        shoot(&crate::contract::file_url(&page), "delivered.png").unwrap_or_else(|e| die(e));
+        if cv["flow"] != json!(true) {
+            res["delivered_artboard"] = json!(artboard);
+            res["compare_url"] = json!(format!("{base}/c/{canvas}?compare={artboard}&mode=diff"));
         }
     }
+    let copy = info["latest"]["delivered_artboard"].clone();
     let asked: Vec<&Value> = cv["comments"].as_array().into_iter().flatten()
-        .filter(|x| x["meta"]["kind"] == "divergence" && (x["artboard_id"] == artboard || (!did.is_empty() && x["artboard_id"] == did.as_str()))).collect();
+        .filter(|x| x["meta"]["kind"] == "divergence" && (x["artboard_id"] == artboard || (!structure && !copy.is_null() && x["artboard_id"] == copy))).collect();
     let divergences: Vec<Value> = asked.iter().map(|x| json!({"id": x["id"], "text": x["text"], "state": verdict_of(x)})).collect();
     let mut log: Vec<String> = Vec::new();
     let approved = info["approved"] == json!(true);
@@ -1443,11 +1431,12 @@ fn verify(k: Check) -> Value {
     std::fs::write(out.join("report.html"), report).unwrap_or_else(|e| die(e));
     let mut kept = json!({"mode": k.mode, "ok": ok, "matches": matches, "chat": k.chat, "at": at, "approved_version": r["rev"]});
     for key in ["delivered_artboard", "diff", "max_diff", "differences"] { if !res[key].is_null() { kept[key] = res[key].clone(); } }
-    call("POST", &format!("{route}/verify"), Some(kept), 15);
     let mut seen = look(canvas, &r, k.url, w, &steps, &before, state.as_deref(), &cv["checks"][artboard]).unwrap_or_else(|e| json!({"unseen": e}));
     (seen["at"], seen["url"], seen["approved_version"]) = (json!(at), json!(k.url), r["rev"].clone());
+    let same = seen["found"]["total"] == json!(0);
     let _ = try_call("POST", &format!("{route}/check"), Some(seen), 15);
-    if !did.is_empty() && (ok || divergences.iter().any(|d| d["state"] == "accepted")) { call("POST", &format!("/api/artboards/{did}/state"), Some(json!({"state": "delivered"})), 15); }
+    call("POST", &format!("{route}/verify"), Some(kept), 15);
+    if ok && same { let _ = try_call("POST", &format!("{route}/state"), Some(json!({"state": "delivered"})), 15); }
     if let Some(f) = res["files"].as_array_mut() { f.push(json!(abs("report.html"))); }
     (res["ok"], res["log"], res["report"], res["brief"], res["divergences"], res["at"]) = (json!(ok), json!(log), json!(abs("report.html")), brief, json!(divergences), json!(at));
     res

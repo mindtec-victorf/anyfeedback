@@ -6,6 +6,12 @@
   difference at a time, zoomed in on both sides, with two answers: Fix it, which reaches the agent as a comment on the spot, and
   Keep the new one. The strip under the artboard says how many there are, and For you and the new Checks page of the file list
   them. `verify` answers as before; it now freezes the page a second time, with its personal data replaced, to keep its picture.
+- **A delivery waits for every answer:** an artboard, or a comment on it, is not marked delivered while a difference of its latest
+  `verify` has no answer from the person or waits for a fix they asked for; the refusal says how many. With no difference, a
+  passing `verify` marks the artboard delivered by itself.
+- **No loose copy of the page:** `verify --mode pixel` no longer adds "<artboard> · Delivered" beside the approved artboard: the page
+  is seen inside it. `delivered_artboard` is now the approved artboard and `compare_url` opens the comparison there. The copies
+  already made stay.
 - **Before and after:** work the agent finished shows the artboard as it was when you commented beside how it is now.
 - **Imported screens hold their place:** `flow-import` shows every screen at once, in its final place and size, waiting. Each
   turns into its page when it arrives, and one that fails, or an import that stops, says so. Nothing moves afterwards, and a

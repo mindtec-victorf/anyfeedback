@@ -422,8 +422,8 @@ class Store:
     def set_artboard_state(self, artboard_id: str, state: Literal["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"]) -> dict:
         """Set the display state of artboard `artboard_id` and return it with `approved` (see `approved`); developing and
         delivered keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state
-        drops that kept approval. Delivered needs a delivery proof (see `delivery_proof`). Raise ValueError for an unknown state or
-        a delivery without proof and KeyError for an unknown artboard."""
+        drops that kept approval. Delivered needs a delivery proof and an answer to every difference (see `_require_delivery`).
+        Raise ValueError for an unknown state or a delivery without them and KeyError for an unknown artboard."""
         if state not in ("active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"):
             raise ValueError(state)
         was = self._artboard(artboard_id)["state"]
@@ -453,9 +453,36 @@ class Store:
                 return {"divergence": q["id"]}
         return None
 
+    def _fresh_check(self, artboard_id: str, at: str | None) -> dict:
+        """Return the check `record_check` keeps for artboard `artboard_id`, or an empty one when there is none or a later verify,
+        whose time is `at`, came without one."""
+        r = self._all("SELECT v FROM meta WHERE k=?", ("check:" + artboard_id,))
+        c = json.loads(r[0]["v"]) if r else {}
+        return {} if at and c.get("at") and c["at"] < at else c
+
+    def _held_delivery(self, artboard_id: str) -> str:
+        """Return why the latest check of artboard `artboard_id`, or of the approved one it is the republished copy of, holds its
+        delivery, or an empty string: its page did not open, or differences wait for the person's answer or for the fix they asked
+        for. A check with no list of differences holds nothing."""
+        runs = {r["k"][len("verify:"):]: json.loads(r["v"]) for r in self._all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'")}
+        for ref in [artboard_id] + [k for k, v in runs.items() if k != artboard_id and v.get("delivered_artboard") == artboard_id]:
+            c = self._fresh_check(ref, runs.get(ref, {}).get("at"))
+            if c.get("error"):
+                return "the page did not open in the last check: run verify again"
+            said = [d.get("answer") for d in (c.get("found") or {}).get("list", [])]
+            count = lambda n: f"{n} difference{'' if n == 1 else 's'}"
+            if None in said:
+                return f"{said.count(None)} of {count(len(said))} still without the person's answer: they answer each one in Compare, on the canvas"
+            if "fix" in said:
+                return f"the person asked to fix {count(said.count('fix'))}: fix the page and run verify again"
+        return ""
+
     def _require_delivery(self, artboard_id: str | None, what: str) -> None:
-        """Raise ValueError naming `what` unless artboard `artboard_id` has a delivery proof (see `delivery_proof`)."""
+        """Raise ValueError naming `what` unless artboard `artboard_id` has a delivery proof (see `delivery_proof`) and nothing
+        holds its delivery (see `_held_delivery`)."""
         if artboard_id and self.delivery_proof(artboard_id) is not None:
+            if why := self._held_delivery(artboard_id):
+                raise ValueError(f"{what} cannot be delivered yet: {why}")
             return
         ab = self._artboard(artboard_id) if artboard_id else None
         cmd = (f"`anyfeedback verify --canvas {ab['canvas_id']} --artboard {artboard_id if self.approved(artboard_id) else '<approved artboard>'} "
@@ -477,10 +504,38 @@ class Store:
         return result
 
     def _checks(self, arts: list[dict]) -> dict:
-        """Return the latest verify of each artboard of `arts` that has one, by artboard id. A verify of this engine keeps no picture
-        and no list of differences, so the page finds them itself."""
-        runs = {a["id"]: self.last_verify(a["id"]) for a in arts}
-        return {k: v for k, v in runs.items() if v}
+        """Return the latest check of each artboard of `arts` that has one, by artboard id: the outcome kept by `record_verify`
+        with what `record_check` keeps over it. A verify of this engine lists no differences, so the page finds them itself."""
+        out = {}
+        for a in arts:
+            run = self.last_verify(a["id"]) or {}
+            if one := run | self._fresh_check(a["id"], run.get("at")):
+                out[a["id"]] = one
+        return out
+
+    def record_check(self, artboard_id: str, change: dict) -> dict:
+        """Change what the person sees of the latest check of artboard `artboard_id` against its page, apart from the outcome that
+        `record_verify` keeps, and return it. `change` with `running` (a time) only marks that a check started; with `answer`
+        ("fix", "keep" or None) it sets what the person said of difference number `index` of `found.list`; anything else replaces
+        it. Raise KeyError for an unknown artboard, Conflict when an answer is for another check than the one kept, whose `at` it
+        must repeat, and ValueError for any other answer or for an `index` it does not have."""
+        self._artboard(artboard_id)
+        kept = self._fresh_check(artboard_id, None)
+        if change.get("running") is not None:
+            kept["running"] = change["running"]
+        elif "answer" in change:
+            if not kept.get("at") or kept["at"] != change.get("at"):
+                raise Conflict("the page was checked again since")
+            if change["answer"] not in (None, "fix", "keep"):
+                raise ValueError("answer must be fix, keep or null")
+            i, found = change.get("index"), (kept.get("found") or {}).get("list", [])
+            if type(i) is not int or not 0 <= i < len(found):
+                raise ValueError("no such difference")
+            found[i]["answer"] = change["answer"]
+        else:
+            kept = change
+        self._write("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("check:" + artboard_id, json.dumps(kept)))
+        return kept
 
     def set_source(self, artboard_id: str, source: dict) -> dict:
         """Keep `source`, how artboard `artboard_id` was frozen from a running page ({label, url, width, height, viewport_height,

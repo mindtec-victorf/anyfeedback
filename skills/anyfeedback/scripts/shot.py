@@ -52,14 +52,21 @@ def shot(home: Path, url: str, w: int, h: int, out: Path) -> None:
         part.replace(out)
 
 
+def kept(home: Path, src: str, rev: str, w: int, h: int) -> Path:
+    """Return the file in `home/shots` that holds the picture of page `src` at revision `rev` in a `w`x`h` window, made or not."""
+    return home / "shots" / f"{hashlib.sha256(f'{src}{chr(10)}{rev}{chr(10)}{w}{chr(10)}{h}'.encode()).hexdigest()[:24]}.png"
+
+
 def cached(home: Path, port: int, src: str, rev: str, w: int, h: int) -> Path:
     """Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`x`h`
-    window, taking it from the server at `port` when it is not in `home/shots` yet. Raises ValueError for any other `src`."""
+    window, taking it from the server at `port` when it is not in `home/shots` yet. Raises ValueError for any other `src` and
+    FileNotFoundError for a picture of a check (`/a/check/...`, see `kept`) that is gone."""
     if not src.startswith(("/a/", "/f/")) or ".." in src or "//" in src:
         raise ValueError("src must be a page of this server (/a/... or /f/...)")
-    key = hashlib.sha256(f"{src}\n{rev}\n{w}\n{h}".encode()).hexdigest()[:24]
-    out = home / "shots" / f"{key}.png"
+    out = kept(home, src, rev, w, h)
     if not out.is_file():
+        if src.startswith("/a/check/"):
+            raise FileNotFoundError(src)
         shot(home, f"http://127.0.0.1:{port}{src}?r={quote(rev, safe='')}", w, h, out)
     return out
 

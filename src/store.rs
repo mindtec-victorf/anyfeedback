@@ -1087,8 +1087,8 @@ impl Store {
 
     /// Set the display state of artboard `artboard_id` (see `ref_of`) and return it with `approved` (see `approved`); developing and delivered
     /// keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state drops
-    /// that kept approval. Delivered needs a delivery proof (see `delivery_proof`). Fail with `Bad` for a state other than
-    /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without proof, and
+    /// that kept approval. Delivered needs a delivery proof and an answer to every difference (see `require_delivery`). Fail with `Bad` for a state other than
+    /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without them, and
     /// `NotFound` for an unknown artboard.
     pub fn set_artboard_state(&self, artboard_id: &str, state: &str) -> Result<Value> {
         if !["active", "chosen", "archived", "generating", "approved", "rejected", "developing", "delivered"].contains(&state) {
@@ -1166,10 +1166,43 @@ impl Store {
         Ok(Value::Null)
     }
 
-    /// Fail with `Bad` naming `what`, with the verify command line to run, unless artboard `artboard_id` (none for a comment off
-    /// any artboard) has a delivery proof (see `delivery_proof`).
+    /// Return the check `record_check` keeps for artboard `key`, or null when there is none or a later verify, whose time is `at`,
+    /// came without one.
+    fn fresh_check(&self, key: &str, at: Option<&str>) -> Result<Value> {
+        let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("check:{key}")])?;
+        let c: Value = r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null);
+        Ok(if c["at"].as_str().zip(at).is_some_and(|(c, v)| c < v) { Value::Null } else { c })
+    }
+
+    /// Return why the latest check of artboard `artboard_id`, or of the approved one it is the republished copy of, holds its delivery, or nothing:
+    /// its page did not open, or differences wait for the person's answer or for the fix they asked for. A check with no list of
+    /// differences holds nothing.
+    fn held_delivery(&self, artboard_id: &str) -> Result<Option<String>> {
+        let mut refs = vec![(artboard_id.to_string(), self.last_verify(artboard_id)?)];
+        for r in self.all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'", params![])? {
+            let (k, v) = (s(&r, "k")["verify:".len()..].to_string(), serde_json::from_str::<Value>(&s(&r, "v")).unwrap_or(Value::Null));
+            if k != artboard_id && v["delivered_artboard"] == artboard_id { refs.push((k, v)); }
+        }
+        for (key, run) in refs {
+            let c = self.fresh_check(&key, run["at"].as_str())?;
+            if !c["error"].is_null() { return Ok(Some("the page did not open in the last check: run verify again".into())); }
+            let list = c["found"]["list"].as_array().cloned().unwrap_or_default();
+            let (open, fix) = (list.iter().filter(|d| d["answer"].is_null()).count(), list.iter().filter(|d| d["answer"] == "fix").count());
+            let n = |n: usize| format!("{n} difference{}", if n == 1 { "" } else { "s" });
+            if open > 0 { return Ok(Some(format!("{} of {} still without the person's answer: they answer each one in Compare, on the canvas", open, n(list.len())))); }
+            if fix > 0 { return Ok(Some(format!("the person asked to fix {}: fix the page and run verify again", n(fix)))); }
+        }
+        Ok(None)
+    }
+
+    /// Fail with `Bad` naming `what` unless artboard `artboard_id` (none for a comment off any artboard) has a delivery proof (see
+    /// `delivery_proof`), with the verify command line to run, and nothing holds its delivery (see `held_delivery`), with what does.
     fn require_delivery(&self, artboard_id: Option<&str>, what: &str) -> Result<()> {
-        if let Some(a) = artboard_id { if !self.delivery_proof(a)?.is_null() { return Ok(()); } }
+        if let Some(a) = artboard_id {
+            if !self.delivery_proof(a)?.is_null() {
+                return match self.held_delivery(a)? { Some(why) => Err(Error::Bad(format!("{what} cannot be delivered yet: {why}"))), None => Ok(()) };
+            }
+        }
         let cmd = match artboard_id {
             Some(a) => {
                 let (cid, id) = match a.split_once('/') {
@@ -1222,10 +1255,10 @@ impl Store {
         for a in arts {
             let id = a["id"].as_str().unwrap_or("");
             let key = if flow { format!("{canvas_id}/{id}") } else { id.to_string() };
+            let run = self.last_verify(&key)?;
+            let seen = self.fresh_check(&key, run["at"].as_str())?;
             let mut one = Map::new();
-            for r in self.all("SELECT v FROM meta WHERE k IN (?1, ?2) ORDER BY k DESC", params![format!("verify:{key}"), format!("check:{key}")])? {
-                if let Ok(Value::Object(m)) = serde_json::from_str(&s(&r, "v")) { one.extend(m); }
-            }
+            for v in [run, seen] { if let Value::Object(m) = v { one.extend(m); } }
             if !one.is_empty() { out.insert(id.into(), Value::Object(one)); }
         }
         Ok(Value::Object(out))
@@ -1724,7 +1757,7 @@ impl Store {
     }
 
     /// Put the top-level comment `comment_id` in `state` and return it, after posting `text` as an agent reply when it is not
-    /// empty: "doing" while the agent works on it, "delivered" once its artboard has a delivery proof (see `delivery_proof`),
+    /// empty: "doing" while the agent works on it, "delivered" once its artboard may be delivered (see `require_delivery`),
     /// "review" when it waits for the person to check it. The state stays until it changes again, the agent reopens it or the
     /// person replies. Fail with `Bad` for another state, a reply, or "delivered" without proof (a comment with no artboard never
     /// has one), and `NotFound` for an unknown comment.
@@ -3109,6 +3142,39 @@ mod tests {
         assert!(st.set_artboard_state(&other, "delivered").is_err());
         st.answer(q, "Accept", "Ana", false).unwrap();
         assert_eq!(st.set_artboard_state(&other, "delivered").unwrap()["state"], json!("delivered"));
+    }
+
+    #[test]
+    fn a_delivery_waits_for_an_answer_to_every_difference_of_the_latest_check() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-held-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("Shell", "chat", "ds", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let ab = st.publish(&cid, "Home", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let c = st.add_comment(&cid, Some(&ab), &json!({"selector": "p"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        let why = || st.set_artboard_state(&ab, "delivered").unwrap_err().to_string();
+        let check = |at: &str, n: usize| st.record_check(&ab, &json!({"at": at, "found": {"total": n, "list": vec![json!({"t": "gone"}); n]}})).unwrap();
+        let say = |at: &str, i: usize, answer: &str| st.record_check(&ab, &json!({"at": at, "index": i, "answer": answer})).unwrap();
+        st.record_verify(&ab, &json!({"ok": true, "at": "1", "delivered_artboard": "copy1"})).unwrap();
+        check("1", 3);
+        assert!(why().contains("3 of 3 differences"), "{}", why());
+        assert!(st.set_comment_state(c, "delivered", "").unwrap_err().to_string().contains("3 of 3 differences"));
+        assert!(st.require_delivery(Some("copy1"), "copy").is_err());
+        say("1", 0, "keep");
+        say("1", 1, "fix");
+        assert!(why().contains("1 of 3 differences"), "{}", why());
+        say("1", 2, "keep");
+        assert!(why().contains("fix 1 difference:"), "{}", why());
+        say("1", 1, "keep");
+        assert_eq!(st.set_artboard_state(&ab, "delivered").unwrap()["state"], json!("delivered"));
+        st.record_check(&ab, &json!({"at": "2", "error": "no page"})).unwrap();
+        assert!(why().contains("did not open"), "{}", why());
+        check("3", 0);
+        assert!(st.set_artboard_state(&ab, "delivered").is_ok());
+        check("4", 1);
+        st.record_verify(&ab, &json!({"ok": true, "at": "5"})).unwrap();
+        assert!(st.set_artboard_state(&ab, "delivered").is_ok());
+        assert_eq!(st.get_canvas(&cid).unwrap()["checks"][&ab]["found"], Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

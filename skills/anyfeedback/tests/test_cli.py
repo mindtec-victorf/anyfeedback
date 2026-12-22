@@ -693,7 +693,7 @@ def test_mark_developing_hands_the_work_over_and_delivered_waits_for_a_passing_v
     assert "warning" in cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "x" * 801)
 
 
-def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_difference(env, anyfeedback_home, tmp_path):
+def test_verify_compares_the_page_inside_the_approved_artboard_and_closes_the_delivery_when_nothing_differs(env, anyfeedback_home, tmp_path):
     c = cli(env, "create-canvas", "--title", "Ver", "--chat", "chat-ver")["id"]
     page = tmp_path / "home.html"
     page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#1a5fff'>Hi</h1></body>", encoding="utf-8")
@@ -711,10 +711,10 @@ def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_di
     assert code == 0 and v["ok"] is True and v["diff"] <= v["max_diff"] == 0.02, v
     assert v["artboard"] == a and v["brief"] == {"artboard": "blue header", "page": "", "file": ""} and v["divergences"] == []
     assert Path(v["image"]).is_file() and "blue header" in Path(v["report"]).read_text(encoding="utf-8")
-    assert v["compare_url"].endswith(f"/c/{c}?compare={a},{v['delivered_artboard']}&mode=diff")
+    assert v["compare_url"].endswith(f"/c/{c}?compare={a}&mode=diff") and v["delivered_artboard"] == a
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     arts = {x["id"]: x for x in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]}
-    assert (arts[v["delivered_artboard"]]["label"], arts[v["delivered_artboard"]]["state"]) == ("Home · Delivered", "delivered")
+    assert [(x["label"], x["state"]) for x in arts.values()] == [("Home", "delivered")]
     page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#e11'>Hi</h1></body>", encoding="utf-8")
     code, w = verify()
     assert code == 1 and w["ok"] is False and w["diff"] > 0.5 and w["delivered_artboard"] == v["delivered_artboard"]
@@ -853,7 +853,7 @@ def test_publish_many_reports_a_failed_publish_per_page_without_aborting(env, an
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine freezes before publishing the delivered artboard")
-def test_verify_leaves_no_delivered_artboard_when_the_page_cannot_be_frozen(env, anyfeedback_home, tmp_path):
+def test_verify_leaves_the_canvas_as_it_was_when_the_page_cannot_be_frozen(env, anyfeedback_home, tmp_path):
     c = cli(env, "create-canvas", "--title", "VErr", "--chat", "chat-verr")["id"]
     page = tmp_path / "ref.html"
     page.write_text("<body style='margin:0'><h1>ref</h1></body>", encoding="utf-8")
