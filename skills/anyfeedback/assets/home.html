@@ -164,6 +164,31 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   .results { grid-template-columns: minmax(0, 1fr); }
   .peek { display: none; }
 }
+.tabfind { display: none; }
+@media (max-width: 600px) and (pointer: coarse) {
+  .side { position: fixed; inset: auto 0 0 0; z-index: 20; display: grid; grid-template-columns: repeat(3, 1fr); height: calc(64px + env(safe-area-inset-bottom, 0px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom, 0px); overflow: visible; background: var(--s1); border-top: 1px solid var(--line); }
+  .side > :not([data-view="foryou"], [data-view="all"], .tabfind) { display: none; }
+  .side .it :is(button.row), .tabfind { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 64px; border: 0; background: none; color: var(--t3); font-size: 11px; font-weight: 550; }
+  .side .it button.row.on { color: var(--t1); }
+  .side .it { position: relative; }
+  .side .it .n:not(.hot) { display: none; }
+  .side .it .n.hot { position: absolute; top: 6px; left: calc(50% + 8px); }
+  main { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .top { display: none; }
+  .finding .top { display: flex; }
+  .finding .top > :not(.fld) { display: none; }
+  .finding .top .fld { flex: 1; height: 44px; }
+  .finding .top input { font-size: 16px; }
+  main h2 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  main button, main .b { min-height: 44px; min-width: 44px; }
+  main .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px; }
+  main .wl { display: grid; grid-template-columns: 34px minmax(0, 1fr) 44px; align-items: center; column-gap: 12px; height: auto; min-height: 68px; padding: 10px 16px; }
+  main .wl > :is(.grow, .mono) { display: none; }
+  main .wl > :first-child { grid-area: 1 / 1 / 3 / 2; justify-self: center; }
+  main .wl > b { grid-area: 1 / 2; white-space: normal; font-size: 15px; }
+  main .wl > .mut { grid-area: 2 / 2; font-size: 13px; }
+  main .wl > a.b { grid-area: 1 / 3 / 3 / 4; width: 44px; height: 44px; padding: 0; justify-content: center; font-size: 0; }
+}
 </style>
 <script>
   if (window === top) document.head.append(Object.assign(document.createElement("style"), { textContent: "@view-transition { navigation: auto; }" }));
@@ -188,7 +213,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 <script>
 (() => {
   const STR = {
-    en: { stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
+    en: { searchTab: "Search", filesTab: "Files", stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
       pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
       trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
       left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
@@ -213,7 +238,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       cmd1: "Set up AnyFeedback in this agent. Follow the steps in github.com/mindtec-victorf/anyfeedback, then tell me when it is connected.",
       step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
       copy: "Copy", copied: "Copied", noFile: "No file from an agent yet" },
-    "pt-BR": { stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
+    "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
       pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
       trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
       left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
@@ -262,7 +287,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const isCombo = (e, k) => e.code === k.code && e.altKey === !!k.alt && e.shiftKey === !!k.shift && (e.ctrlKey || e.metaKey) === !!k.ctrl;
 
   let folders = [], files = [], bin = [], loaded = false, version = "";
-  let view = pref("anyfeedback.folder") || "recent", statusFilter = null, order = "newest";
+  const PHONE = matchMedia("(max-width: 600px) and (pointer: coarse)").matches;
+  let view = PHONE ? "foryou" : pref("anyfeedback.folder") || "recent", statusFilter = null, order = "newest";
   let kind = "all", inFolder = null, picked = 0, capture = null;
   let more = { canvases: new Map(), items: [], editing: new Set() };
   const texts = new Map(), briefs = new Map();
@@ -550,7 +576,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     });
     hd.append(add);
     const rows = [me, row("foryou", L.forYou, "inbox", num(more.items.length, "n hot")), row("recent", L.recent, "clock"),
-      row("all", L.all, "grid", num(files.length)), row("drafts", L.drafts, "doc"), hd];
+      row("all", PHONE ? L.filesTab : L.all, "grid", num(files.length)), row("drafts", L.drafts, "doc"), hd];
     for (const fo of folders) {
       const rn = iconed("button", "q s sm", "pen", ""), rm = iconed("button", "q s sm", "no", "");
       const it = row(fo.id, fo.name, "folder", num(files.filter((f) => f.folder_id === fo.id).length), [rn, rm]);
@@ -574,7 +600,11 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     trash.id = "trash-tab";
     foot.append(trash, row("settings", L.settings, "gear"));
     rows.push(foot);
-    $("side").replaceChildren(...rows);
+    const find = iconed("button", "tabfind", "search", "");
+    find.append(el("span", "", L.searchTab));
+    find.addEventListener("click", () => { document.body.classList.add("finding"); $("q").focus(); });
+    $("q").onblur = () => { if (!$("q").value) document.body.classList.remove("finding"); };
+    $("side").replaceChildren(...rows, find);
     const fresh = side.edit && folderOf(side.edit);
     if (fresh) { side.edit = null; renameFolder($("side").querySelector(`[data-view="${fresh.id}"]`), fresh); }
   };
@@ -794,6 +824,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (view === "foryou") {
       out.push(band(L.forYou), ...more.items.map(waitRow));
       if (!more.items.length) out.push(el("div", "empty", L.nothing));
+      if (PHONE && files.length) out.push(band(L.recent), gridOf(files.slice(0, 4), L.none));
       return out;
     }
     if (view === "trash") return [band(L.trash), gridOf(bin, L.emptyTrash)];
