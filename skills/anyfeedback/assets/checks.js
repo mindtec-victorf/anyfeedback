@@ -2,14 +2,14 @@ window.Checks = (() => {
   const RUNNING = 15 * 60;
   const TEXT = {
     en: {
-      checks: "Checks", ofN: "{a} of {b}", sum: "Approved artboards delivered: {a} of {b}. Waiting for you: {n}.", all: "Check all", askedAll: "Asked the agent to check {n}",
-      hArt: "Artboard", hApproved: "Approved", hResult: "Result", hPage: "Live page", hWhen: "When", noPage: "no page yet", none: "No approved artboard yet", noneText: "Approve an artboard and it shows here, with what the live page has different.",
+      checks: "Checks", ofN: "{a} of {b}", sum: ["{a} of {b} approved artboards is delivered.", "{a} of {b} approved artboards are delivered."], sumWait: ["1 waits for you.", "{n} wait for you."], all: "Check all", askedAll: "Asked the agent to check {n}",
+      hArt: "Artboard", hApproved: "Approved", hResult: "Result", hPage: "Live page", hWhen: "When", noPage: "no page yet", none: "No approved artboards yet", noneText: "Approve one, and its checks show up here.",
       diffs: ["{n} difference", "{n} differences"], forYou: "{t} for you", s_now: "Checking now", s_ok: "Delivered", s_none: "Not built yet", s_changed: "Approval changed, check again", s_error: "The page did not open",
       s_fixing: "The agent is fixing it", s_asked: "Fix requested", s_same: "Same as approved", s_ready: "Ready to accept", s_dev: "In development", s_seen: "Checked", a_diff: "Compare", a_ready: "Accept", a_now: "Follow", a_ok: "View proof", a_none: "Release", a_changed: "Check", a_error: "View error",
-      a_fixing: "Follow", a_asked: "Follow", a_same: "Compare", a_seen: "Compare", cardText: ["1 thing differs from what you approved", "{n} things differ from what you approved"], cardReady: "The page is ready for you to accept",
+      a_fixing: "Follow", a_asked: "Follow", a_same: "Compare", a_seen: "Compare", cardText: ["The live page has 1 difference", "The live page has {n} differences"], cardReady: "The page is ready for you to accept",
       ready: ["The agent says it is ready. 1 thing differs from what you approved.", "The agent says it is ready. {n} things differ from what you approved."], more: "{n} smaller ones are not listed.",
       back: "Back to the canvas", close: "Close", whole: "See whole screens", one: "One at a time", you: "You approved this", built: "The agent built this", version: "v{v}", missing: "Not there",
-      fix: "Fix it", keep: "Keep the new one", fixNote: "The agent changes the page back to this.", keepNote: "Nothing changes. The page stays as it was built.", prev: "Previous", of: "{a} of {b}",
+      keep: "Keep this one", fixNote: "The agent changes the page back to this.", keepNote: "Nothing changes. This becomes the approved one.", prev: "Previous", of: "{a} of {b}",
       endFix: ["1 fix for the agent", "{n} fixes for the agent"], endFixText: "The agent gets each one, with its place on the screen.", endKeep: "You keep everything as built", endKeepText: "Accepting closes the delivery of {name}.",
       send: "Send to the agent", accept: "Accept delivery", wFix: "Fix it", wKeep: "Keep", sent: "Sent to the agent", accepted: "Delivery accepted", failed: "Could not send. Your answers are kept; try again.", again: "The page was checked again. Look at the new differences.",
       side: "Side by side", curtain: "Curtain", toggle: "Toggle", modes: "Mode", line: "Line between the two screens", show: "Show the other one", list: "Differences",
@@ -23,14 +23,14 @@ window.Checks = (() => {
       asApproved: "As you approved", decide: ["Answer 1 difference to decide the delivery.", "Answer {n} differences to decide the delivery."], k_button: "{n} button", k_link: "{n} link", k_input: "{n} field", k_picture: "{n} picture", k_text: "“{n}”", k_list: "{n} list",
     },
     "pt-BR": {
-      checks: "Conferências", ofN: "{a} de {b}", sum: "Pranchetas aprovadas entregues: {a} de {b}. Esperando você: {n}.", all: "Conferir todas", askedAll: "Pedido ao agente: conferir {n}",
-      hArt: "Prancheta", hApproved: "Aprovada", hResult: "Resultado", hPage: "Página real", hWhen: "Quando", noPage: "sem página ainda", none: "Nenhuma prancheta aprovada", noneText: "Aprove uma prancheta e ela aparece aqui, com o que a página real tem de diferente.",
+      checks: "Conferências", ofN: "{a} de {b}", sum: ["{a} de {b} pranchetas aprovadas está entregue.", "{a} de {b} pranchetas aprovadas estão entregues."], sumWait: ["1 espera você.", "{n} esperam você."], all: "Conferir todas", askedAll: "Pedido ao agente: conferir {n}",
+      hArt: "Prancheta", hApproved: "Aprovada", hResult: "Resultado", hPage: "Página real", hWhen: "Quando", noPage: "sem página ainda", none: "Nenhuma prancheta aprovada ainda", noneText: "Aprove uma, e as conferências dela aparecem aqui.",
       diffs: ["{n} diferença", "{n} diferenças"], forYou: "{t} para você", s_now: "Conferindo agora", s_ok: "Entregue", s_none: "Ainda não construída", s_changed: "A aprovação mudou, confira de novo", s_error: "A página não abriu",
       s_fixing: "O agente está corrigindo", s_asked: "Correção pedida", s_same: "Igual à aprovada", s_ready: "Pronta para aceitar", s_dev: "Em desenvolvimento", s_seen: "Conferida", a_diff: "Comparar", a_ready: "Aceitar", a_now: "Acompanhar", a_ok: "Ver prova", a_none: "Liberar", a_changed: "Conferir", a_error: "Ver erro",
-      a_fixing: "Acompanhar", a_asked: "Acompanhar", a_same: "Comparar", a_seen: "Comparar", cardText: ["1 coisa difere do que você aprovou", "{n} coisas diferem do que você aprovou"], cardReady: "A página está pronta para você aceitar",
+      a_fixing: "Acompanhar", a_asked: "Acompanhar", a_same: "Comparar", a_seen: "Comparar", cardText: ["A página real tem 1 diferença", "A página real tem {n} diferenças"], cardReady: "A página está pronta para você aceitar",
       ready: ["O agente diz que está pronto. 1 coisa difere do que você aprovou.", "O agente diz que está pronto. {n} coisas diferem do que você aprovou."], more: "{n} menores não estão na lista.",
       back: "Voltar ao canvas", close: "Fechar", whole: "Ver telas inteiras", one: "Uma por vez", you: "Você aprovou isto", built: "O agente construiu isto", version: "v{v}", missing: "Não está lá",
-      fix: "Corrigir", keep: "Manter a nova", fixNote: "O agente volta a página para isto.", keepNote: "Nada muda. A página fica como foi construída.", prev: "Anterior", of: "{a} de {b}",
+      keep: "Manter esta", fixNote: "O agente volta a página para isto.", keepNote: "Nada muda. Esta passa a ser a aprovada.", prev: "Anterior", of: "{a} de {b}",
       endFix: ["1 correção para o agente", "{n} correções para o agente"], endFixText: "O agente recebe cada uma, com o lugar dela na tela.", endKeep: "Você mantém tudo como foi construído", endKeepText: "Aceitar encerra a entrega de {name}.",
       send: "Enviar ao agente", accept: "Aceitar entrega", wFix: "Corrigir", wKeep: "Manter", sent: "Enviado ao agente", accepted: "Entrega aceita", failed: "Não foi possível enviar. Suas respostas foram mantidas; tente de novo.", again: "A página foi conferida de novo. Veja as novas diferenças.",
       side: "Lado a lado", curtain: "Cortina", toggle: "Alternar", modes: "Modo", line: "Linha entre as duas telas", show: "Mostrar a outra", list: "Diferenças",
@@ -45,7 +45,7 @@ window.Checks = (() => {
     },
   };
   const DOT = { diff: "ask", ready: "ask", changed: "ask", error: "bad", ok: "ok", none: "sel", same: "sel", seen: "sel", fixing: "orb", asked: "sel", now: "orb", dev: "orb" };
-  const ICON = { diff: "cmp", ready: "ok", now: "eye", ok: "eye", none: "rocket", changed: "redo", error: "eye", fixing: "eye", asked: "eye", same: "cmp", seen: "cmp" };
+  const ICON = { diff: "cmp", ready: "ok", now: "eye", ok: "cmp", none: "rocket", changed: "redo", error: "warn", fixing: "eye", asked: "eye", same: "cmp", seen: "cmp" };
 
   let host = null, T = TEXT.en, dialog = null, page = null, others = new Map(), order = [], loadedAt = 0, pending = null;
   const said = new Map();
@@ -220,7 +220,7 @@ window.Checks = (() => {
     const look = (b, s, missing) => {
       const w = box.clientWidth, h = box.clientHeight, fit = (at, len, all, view) => (all * s <= view ? 0 : Math.min(0, Math.max(view - all * s, view / 2 - (at + len / 2) * s)));
       move.style.transform = `translate(${fit(b[0], b[2], img.naturalWidth, w)}px, ${fit(b[1], b[3], img.naturalHeight, h)}px) scale(${s})`;
-      Object.assign(mark.style, { left: b[0] - 6 + "px", top: b[1] - 6 + "px", width: b[2] + 12 + "px", height: b[3] + 12 + "px", borderWidth: 2 / s + "px" });
+      Object.assign(mark.style, { left: b[0] - 6 + "px", top: b[1] - 6 + "px", width: b[2] + 12 + "px", height: b[3] + 12 + "px", borderWidth: 3 / s + "px" });
       mark.classList.toggle("miss", missing);
     };
     return { box, look, ready: img.decode(), size: () => [img.naturalWidth, img.naturalHeight] };
@@ -418,7 +418,8 @@ window.Checks = (() => {
       said.set(id + c.at, { list: got.list, total: got.total, answers: new Map() });
       host.redraw();
     }
-    const total = c.found ? c.found.total : said.get(id + c.at).total, names = [[T.you, fill(T.version, { v: c.approved_version ?? a.rev })], [T.built, when(c.at)]];
+    const rev = [...(a.versions || []), { rev: a.rev, at: a.updated_at }].find((v) => String(v.rev) === String(c.approved_version ?? a.rev)) || {};
+    const total = c.found ? c.found.total : said.get(id + c.at).total, names = [[T.you, [fill(T.version, { v: c.approved_version ?? a.rev }), when((rev.at || 0) * 1000)].filter(Boolean).join(", ")], [T.built, when(c.at)]];
     const list = () => listOf(id, c), rest = total - list().length, delivered = a.state === "delivered";
     w.note.textContent = [total && !delivered ? many(T.ready, total) : "", rest > 0 ? fill(T.more, { n: rest }) : ""].filter(Boolean).join(" ");
     const first = list().findIndex((d) => !d.answer);
@@ -433,7 +434,7 @@ window.Checks = (() => {
     eyes.forEach((e, i) => {
       const s = el("section"), cap = el("div", "ck-cap");
       cap.append(el("i", "dot " + (i ? "ask" : "sel")), el("b", "", names[i][0]), el("span", "", names[i][1]));
-      s.append(cap, e.box, i ? choice("keep", "b ck-big", "ok", T.keep, "2", T.keepNote) : choice("fix", "b go ck-big", "redo", T.fix, "1", T.fixNote));
+      s.append(cap, e.box, i ? choice("keep", "b ck-big", "ok", T.keep, "2", T.keepNote) : choice("fix", "b go ck-big", "ok", T.keep, "1", T.fixNote));
       pair.append(s);
     });
     const prev = button("b s no ck-prev", "back", T.prev, () => { at--; draw(); });
@@ -487,7 +488,7 @@ window.Checks = (() => {
       w.body.replaceChildren(m);
     };
 
-    const swap = button("b w4", "cmp", T.whole, () => {
+    const swap = button("b w3", "cmp", T.whole, () => {
       if (turn !== "whole") { turn = "whole"; swap.lastChild.textContent = T.one; wholes(w.body, srcs, names.map((n) => n.join(", ")), list(), { list, say, finish, delivered, start: Math.max(0, Math.min(at, list().length - 1)) }); } else { const open = list().findIndex((d) => !d.answer); at = open < 0 ? list().length : open; draw(); }
     });
     w.tools.append(swap);
@@ -559,7 +560,7 @@ window.Checks = (() => {
     head.append(h, sub);
     nav.append(prev, el("span", "mono"), next);
     view.append(steps, head, pair, nav);
-    const swap = button("b w4", "cmp", T.whole, () => {
+    const swap = button("b w3", "cmp", T.whole, () => {
       if (turn === "whole") { draw(); return; }
       turn = "whole";
       swap.lastChild.textContent = T.one;
@@ -643,13 +644,21 @@ window.Checks = (() => {
   };
 
   /**
+   * Return the address of the picture of artboard `a` kept when a comment was made on it.
+   * @param {Object} a artboard
+   * @param {{r: *, w: number, h: number, s: number}} old revision, size and scale of that picture
+   * @returns {string} address, which answers only while the picture is kept
+   */
+  const shotBefore = (a, old) => `/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${encodeURIComponent(old.r)}&w=${old.w}&h=${old.h}&s=${old.s}&only=1`;
+
+  /**
    * Open what comment `c` changed on its artboard: the picture of the version it was made on beside the one of now.
    * @param {Object} c comment with `meta.look`, see `canShow`
    * @returns {Promise<void>}
    */
   const beforeAfter = async (c) => {
     const S = host.state(), a = S.artboards.find((x) => x.id === c.artboard_id), old = c.meta.look;
-    const was = `/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${encodeURIComponent(old.r)}&w=${old.w}&h=${old.h}&s=${old.s}&only=1`;
+    const was = shotBefore(a, old);
     const r = await fetch(was).catch(() => null);
     if (!r || !r.ok) { host.toast(T.beforeGone); return; }
     const w = show([S.title, a.label, T.beforeAfter], c.text);
@@ -664,6 +673,32 @@ window.Checks = (() => {
   const canShow = (c) => {
     const a = c.meta && c.meta.look && host.state().artboards.find((x) => x.id === c.artboard_id);
     return Boolean(a) && String(a.rev) !== String(c.meta.look.r);
+  };
+
+  /**
+   * Return the before and after of comment `c` as two small pictures around its pin, which open the whole comparison, or null when it
+   * has none. The block leaves when one of the pictures is gone.
+   * @param {Object} c comment
+   * @param {?{x: number, y: number}} point the pin on the artboard, in pixels; without it the pictures show the top left corner
+   * @returns {?HTMLElement}
+   */
+  const beforePair = (c, point) => {
+    if (!canShow(c)) return null;
+    const a = host.state().artboards.find((x) => x.id === c.artboard_id), old = c.meta.look, box = el("button", "ck-duo"), at = point || { x: 0, y: 0 };
+    box.type = "button";
+    box.title = T.beforeAfter;
+    for (const [src, text, w, h] of [[shotBefore(a, old), T.before, old.w, old.h], [host.shot(a), T.after, a.width || old.w, a.height || old.h]]) {
+      const one = el("span"), view = el("i"), img = el("img"), s = 0.42, place = (len, all, seen) => Math.min(0, Math.max(seen - all * s, seen / 2 - len * s));
+      img.alt = "";
+      img.src = src;
+      img.addEventListener("error", () => box.remove());
+      Object.assign(img.style, { width: w * s + "px", left: place(at.x, w, 157) + "px", top: place(at.y, h, 92) + "px" });
+      view.append(img);
+      one.append(view, text);
+      box.append(one);
+    }
+    box.addEventListener("click", () => beforeAfter(c));
+    return box;
   };
 
   /**
@@ -694,7 +729,12 @@ window.Checks = (() => {
     where.append(el("i", "dot ask"), name);
     top.append(where, el("time", "", s.c.at ? host.age((Date.now() - new Date(s.c.at)) / 1000) : ""));
     q.append(top, el("div", "tx", s.key === "ready" ? T.cardReady : many(T.cardText, s.n)));
-    const row = el("div", "bp-row");
+    const left = s.c && s.key === "diff" ? listOf(a.id, s.c).map((d, i) => [d, i]).filter(([d]) => !d.answer) : [];
+    if (left.length) {
+      const say = left.slice(0, 3).map(([d, i]) => words(d, i).title), text = new Intl.ListFormat(document.documentElement.lang).format(say.map((t, i) => (i && /^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t)));
+      q.append(el("div", "got", text + "."));
+    }
+    const row = el("div", "bp-row one");
     row.append(button("b bp-btn main", ICON[s.key], T["a_" + s.key], () => open(a.id)));
     q.append(row);
     return q;
@@ -766,11 +806,11 @@ window.Checks = (() => {
     nav.append(T.checks, el("span", "mono", sum));
     if (!page) return;
     const wait = list.filter((r) => ["diff", "ready", "changed", "error"].includes(r.s.key)).length, head = el("div", "ck-head"), t = el("div");
-    t.append(el("h1", "", T.checks), el("p", "", list.length ? fill(T.sum, { a: done, b: list.length, n: wait }) : T.none));
-    const all = button("b w3", "redo", T.all, () => ask(rows().filter((r) => !["ok", "none", "dev"].includes(r.s.key)).map((r) => r.a)));
+    t.append(el("h1", "", T.checks), el("p", "", list.length ? [fill(T.sum[done === 1 ? 0 : 1], { a: done, b: list.length }), wait ? many(T.sumWait, wait) : ""].filter(Boolean).join(" ") : ""));
+    const all = button("b w2", "redo", T.all, () => ask(rows().filter((r) => !["ok", "none", "dev"].includes(r.s.key)).map((r) => r.a)));
     all.disabled = !list.some((r) => !["ok", "none", "dev"].includes(r.s.key));
     head.append(t, all, bare("no", `${T.close}, Esc`, () => toggle(false)));
-    if (!list.length) { page.replaceChildren(head, UI.state("ok", T.none, T.noneText, [])); return; }
+    if (!list.length) { const none = el("div", "bp-empty"); none.innerHTML = UI.icon("eye"); none.append(el("b", "", T.none), el("p", "", T.noneText)); page.replaceChildren(head, none); return; }
     const table = el("table", "ck-table"), hr = el("tr"), body = el("tbody"), thead = el("thead");
     for (const h of [T.hArt, T.hApproved, T.hResult, T.hPage, T.hWhen, ""]) hr.append(el("th", "", h));
     thead.append(hr);
@@ -790,7 +830,7 @@ window.Checks = (() => {
       cell("mono ck-url", s.c && s.c.url ? s.c.url.replace(/^https?:\/\//, "").replace(/\?.*$/, "") : s.c ? "" : T.noPage);
       cell("ck-when", s.key === "now" ? when(s.c.running) : s.c ? when(s.c.at) : "");
       if (s.key === "dev" || (s.key === "ok" && !(s.c && s.c.at))) cell("");
-      else cell("", button("b s w2" + (s.key === "diff" || s.key === "ready" ? " main" : ""), ICON[s.key], T["a_" + s.key], () => act(r)));
+      else cell("", button("b w2" + (s.key === "diff" || s.key === "ready" ? " main" : ""), ICON[s.key], T["a_" + s.key], () => act(r)));
       body.append(tr);
     }
     table.append(thead, body);
@@ -845,5 +885,5 @@ window.Checks = (() => {
    */
   const speak = (lang) => { T = TEXT[lang] || TEXT.en; };
 
-  return { mount, speak, open: tryOpen, compare, waiting, card, foot, beforeButton, draw, load, close: () => toggle(false) };
+  return { mount, speak, open: tryOpen, compare, waiting, card, foot, beforeButton, beforePair, draw, load, close: () => toggle(false) };
 })();

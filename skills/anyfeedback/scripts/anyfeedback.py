@@ -120,7 +120,7 @@ def _line(item: dict) -> str:
     raw = last["text"] if answer else item.get("text", "")
     text = " ".join(str(raw).split())
     text = text[:299] + "…" if len(text) > 300 else text
-    label = str(item.get("artboard_label") or "").replace('"', "'")
+    label = str(item.get("artboard_label") or next((t.get("artboard_label") for t in (item.get("meta") or {}).get("targets") or []), None) or "").replace('"', "'")
     meta = item.get("meta") or {}
     kind = (item.get("anchor") or {}).get("kind") or "point"
     extra = f" kind={kind}"

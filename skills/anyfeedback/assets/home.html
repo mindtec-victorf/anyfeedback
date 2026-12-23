@@ -111,9 +111,10 @@ main.pad { padding: 24px 32px 60px; }
 .card > .more { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; background: var(--s1); box-shadow: var(--shadow); }
 .empty :is(b, p) { display: block; margin: 0; }
 .empty > .i { margin: 0 auto; }
-.empty b { margin-top: 6px; color: var(--t1); font-weight: 600; }
+.empty b { margin-top: 10px; color: var(--t1); font-weight: 600; }
 .empty .b { margin-top: 12px; }
-.empty { padding: 80px 20px; text-align: center; color: var(--t3); font-size: 14px; line-height: 1.6; }
+.empty { padding: 80px 20px; text-align: center; color: var(--t3); font-size: var(--fs-ui); line-height: 1.45; }
+.empty p { margin-top: 4px; color: var(--t2); }
 .menu { position: fixed; z-index: 11; min-width: 180px; max-width: 320px; max-height: 60vh; overflow: auto; background: var(--menu); color: var(--menu-text); border-radius: 8px; padding: 4px; box-shadow: var(--shadow); }
 .menu button { display: block; width: 100%; text-align: left; height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: inherit; font: var(--fs-help) var(--f); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu button:has(.i) { display: flex; align-items: center; gap: 9px; }
@@ -172,13 +173,13 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 .kb kbd { min-width: 28px; height: 28px; padding: 0 8px; display: grid; place-items: center; border: 1px solid var(--line3); border-bottom: 0; border-radius: 6px; background: var(--s3); box-shadow: 0 2px 0 var(--bg), 0 3px 0 var(--line3); font: 600 var(--fs-help) var(--f); color: var(--t1); }
 .kb:active kbd { transform: translateY(2px); box-shadow: 0 1px 0 var(--line3); }
 .kb.on kbd { border-color: var(--sel); color: var(--sel); }
-.steps { max-width: 640px; margin: max(24px, calc((100vh - var(--top) - 360px) / 2)) auto 0; padding: 0 16px; }
+.steps { max-width: 672px; margin: max(24px, calc((100vh - var(--top) - 350px) / 2)) auto 0; padding: 0 16px; }
 .steps h1 { font-size: var(--fs-area); font-weight: 600; margin-bottom: 18px; }
 .steps ol { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); }
 .ps { display: flex; gap: 16px; padding: 20px; }
 .ps + .ps { border-top: 1px solid var(--line); }
 .ps.dep { opacity: .5; }
-.ps .num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 600; font-size: var(--fs-help); box-shadow: inset 0 0 0 1px var(--line2); color: var(--t2); }
+.ps .num { width: 26px; height: 26px; transform: none; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 600; font-size: var(--fs-help); box-shadow: inset 0 0 0 1px var(--line2); color: var(--t2); }
 .ps h2 { font-size: var(--fs-group); font-weight: 600; line-height: 26px; }
 .ps p { color: var(--t2); margin: 2px 0 12px; }
 .cx { display: flex; gap: 12px; align-items: center; padding: 10px 10px 10px 14px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); }
@@ -273,7 +274,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       twoSteps: "Two steps to your first file", step1: "Connect your agent", step1p: "Paste this in the chat. It installs the AnyFeedback skill. Works with Claude Code, Codex, Cursor and others.",
       cmd1: "Set up AnyFeedback in this agent. Follow the steps in github.com/mindtec-victorf/anyfeedback, then tell me when it is connected.",
       step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
-      copy: "Copy", copied: "Copied", noFile: "No file from an agent yet" },
+      copy: "Copy", copied: "Copied", noFile: "No agent connected yet" },
     "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Nada do que você escreveu se perdeu.", tryAgain: "Tentar de novo", startAgain: "Iniciar de novo", sawWhy: "Ver o que aconteceu", lastAnswer: "Última resposta às {t}", noAnswer: "Sem resposta em 8 segundos", search: "Buscar arquivos e pastas", deep: "Buscar dentro dos arquivos", deepHelp: "Aperte Enter para procurar também nas pranchetas, nos comentários e nos briefs.", noName: (q) => `Nenhum arquivo ou pasta com “${q}”`, reading: "Lendo as pranchetas…", readN: (n, all) => `${n} de ${all}`, import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
       pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", more: "Mais", holdTo: "Segure para excluir", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
       trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
@@ -299,7 +300,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       twoSteps: "Dois passos até o primeiro arquivo", step1: "Conecte o seu agente", step1p: "Cole isto no chat. Instala a skill do AnyFeedback. Funciona com Claude Code, Codex, Cursor e outros.",
       cmd1: "Configure o AnyFeedback neste agente. Siga os passos em github.com/mindtec-victorf/anyfeedback e me avise quando estiver conectado.",
       step2: "Peça a primeira tela", step2p: "O agente abre o arquivo aqui e você comenta nele.", cmd2: "Mostre a tela de pedidos no AnyFeedback",
-      copy: "Copiar", copied: "Copiado", noFile: "Nenhum arquivo de agente ainda" },
+      copy: "Copiar", copied: "Copiado", noFile: "Nenhum agente conectado ainda" },
   };
   let L = STR.en;
   const $ = (id) => document.getElementById(id);

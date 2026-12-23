@@ -412,12 +412,12 @@ impl Store {
     }
 
     /// Record what the import running on canvas `canvas_id` says in `b` and return {id, waiting, stopped}, the number of screens still
-    /// waiting and whether a person stopped the import, which then ends itself: `screens` [{id, label, width, height, recipe}] announces the screens to come, `recipe` being how to
+    /// waiting and whether a person stopped the import, which then ends itself: `screens` [{id, label, width, height, x, y, recipe}] announces the screens to come, `recipe` being how to
     /// capture each again (see `retry`), replacing the ones announced before, or, when the import is a retry of one of them, only the same ones (at
     /// most MAX_ARRIVALS; one with an invalid id is left out); `failed` [{id, error}] marks screens that will not come; `error` marks every screen still
     /// waiting; `stop` true is the person stopping the import, which takes the screens still waiting off the canvas; `done` true ends the import, forgetting the ones without an error. Each call keeps the import alive ARRIVAL_TTL
     /// seconds more. The canvas shows the announced screens (see `with_arrivals`) until they arrive; they are kept in memory
-    /// only, in order, each {id, label, width, height, error, in}: `error` is null while the screen waits, the reason once it
+    /// only, in order, each {id, label, width, height, x, y, error, in}: `error` is null while the screen waits, the reason once it
     /// failed and "" when the import went silent, and `in` is true once the screen was on the canvas or a person removed it, so
     /// it never waits again and only keeps the place of the others. Fail with `NotFound` for an unknown canvas.
     pub fn announce(&self, canvas_id: &str, b: &Value) -> Result<Value> {
@@ -427,7 +427,7 @@ impl Store {
             let size = |v: &Value, or: i64| v.as_i64().filter(|n| *n > 0).unwrap_or(or).min(20_000);
             let list = l.iter().filter(|x| x["id"].as_str().is_some_and(flow::is_id)).take(MAX_ARRIVALS).map(|x| json!({
                 "id": x["id"], "label": x["label"].as_str().unwrap_or("").chars().take(120).collect::<String>(),
-                "width": size(&x["width"], 1440), "height": size(&x["height"], 900), "recipe": x["recipe"], "error": null, "in": false})).collect::<Vec<Value>>();
+                "width": size(&x["width"], 1440), "height": size(&x["height"], 900), "x": x["x"].as_f64(), "y": x["y"].as_f64(), "recipe": x["recipe"], "error": null, "in": false})).collect::<Vec<Value>>();
             let list = match all.remove(canvas_id).filter(|a| a.again) {
                 Some(a) => a.list.into_iter().map(|x| list.iter().find(|y| y["id"] == x["id"]).cloned().unwrap_or(x)).collect(),
                 None => list,
@@ -506,7 +506,7 @@ impl Store {
             if let Some(i) = arts.iter().position(|y| y["id"] == x["id"]) { x["in"] = json!(true); at = i + 1; continue; }
             if x["in"] == true { continue; }
             arts.insert(at, json!({"id": x["id"], "canvas_id": canvas_id, "label": x["label"], "note": "", "width": x["width"], "height": x["height"], "view_h": null,
-                                   "x": null, "y": null, "group": null, "state": "generating", "rev": 0, "src": "", "noted": false, "error": x["error"]}));
+                                   "x": x["x"], "y": x["y"], "group": null, "state": "generating", "rev": 0, "src": "", "noted": false, "error": x["error"]}));
             at += 1;
         }
     }

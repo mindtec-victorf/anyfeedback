@@ -648,8 +648,8 @@ pub fn line(item: &Value) -> String {
     let raw = if answer { last.unwrap()["text"].as_str().unwrap_or("") } else { item["text"].as_str().unwrap_or("") };
     let mut text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.chars().count() > 300 { text = text.chars().take(299).collect::<String>() + "…"; }
-    let label = item["artboard_label"].as_str().unwrap_or("").replace('"', "'");
     let meta = &item["meta"];
+    let label = item["artboard_label"].as_str().or_else(|| meta["targets"][0]["artboard_label"].as_str()).unwrap_or("").replace('"', "'");
     let kind = item["anchor"]["kind"].as_str().filter(|k| !k.is_empty()).unwrap_or("point");
     let mut extra = format!(" kind={kind}");
     let s = |v: &Value| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
@@ -1045,8 +1045,12 @@ fn with_flow(at: &FlowAt, f: impl FnOnce(&Path) -> crate::Result<Value>) -> Valu
 /// frozen, and return the answer. End the process with the error of the import or of the server; the pages already shown stay.
 /// The screens to come show on the canvas at once (see `announce`).
 fn flow_import(at: &FlowAt, pages: &Value, before: &[String], state: Option<&str>) -> Value {
-    if let Some(c) = &at.canvas { announce(c, pages, before, state); }
-    with_live_flow(at, |dir, told| crate::flow::import(dir, pages, before, state, told))
+    with_live_flow(at, |dir, told| {
+        let mut pages = pages.clone();
+        crate::flow::arrange(dir, &mut pages);
+        if let Some(c) = &at.canvas { announce(c, &pages, before, state); }
+        crate::flow::import(dir, &pages, before, state, told)
+    })
 }
 
 /// Refresh the flow that `at` names (see `crate::flow::refresh`) and return the answer, telling its canvas which screens could not be
@@ -1069,7 +1073,7 @@ fn announce(canvas: &str, pages: &Value, before: &[String], state: Option<&str>)
     let Some(list) = pages.as_array() else { return };
     let url = format!("{}/api/canvas/{}/arrivals", ensure(), enc(canvas));
     let state = state.map(|s| std::path::absolute(s).unwrap_or_else(|_| s.into()));
-    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"],
+    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"], "x": p["x"], "y": p["y"],
         "recipe": {"page": p, "before": before, "state": state}})).collect();
     hear(&url, &json!({"screens": screens}));
     *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
@@ -1960,6 +1964,7 @@ pub fn run(cli: Cli) {
                 for p in pages.as_array_mut().into_iter().flatten().filter(|p| p.is_object() && !p["id"].is_string()) {
                     p["id"] = json!(crate::flow::free_id(f, p["label"].as_str().unwrap_or(""), &mut seen)?);
                 }
+                crate::flow::arrange(f, &mut pages);
                 announce(&canvas, &pages, &before, state.as_deref());
                 crate::flow::import(f, &pages, &before, state.as_deref(), told)
             })
