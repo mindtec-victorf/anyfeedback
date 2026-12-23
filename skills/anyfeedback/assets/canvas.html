@@ -351,8 +351,8 @@ body:has(.avs:not([hidden])) .importing { top: 62px; }
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
 .stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
-.ab:hover { z-index: 5; }
-.ab-lab { container-type: inline-size; width: calc(100% / 1.4); scale: 1.4; transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
+.ab:hover > :is(.ab-lab, .ab-ft) { z-index: 5; }
+.ab-lab { position: relative; container-type: inline-size; width: calc(100% / 1.4); scale: 1.4; transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
 .ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
@@ -3790,6 +3790,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return art ? art.label : L.canvas;
   };
 
+  const rejecting = new Set();
+
   /**
    * Send `text` as the person's answer to the agent's question `c` and reload the state.
    * @param {Object} c comment
@@ -3798,7 +3800,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const answerWith = async (c, text) => {
     const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author() }) });
-    if (r.ok) { drafts.delete(c.id); log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
+    if (r.ok) { drafts.delete(c.id); rejecting.delete(c.id); markSeen([c]); log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
     return r.ok;
   };
 
@@ -3972,10 +3974,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         yes.type = no.type = "button";
         yes.innerHTML = UI.icon("ok");
         yes.append(L.accept);
-        yes.addEventListener("click", () => fetch(`/api/comments/${c.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh()));
+        yes.addEventListener("click", () => markSeen([c]) || fetch(`/api/comments/${c.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh()));
         no.innerHTML = UI.icon("no");
         no.append(L.reject);
-        no.addEventListener("click", () => {
+        const ask = () => {
           const why = el("textarea");
           why.rows = 1;
           why.dataset.id = c.id;
@@ -3987,11 +3989,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
             ev.preventDefault();
             answerWith(c, why.value.trim() || L.redoText);
           });
+          return why;
+        };
+        no.addEventListener("click", () => {
+          rejecting.add(c.id);
+          const why = ask();
           row.replaceWith(why);
           why.focus();
         });
         row.append(yes, no);
-        q.append(row);
+        q.append(rejecting.has(c.id) ? ask() : row);
       }
       return q;
     }
