@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/logo.svg" width="112" alt="AnyFeedback logo">
+  <img src="docs/media/logo.png" width="112" alt="AnyFeedback logo">
 </p>
 
 <h1 align="center">AnyFeedback</h1>
