@@ -697,7 +697,8 @@ def test_reload_starts_its_wave_from_the_window_as_it_is_in_the_app_and_has_none
 
     def reload(view):
         view.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
-        view.locator(".ctx button", has_text="Reload").first.click()
+        view.locator('.ctx .has-sub > button[data-act="more"]').hover()
+        view.locator(".ctx .ctx-sub button", has_text="Reload").click()
 
     seen = app.frame_locator("#page")
     expect(seen.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=15000)
@@ -2062,7 +2063,6 @@ def test_the_release_notice_names_the_agent_whose_cursor_is_on_the_canvas(setup)
     page.locator('.rel-menu [data-scope="page"]').click()
     expect(page.locator(".undo")).to_contain_text("Releasing 1 artboard to Ada")
     expect(page.locator(".undo")).to_contain_text("1 artboard released to Ada", timeout=9000)
-    page.locator(".undo button").click()
 
 
 def test_one_click_releases_only_the_approved_and_a_refused_release_says_so(setup):

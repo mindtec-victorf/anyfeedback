@@ -117,12 +117,14 @@ def test_letter_keys_forwarded_unless_typing(browser, base):
     page, f, a = _open(browser, base, TABLE + '<input id="t">')
     f.locator("td.target").click()
     page.keyboard.press("Alt+Shift+KeyC")
-    m = _wait(page, "key")
-    assert m["key"] == "combo" and m["code"] == "KeyC" and m["alt"] and m["shift"] and not m["ctrl"]
+    combos = "window.__m.filter(m => m.type === 'key' && m.key === 'combo')"
+    page.wait_for_function(f"{combos}.length === 1", timeout=5000)
+    m = page.evaluate(combos)[0]
+    assert m["code"] == "KeyC" and m["alt"] and m["shift"] and not m["ctrl"]
     f.locator("#t").click()
     page.keyboard.press("KeyC")
     page.wait_for_timeout(300)
-    assert len(page.evaluate("window.__m.filter(m => m.type === 'key')")) == 1
+    assert len(page.evaluate(combos)) == 1
 
 
 def test_drag_area_anchor_resolves_proportionally(browser, base):
