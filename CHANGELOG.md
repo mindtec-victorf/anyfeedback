@@ -41,6 +41,8 @@
   freezes the window. Publishing no longer reads the HTML of every artboard.
 - **For agents:** a comment that comes with `stopped: true` was stopped by the person: leave it and take the next one. `compare` opens
   one difference at a time by default for two artboards; `--mode side` shows the whole screens.
+- **A shorter skill:** the agent answers the pin first, works on one request at a time and shows large work part by part; a release
+  now has a clear end. The rest is in `references/`, read only when the task needs it.
 
 ## 2.8.0
 
