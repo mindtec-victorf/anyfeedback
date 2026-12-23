@@ -112,15 +112,44 @@ fn ended(state: &str) -> bool {
 /// Add a top-level comment (see `Store::add_comment_with`) inside the open transaction `tx` and return its id; fail with
 /// `NotFound` for an unknown canvas.
 #[allow(clippy::too_many_arguments)]
-fn insert_comment(tx: &Connection, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool, meta: &Value) -> Result<i64> {
+#[allow(clippy::too_many_arguments)]
+fn insert_comment(tx: &Connection, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool, meta: &Value, key: Option<&str>) -> Result<i64> {
     let n: i64 = tx.query_row("SELECT next_number FROM canvases WHERE id=?", params![canvas_id], |r| r.get(0)).optional()?
         .ok_or_else(|| Error::NotFound(canvas_id.into()))?;
     tx.execute("UPDATE canvases SET next_number=? WHERE id=?", params![n + 1, canvas_id])?;
     let seq = next_seq(tx)?;
     let meta = if meta.is_object() { meta.to_string() } else { "{}".into() };
-    tx.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta) VALUES (?,?,?,?,?,?,?,?,?,?)",
-               params![canvas_id, artboard_id, n, anchor.to_string(), text, author, if held { "held" } else { "open" }, now(), seq, meta])?;
+    tx.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta, sent) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+               params![canvas_id, artboard_id, n, anchor.to_string(), text, author, if held { "held" } else { "open" }, now(), seq, meta, key])?;
     Ok(tx.last_insert_rowid())
+}
+
+/// Return the id of the comment or reply a page already sent under `key`, or None without a key or when none came.
+fn sent_as(db: &Connection, key: Option<&str>) -> Result<Option<i64>> {
+    let Some(k) = key else { return Ok(None) };
+    Ok(db.query_row("SELECT id FROM comments WHERE sent=?", params![k], |r| r.get(0)).optional()?)
+}
+
+/// Add a reply by `author` under the comment `parent`, listing the JSON `files`, and return its id.
+fn insert_reply(tx: &Connection, parent: &Value, text: &str, author: &str, files: &str, key: Option<&str>) -> Result<i64> {
+    tx.execute("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, created_at, sent) \
+                VALUES (?,?,?,?,'{}',?,?,?,'reply',?,?)",
+               params![parent["canvas_id"].as_str(), parent["artboard_id"].as_str(), parent["id"].as_i64(), parent["number"].as_i64(), text, author, files, now(), key])?;
+    Ok(tx.last_insert_rowid())
+}
+
+/// Send every top-level comment matching `where_` back to open with a fresh inbox sequence and return the id and the canvas of each.
+fn reopen_rows(tx: &Connection, where_: &str, args: Vec<Sql>) -> Result<Vec<(i64, String)>> {
+    let rows: Vec<(i64, String)> = {
+        let mut q = tx.prepare(&format!("SELECT id, canvas_id FROM comments WHERE parent_id IS NULL AND {where_} ORDER BY id"))?;
+        let r = q.query_map(params_from_iter(args), |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        r
+    };
+    for (id, _) in &rows {
+        let seq = next_seq(tx)?;
+        tx.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, meta=json_remove(COALESCE(meta, '{}'), '$.stopped'), seq=? WHERE id=?", params![seq, id])?;
+    }
+    Ok(rows)
 }
 
 /// Take out of the agent's queue the requests of the rejected artboard `artboard_id` of canvas `canvas_id`: each one held, sent, being
@@ -280,6 +309,8 @@ impl Store {
             db.execute("ALTER TABLE comments ADD COLUMN step_at REAL", [])?;
         }
         if !cols("comments")?.contains(&"rank".into()) { db.execute("ALTER TABLE comments ADD COLUMN rank REAL", [])?; }
+        if !cols("comments")?.contains(&"sent".into()) { db.execute("ALTER TABLE comments ADD COLUMN sent TEXT", [])?; }
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS comments_sent ON comments(sent) WHERE sent IS NOT NULL", [])?;
         if !cols("files")?.contains(&"deleted_at".into()) { db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL", [])?; }
         if !cols("files")?.contains(&"folder_id".into()) { db.execute("ALTER TABLE files ADD COLUMN folder_id TEXT", [])?; }
         if !cols("files")?.contains(&"archived_at".into()) { db.execute("ALTER TABLE files ADD COLUMN archived_at REAL", [])?; }
@@ -352,15 +383,7 @@ impl Store {
     fn reopen(&self, where_: &str, args: Vec<Sql>) -> Result<Vec<String>> {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let rows: Vec<(i64, String)> = {
-            let mut q = tx.prepare(&format!("SELECT id, canvas_id FROM comments WHERE parent_id IS NULL AND {where_} ORDER BY id"))?;
-            let r = q.query_map(params_from_iter(args), |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-            r
-        };
-        for (id, _) in &rows {
-            let seq = next_seq(&tx)?;
-            tx.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, meta=json_remove(COALESCE(meta, '{}'), '$.stopped'), seq=? WHERE id=?", params![seq, id])?;
-        }
+        let rows = reopen_rows(&tx, where_, args)?;
         tx.commit()?;
         let mut out: Vec<String> = Vec::new();
         for (_, c) in rows { if !out.contains(&c) { out.push(c); } }
@@ -1468,10 +1491,12 @@ impl Store {
     /// round, so a "rejected" or "active" verdict no longer counts as approved. A "rejected" one also takes the requests of that
     /// artboard out of the agent's queue (see `stop_requests`), and another verdict brings them back (see `resume_requests`). Fail with `NotFound` for an unknown canvas and
     /// `Bad` for a verdict without an artboard or with another value. `imgs` (see `images`) are attached in the same transaction,
-    /// so the comment never reaches the chat inbox without them.
+    /// so the comment never reaches the chat inbox without them. `key` names this sending: the same one again changes nothing and
+    /// returns the comment it made the first time.
     #[allow(clippy::too_many_arguments)]
     pub fn add_comment_with(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
-                       meta: &Value, imgs: &[blob::Blob]) -> Result<Value> {
+                       meta: &Value, imgs: &[blob::Blob], key: Option<&str>) -> Result<Value> {
+        if let Some(id) = sent_as(&*self.db()?, key)? { return self.comment(id); }
         let verdict = if anchor["kind"] == "verdict" {
             let v = anchor["verdict"].as_str().filter(|v| ["approved", "rejected", "active"].contains(v))
                 .ok_or_else(|| Error::Bad(format!("verdict must be approved, rejected or active: {}", anchor["verdict"])))?;
@@ -1481,7 +1506,8 @@ impl Store {
         if let (Some((aid, v)), Some(d)) = (verdict, &root) { flow::set_state(Path::new(d), aid, v)?; }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let cid = insert_comment(&tx, canvas_id, artboard_id, anchor, text, author, held, meta)?;
+        if let Some(id) = sent_as(&tx, key)? { return self.comment(id); }
+        let cid = insert_comment(&tx, canvas_id, artboard_id, anchor, text, author, held, meta, key)?;
         if let Some((aid, v)) = verdict {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
             let art = if root.is_some() { format!("{canvas_id}/{aid}") } else { aid.to_string() };
@@ -1497,7 +1523,7 @@ impl Store {
     #[allow(clippy::too_many_arguments)]
     pub fn add_comment(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
                        meta: &Value) -> Result<Value> {
-        self.add_comment_with(canvas_id, artboard_id, anchor, text, author, held, meta, &[])
+        self.add_comment_with(canvas_id, artboard_id, anchor, text, author, held, meta, &[], None)
     }
 
     /// Post a question from the agent and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox
@@ -1769,7 +1795,7 @@ impl Store {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             for id in &loose { tx.execute("UPDATE artboards SET state='approved' WHERE id=?", params![id])?; }
             for art in &arts { tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?; }
-            let id = insert_comment(&tx, canvas_id, None, &anchor, text, author, false, &json!({"via": "release"}))?;
+            let id = insert_comment(&tx, canvas_id, None, &anchor, text, author, false, &json!({"via": "release"}), None)?;
             tx.commit()?;
             Ok(id)
         };
@@ -1789,39 +1815,31 @@ impl Store {
         Ok(self.all("SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?1) OR id=?1", params![canvas_id])?.iter().map(|r| s(r, "id")).collect())
     }
 
-    /// Insert a reply under the top-level comment `parent`, attach `imgs` (see `images`) in the same transaction so the reply and
-    /// its images become visible together, and return its id.
-    fn add_reply(&self, parent: &Value, text: &str, author: &str, files: &str, imgs: &[blob::Blob]) -> Result<i64> {
-        let mut db = self.db()?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, created_at) \
-                    VALUES (?,?,?,?,'{}',?,?,?,'reply',?)",
-                   params![parent["canvas_id"].as_str(), parent["artboard_id"].as_str(), parent["id"].as_i64(), parent["number"].as_i64(), text, author, files, now()])?;
-        let id = tx.last_insert_rowid();
-        self.attach_rows(&tx, id, imgs)?;
-        tx.commit()?;
-        Ok(id)
-    }
-
     /// Add a reply from a person to the top-level comment `comment_id` and return it. With `held` the comment waits with the
     /// held comments until they are released (see `release`); otherwise it goes back to the chat inbox with its whole thread,
     /// unless it is held already. `imgs` (see `images`) are written in the same transaction as the reply and before the comment
     /// returns to the inbox, so its thread never reaches the inbox showing the reply without them. Fails with `Bad` when
-    /// `comment_id` is itself a reply.
-    pub fn answer_with(&self, comment_id: i64, text: &str, author: &str, held: bool, imgs: &[blob::Blob]) -> Result<Value> {
+    /// `comment_id` is itself a reply. `key` names this sending: the same one again changes nothing and returns the reply it made
+    /// the first time.
+    pub fn answer_with(&self, comment_id: i64, text: &str, author: &str, held: bool, imgs: &[blob::Blob], key: Option<&str>) -> Result<Value> {
         let parent = self.comment(comment_id)?;
         if !parent["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; answer comment {}", parent["parent_id"])));
         }
-        let id = self.add_reply(&parent, text, author, "[]", imgs)?;
-        if held { self.write("UPDATE comments SET state='held' WHERE id=?", params![comment_id])?; }
-        else if parent["state"] != "held" { self.reopen("id=?", vec![Sql::Integer(comment_id)])?; }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(id) = sent_as(&tx, key)? { return self.comment(id); }
+        let id = insert_reply(&tx, &parent, text, author, "[]", key)?;
+        self.attach_rows(&tx, id, imgs)?;
+        if held { tx.execute("UPDATE comments SET state='held' WHERE id=?", params![comment_id])?; }
+        else if parent["state"] != "held" { reopen_rows(&tx, "id=?", vec![Sql::Integer(comment_id)])?; }
+        tx.commit()?;
         self.comment(id)
     }
 
     /// Add a reply from a person with no images; see `answer_with`.
     pub fn answer(&self, comment_id: i64, text: &str, author: &str, held: bool) -> Result<Value> {
-        self.answer_with(comment_id, text, author, held, &[])
+        self.answer_with(comment_id, text, author, held, &[], None)
     }
 
     /// Record `text`, what the agent is doing on comment `comment_id` now (planning, editing a screen), making it the comment
@@ -1925,7 +1943,7 @@ impl Store {
         if !parent["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id} is a reply; reply to comment {}", parent["parent_id"])));
         }
-        let id = self.add_reply(&parent, text, "agent", &Value::Array(files.to_vec()).to_string(), &[])?;
+        let id = insert_reply(&self.db()?, &parent, text, "agent", &Value::Array(files.to_vec()).to_string(), None)?;
         self.comment(id)
     }
 
@@ -3858,6 +3876,28 @@ mod tests {
         st.publish(cid, "one", Some("<p>no image</p>"), a1["id"].as_str(), None, None, None, None, None).unwrap();
         assert!(st.blob(&sha).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_comment_or_reply_sent_twice_under_one_key_is_kept_once() {
+        let dir = std::env::temp_dir().join(format!("af-sent-{}-{}", std::process::id(), now()));
+        let st = Store::open(&dir.join("state.db")).unwrap();
+        let c = st.create_canvas("Board", "chat", "", "", false).unwrap();
+        let cid = c["id"].as_str().unwrap();
+        let add = |k: Option<&str>| st.add_comment_with(cid, None, &json!({"kind": "canvas"}), "one", "V", false, &json!({}), &[], k).unwrap();
+        let first = add(Some("k1"));
+        assert_eq!((&first["sent"], &first["id"]), (&json!("k1"), &add(Some("k1"))["id"]));
+        assert_ne!(first["id"], add(None)["id"]);
+        assert_ne!(add(None)["id"], add(Some("k2"))["id"]);
+        let id = first["id"].as_i64().unwrap();
+        st.resolve(id, false).unwrap();
+        let say = || st.answer_with(id, "again", "V", false, &[], Some("k3")).unwrap();
+        let r = say();
+        assert_eq!(st.comment(id).unwrap()["state"], "open");
+        st.resolve(id, false).unwrap();
+        assert_eq!(say()["id"], r["id"]);
+        assert_eq!(st.comment(id).unwrap()["state"], "resolved");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

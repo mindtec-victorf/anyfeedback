@@ -548,6 +548,7 @@ impl App {
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/send.js" { return Ok(asset("send.js", "text/javascript; charset=utf-8", None)); }
         if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8", None)); }
         if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
         if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
@@ -748,7 +749,7 @@ impl App {
             let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
             let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
             let mut r = match m[1] {
-                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs)?,
+                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs, some(b, "key").as_deref())?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
                 "step" => st.set_step(cid, &text(b, "text"))?,
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
@@ -826,7 +827,7 @@ impl App {
                 let anchor = b.get("anchor").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
                 let held = b.get("held").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0);
                 let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
-                let c = st.add_comment_with(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta, &imgs)?;
+                let c = st.add_comment_with(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta, &imgs, some(b, "key").as_deref())?;
                 (c, "comment")
             }
             "presence" => {

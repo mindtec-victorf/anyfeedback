@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;550;600;650;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 <script src="/motion.js"></script>
+<script src="/send.js"></script>
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); -webkit-font-smoothing: antialiased; }
@@ -255,7 +256,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       status: { "": "Draft", doing: "In progress", abandoned: "Abandoned", rejected: "Rejected", approved: "Approved", delivered: "Delivered" }, noStatus: "No status", setStatus: "Status",
       all: "All files", drafts: "Drafts", foldersH: "Folders", nFiles: (n) => n === 1 ? "1 file" : `${n} files`, loose: "Files outside folders", noFolders: "No folders yet", noFoldersText: "Create one and drag files onto it.", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
       renameFolder: "Rename folder", deleteFolder: "Delete folder", moved: (t, f) => `“${t}” moved to ${f}`,
-      folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
+      undone: "That change could not be saved, so it was taken back.", deleting: "Deleting", notDeleted: "Nothing was deleted. Try again.", notSent: "Not sent. Your text is kept.", folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
       ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`,
       accept: "Accept", reject: "Reject", redoWhy: "What is wrong? Enter sends, Esc cancels", redoText: "Not accepted, do it again.", clearOne: "Clear", clearAll: "Clear all",
       space: "My space", local: "Only on this computer", forYou: "For you", recent: "Recent", settings: "Settings",
@@ -281,7 +282,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       status: { "": "Rascunho", doing: "Em andamento", abandoned: "Abandonado", rejected: "Recusado", approved: "Aprovado", delivered: "Entregue" }, noStatus: "Sem situação", setStatus: "Situação",
       all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", nFiles: (n) => n === 1 ? "1 arquivo" : `${n} arquivos`, loose: "Arquivos fora de pastas", noFolders: "Nenhuma pasta ainda", noFoldersText: "Crie uma e arraste arquivos até ela.", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
       renameFolder: "Renomear pasta", deleteFolder: "Excluir pasta", moved: (t, f) => `“${t}” movido para ${f}`,
-      folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
+      undone: "A mudança não foi salva e voltou ao que era.", deleting: "Excluindo", notDeleted: "Nada foi excluído. Tente de novo.", notSent: "Não enviado. Seu texto está guardado.", folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
       ago: (s) => s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 172800 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d`,
       accept: "Aceitar", reject: "Recusar", redoWhy: "O que está errado? Enter envia, Esc cancela", redoText: "Não aceito, faça de novo.", clearOne: "Limpar", clearAll: "Limpar tudo",
       space: "Meu espaço", local: "Só neste computador", forYou: "Para você", recent: "Recentes", settings: "Ajustes",
@@ -330,7 +331,69 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   let kind = "all", inFolder = null, picked = 0, capture = null;
   let deepQ = "", chose = false, reading = null;
   let more = { canvases: new Map(), items: [], editing: new Set(), pending: true };
-  const texts = new Map(), briefs = new Map();
+  const texts = new Map(), briefs = new Map(), outbox = Send.browser();
+  let read = null;
+
+  /**
+   * Put the lists last read from the server on the page, with the changes on their way (see `Send`).
+   * @param {number} [at] what `outbox.begin` returned when they were asked for
+   * @returns {void}
+   */
+  const apply = (at) => {
+    if (!read) return;
+    const d = structuredClone({ files: read.files, folders: read.folders, bin: read.bin, items: read.items.filter((x) => !UI.cleared(x.clear[0], x.clear[1])) });
+    for (const scope of new Set(["home", ...outbox.list().map((o) => o.scope)])) outbox.over(d, scope, at);
+    ({ files, folders, bin } = d);
+    more = { ...more, items: d.items };
+    refresh();
+  };
+
+  /**
+   * Show a change at once and send it behind the screen; it is taken back with a notice when the server refuses it.
+   * @param {string} kind "file", "folder", "trash" or "restore"
+   * @param {string} id file, page or folder id
+   * @param {string} path route
+   * @param {Object} body JSON body
+   * @param {Object} [set] fields it changes
+   * @returns {void}
+   */
+  const change = (kind, id, path, body, set) => {
+    outbox.add({ kind, scope: "home", on: "home:" + id, path, body, data: { id, set } });
+    apply();
+  };
+
+  /**
+   * Ask the server to delete something for good, saying it is on its way and that it is done only after the answer.
+   * @param {string} url route
+   * @param {string} done notice for when the server did it
+   * @returns {Promise<boolean>} whether it did
+   */
+  const erase = async (url, done) => {
+    toast(L.deleting);
+    const r = await post(url);
+    toast(r ? done : L.notDeleted);
+    load.sig = null;
+    load();
+    return !!r;
+  };
+
+  const answered = { show: (d, op) => {
+    const x = d.items.find((i) => i.id === op.on);
+    if (x && op.state === "failed") x.failed = op.key;
+    else if (x) d.items = d.items.filter((i) => i !== x);
+  } };
+  outbox.kind("reply", answered);
+  outbox.kind("state", answered);
+  outbox.kind("file", { show: (d, op) => { const f = d.files.find((x) => x.id === op.data.id); if (f) Object.assign(f, op.data.set); } });
+  outbox.kind("folder", { show: (d, op) => { const f = d.folders.find((x) => x.id === op.data.id); if (f) Object.assign(f, op.data.set); } });
+  outbox.kind("trash", { show: (d, op) => { const i = d.files.findIndex((x) => x.id === op.data.id); if (i >= 0) d.bin.unshift({ ...d.files.splice(i, 1)[0], deleted_at: op.made / 1000 }); } });
+  outbox.kind("restore", { show: (d, op) => { const i = d.bin.findIndex((x) => x.id === op.data.id), f = i >= 0 && d.bin.splice(i, 1)[0]; if (f && f.kind !== "canvas") d.files.unshift({ ...f, deleted_at: null }); } });
+  outbox.listen(({ type, quiet }) => {
+    if (type === "undone" && !quiet) toast(L.undone);
+    if (type === "undone" || type === "failed" || type === "retry" || type === "loaded") apply();
+    if (type === "done") load();
+  });
+  addEventListener("online", outbox.wake);
 
   const json = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
 
@@ -459,33 +522,26 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const onPage = (n) => document.querySelector(`[data-key="${CSS.escape(n.dataset.key)}"]`) || n;
 
   /**
-   * Put file `id` in folder `folder` (null for Drafts), say so in the notice with Undo, and reload the lists.
+   * Put file `id` in folder `folder` (null for Drafts), at once, and say so in the notice with Undo.
    * @param {string} id file id
    * @param {string|null} folder folder id, or null for Drafts
-   * @returns {Promise<void>}
+   * @returns {void}
    */
-  const moveFile = async (id, folder) => {
+  const moveFile = (id, folder) => {
     const f = files.find((x) => x.id === id), from = f ? f.folder_id || null : null;
-    if (from === folder) return;
-    const r = await post(`/api/files/${id}/move`, { folder_id: folder });
-    await load();
-    if (!r) return;
-    const name = folder ? (folderOf(folder) || {}).name : L.drafts;
-    toast(L.moved(f ? f.title : "", name), () => post(`/api/files/${id}/move`, { folder_id: from }).then(load));
+    if (!f || from === folder) return;
+    const to = (v) => change("file", id, `/api/files/${id}/move`, { folder_id: v }, { folder_id: v });
+    to(folder);
+    toast(L.moved(f.title, folder ? (folderOf(folder) || {}).name : L.drafts), () => to(from));
   };
 
   /**
-   * POST to the action `verb` (trash, restore or purge) of file `f`, or of canvas `f` when `f.kind` is "canvas", then reload the
-   * lists.
+   * Send file `f`, or page `f` when `f.kind` is "canvas", to the trash or back, at once.
    * @param {Object} f file from /api/files or canvas from /api/canvases/trash
-   * @param {string} verb trash, restore or purge
-   * @returns {Promise<boolean>} whether the server accepted it
+   * @param {string} verb trash or restore
+   * @returns {void}
    */
-  const act = async (f, verb) => {
-    const r = await fetch(`/api/${f.kind === "canvas" ? "canvas" : "files"}/${f.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
-    load();
-    return !!(r && r.ok);
-  };
+  const act = (f, verb) => change(verb, f.id, `/api/${f.kind === "canvas" ? "canvas" : "files"}/${f.id}/${verb}`, {});
 
   /**
    * Show the list `v` (recent, foryou, all, folders, drafts, trash, settings or a folder id), remembering it in localStorage
@@ -545,10 +601,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const folderMore = (fo, it) => moreOf(it, () => [
     [L.rename, () => renameFolder(onPage(it), fo), "pen"],
     [L.deleteFolder, async () => {
-      if (!(await post(`/api/folders/${fo.id}/delete`))) return;
-      if (view === fo.id) view = "folders";
-      toast(L.folderGone(fo.name));
-      await load();
+      if (await erase(`/api/folders/${fo.id}/delete`, L.folderGone(fo.name)) && view === fo.id) choose("folders");
     }, "del", "purge"],
   ]);
 
@@ -579,10 +632,10 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    */
   const renameFolder = (it, fo) => {
     const name = it.querySelector(".nm span, .go b");
-    UI.rename(name, it, { value: fo.name, label: L.renameFolder }, async (text) => {
-      if (text) { name.textContent = text; await post(`/api/folders/${fo.id}/rename`, { name: text }); }
+    UI.rename(name, it, { value: fo.name, label: L.renameFolder }, (text) => {
+      if (text) name.textContent = text;
       load.sig = null;
-      load();
+      setTimeout(() => { if (text) change("folder", fo.id, `/api/folders/${fo.id}/rename`, { name: text }, { name: text }); else apply(); });
     });
   };
 
@@ -715,16 +768,15 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 
     const t = el("div", "t", f.title);
     t.title = f.title;
-    const gone = () => { onPage(a).remove(); load.sig = null; };
     const dots = moreOf(a, binned ? () => [
-      [L.restore, async () => { gone(); if (await act(f, "restore")) toast(L.restored(f.title)); }, "redo"],
-      [L.purge, async () => { gone(); if (await act(f, "purge")) toast(L.purged(f.title)); }, "no", "purge"],
+      [L.restore, () => { act(f, "restore"); toast(L.restored(f.title)); }, "redo"],
+      [L.purge, () => { onPage(a).style.opacity = ".4"; erase(`/api/${f.kind === "canvas" ? "canvas" : "files"}/${f.id}/purge`, L.purged(f.title)); }, "no", "purge"],
     ] : (b) => [
       ...(folders.length ? [[L.moveTo, () => popup(b.isConnected ? b : onPage(a).querySelector(".more"), [[null, L.drafts], ...folders.map((x) => [x.id, x.name])]
         .filter(([id]) => id !== (f.folder_id || null)).map(([id, name]) => [name, () => moveFile(f.id, id)])), "folder"]] : []),
       [L.rename, () => { const n = onPage(a).querySelector(".info .t"); n.contentEditable = "true"; n.focus(); document.getSelection().selectAllChildren(n); }, "pen"],
       [L.download, () => { Object.assign(el("a"), { href: `/api/files/${f.id}/download` }).click(); }, "dl"],
-      [L.toTrash, async () => { gone(); if (await act(f, "trash")) toast(L.trashed(f.title), () => act(f, "restore")); }, "del", "danger"],
+      [L.toTrash, () => { act(f, "trash"); toast(L.trashed(f.title), () => act(f, "restore")); }, "del", "danger"],
     ]);
     if (!binned) {
       a.addEventListener("dragstart", (e) => e.dataTransfer.setData(DRAG, f.id));
@@ -744,7 +796,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
         e.preventDefault(); e.stopPropagation();
         popup(st, ["doing", "approved", "delivered", "rejected", "abandoned", ""].filter((k) => k !== (f.status || "")).map((k) => [
           k ? L.status[k] : L.noStatus,
-          async () => { if (await post(`/api/files/${f.id}/status`, { status: k })) { f.status = k; paintStatus(st, f); load.sig = null; load(); } },
+          () => change("file", f.id, `/api/files/${f.id}/status`, { status: k }, { status: k }),
         ]));
       });
       m.append(st, el("span", "when", `${L.pages(f.canvases)}, ${ago(f.updated_at)}`));
@@ -755,12 +807,12 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       line.title = fo ? fo.name : "";
       info.append(line);
     }
-    const save = async () => {
+    const save = () => {
       if (t.contentEditable !== "true") return;
       t.contentEditable = "false";
       const title = t.textContent.trim();
       if (!title || title === f.title) { t.textContent = f.title; return; }
-      if (await post(`/api/files/${f.id}/rename`, { title })) f.title = title; else t.textContent = f.title;
+      change("file", f.id, `/api/files/${f.id}/rename`, { title }, { title });
     };
     t.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); save(); }
@@ -792,8 +844,19 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const go = iconed("a", "b w1 s", PHONE ? "next" : icon, label);
     go.href = x.href;
     r.append(mark, text, where, el("span", "grow"), el("span", "mono", ago(x.at)));
+    if (x.failed) {
+      const again = iconed("button", "b s", "redo", L.tryAgain), said = el("span", "el", L.notSent);
+      said.style.color = "var(--bad)";
+      again.addEventListener("click", () => outbox.retry(x.failed));
+      r.replaceChildren(mark, text, said, el("span", "grow"), again, go);
+      return r;
+    }
     if (x.kind === "review" && !PHONE) {
-      const send = (verb, body) => fetch(`/api/comments/${x.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(() => load());
+      const send = (verb, body) => {
+        const said = verb === "answer";
+        outbox.add({ kind: said ? "reply" : "state", scope: x.canvas, on: x.id, path: `/api/comments/{on}/${verb}`, body, data: said ? null : "resolved", makes: said, keep: said });
+        apply();
+      };
       const yes = iconed("button", "b s", "ok", L.accept), no = iconed("button", "b s", "no", L.reject);
       yes.addEventListener("click", () => send("resolve", {}));
       no.addEventListener("click", () => {
@@ -1485,7 +1548,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
           const last = m.replies.filter((r) => r.author === "agent").pop(), stamp = (m.replies.slice(-1)[0] || m).id;
           if (UI.cleared(m.id, stamp)) continue;
           items.push({ kind: m.state === "asking" ? "ask" : "review", file: f.id, number: m.number, text: (m.state === "review" && last ? last : m).text,
-            where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, id: m.id, clear: [m.id, stamp], href: `/c/${c.id}?comment=${m.id}` });
+            where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, id: m.id, clear: [m.id, stamp], canvas: c.id, href: `/c/${c.id}?comment=${m.id}` });
         }
         for (const a of c.artboards) {
           const r = (c.checks || {})[a.id], list = r && r.found ? r.found.list : [];
@@ -1507,20 +1570,19 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    * @returns {Promise<void>}
    */
   const load = async () => {
-    const mine = ++asked;
+    const mine = ++asked, at = outbox.begin();
     let list, gone, fos, trashed;
     try {
       [list, trashed, gone, fos] = await Promise.all(["/api/files", "/api/files?trash=1", "/api/canvases/trash", "/api/folders"].map(json));
     } catch (e) { return; }
     if (mine !== asked) return;
-    files = list;
-    folders = fos;
-    bin = trashed.concat(gone.map((c) => Object.assign(c, { kind: "canvas" })));
-    refresh();
+    read = { files: list, folders: fos, bin: trashed.concat(gone.map((c) => Object.assign(c, { kind: "canvas" }))), items: read ? read.items : [] };
+    apply(at);
     const next = await details(list);
     if (mine !== asked) return;
     more = next;
-    refresh();
+    read.items = next.items;
+    apply(at);
   };
 
   /**
@@ -1586,7 +1648,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     for (const f of e.dataTransfer.files) if (/\.anyc$/i.test(f.name)) upload(f);
   });
   addEventListener("focus", () => load());
-  UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain, start: L.startAgain, why: L.sawWhy, last: L.lastAnswer, late: L.noAnswer }, () => load());
+  UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain, start: L.startAgain, why: L.sawWhy, last: L.lastAnswer, late: L.noAnswer }, () => { load(); outbox.wake(); });
   addEventListener("resize", () => {
     for (const th of document.querySelectorAll(".thumb")) { const f = th.querySelector("iframe"); if (f) f.style.transform = `scale(${th.clientWidth / parseFloat(f.style.width)})`; }
   });
@@ -1607,6 +1669,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     side();
     skeleton();
     load();
+    outbox.load();
   })();
 })();
 </script>

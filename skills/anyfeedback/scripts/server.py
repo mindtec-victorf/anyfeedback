@@ -343,6 +343,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
                 if p == "/ui.js":
                     return self._file(ASSETS / "ui.js", "text/javascript; charset=utf-8")
+                if p == "/send.js":
+                    return self._file(ASSETS / "send.js", "text/javascript; charset=utf-8")
                 if p == "/motion.js":
                     return self._file(ASSETS / "motion.js", "text/javascript; charset=utf-8")
                 if p == "/compare.js":
@@ -528,7 +530,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/comments", p):
                     meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
                     r = store.add_comment(m[1], b.get("artboard_id"), b.get("anchor") or {}, str(b["text"]), str(b.get("author") or "")[:80],
-                                          held=bool(b.get("held")), meta=meta)
+                                          held=bool(b.get("held")), meta=meta, key=b.get("key") or None)
                     hub.emit(m[1], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
@@ -556,7 +558,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                         hub.emit(c, "comment" if c == m[1] else "artboard")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/comments/(\d+)/answer", p):
-                    r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
+                    r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80], b.get("key") or None)
                     hub.emit(r["canvas_id"], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/comments/(\d+)/state", p):

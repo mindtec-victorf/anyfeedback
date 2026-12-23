@@ -108,6 +108,9 @@ class Store:
             if "deleted_at" not in [r[1] for r in db.execute("PRAGMA table_info(canvases)")]:
                 db.execute("ALTER TABLE canvases ADD COLUMN deleted_at REAL")
                 db.execute("ALTER TABLE canvases ADD COLUMN pos REAL")
+            if "sent" not in [r[1] for r in db.execute("PRAGMA table_info(comments)")]:
+                db.execute("ALTER TABLE comments ADD COLUMN sent TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS comments_sent ON comments(sent) WHERE sent IS NOT NULL")
             for r in db.execute("SELECT chat_id, MAX(chat_label) label, MIN(created_at) at FROM canvases WHERE file_id IS NULL GROUP BY chat_id").fetchall():
                 fid = _id()
                 db.execute("INSERT INTO files (id, title, chat_id, created_at) VALUES (?,?,?,?)", (fid, r[1] or r[0] or "Untitled", r[0], r[2] or self.now()))
@@ -569,20 +572,24 @@ class Store:
         return {"key": key, "pairs": [{"artboard": a, "selector": s} for a, s in pairs]}
 
     def add_comment(self, canvas_id: str, artboard_id: str | None, anchor: dict, text: str, author: str,
-                    held: bool = False, meta: dict | None = None, approve: list[tuple[str, str]] | None = None) -> dict:
-        """Add a top-level comment and return it: open (delivered to the chat inbox) or held (kept until release); `meta` records how it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas; `approve` lists (artboard id, canvas id) of artboards approved in the same transaction; raise KeyError for an unknown canvas."""
+                    held: bool = False, meta: dict | None = None, approve: list[tuple[str, str]] | None = None,
+                    key: str | None = None) -> dict:
+        """Add a top-level comment and return it: open (delivered to the chat inbox) or held (kept until release); `meta` records how it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas; `approve` lists (artboard id, canvas id) of artboards approved in the same transaction; `key` names this sending, and the same one again changes nothing and returns the comment it made the first time; raise KeyError for an unknown canvas."""
         db = self._db()
         try:
             db.execute("BEGIN IMMEDIATE")
+            if key and (was := db.execute("SELECT id FROM comments WHERE sent=?", (key,)).fetchone()):
+                db.execute("ROLLBACK")
+                return self.comment(was["id"])
             row = db.execute("SELECT next_number FROM canvases WHERE id=?", (canvas_id,)).fetchone()
             if row is None:
                 db.execute("ROLLBACK")
                 raise KeyError(canvas_id)
             n = row["next_number"]
             db.execute("UPDATE canvases SET next_number=? WHERE id=?", (n + 1, canvas_id))
-            cur = db.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            cur = db.execute("INSERT INTO comments (canvas_id, artboard_id, number, anchor, text, author, state, created_at, seq, meta, sent) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                              (canvas_id, artboard_id, n, json.dumps(anchor, ensure_ascii=False), text, author, "held" if held else "open",
-                              self.now(), _next_seq(db), json.dumps(meta or {}, ensure_ascii=False)))
+                              self.now(), _next_seq(db), json.dumps(meta or {}, ensure_ascii=False), key))
             for art in approve or []:
                 db.execute("UPDATE artboards SET state='approved' WHERE id=? AND canvas_id=?", art)
                 db.execute("DELETE FROM meta WHERE k=?", ("approved:" + art[0],))
@@ -780,14 +787,16 @@ class Store:
         """Return the ids of the canvases in the file of canvas `canvas_id`, itself included."""
         return [r["id"] for r in self._all("SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?) OR id=?", (canvas_id, canvas_id))]
 
-    def answer(self, comment_id: int, text: str, author: str) -> dict:
-        """Add a reply from a person to the top-level comment `comment_id` and send the comment back to the chat inbox with its whole thread (a held comment stays held); return the reply; raise ValueError when `comment_id` is itself a reply."""
+    def answer(self, comment_id: int, text: str, author: str, key: str | None = None) -> dict:
+        """Add a reply from a person to the top-level comment `comment_id` and send the comment back to the chat inbox with its whole thread (a held comment stays held); return the reply; `key` names this sending, and the same one again changes nothing and returns the reply it made the first time; raise ValueError when `comment_id` is itself a reply."""
         parent = self.comment(comment_id)
         if parent["parent_id"] is not None:
             raise ValueError(f"comment {comment_id} is a reply; answer comment {parent['parent_id']}")
-        cur = self._write("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, state, created_at) "
-                          "VALUES (?,?,?,?,'{}',?,?,'reply',?)",
-                          (parent["canvas_id"], parent["artboard_id"], comment_id, parent["number"], text, author, self.now()))
+        if key and (was := self._all("SELECT id FROM comments WHERE sent=?", (key,))):
+            return self.comment(was[0]["id"])
+        cur = self._write("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, state, created_at, sent) "
+                          "VALUES (?,?,?,?,'{}',?,?,'reply',?,?)",
+                          (parent["canvas_id"], parent["artboard_id"], comment_id, parent["number"], text, author, self.now(), key))
         if parent["state"] != "held":
             self._reopen("id=?", (comment_id,))
         return self.comment(cur.lastrowid)

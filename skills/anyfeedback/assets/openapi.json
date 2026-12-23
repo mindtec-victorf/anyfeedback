@@ -2211,6 +2211,10 @@
          "text": {
           "type": "string"
          },
+         "key": {
+          "type": "string",
+          "description": "Name of this sending, chosen by the page: sent again, it changes nothing and returns the comment made the first time."
+         },
          "author": {
           "type": "string"
          },
@@ -2729,6 +2733,10 @@
         "properties": {
          "text": {
           "type": "string"
+         },
+         "key": {
+          "type": "string",
+          "description": "Name of this sending, chosen by the page: sent again, it changes nothing and returns the comment made the first time."
          },
          "author": {
           "type": "string"

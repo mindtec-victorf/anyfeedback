@@ -9,6 +9,7 @@ for (const p of Object.values(EARLY)) p.catch(() => {});</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;550;600;650;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 <script src="/motion.js"></script>
+<script src="/send.js"></script>
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--canvas); font-family: var(--f); color: var(--ink); -webkit-font-smoothing: antialiased; }
@@ -201,6 +202,10 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .composer textarea:focus { border-color: var(--sel); }
 .composer .clip { position: absolute; left: 5px; bottom: 5px; min-width: 28px; height: 28px; }
 .composer .att { padding: 0 14px 12px; }
+.out { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--t3); font: var(--fs-help) var(--f); }
+.out .i { width: 13px; height: 13px; }
+.out.failed { color: var(--bad); }
+.out .bp-more { margin-left: auto; }
 .composer .err { color: var(--bad); padding: 0 14px 12px; }
 .composer .why { margin: 0; padding: 0 14px 12px; color: var(--t2); line-height: 1.45; }
 .composer.many .th-hd { height: 48px; border-bottom: 0; }
@@ -940,7 +945,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Nothing you wrote was lost.", tryAgain: "Try again", startAgain: "Start again", sawWhy: "See what happened", lastAnswer: "Last answer at {t}", noAnswer: "No answer within 8 seconds", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards", showArch: "Show archived artboards", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use", keepThis: "Keep this one", approveVar: "Approve this variation",
-          sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", save: "Save", sendNow: "Send",
+          sending: "Sending", notSent: "Not sent", notSentText: "Not sent. Your text is kept.", undone: "That change could not be saved, so it was taken back.", sendN: "Send", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", board: "Whole artboard", area: "area",
@@ -958,7 +963,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Nada do que você escreveu se perdeu.", tryAgain: "Tentar de novo", startAgain: "Iniciar de novo", sawWhy: "Ver o que aconteceu", lastAnswer: "Última resposta às {t}", noAnswer: "Sem resposta em 8 segundos", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas", showArch: "Mostrar pranchetas arquivadas", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
-          sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
+          sending: "Enviando", notSent: "Não enviado", notSentText: "Não enviado. Seu texto está guardado.", undone: "A mudança não foi salva e voltou ao que era.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", board: "Prancheta inteira", area: "área",
@@ -985,10 +990,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     bBad: "Only http or https links.", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bAuto: "automatic · flow-refresh" });
   Object.assign(STR["pt-BR"], { stopAsked: "Pedido de parada enviado ao agente", youSaid: "Você: {text}", gotIt: "Entendi", brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAddLink: "Adicionar link", bEdit: "Editar o brief", bFail: "Não salvo", bNone_artboard: "Escreva para que serve esta prancheta", bNone_page: "Escreva para que serve esta página", bNone_file: "Escreva para que serve este arquivo", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
     bBad: "Só links http ou https.", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bAuto: "automático · flow-refresh" });
-  Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
+  Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relGoing: ["Releasing {n} artboard to {who}", "Releasing {n} artboards to {who}"], relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
     rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}", relOutN: ["{n} stays out", "{n} stay out"],
     why_delivered: "Already delivered", why_developing: "Already in development", why_generating: "Still generating", why_archived: "Archived", why_rejected: "Rejected", why_unchosen: "Another version was chosen", why_unapproved: "Not approved yet" });
-  Object.assign(STR["pt-BR"], { relMore: "Escolher o que liberar", relBusy: "Em desenvolvimento, {done} de {total}", relToast: ["{n} prancheta liberada para {who}", "{n} pranchetas liberadas para {who}"], relWho: "o agente", relFail: "Nada foi liberado: as pranchetas mudaram ou o servidor não respondeu. Tente de novo.",
+  Object.assign(STR["pt-BR"], { relMore: "Escolher o que liberar", relBusy: "Em desenvolvimento, {done} de {total}", relGoing: ["Liberando {n} prancheta para {who}", "Liberando {n} pranchetas para {who}"], relToast: ["{n} prancheta liberada para {who}", "{n} pranchetas liberadas para {who}"], relWho: "o agente", relFail: "Nada foi liberado: as pranchetas mudaram ou o servidor não respondeu. Tente de novo.",
     rel_approved: "Liberar todas as aprovadas", rel_page: "Liberar tudo nesta página", rel_file: "Liberar tudo neste arquivo", relNoneApproved: "Nenhuma prancheta aprovada para liberar", relNone: "Nada mais para liberar", relAlso: "Também aprova {list}", relOthers: "mais {n}", relPages: ["{n} página", "{n} páginas"], relAlsoN: ["também aprova {n} prancheta", "também aprova {n} pranchetas"], relOut: "Ficam de fora: {list}", relOutN: ["{n} fica de fora", "{n} ficam de fora"],
     why_delivered: "Já entregue", why_developing: "Já em desenvolvimento", why_generating: "Ainda gerando", why_archived: "Arquivada", why_rejected: "Reprovada", why_unchosen: "Outra versão foi escolhida", why_unapproved: "Ainda não aprovada" });
   let L = STR.en;
@@ -1015,7 +1020,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   cv.on("node-move", (m) => {
     const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
-    saveEdit("positions", { artboard_id: m.id, x: m.x, y: m.y });
+    outbox.add({ kind: "place", scope: ID, on: "at:" + m.id, path: `/api/canvas/${ID}/positions`, body: { artboard_id: m.id, x: m.x, y: m.y }, data: { id: m.id, x: m.x, y: m.y } });
   });
   const frames = new Map();
   const pos = new Map();
@@ -1023,7 +1028,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const canvasPins = new Map();
   const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
   const KEY = MAC ? { com: "C", move: "V", send: "⌘↵", save: "↵", fit: "⇧1" } : { com: "C", move: "V", send: "Ctrl+Enter", save: "Enter", fit: "Shift+1" };
-  const snapped = new Set();
+  const snapped = new Set(), outbox = Send.browser(), seeking = new Map();
   let group = [], shiftHeld = false;
   const TOUCH = matchMedia("(pointer: coarse)").matches;
   let phoneHead = () => {};
@@ -1394,17 +1399,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Make `w` the own width of artboard `id`: shown at once in this browser, then saved (into flow.json for a flow canvas,
-   * in the database otherwise); the canvas reloads its state when saving fails.
+   * in the database otherwise), and taken back when saving fails.
    * @param {string} id artboard id
    * @param {number} w width in pixels, 320 to 1920
    * @returns {void}
    */
   const saveWidth = (id, w) => {
     const own = S.artboards.find((x) => x.id === id);
-    if (own) own.width = w;
+    if (!own) return;
     setWidth(id, null);
-    render();
-    saveEdit("width", { artboard_id: id, width: w });
+    change("art", "wide:" + id, `/api/canvas/${ID}/width`, { artboard_id: id, width: w }, { id, set: { width: w } });
   };
 
   const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, TOUCH_MS = 150, forceLive = new Set(), ported = new Map();
@@ -2650,7 +2654,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       pick.type = "button";
       pick.addEventListener("click", (e) => {
         e.stopPropagation();
-        fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: a.id }) }).finally(() => refresh());
+        keepVersion(a.id);
       });
       const ver = el("span", "ver");
       const verExp = el("button", "ve");
@@ -2871,7 +2875,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         pin = el("button", "pin");
         pin.type = "button";
         pin.dataset.id = c.id;
-        pin.addEventListener("click", (e) => { e.stopPropagation(); openId = openId === c.id ? null : c.id; drawThread(); });
+        pin.addEventListener("click", (e) => { e.stopPropagation(); const id = outbox.idOf(c.id); openId = openId === id ? null : id; drawThread(); });
         f.fr.append(pin);
         f.pins.set(c.id, pin);
         if (!snapped.has(c.id)) { snapped.add(c.id); pin.classList.add("snap"); setTimeout(() => pin.classList.remove("snap"), 700); }
@@ -2899,7 +2903,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (!pin) {
         pin = el("button", "pin canvas-pin");
         pin.type = "button";
-        pin.addEventListener("click", (e) => { e.stopPropagation(); openId = openId === c.id ? null : c.id; drawThread(); });
+        pin.addEventListener("click", (e) => { e.stopPropagation(); const id = outbox.idOf(c.id); openId = openId === id ? null : id; drawThread(); });
         world.append(pin);
         canvasPins.set(c.id, pin);
       }
@@ -2923,7 +2927,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (!sub) {
         sub = el("button", "pin-sub");
         sub.type = "button";
-        sub.addEventListener("click", (e) => { e.stopPropagation(); openId = openId === c.id ? null : c.id; drawThread(); });
+        sub.addEventListener("click", (e) => { e.stopPropagation(); const id = outbox.idOf(c.id); openId = openId === id ? null : id; drawThread(); });
         f.fr.append(sub);
         f.pins.set(key, sub);
       }
@@ -2970,6 +2974,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const stateOf = (c) => {
     const q = c.queue || {};
+    if (c.out === "failed") return { cls: "failed", label: L.notSent, pin: "fail" };
     if (isStopped(c)) return { cls: c.state, label: L.cardStopped, pin: "" };
     if (isLeft(c)) return { cls: "open", label: leftText(c).join(", "), pin: "" };
     if (q.now) return { cls: "claimed", label: q.step || L.claimed, pin: "busy" };
@@ -2992,6 +2997,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const cardTitle = (c) => {
     const q = c.queue || {};
+    if (c.out) return c.out === "failed" ? L.notSent : L.sending;
     if (isStopped(c)) return L.cardStopped;
     if (isLeft(c)) return leftText(c)[0];
     if (q.now) return L.cardNow;
@@ -3130,6 +3136,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Build the line under a message that says it is still being sent, or that it could not be, with the button that sends it again.
+   * @param {Object} c comment or reply, `out` being "sending" or "failed" while it is not on the server
+   * @returns {HTMLElement[]} the line, nothing for a message the server has or that left only a moment ago
+   */
+  const outLine = (c) => {
+    if (!c.out) return [];
+    const line = el("div", "out " + c.out);
+    line.innerHTML = UI.icon(c.out === "failed" ? "warn" : "clock");
+    line.append(c.out === "failed" ? L.notSentText : L.sending);
+    if (c.out === "failed") {
+      const again = el("button", "bp-more", L.tryAgain);
+      again.type = "button";
+      again.addEventListener("click", (e) => { e.stopPropagation(); outbox.retry(c.sent); });
+      line.append(again);
+    }
+    return [line];
+  };
+
+  /**
    * Build one message of the conversation, with who wrote it and when.
    * @param {Object} c comment or reply: {author, text, created_at, files, images}, the author "agent" for the agent; the files
    *   it touched show as names and its images as thumbnails that open large in a lightbox
@@ -3146,6 +3171,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       m.append(fl);
     }
     if (c.images && c.images.length) m.append(imageThumbs(c.images));
+    m.append(...outLine(c));
     return m;
   };
 
@@ -3237,8 +3263,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
     hd.append(headButton("th-del", "del", L.del + ", Del", () => {
       openId = null;
-      later(L.removed.replace("{n}", c.number), (d) => { d.comments = d.comments.filter((x) => x.id !== c.id); },
-        () => fetch(`/api/comments/${c.id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
+      later(L.removed.replace("{n}", c.number), (d) => { d.comments = d.comments.filter((x) => x.id !== outbox.idOf(c.id)); }, () => dropComment(c.id));
     }), el("hr"), headButton("th-x", "no", L.close + ", Esc", () => { openId = null; drawThread(); }));
     const msgs = el("div", "msgs");
     msgs.append(msg(c), ...(c.replies || []).map(msg));
@@ -3271,31 +3296,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ta.setAttribute("aria-label", ta.placeholder);
     ta.rows = 1;
     ta.value = draft;
-    let busy = false;
 
     /**
-     * Post the reply typed in the box to the open comment: sent to the agent now when `now` is true, otherwise kept with the
-     * held comments until they are sent; an empty box, or one whose reply is on its way, does nothing. The text stays in the
-     * box when the server does not take it.
+     * Send the reply typed in the box to the open comment: to the agent now when `now` is true, otherwise kept with the held
+     * comments until they are sent; an empty box does nothing. It joins the conversation at once (see `answer`).
      * @param {boolean} now whether to send it now
-     * @returns {Promise<void>}
+     * @returns {void}
      */
-    const reply = async (now) => {
+    const reply = (now) => {
       const text = ta.value.trim();
-      if (!text || busy) return;
-      busy = true;
-      let r = null;
-      try {
-        r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author(), held: !now, images: pics }) });
-      } catch (e) { r = null; }
-      busy = false;
-      if (!r || !r.ok) { log("#" + c.number, L.sendFail); return; }
-      const box = ov.querySelector(`.thread[data-id="${c.id}"] .answer textarea`);
-      if (box) box.value = "";
+      if (!text) return;
+      ta.value = "";
       replying = null;
       imgDrafts.delete(c.id);
-      log("#" + c.number, now ? L.logAnswer + " " + (S.chat_label || "") : L.logHeld);
-      refresh();
+      answer(c, text, { held: !now, images: pics.slice() });
     };
     const save = headButton("save", "save", `${L.save}, ${KEY.save}`, () => reply(false)), send = headButton("send", "send", `${L.sendNow}, ${KEY.send.replace("+", " ")}`, () => reply(true));
     ta.addEventListener("keydown", (e) => {
@@ -3311,7 +3325,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const ba = ended && Checks.beforeButton(c);
     if (ba) th.append(ba);
     if (ended || c.state === "failed") {
-      const act = el("div", "act"), post = (verb) => () => fetch(`/api/comments/${c.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
+      const act = el("div", "act"), post = (verb) => () => setState(c, verb);
       const ask = () => { replying = c.id; ans.hidden = false; ta.focus(); };
       act.append(ended ? actButton("main", "ok", L.accept, "", post("resolve")) : actButton("main", "redo", L.tryAgain, "", post("reopen")),
         actButton("", ended ? "redo" : "com", ended ? L.askChange : L.reply, "", ask));
@@ -3517,7 +3531,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const keepVersion = (id) => {
     const g = verOf(id);
     if (!g) return;
-    fetch(`/api/canvas/${ID}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: id }) }).finally(() => { showing.delete(g[0]); refresh(); });
+    showing.delete(g[0]);
+    change("choose", "pick:" + g[0], `/api/canvas/${ID}/choose`, { artboard_id: id }, { id, among: g[1].map((a) => a.id) });
   };
 
   /**
@@ -3959,15 +3974,72 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const answering = new Set();
 
   /**
-   * Send `text` as the person's answer to the agent's question `c` and reload the state.
+   * Show a change at once and send it behind the screen (see `Send`): it stays on every state that arrives meanwhile, and is taken
+   * back with a notice when the server refuses it.
+   * @param {string} kind kind of change (see where `outbox.kind` names them)
+   * @param {(string|number)} on what it acts on; changes on the same thing leave in order
+   * @param {string} path route
+   * @param {Object} body JSON body
+   * @param {*} data what its kind shows
+   * @param {Object} [more] other fields of `Send`'s `add`
+   * @returns {Object} the change
+   */
+  const change = (kind, on, path, body, data, more) => {
+    const op = outbox.add({ kind, scope: ID, on, path, body, data, ...more });
+    outbox.over(S, ID);
+    render();
+    return op;
+  };
+
+  /**
+   * Add a comment of the person to the page, with a number that stands until the server gives the real one.
+   * @param {Object} body body of `POST /api/canvas/{id}/comments`, without the author
+   * @param {Promise<?Object>} [ready] fields of the body still being found
+   * @returns {Object} the change, whose `id` is the one of the comment
+   */
+  const addComment = (body, ready) => change("comment", "new:" + ID, `/api/canvas/${ID}/comments`, { ...body, author: author() }, null, { makes: true, keep: true, ready });
+
+  /**
+   * Add a reply of the person to comment `c`, which goes back to the agent, or to the held ones when `held`.
+   * @param {Object} c comment
+   * @param {string} text reply
+   * @param {{held: (boolean|undefined), images: (string[]|undefined)}} [o] whether it is kept, and its images as data URLs
+   * @returns {void}
+   */
+  const answer = (c, text, { held = false, images = [] } = {}) => {
+    change("reply", c.id, "/api/comments/{on}/answer", { text, author: author(), held, images }, null, { makes: true, keep: true });
+  };
+
+  /**
+   * Close comment `c` or send it back to the agent.
+   * @param {Object} c comment
+   * @param {string} verb "resolve" or "reopen"
+   * @returns {void}
+   */
+  const setState = (c, verb) => { change("state", c.id, `/api/comments/{on}/${verb}`, {}, verb === "resolve" ? "resolved" : "open"); };
+
+  /**
+   * Delete the comment with id `id` on the server, or only forget it, with what was sent on it, when it never got there.
+   * @param {number} id comment id
+   * @returns {void}
+   */
+  const dropComment = (id) => {
+    const lost = outbox.list().find((o) => o.id === id && o.state === "failed");
+    if (lost) { outbox.drop(lost.key); return; }
+    outbox.add({ kind: "gone", scope: ID, on: id, path: "/api/comments/{on}/delete", data: null });
+  };
+
+  /**
+   * Send `text` as the person's answer to the agent's question `c`.
    * @param {Object} c comment
    * @param {string} text answer
-   * @returns {Promise<boolean>} true when the server took it
+   * @returns {void}
    */
-  const answerWith = async (c, text) => {
-    const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author() }) });
-    if (r.ok) { drafts.delete(c.id); answering.delete(c.id); markSeen([c]); log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
-    return r.ok;
+  const answerWith = (c, text) => {
+    drafts.delete(c.id);
+    answering.delete(c.id);
+    markSeen([c]);
+    answer(c, text);
   };
 
   /**
@@ -3982,7 +4054,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const b = el("button", sug ? "sug" : "", o);
       b.type = "button";
       if (sug) b.append(el("small", "", document.body.classList.contains("phone") ? L.recommended : L.suggested));
-      b.addEventListener("click", (e) => { e.stopPropagation(); b.disabled = true; answerWith(c, o).then((ok) => { b.disabled = ok; }); });
+      b.addEventListener("click", (e) => { e.stopPropagation(); answerWith(c, o); });
       box.append(b);
     });
     return box;
@@ -4020,7 +4092,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     b.setAttribute("aria-label", done ? L.reopen : L.resolved);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      fetch(`/api/comments/${c.id}/${done ? "reopen" : "resolve"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
+      setState(c, done ? "reopen" : "resolve");
     });
     return b;
   };
@@ -4040,20 +4112,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     && !(c.anchor && c.anchor.kind === "canvas")).sort((a, b) => a.number - b.number);
 
   /**
-   * Send `text` and `images` to the agent as a canvas-wide comment from the chat tab, placed in the middle of the view, and
-   * reload the state.
+   * Send `text` and `images` to the agent as a canvas-wide comment from the chat tab, placed in the middle of the view.
    * @param {string} text message
    * @param {string[]} images attached images as data URLs
-   * @returns {Promise<boolean>} whether the server took it
+   * @returns {boolean} true, the message being on its way
    */
-  const sendChat = async (text, images) => {
+  const sendChat = (text, images) => {
     const r = stage.getBoundingClientRect(), at = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
-    const res = await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artboard_id: null, anchor: { kind: "canvas", x: Math.round(at.x), y: Math.round(at.y) }, text, author: author(), held: false, images }) }).catch(() => null);
-    refresh();
-    return Boolean(res && res.ok);
+    addComment({ artboard_id: null, anchor: { kind: "canvas", x: Math.round(at.x), y: Math.round(at.y) }, text, held: false, images });
+    return true;
   };
-  let panelForced = false, panelPicked = false, chatFail = false, drawnTab = "";
+  let panelForced = false, panelPicked = false, drawnTab = "";
   const openFolds = new Set();
   const RECENT = 72 * 3600, YOU_MAX = 5;
   const briefBox = Object.assign(el("div", "brief"), { id: "brief" });
@@ -4214,7 +4283,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         row.append(actButton("bp-btn", "com", L.reply, "", write));
         if (!UI.cleared(c.id, lastOf(c))) row.append(actButton("bp-btn", "ok", L.gotIt, "", () => clearYou([e])));
       } else {
-        const accept = () => markSeen([c]) || fetch(`/api/comments/${c.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
+        const accept = () => { markSeen([c]); setState(c, "resolve"); };
         row.append(actButton("bp-btn", "ok", L.accept, "", accept), actButton("bp-btn", "redo", L.askChange, "", write));
       }
       q.append(answering.has(c.id) ? ask() : row);
@@ -4271,11 +4340,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const moveTask = (list, from, to) => {
     const next = list.slice(), places = list.map((c) => (c.queue || {}).pos || 0), [c] = next.splice(from, 1);
     next.splice(to, 0, c);
-    next.forEach((x, i) => { x.queue = { ...x.queue, pos: places[i] }; });
+    outbox.add({ kind: "order", scope: ID, on: c.id, path: "/api/comments/{on}/order", body: to < from ? { before: outbox.idOf(next[to + 1].id) } : { after: outbox.idOf(next[to - 1].id) }, data: next.map((x, i) => [x.id, places[i]]) });
+    outbox.over(S, ID);
     drawPanel();
     const grip = $("bp").querySelector(`.bp-grip[data-id="${c.id}"]`);
     if (grip) grip.focus({ preventScroll: true });
-    saveEdit(`/api/comments/${c.id}/order`, to < from ? { before: next[to + 1].id } : { after: next[to - 1].id });
   };
 
   /**
@@ -4421,8 +4490,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fill the Chat tab: the canvas-wide conversation with the agent (see `chatOf`) and the box to write to it, which grows with
-   * the text, takes pasted or dropped images and sends with Enter or its button. A message that fails to send keeps its text and
-   * images in the box, which shows `L.sendFail` under it until the person types again or a message goes through.
+   * the text, takes pasted or dropped images and sends with Enter or its button. A message joins the conversation at once, and one
+   * that could not be sent says so under its text, with the button that sends it again (see `outLine`).
    * @param {HTMLElement} body tab body
    * @returns {void}
    */
@@ -4444,6 +4513,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       tx.dataset.fold = "m" + m.id;
       box.append(head, tx);
       if (m.images && m.images.length) box.append(imageThumbs(m.images));
+      box.append(...outLine(m));
       list.append(box);
     };
     for (const c of chat) {
@@ -4456,20 +4526,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ta.placeholder = L.chatPlaceholder;
     ta.value = drafts.get("chat") || "";
     const grow = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; };
-    ta.addEventListener("input", () => { drafts.set("chat", ta.value); chatFail = false; box.querySelector(".err")?.remove(); grow(); });
+    ta.addEventListener("input", () => { drafts.set("chat", ta.value); grow(); });
     if (!imgDrafts.has("chat")) imgDrafts.set("chat", []);
     const pics = imgDrafts.get("chat"), att = imageDraft(box, ta, pics);
-    const send = async () => {
+    const send = () => {
       const t = ta.value.trim();
       if (!t) return;
-      const sent = pics.splice(0);
       drafts.delete("chat");
       ta.value = "";
-      if (await sendChat(t, sent)) { chatFail = false; return; }
-      drafts.set("chat", t);
-      pics.push(...sent);
-      chatFail = true;
-      drawPanel();
+      sendChat(t, pics.splice(0));
     };
     ta.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.shiftKey) return;
@@ -4483,7 +4548,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     go.addEventListener("click", send);
     line.append(att.clip, ta, go);
     box.append(att.strip, line);
-    if (chatFail) box.append(el("div", "err", L.sendFail));
     body.append(list, box);
     requestAnimationFrame(() => { grow(); list.scrollTop = list.scrollHeight; });
   };
@@ -5241,9 +5305,27 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Show on state `d` the release `op.data` as in development, before the server has it.
+   * @param {Object} d canvas state, changed in place
+   * @param {{data: {pages: Object[], approves: string[]}}} op the release
+   * @returns {void}
+   */
+  const showRelease = (d, op) => {
+    if (d.releases.some((r) => r.id === -1)) return;
+    d.releases.push({ id: -1, canvas_id: ID, state: "open", pages: op.data.pages });
+    for (const a of d.artboards) if (op.data.approves.includes(a.id)) a.state = "approved";
+  };
+
+  /**
+   * Return a promise of nothing that waits for every change on its way, or undefined when there is none.
+   * @returns {(Promise<null>|undefined)} the wait
+   */
+  const flushed = () => (outbox.list().some((o) => o.state === "waiting") ? outbox.idle().then(() => null) : undefined);
+
+  /**
    * Release what `plan` names: the released artboards of this page show approved and in development at once, a beam runs from
-   * the button to each, and a notice offers Undo for 5 s; nothing reaches the server or the agent before that, so Undo takes
-   * the whole release back. Then the server approves them and leaves the agent of this chat one comment that names them all,
+   * the button to each, and a notice says it is being released and offers Undo for 5 s; nothing reaches the server or the agent before
+   * that, so Undo takes the whole release back. Only the answer of the server makes a notice say it is released. Then the server approves them and leaves the agent of this chat one comment that names them all,
    * by page, label and id. When it refuses, because the artboards changed since the preview, a notice says so.
    * @param {Object} plan plan of a scope with at least one artboard
    * @returns {void}
@@ -5254,12 +5336,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const text = L.relText.replace("{list}", () => pages.map((p) => (named ? p.title + ": " : "") + p.artboards.map((a) => `${a.label} (${a.id})`).join(", ")).join("; "));
     const here = pages.filter((p) => p.canvas_id === ID).flatMap((p) => p.artboards), fresh = new Set(here.filter((a) => a.approves).map((a) => a.id));
     const list = pages.map((p) => ({ canvas_id: p.canvas_id, artboards: p.artboards.map((a) => a.id) }));
-    later(counted(L.relToast, plan.total).replace("{who}", agentHere), (d) => {
-      if (d.releases.some((r) => r.id === -1)) return;
-      d.releases.push({ id: -1, canvas_id: ID, state: "open", pages: list });
-      for (const a of d.artboards) if (fresh.has(a.id)) a.state = "approved";
-    }, () => fetch(`/api/canvas/${ID}/handover`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-      body: JSON.stringify({ scope: plan.scope, pages: list, text, author: author() }) }).catch(() => null).then((r) => { if (!r || !r.ok) releaseFailed(); }));
+    const who = agentHere(), data = { pages: list, approves: [...fresh], going: counted(L.relGoing, plan.total).replace("{who}", () => who), done: counted(L.relToast, plan.total).replace("{who}", () => who) };
+    later(data.going, (d) => showRelease(d, { data }), () => { outbox.add({ kind: "handover", scope: ID, on: "release", once: true, ready: flushed(), path: `/api/canvas/${ID}/handover`, body: { scope: plan.scope, pages: list, text, author: author() }, data }); });
     beam(here.map((a) => a.id));
   };
 
@@ -5292,8 +5370,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const anchor = { kind: "verdict", verdict: v, selector: "body", tag: "body", text: "", rel: { x: 1, y: 0 }, rect: { x: 0, y: 0, w: a.width || 0, h: 0 } };
     const text = L.vdText[v].replace("{label}", a.label);
     later(L.vdNotice[v], (d) => { const x = d.artboards.find((b) => b.id === id); if (x) x.state = v; },
-      () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-        body: JSON.stringify({ artboard_id: id, anchor, text, author: author(), held: false, meta: { via: "verdict" } }) }));
+      () => { outbox.add({ kind: "verdict", scope: ID, on: "art:" + id, makes: true, path: `/api/canvas/${ID}/comments`, body: { artboard_id: id, anchor, text, author: author(), held: false, meta: { via: "verdict" } }, data: { id, set: { state: v } } }); });
   };
 
   /**
@@ -5306,7 +5383,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!a) return;
     const v = a.state === "archived" ? "active" : "archived", url = artUrl(id, "state");
     later(v === "archived" ? L.archNotice : L.unarchNotice, (d) => { const x = d.artboards.find((b) => b.id === id); if (x) x.state = v; },
-      () => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: JSON.stringify({ state: v }) }));
+      () => { outbox.add({ kind: "art", scope: ID, on: "art:" + id, path: url, body: { state: v }, data: { id, set: { state: v } } }); });
   };
 
   /**
@@ -5360,7 +5437,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Apply a change on screen at once and hold it for 5 s with a notice offering Undo (or Ctrl+Z, named only where there is a keyboard): `mask` applies it to a canvas
    * state, here and on every state fetched meanwhile, and `commit` sends it to the server when the 5 s end, when another change
-   * starts or when the page closes. Undo drops the change and reloads the state from the server.
+   * starts or when the page closes. Undo drops the change, at once.
    * @param {string} text notice text
    * @param {function(object): void} mask applies the change to a canvas state in place
    * @param {function(): (Promise|void)} commit sends the change to the server
@@ -5377,7 +5454,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     box.append(el("span", "", text), b);
     document.body.append(box);
     const u = { mask, commit, box, timer: setTimeout(settle, 5000) };
-    u.undo = () => { clearTimeout(u.timer); Motion.leave(box, "rise"); undoable = null; if (back) back(); refresh(); };
+    u.undo = () => { clearTimeout(u.timer); Motion.leave(box, "rise"); undoable = null; if (back) back(); redo(); };
     b.addEventListener("click", u.undo);
     undoable = u;
     mask(S);
@@ -5390,7 +5467,114 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     undoable.undo();
   });
 
-  let pending = null, asked = 0, applied = 0, saving = 0, edits = 0;
+  let pending = null, asked = 0, applied = 0, saving = 0, edits = 0, lastRead = "";
+
+  /**
+   * Draw the last state read from the server again, with the changes on their way and the one held for undo, which leaves out a
+   * change taken back; then read the state again.
+   * @returns {void}
+   */
+  const redo = () => {
+    if (S && lastRead) {
+      S = outbox.over(JSON.parse(lastRead), ID);
+      S.releases = S.releases || [];
+      if (undoable) undoable.mask(S);
+      render();
+    }
+    refresh();
+  };
+
+  /**
+   * Give the comment or reply shown under the provisional id `from` its real id `to`, everywhere the page goes by it, so nothing
+   * closes, moves or comes in again.
+   * @param {number} from provisional id
+   * @param {number} to real id
+   * @returns {void}
+   */
+  const named = (from, to) => {
+    for (const m of [pos, snapped, drafts, imgDrafts, answering, canvasPins, ...[...frames.values()].flatMap((f) => [f.pins, f.areas])]) {
+      if (!m.has(from)) continue;
+      if (m instanceof Map) m.set(to, m.get(from)); else m.add(to);
+      m.delete(from);
+    }
+    for (const m of [subPos, ...[...frames.values()].map((f) => f.pins)]) for (const [k, v] of [...m]) if (typeof k === "string" && k.startsWith(`t:${from}:`)) { m.delete(k); m.set(k.replace(from, to), v); }
+    for (const n of document.querySelectorAll(`[data-id="${from}"]`)) n.dataset.id = to;
+    for (const n of document.querySelectorAll(`[data-key$="${from}"]`)) n.dataset.key = n.dataset.key.replace(from, to);
+    if (openId === from) openId = to;
+    if (replying === from) replying = to;
+    if (S) for (const c of S.comments) for (const x of [c, ...(c.replies || [])]) if (x.id === from) x.id = to;
+  };
+
+  /**
+   * Return what a comment or reply still on its way says about it.
+   * @param {Object} op change
+   * @returns {?string} "failed", "sending" once it takes long, or null
+   */
+  const outOf = (op) => (op.state === "failed" ? "failed" : op.state === "waiting" && op.slow ? "sending" : null);
+  const setArt = (d, op) => { const a = d.artboards.find((x) => x.id === op.data.id); if (a) Object.assign(a, op.data.set); };
+  const said = (op) => ({ id: op.id, sent: op.key, canvas_id: op.scope, text: op.body.text, author: op.body.author, files: [], images: (op.body.images || []).map((url) => ({ url })), created_at: op.made / 1000 });
+
+  outbox.kind("comment", {
+    find: (d, op) => d.comments.find((c) => c.sent === op.key),
+    show: (d, op) => {
+      let c = d.comments.find((x) => x.id === op.id || x.sent === op.key);
+      if (!c) {
+        const last = Math.max(0, ...d.comments.map((x) => (x.queue && x.queue.pos) || 0)), top = Math.max(0, ...d.comments.map((x) => x.number || 0));
+        c = { ...said(op), artboard_id: op.body.artboard_id, parent_id: null, number: top + 1, state: op.body.held ? "held" : "open", delivered_at: null, meta: op.body.meta || {}, queue: op.body.held ? null : { pos: last + 1, of: last + 1 }, replies: [], ...op.answer };
+        d.comments.push(c);
+      }
+      if (op.state !== "done") c.anchor = op.body.anchor;
+      c.out = outOf(op);
+    },
+  });
+  outbox.kind("reply", {
+    find: (d, op) => { const c = d.comments.find((x) => x.id === op.on); return c && (c.replies || []).find((r) => r.sent === op.key); },
+    show: (d, op) => {
+      const c = d.comments.find((x) => x.id === op.on);
+      if (!c) return;
+      let r = (c.replies = c.replies || []).find((x) => x.id === op.id || x.sent === op.key);
+      if (!r) {
+        r = { ...said(op), parent_id: c.id, ...op.answer };
+        c.replies.push(r);
+        if (op.body.held || c.state !== "held") Object.assign(c, { state: op.body.held ? "held" : "open", delivered_at: null });
+      }
+      r.out = outOf(op);
+    },
+  });
+  outbox.kind("state", { show: (d, op) => { const c = d.comments.find((x) => x.id === op.on); if (c && c.state !== op.data) Object.assign(c, { state: op.data, queue: null, delivered_at: op.data === "open" ? null : c.delivered_at }); } });
+  outbox.kind("gone", { show: (d, op) => { d.comments = d.comments.filter((x) => x.id !== op.on); } });
+  outbox.kind("order", { show: (d, op) => { for (const [id, at] of op.data) { const c = d.comments.find((x) => x.id === outbox.idOf(id)); if (c && c.queue && c.queue.pos) c.queue = { ...c.queue, pos: at }; } } });
+  outbox.kind("held", { show: (d, op) => { for (const c of d.comments) if (c.state === "held" && op.data.some((id) => outbox.idOf(id) === c.id)) c.state = "open"; if (!op.body.artboard_id) d.file_held = 0; } });
+  outbox.kind("art", { show: setArt });
+  outbox.kind("verdict", { find: (d, op) => d.comments.find((c) => c.sent === op.key), show: setArt });
+  outbox.kind("choose", { show: (d, op) => { for (const a of d.artboards) { if (a.id === op.data.id) a.state = "chosen"; else if (a.state === "chosen" && op.data.among.includes(a.id)) a.state = "archived"; } } });
+  outbox.kind("place", { show: (d, op) => { const a = d.artboards.find((x) => x.id === op.data.id) || (d.decisions || []).find((x) => x.id === op.data.id) || ((d.backend || {}).nodes || []).find((x) => "b:" + x.id === op.data.id); if (a) Object.assign(a, { x: op.data.x, y: op.data.y }); } });
+  outbox.kind("page", { show: (d, op) => { const c = d.canvases.find((x) => x.id === op.data.id); if (c) Object.assign(c, op.data.value); } });
+  outbox.kind("pageGone", { show: (d, op) => { d.canvases = d.canvases.filter((x) => x.id !== op.data.id); } });
+  outbox.kind("pageMove", { show: (d, op) => { const i = d.canvases.findIndex((x) => x.id === op.data.id); if (i >= 0) d.canvases.splice(op.data.value, 0, ...d.canvases.splice(i, 1)); } });
+  outbox.kind("handover", { show: (d, op) => { d.releases = d.releases || []; if (op.state !== "done") showRelease(d, op); } });
+  outbox.listen(({ type, op, from, to, quiet }) => {
+    if (type === "named") named(from, to);
+    if (op && op.kind.startsWith("page")) {
+      if (type === "done") loadNav();
+      if (type === "undone") { loadNav.sig = null; drawNav(); if (!quiet) notice(L.undone); }
+      return;
+    }
+    if (!S || (op && op.scope !== ID)) return;
+    if (type === "undone") {
+      redo();
+      if (op.kind === "handover") releaseFailed();
+      else if (!quiet) notice(L.undone);
+    } else if (type === "done") {
+      if (op.kind === "comment") log("#" + op.answer.number, op.body.held ? L.logHeld : L.logSent + " " + (S.chat_label || ""));
+      else if (op.kind === "reply") log("#" + op.answer.number, op.body.held ? L.logHeld : L.logAnswer + " " + (S.chat_label || ""));
+      else if (op.kind === "held") log(String(op.answer.released), L.logReleased + " " + (S.chat_label || ""));
+      else if (op.kind === "handover" && !undoable) notice(op.data.done);
+      refresh();
+    } else if (type === "slow" && op.kind === "handover" && !undoable) notice(op.data.going);
+    else if (!op || op.keep) { outbox.over(S, ID); render(); }
+  });
+  addEventListener("online", outbox.wake);
 
   /**
    * Save to the server an edit already made in `S` or about to be drawn: POST `body` to `path` of this canvas, then read the
@@ -5430,15 +5614,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      const mine = ++asked, before = edits, early = EARLY.canvas;
+      const mine = ++asked, before = edits, early = EARLY.canvas, at = outbox.begin();
       EARLY.canvas = null;
       try {
         const r = await (early || fetch(`/api/canvas/${ID}`));
         if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
-        const data = await r.json();
+        const text = await r.text(), data = JSON.parse(text);
         data.releases = data.releases || [];
         if (mine < applied || saving || before !== edits) return;
         applied = mine;
+        lastRead = text;
+        outbox.over(data, ID, at);
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         loadBrief();
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
@@ -5507,15 +5693,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * `Text: "before" → "after"` and its meta carries {via: "edit", edit: {before, after}} for the agent.
    * @param {string} id artboard id
    * @param {{anchor: Object, before: string, after: string}} m "edited" message from the screen
-   * @returns {Promise<void>}
+   * @returns {void}
    */
-  const suggestText = async (id, m) => {
-    try {
-      await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ artboard_id: id, anchor: m.anchor, text: `${L.editText}: "${m.before}" → "${m.after}"`, author: author(), held: true,
-          meta: { via: "edit", edit: { before: m.before, after: m.after } } }) });
-    } catch (e) { return; }
-    refresh();
+  const suggestText = (id, m) => {
+    addComment({ artboard_id: id, anchor: m.anchor, text: `${L.editText}: "${m.before}" → "${m.after}"`, held: true, meta: { via: "edit", edit: { before: m.before, after: m.after } } });
   };
 
   /**
@@ -5966,14 +6147,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Remove the open comment composer, if any.
    * @returns {void}
    */
-  const closeComposer = () => { if (composer) { leave(composer.node); composer = null; } forceLive.clear(); clearGroup(); };
+  const closeComposer = () => { if (composer) { leave(composer.node); composer = null; } forceLive.clear(); for (const id of seeking.keys()) forceLive.add(id); clearGroup(); };
 
   /**
    * Start a comment at viewport point (`cx`, `cy`) on the screen artboard `id` while its page is not live (a still, or a page
    * still loading): the composer opens at once, saying it is finding the element, and the person can type; the page loads
    * behind the still and is kept loaded (`forceLive`) until the composer closes, the point is picked on it (a `tap`) and the
    * composer then names the element the comment binds to, keeping the text, and the element flashes on the screen. A comment
-   * sent before that waits up to 5 s for the element, then binds to the point on the page body.
+   * sent before that shows at once and leaves for the server when the element is found, or after 5 s bound to the point on the
+   * page body (see `seek`).
    * @param {string} id artboard id
    * @param {number} cx viewport x
    * @param {number} cy viewport y
@@ -5991,6 +6173,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (f.iframe && f.ready) post(f, { type: "tap", x, y });
     else if (!f.iframe) drawArtboard(a, f.sec);
   };
+
+  /**
+   * Wait for the element at `point` of artboard `id`, whose page is still loading, for a comment already sent: the page is kept
+   * loaded until the element is picked on it, for up to 5 s.
+   * @param {string} id artboard id
+   * @param {{x: number, y: number}} point point in page px
+   * @returns {Promise<?{anchor: Object}>} the anchor found, or null
+   */
+  const seek = (id, point) => new Promise((done) => {
+    const end = (m) => {
+      if (seeking.get(id) !== entry) return;
+      clearTimeout(timer);
+      seeking.delete(id);
+      if (!composer) forceLive.delete(id);
+      const f = frames.get(id);
+      if (f) post(f, { type: "pick", on: picking });
+      done(m ? { anchor: m.anchor } : null);
+    };
+    const entry = { point, end }, timer = setTimeout(end, 5000);
+    if (seeking.has(id)) seeking.get(id).end();
+    seeking.set(id, entry);
+  });
 
   /**
    * Add to the pending group the element at viewport point (`cx`, `cy`) of the artboard `id` whose page is not live: the page
@@ -6101,7 +6305,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Open the comment composer for a picked target, closing the open conversation: element, chosen layer or area; the checkbox decides between sending now and holding.
    * A target with `pending` set is still being found (see `pickStill`): the composer's `retarget` puts the found one in its place,
-   * and sending waits for it.
+   * and a comment sent before that finds it behind the screen (see `seek`). Sending closes the composer and shows the comment at once.
    * @param {string} id artboard id
    * @param {Object} t target: {kind, anchor, x, y, name, label, meta, pending}
    * @param {Array<{id: string, t: Object}>} [many] every target of a Shift group, in the order they were picked; the first is `t`
@@ -6160,37 +6364,24 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     placeComposer(composer);
     sheet(node, sp);
     composer.retarget = (nt) => { t = nt; composer.pending = null; name(); };
-    const submit = composer.submit = async (now) => {
+    const submit = composer.submit = (now) => {
       const text = [t.ask ? L.varText.replace("{name}", t.ask) : "", ta.value.trim()].filter(Boolean).join(" ");
-      if (!text || save.disabled) return;
-      save.disabled = send.disabled = true;
-      const end = performance.now() + 5000;
-      while (t.pending && performance.now() < end) await new Promise((res) => setTimeout(res, 100));
-      let r = null;
-      try {
-        r = await fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ artboard_id: id, anchor: t.anchor, text, author: author(), held: !now, meta: { ...meta, ...lookOf(id) }, images: pics }) });
-      } catch (e) { r = null; }
-      save.disabled = send.disabled = false;
-      if (!r || !r.ok) {
-        let err = node.querySelector(".err");
-        if (!err) { err = el("div", "err"); node.insertBefore(err, ft); }
-        err.textContent = L.sendFail;
-        return;
-      }
-      const c = await r.json();
-      if (!S.comments.some((x) => x.id === c.id)) S.comments.push(Object.assign({ replies: [] }, c));
+      if (!text || !composer || composer.node !== node) return;
+      const ready = t.pending ? seek(id, composer.pending) : undefined;
+      const place = t.kind === "area" ? { kind: "area", x: t.x, y: t.y, w: t.w, h: t.h, found: "selector" } : { x: t.x, y: t.y, found: "selector" };
       closeComposer();
-      if (now) setPick(false);
+      const body = { artboard_id: id, anchor: t.anchor, text, held: !now, meta: { ...meta, ...lookOf(id) }, images: pics.slice() };
       if (t.ask) {
-        later(L.varSent.replace("{name}", t.ask), () => {}, () => {}, () => fetch(`/api/comments/${c.id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(refresh));
+        const c = addComment(body, ready);
+        later(L.varSent.replace("{name}", t.ask), () => {}, () => {}, () => dropComment(c.id));
         return;
       }
+      const c = outbox.add({ kind: "comment", scope: ID, on: "new:" + ID, path: `/api/canvas/${ID}/comments`, body: { ...body, author: author() }, data: null, makes: true, keep: true, ready });
+      pos.set(c.id, place);
       openId = now ? c.id : null;
-      pos.set(c.id, t.kind === "area" ? { kind: "area", x: t.x, y: t.y, w: t.w, h: t.h, found: "selector" } : { x: t.x, y: t.y, found: "selector" });
-      log("#" + c.number, now ? L.logSent + " " + (S.chat_label || "") : L.logHeld);
-      if (now) { flyTo(sp.x, sp.y); render(); }
-      refresh();
+      outbox.over(S, ID);
+      if (now) { setPick(false); openId = c.id; flyTo(sp.x, sp.y); }
+      render();
     };
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(!!t.ask || e.ctrlKey || e.metaKey); }
@@ -6437,23 +6628,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Deliver held comments to the agent: those of every canvas of the file, or only those of artboard `artboardId`.
    * @param {(string|null)} artboardId artboard to release, or null for the whole file
-   * @returns {Promise<void>} resolves after the server answered
+   * @returns {void}
    */
-  const release = async (artboardId) => {
+  const release = (artboardId) => {
     closeCtx();
-    const r = await fetch(`/api/canvas/${ID}/release`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artboard_id: artboardId }) });
-    if (r.ok) {
-      const d = await r.json();
-      log(String(d.released), L.logReleased + " " + (S.chat_label || ""));
-      S.file_held = artboardId ? Math.max(0, (S.file_held || 0) - d.released) : 0;
-      for (const c of S.comments) if (c.state === "held" && (!artboardId || c.artboard_id === artboardId)) {
-        c.state = "open";
-        const f = frames.get(c.artboard_id), pin = f && f.pins.get(c.id);
-        if (pin) { const pr = pin.getBoundingClientRect(); flyTo(pr.left + 10, pr.top + 10); }
-      }
-      render();
-      refresh();
+    const sent = S.comments.filter((c) => c.state === "held" && (!artboardId || c.artboard_id === artboardId)), ready = flushed();
+    for (const c of sent) {
+      const f = frames.get(c.artboard_id), pin = f && f.pins.get(c.id);
+      if (pin) { const pr = pin.getBoundingClientRect(); flyTo(pr.left + 10, pr.top + 10); }
     }
+    change("held", "release", `/api/canvas/${ID}/release`, { artboard_id: artboardId }, sent.map((c) => c.id), { ready });
   };
 
   /**
@@ -6726,9 +6910,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const relabel = (id, label) => {
     const a = S.artboards.find((x) => x.id === id);
     if (!a || !label) { render(); return; }
-    a.label = label;
-    render();
-    saveEdit("label", { artboard_id: id, label });
+    change("art", "name:" + id, `/api/canvas/${ID}/label`, { artboard_id: id, label }, { id, set: { label } });
   };
 
   const shapeLayer = el("div", "shapes"), shapeEls = new Map();
@@ -6848,7 +7030,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (inside.length && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
       }, (dx, dy) => {
         saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
-        for (const [a] of inside) saveEdit("positions", { artboard_id: a.id, x: a.x, y: a.y });
+        for (const [a] of inside) outbox.add({ kind: "place", scope: ID, on: "at:" + a.id, path: `/api/canvas/${ID}/positions`, body: { artboard_id: a.id, x: a.x, y: a.y }, data: { id: a.id, x: a.x, y: a.y } });
       });
     });
     if (sh.kind === "section") {
@@ -7108,12 +7290,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       post(f, { type: "pick", on: picking });
       post(f, { type: "text", on: texting });
       if (f.aim) { post(f, f.aim); f.aim = null; }
+      if (seeking.has(id)) { post(f, { type: "pick", on: true }); post(f, { type: "tap", ...seeking.get(id).point }); }
       if (composer && composer.pending && composer.id === id) post(f, { type: "tap", x: composer.pending.x, y: composer.pending.y });
       sendLinks(id);
       askPositions(id);
     } else if (m.type === "resized") {
       if (m.height && m.height !== f.h) { measured(id, f, m.height); f.fr.style.height = heightOf(S.artboards.find((x) => x.id === id)) + "px"; }
       askPositions(id);
+    } else if (m.type === "picked" && seeking.has(id)) {
+      seeking.get(id).end(m);
     } else if (m.type === "picked" && picking && composer && composer.pending && composer.id === id) {
       composer.retarget(m);
       post(f, { type: "flash", anchor: m.anchor });
@@ -7515,6 +7700,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     render();
   });
   /**
+   * Change page `id` of the file in the left menu at once and send the change behind the screen.
+   * @param {string} kind "page", "pageMove" or "pageGone"
+   * @param {string} id canvas id
+   * @param {string} verb route under the page
+   * @param {Object} body JSON body
+   * @param {*} data what its kind shows
+   * @returns {Object} the change (see `Send`)
+   */
+  const changePage = (kind, id, verb, body, data) => {
+    const op = outbox.add({ kind, scope: "file:" + S.file_id, on: "page:" + id, path: `/api/canvas/${id}/${verb}`, body, data: { id, value: data } });
+    drawNav();
+    return op;
+  };
+
+  /**
    * Fill the pages list of the left menu with this file's canvases, in the file's order: an icon, the title, a spinning dot while
    * an agent works on it and the count of questions, answers and finished changes waiting for the person (the row's tooltip also
    * says how many comments wait for the agent). The canvas on screen is marked. A row drags to a new place; right-click on it
@@ -7523,9 +7723,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const loadNav = async () => {
     if (!S || !S.file_id) return;
-    let f = null;
-    try { f = await (await fetch("/api/files/" + S.file_id)).json(); } catch (e) { return; }
-    const box = $("nav-pages"), sig = JSON.stringify(f);
+    const at = outbox.begin(), id = S.file_id;
+    let text = "";
+    try { const r = await fetch("/api/files/" + id); if (!r.ok) return; text = await r.text(); } catch (e) { return; }
+    if (!S || S.file_id !== id) return;
+    loadNav.raw = text;
+    drawNav(at);
+  };
+
+  /**
+   * Draw the pages list from the file last read, with the changes on their way (see `loadNav`).
+   * @param {number} [at] what `outbox.begin` returned when the file was asked for
+   * @returns {void}
+   */
+  const drawNav = (at) => {
+    if (!S || !loadNav.raw) return;
+    const f = outbox.over(JSON.parse(loadNav.raw), "file:" + S.file_id, at), box = $("nav-pages"), sig = JSON.stringify(f);
     if ((sig === loadNav.sig && box.childElementCount) || box.querySelector(".ren")) return;
     loadNav.sig = sig;
     slide(() => box.replaceChildren(...f.canvases.map((c) => {
@@ -7563,8 +7776,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       a.classList.remove("drag");
       const ids = [...box.querySelectorAll("a[data-id]")].map((x) => x.dataset.id), at = ids.indexOf(a.dataset.id);
       if (at === f.canvases.findIndex((c) => c.id === a.dataset.id)) return;
-      loadNav.sig = null;
-      postJson(`/api/canvas/${a.dataset.id}/move`, { position: at + 1 }).then(loadNav);
+      changePage("pageMove", a.dataset.id, "move", { position: at + 1 }, at);
     };
     filterNav();
     try { sessionStorage.setItem("anyfeedback.navHtml", box.innerHTML); } catch (e) { return; }
@@ -7783,6 +7995,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     clearTimeout(camSave);
     ID = id;
     S = null;
+    lastRead = "";
     prev = null;
     hideArrows = null;
     expanded.clear();
@@ -7846,20 +8059,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const t = live.querySelector(".t b");
       live.draggable = false;
       UI.rename(live.querySelector(".t"), live, { value: c.title, label: L.rename }, (title) => {
-        if (title) { t.textContent = title; loadNav.sig = null; postJson(`/api/canvas/${c.id}/rename`, { title }).then(loadNav); } else setTimeout(loadNav);
         live.draggable = true;
+        if (title) t.textContent = title;
+        setTimeout(() => { if (title) changePage("page", c.id, "rename", { title }, { title }); else { loadNav.sig = null; drawNav(); } });
       });
     });
     menu.append(exportItem(), el("hr"));
     item("trash", "del", L.toTrash, () => {
       if (c.id === ID) {
         const next = f.canvases.find((o) => o.id !== c.id);
-        postJson(`/api/canvas/${c.id}/trash`, {}).then(() => { location.href = next ? "/c/" + next.id : "/"; });
+        const op = changePage("pageGone", c.id, "trash", {});
+        if (next) go(next.id, true); else op.over.then((ok) => { if (ok) location.href = "/"; });
         return;
       }
       const show = (v) => { if (v) loadNav.gone.delete(c.id); else loadNav.gone.add(c.id); const live = $("nav").querySelector(`a[data-id="${c.id}"]`); if (live) live.hidden = !v; };
       show(false);
-      later(L.trashed, () => {}, () => { loadNav.sig = null; return postJson(`/api/canvas/${c.id}/trash`, {}).then(loadNav); }, () => show(true));
+      later(L.trashed, () => {}, () => { changePage("pageGone", c.id, "trash", {}); loadNav.gone.delete(c.id); }, () => show(true));
     }, "bad");
     showMenu(menu, x, y);
   };
@@ -8390,13 +8605,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     $("avs").querySelector("b").textContent = L.notAnswering;
     $("avs").querySelector("button").append(L.openChat);
     $("avs").querySelector("button").addEventListener("click", () => openAgent());
-    UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain, start: L.startAgain, why: L.sawWhy, last: L.lastAnswer, late: L.noAnswer }, () => { listen(); refresh(); fetchAgents(); });
+    UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain, start: L.startAgain, why: L.sawWhy, last: L.lastAnswer, late: L.noAnswer }, () => { listen(); refresh(); fetchAgents(); outbox.wake(); });
     $("hint").replaceChildren(...(TOUCH ? [el("span", "", L.touchHint)] : [el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move))]));
     listen();
     setInterval(fetchAgents, 10000);
     fetchAgents();
     setInterval(refresh, 30000);
     refresh();
+    outbox.load();
   })();
 })();
 </script>
