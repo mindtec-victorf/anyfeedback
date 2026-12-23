@@ -597,7 +597,7 @@ window.Checks = (() => {
     const step = (d) => { let i = (at + d + n) % n; if (two && i === other) i = (i + d + n) % n; at = i; draw(); return true; };
     const w = show([S.title, name(0)], fill(T.variations, { n }), (e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && step(e.key === "ArrowLeft" ? -1 : 1));
     const keep = (i) => { const b = button("b w4 go ck-keep", "ok", host.keepText(arts[i].id), () => { w.close(); host.keep(arts[i].id); }); b.disabled = host.kept(arts[i].id); return b; };
-    const picture = (i, scale) => { const img = el("img"); img.src = host.shot(arts[i], scale); img.alt = name(i); return img; };
+    const picture = (i, scale) => { const img = el("img"); img.src = host.shot(arts[i], scale); img.alt = name(i); const q = new URL(img.src).searchParams; img.style.setProperty("--w", q.get("w")); img.style.setProperty("--h", q.get("h")); return img; };
     const seg = el("div", "ck-seg"), end = el("span"), view = el("div", "ck-vars"), strip = el("nav", "ck-strip");
     seg.setAttribute("role", "group");
     seg.setAttribute("aria-label", T.view);

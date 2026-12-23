@@ -201,8 +201,8 @@ body { animation: var(--m-fade); }
 .ck-prev[hidden] { display: flex; visibility: hidden; }
 .ck-nav { display: flex; align-items: center; justify-content: center; gap: 16px; padding-top: 18px; flex: none; } .ck-nav .mono { min-width: 56px; text-align: center; color: var(--t3); }
 .ck-vars { flex: 1; min-height: 0; display: flex; gap: 16px; align-items: center; justify-content: center; padding: 8px 24px; overflow: hidden; }
-.ck-vars figure { margin: 0; min-width: 0; } .ck-vars img { display: block; background: var(--paper); max-width: calc(100vw - 48px); max-height: calc(100vh - 208px); }
-.ck-vars.two img { max-width: calc(50vw - 32px); max-height: calc(100vh - 264px); } .ck-vars .ck-keep { margin: 16px auto 0; }
+.ck-vars figure { margin: 0; min-width: 0; } .ck-vars img { --mw: calc(100vw - 48px); --mh: calc(100vh - 208px); display: block; background: var(--s2); width: min(var(--w) * 1px, var(--mw), var(--mh) * var(--w) / var(--h)); aspect-ratio: var(--w) / var(--h); }
+.ck-vars.two img { --mw: calc(50vw - 32px); --mh: calc(100vh - 264px); } .ck-vars .ck-keep { margin: 16px auto 0; }
 .ck-strip { flex: none; display: flex; gap: 8px; height: 88px; padding: 0 12px; align-items: center; justify-content: safe center; overflow-x: auto; border-top: 1px solid var(--line); background: var(--s1); }
 .ck-var { flex: none; display: flex; align-items: center; gap: 10px; width: 240px; padding: 6px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--t1); font: var(--fs-ui)/1.4 var(--f); text-align: left; cursor: pointer; }
 .ck-var:hover { background: var(--s2); } .ck-var[aria-pressed="true"] { border-color: var(--sel); background: var(--s2); }
