@@ -425,6 +425,7 @@ def test_send_feedback_is_immediate_then_received(setup):
     expect(page.locator(".thread .steps")).to_have_count(0)
     expect(page.locator(".thread .waitline")).to_contain_text("Waiting")
     expect(page.locator(".chip.wait")).to_have_count(1)
+    assert _inbox(base)
     api(base, "GET", "/api/inbox?chat=chat-x&mark=1")
     expect(page.locator(".pin.recv")).to_have_count(1, timeout=2500)
     expect(page.locator(".thread .waitline")).to_contain_text("In the agent's queue")
