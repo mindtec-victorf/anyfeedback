@@ -5132,7 +5132,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     box.style.padding = "10px 14px";
     document.body.append(box);
     box.textContent = L.relFail;
-    setTimeout(() => box.remove(), 7000);
+    setTimeout(() => Motion.leave(box, "rise"), 7000);
   };
 
   /**

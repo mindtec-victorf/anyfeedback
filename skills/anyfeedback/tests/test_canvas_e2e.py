@@ -2853,6 +2853,36 @@ def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(s
     expect(page.locator('.bp-tabs button[data-tab="chat"].on')).to_be_visible()
 
 
+def test_a_part_of_for_you_opens_at_once_and_moves_only_when_something_changed(setup):
+    page, base, c, a = setup
+    for text in ("one", "two"):
+        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": text, "author": "V"})
+    page.locator("#t-q").click()
+    page.locator("#bp .bp-next b").wait_for()
+    page.wait_for_timeout(600)
+    moving = "document.getAnimations().filter((x) => !(x instanceof CSSAnimation) && !(x instanceof CSSTransition) && x.effect.target.closest('#bp')).length"
+    assert page.evaluate(f"(() => {{ document.querySelector('#bp .bp-next').click(); return [document.querySelectorAll('#bp .bp-part .bp-q').length, {moving} > 0]; }})()") == [2, True]
+    page.wait_for_timeout(600)
+    assert page.evaluate(moving) == 0
+    page.evaluate("dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(300)
+    assert page.evaluate(moving) == 0
+
+
+def test_the_tabs_of_the_panel_scroll_and_follow_the_arrow_keys(setup):
+    page, base, c, a = setup
+    page.locator("#t-q").click()
+    tabs = page.locator(".bp-tabs button")
+    expect(tabs.last).to_have_attribute("data-tab", "brief")
+    page.evaluate("document.getElementById('bp').style.width = '150px'")
+    page.locator('.bp-tabs button[data-tab="you"]').focus()
+    page.keyboard.press("End")
+    expect(page.locator('.bp-tabs button[data-tab="brief"]')).to_be_focused()
+    expect(page.locator('.bp-tabs button[data-tab="brief"]')).to_be_in_viewport(ratio=1)
+    page.keyboard.press("ArrowRight")
+    expect(page.locator('.bp-tabs button[data-tab="you"].on')).to_be_focused()
+
+
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="the last sign of the agent is in the Rust engine")
 def test_a_comment_left_doing_says_the_agent_is_offline_and_can_still_be_resolved(setup):
     page, base, c, a = setup
