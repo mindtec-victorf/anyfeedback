@@ -66,7 +66,7 @@ button:active:not([disabled], .pin, .pin-sub) { scale: .97; }
 .fld .i { width: 15px; height: 15px; }
 :is(input, textarea)::placeholder { color: var(--t3); opacity: 1; }
 .naming { position: relative; }
-.ren { position: absolute; z-index: 1; box-sizing: content-box; margin: 0; padding: 0; border: 0; border-bottom: 1.5px solid var(--sel); border-radius: 0; outline: 0 !important; background: none; }
+.ren { position: absolute; z-index: 1; box-sizing: content-box; margin: 0; padding: 0; border: 0; border-bottom: 1.5px solid var(--sel) !important; border-radius: 0; outline: 0 !important; background: none; }
 .err { color: var(--bad); font-size: var(--fs-help); }
 kbd { font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); border: 1px solid var(--line2); border-radius: 4px; padding: 1px 5px; }
 :is(.b.main, .send) kbd { color: inherit; border-color: currentColor; }
