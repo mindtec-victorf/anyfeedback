@@ -257,7 +257,7 @@ body.nav-open .ck-page { left: var(--nav-w, 264px); } body.bp-open .ck-page { ri
 #nav-checks { flex: none; margin-bottom: 6px; } #nav-checks[hidden] { display: none; }
 .ab-ft span.go { cursor: pointer; } .ab-ft span.go:hover { color: var(--t1); }
 .ck-card { box-shadow: none; } .ck-card .wr { gap: 6px; } .ck-ba { align-self: flex-start; }
-.ck-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 14px 14px; padding: 0; border: 0; background: none; color: var(--t3); font: 12px/1.45 var(--f); text-align: left; cursor: pointer; }
+.ck-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: calc(100% - 28px); margin: 0 14px 14px; padding: 0; border: 0; background: none; color: var(--t3); font: 12px/1.45 var(--f); text-align: left; cursor: pointer; }
 .ck-duo > span > i { position: relative; display: block; height: 92px; margin-bottom: 4px; overflow: hidden; background: var(--paper); } .ck-duo img { position: absolute; max-width: none; }
 @container checks (max-width: 940px) { .ck-table :is(td, th):nth-child(2) { display: none; } .ck-url { max-width: 120px; } .ck-thumb { width: 64px; height: 40px; } .ck-table td { padding-right: 10px; } }
 @media (max-width: 700px) {

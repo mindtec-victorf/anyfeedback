@@ -3030,14 +3030,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return { held: L.cardHeld, open: L.cardSent, claimed: L.cardNow, doing: L.cardNow, asking: L.cardAsk, review: L.cardDone, delivered: L.cardDone, failed: L.cardFailed }[c.state] || L[c.state] || c.state;
   };
 
+  const clocks = new Map();
+
   /**
    * Return when something happened as a short text: the time of day when it was today, the day and month otherwise.
    * @param {number} at seconds since the epoch
    * @returns {string} time or date
    */
   const clock = (at) => {
-    const d = new Date(at * 1000), today = d.toDateString() === new Date().toDateString();
-    return d.toLocaleString(L === STR.en ? "en" : "pt-BR", today ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { month: "short", day: "numeric" });
+    const d = new Date(at * 1000), today = d.toDateString() === new Date().toDateString(), lang = L === STR.en ? "en" : "pt-BR", key = lang + today;
+    if (!clocks.has(key)) clocks.set(key, new Intl.DateTimeFormat(lang, today ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { month: "short", day: "numeric" }));
+    return clocks.get(key).format(d);
   };
 
   /**
@@ -8445,7 +8448,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Show the loading screen until the artboards are on the canvas, each in its place, and fade it out: their pictures enter after that
-   * (see `enter`), and the side panels are prepared once the opening ends (see `warmPanels`). Without WebGL it stays until every screen in the view, other than the
+   * (see `enter`), and the side panels and the writing of times are prepared once the opening ends (see `warmPanels`). Without WebGL it stays until every screen in the view, other than the
    * ones still generating, has its page or a still, or for 15 s at most, with how many of them are ready. When the server does not
    * know the canvas, the screen stays and says so, with a link to the home page.
    * @returns {void}
@@ -8455,7 +8458,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     box.hidden = false;
     box.classList.remove("gone");
     $("ld-bar").parentElement.hidden = false;
-    const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(warmPanels); };
+    const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(() => { warmPanels(); clock(0); clock(Date.now() / 1000); new Date().toLocaleString(); }); };
     const tick = () => {
       if (missing && L) {
         $("ld-title").textContent = L.missing;
