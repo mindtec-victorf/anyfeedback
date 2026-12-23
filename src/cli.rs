@@ -1960,7 +1960,7 @@ pub fn run(cli: Cli) {
                 for p in pages.as_array_mut().into_iter().flatten().filter(|p| p.is_object() && !p["id"].is_string()) {
                     p["id"] = json!(crate::flow::free_id(f, p["label"].as_str().unwrap_or(""), &mut seen)?);
                 }
-                announce(&canvas, &pages);
+                announce(&canvas, &pages, &before, state.as_deref());
                 crate::flow::import(f, &pages, &before, state.as_deref(), told)
             })
         }
