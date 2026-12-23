@@ -690,9 +690,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .tl-tip { position: fixed; z-index: 70; width: 236px; padding: 10px 12px; border-radius: 8px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); pointer-events: none; animation: var(--m-fade); }
 .tl-tip b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .tl-tip span { color: var(--t3); font-size: var(--fs-help); }
-.bp-tabs { flex: none; position: relative; display: flex; padding: 0 4px; border-bottom: 1px solid var(--line); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 var(--more-l, 0px), #000 calc(100% - var(--more-r, 0px)), transparent); }
+.bp-tabs { flex: none; position: relative; display: flex; box-sizing: border-box; height: 44px; padding: 0 4px; border-bottom: 1px solid var(--line); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 var(--more-l, 0px), #000 calc(100% - var(--more-r, 0px)), transparent); }
 .bp-tabs::-webkit-scrollbar { display: none; }
-.bp-tabs button { flex: none; position: relative; white-space: nowrap; border: 0; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 12px 12px 12px; cursor: pointer; }
+.bp-tabs button { flex: none; position: relative; white-space: nowrap; border: 0; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 0 12px; cursor: pointer; }
 .bp-tabs button.on { color: var(--text); }
 .bp-tabs button::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--text); opacity: 0; transition: opacity var(--t-in) var(--ease); }
 .bp-tabs button.on::after { opacity: 1; }
@@ -781,6 +781,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-q .tx.long { font-weight: 400; }
 .bp-fd { flex: none; display: flex; align-items: center; gap: 9px; height: 36px; margin: 6px 6px 0; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--t2); font: var(--fs-ui) var(--f); cursor: pointer; }
 .bp-part { flex: none; display: flex; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--line); }
+.bp-fd + .bp-q { margin-top: 6px; border-top: 1px solid var(--line); }
 .bp-fd:hover { background: var(--s2); color: var(--t1); }
 .bp-fd b { margin-left: auto; color: var(--t3); font: var(--fs-mono) var(--mono); }
 .bp-fd .i { width: 14px; height: 14px; transition: rotate var(--t-in) var(--ease); }
