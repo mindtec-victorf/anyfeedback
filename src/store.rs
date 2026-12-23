@@ -1496,7 +1496,7 @@ impl Store {
     #[allow(clippy::too_many_arguments)]
     pub fn add_comment_with(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
                        meta: &Value, imgs: &[blob::Blob], key: Option<&str>) -> Result<Value> {
-        if let Some(id) = sent_as(&*self.db()?, key)? { return self.comment(id); }
+        if let Some(id) = sent_as(&self.db()?, key)? { return self.comment(id); }
         let verdict = if anchor["kind"] == "verdict" {
             let v = anchor["verdict"].as_str().filter(|v| ["approved", "rejected", "active"].contains(v))
                 .ok_or_else(|| Error::Bad(format!("verdict must be approved, rejected or active: {}", anchor["verdict"])))?;
