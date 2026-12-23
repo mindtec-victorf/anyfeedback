@@ -22,7 +22,7 @@ const world = (reply, kept = new Map()) => {
   });
   send.kind("comment", {
     find: (s, op) => s.comments.find((c) => c.sent === op.key),
-    show: (s, op) => { if (!s.comments.some((c) => c.id === op.id)) s.comments.push(op.answer || { id: op.id, text: op.body.text, sending: op.state }); },
+    show: (s, op) => { if (!s.comments.some((c) => c.id === op.id)) s.comments.push(op.answer || { id: op.id, text: op.body.text, sent: op.key, sending: op.state }); },
   });
   send.kind("state", { show: (s, op) => { const c = s.comments.find((x) => x.id === op.on); if (c) c.state = op.data; } });
   send.listen((e) => events.push(e.type));
@@ -78,6 +78,19 @@ test("what acts on something still being made waits for its real id, and other t
   held[0]();
   await w.tick(0);
   assert.equal(w.calls[2][0], "/comments/7/resolve");
+});
+
+test("what the page itself put on the state is not taken for the server's word", async () => {
+  const held = [], w = world((p) => (p === "/new" ? late(0, held, { id: 7 }) : ok({ id: 8 }))), s = { comments: [] }, one = w.comment("one");
+  w.send.over(s, "c");
+  const two = w.comment("two", { on: one.id, path: "/comments/{on}/answer" });
+  w.send.over(s, "c");
+  w.send.over(s, "c");
+  await w.tick(0);
+  assert.deepEqual([one.state, two.state, w.kept.size], ["waiting", "waiting", 2]);
+  held[0]();
+  await w.tick(0);
+  assert.deepEqual(w.calls.map((c) => c[0]), ["/new", "/comments/7/answer"]);
 });
 
 test("a lost answer is asked again under the same key", async () => {

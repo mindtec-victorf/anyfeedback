@@ -139,8 +139,8 @@ const Send = (() => {
     const begin = () => ++clock;
 
     /**
-     * Put on `state`, a state of canvas `scope` just read, every change it may not have yet. The ones it already holds count as
-     * confirmed, and the ones confirmed before it was asked for are dropped.
+     * Put on `state`, a state of canvas `scope`, every change it may not have yet. The ones it already holds under an id of the server
+     * count as confirmed, what an earlier call put there under a provisional id does not, and the ones confirmed before it was asked for are dropped.
      * @param {Object} state state, changed in place
      * @param {string} scope canvas id
      * @param {number} [at] what `begin` returned when it was asked for; without it nothing is dropped
@@ -152,7 +152,7 @@ const Send = (() => {
         const k = kinds[op.kind];
         if (op.scope !== scope || !k) continue;
         const held = op.state !== "done" && k.find && k.find(state, op);
-        if (held) confirm(op, held);
+        if (held && held.id !== op.id) confirm(op, held);
         k.show(state, op);
       }
       return state;
