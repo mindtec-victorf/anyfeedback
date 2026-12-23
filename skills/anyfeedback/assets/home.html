@@ -133,7 +133,8 @@ main.pad { padding: 24px 32px 60px; }
 .sw::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 8px; background: var(--t2); }
 .sw[aria-checked="true"] { background: var(--t1); }
 .sw[aria-checked="true"]::after { background: var(--bg); margin-left: auto; }
-.filters { display: flex; gap: 6px; margin-bottom: 18px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 18px; }
+.filters > .mut { margin-left: 8px; font-size: var(--fs-help); }
 .results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 32px; }
 .results h2 { font-size: var(--fs-group); font-weight: 600; margin: 22px 0 12px; }
 .results h2:first-child { margin-top: 0; }
@@ -238,7 +239,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 <script>
 (() => {
   const STR = {
-    en: { searchTab: "Search", filesTab: "Files", stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
+    en: { searchTab: "Search", filesTab: "Files", stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files and folders", deep: "Search inside files", deepHelp: "Look in the artboards, comments and briefs too.", noName: (q) => `No file or folder named “${q}”`, reading: "Reading the artboards…", readN: (n, all) => `${n} of ${all}`, import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
       pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
       trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
       left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty", trashText: "Deleted files stay here for 14 days.", nothingFor: (q) => `Nothing for “${q}”`, otherWord: "Try another word.", otherFolder: "Try another word, or look in every folder.", allFolders: "All folders",
@@ -264,7 +265,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       cmd1: "Set up AnyFeedback in this agent. Follow the steps in github.com/mindtec-victorf/anyfeedback, then tell me when it is connected.",
       step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
       copy: "Copy", copied: "Copied", noFile: "No file from an agent yet" },
-    "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
+    "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos e pastas", deep: "Buscar dentro dos arquivos", deepHelp: "Procure também nas pranchetas, nos comentários e nos briefs.", noName: (q) => `Nenhum arquivo ou pasta com “${q}”`, reading: "Lendo as pranchetas…", readN: (n, all) => `${n} de ${all}`, import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
       pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
       trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
       left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia", trashText: "Os arquivos excluídos ficam aqui por 14 dias.", nothingFor: (q) => `Nada para “${q}”`, otherWord: "Tente outra palavra.", otherFolder: "Tente outra palavra ou procure em todas as pastas.", allFolders: "Todas as pastas",
@@ -318,7 +319,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   let view = PHONE ? "foryou" : pref("anyfeedback.folder") || "recent", statusFilter = null, order = "newest";
   let showOlder = false;
   let kind = "all", inFolder = null, picked = 0, capture = null;
-  let more = { canvases: new Map(), items: [], editing: new Set() };
+  let deepQ = "", chose = false, reading = null;
+  let more = { canvases: new Map(), items: [], editing: new Set(), pending: true };
   const texts = new Map(), briefs = new Map();
 
   const json = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
@@ -1043,18 +1045,21 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Find `q` in artboard names, comments and replies, and file and folder names, inside the chosen folder.
+   * Find `q` in file and folder names, inside the chosen folder; a deep search also looks in artboard names, the text and the
+   * brief of each artboard read so far, comments and replies.
    * @param {string} q lower case search
+   * @param {boolean} deep whether to look inside the files
    * @returns {{artboards: Array<Object>, comments: Array<Object>, files: Array<Object>}} results, each with `title`, `sub`,
    *   `href` and, where there is one, the artboard `art` it shows
    */
-  const find = (q) => {
+  const find = (q, deep) => {
     const has = (t) => (t || "").toLowerCase().includes(q);
     const inside = (f) => inFolder === null || (f.folder_id || "drafts") === inFolder;
     const out = { artboards: [], comments: [], files: [] };
     for (const f of files.filter(inside)) {
       const fo = (folderOf(f.folder_id) || {}).name || L.drafts;
       if (has(f.title) || has(fo)) out.files.push({ title: f.title, sub: `${fo}, ${L.pages(f.canvases)}`, href: f.first_canvas ? `/c/${f.first_canvas}` : "#", file: f, at: f.updated_at });
+      if (!deep) continue;
       for (const c of [...more.canvases.values()].filter((x) => x.file_id === f.id)) {
         for (const a of c.artboards) {
           const screen = texts.get(a.src + a.rev), brief = briefs.get(a.id);
@@ -1075,33 +1080,88 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     return out;
   };
 
+  const typed = () => $("q").value.trim().toLowerCase();
+  const isDeep = (q) => !!q && q === deepQ;
+
   /**
-   * Read, once per artboard revision, the text each artboard shows and its brief, then draw the search again if it is still
-   * open.
+   * Return the text an artboard shows, without its scripts, styles and embedded data, with a space between elements.
+   * @param {string} html page of the artboard
+   * @returns {string} text in one line
+   */
+  const textOf = (html) => {
+    const bare = html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/data:[\w.+-]+\/[\w.+-]+[^"'\s<>)]*/g, "").replace(/</g, " <");
+    return new DOMParser().parseFromString(bare, "text/html").body.textContent.replace(/\s+/g, " ").trim();
+  };
+
+  /**
+   * Read the text and the brief of every artboard not read yet, once per revision and three at a time, giving the screen a
+   * turn between them. It keeps the progress in `reading`, draws the results again at most once a second while new ones appear
+   * and once at the end, and stops when the search changes, leaves the deep search or is read again. What fails to load is
+   * tried again by the next call.
    * @returns {Promise<void>}
    */
   const readScreens = async () => {
-    const jobs = [];
+    const jobs = [], run = { done: 0, total: 0 };
+    const live = () => reading === run && isDeep(typed());
+    const again = () => {
+      if (readScreens.timer) return;
+      readScreens.timer = setTimeout(() => { readScreens.timer = 0; if (isDeep(typed())) searchPage(typed(), true); }, 1000);
+    };
+    const job = (cache, key, get) => {
+      if (cache.has(key)) return;
+      jobs.push(async () => {
+        cache.set(key, "");
+        try {
+          cache.set(key, await get());
+          if (isDeep(typed()) && cache.get(key).toLowerCase().includes(typed())) again();
+        } catch (e) { cache.delete(key); }
+      });
+    };
     for (const a of [...more.canvases.values()].flatMap((c) => c.artboards)) {
-      const key = a.src + a.rev;
-      if (!texts.has(key)) {
-        texts.set(key, "");
-        jobs.push(fetch(a.src).then((r) => (r.ok ? r.text() : "")).then((html) => {
-          const doc = new DOMParser().parseFromString(html, "text/html");
-          for (const n of doc.querySelectorAll("script, style")) n.remove();
-          for (const n of doc.querySelectorAll("body *")) { n.prepend(" "); n.append(" "); }
-          texts.set(key, doc.body.textContent.replace(/\s+/g, " ").trim());
-        }).catch(() => texts.delete(key)));
-      }
-      if (a.noted && !briefs.has(a.id)) {
-        briefs.set(a.id, "");
-        jobs.push(json(`/api/artboards/${a.id}/brief`).then((b) => briefs.set(a.id, b.artboard || "")).catch(() => briefs.delete(a.id)));
-      }
+      job(texts, a.src + a.rev, async () => { const r = await fetch(a.src); return r.ok ? textOf(await r.text()) : ""; });
+      if (a.noted) job(briefs, a.id, async () => (await json(`/api/artboards/${a.id}/brief`)).artboard || "");
     }
-    if (!jobs.length) return;
-    await Promise.all(jobs);
-    const q = $("q").value.trim().toLowerCase();
-    if (q) searchPage(q);
+    if (!jobs.length && !reading) return;
+    run.total = jobs.length;
+    reading = run;
+    showReading();
+    const worker = async () => {
+      while (live() && jobs.length) {
+        await jobs.shift()();
+        run.done++;
+        if (live()) showReading();
+        await new Promise((done) => setTimeout(done));
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (reading !== run) return;
+    reading = null;
+    if (isDeep(typed())) searchPage(typed(), true);
+  };
+
+  /**
+   * Show in the results how many artboard texts and briefs the deep search has read, or nothing when it reads none.
+   * @returns {void}
+   */
+  const showReading = () => {
+    const note = $("reading");
+    if (!note) return;
+    note.hidden = !reading && !more.pending;
+    note.lastChild.textContent = reading ? L.readN(reading.done, reading.total) : "";
+  };
+
+  /**
+   * Search inside the files for what is typed, showing at once what is already known and adding the rest as it is read.
+   * @returns {void}
+   */
+  const goDeep = () => {
+    deepQ = typed();
+    kind = "all";
+    picked = 0;
+    chose = false;
+    searchPage(deepQ);
+    readScreens();
+    if (!PHONE) $("q").focus();
   };
 
   /**
@@ -1131,16 +1191,27 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Draw the search results for `q`: the tabs with their counts and the folder filter, the three lists and the preview of the
-   * picked result. Up and Down pick a result, Enter opens it, Escape clears the search.
+   * Draw the search results for `q` and the preview of the picked one. While typing they are the files whose name or folder
+   * matches, with the folder filter and the button that searches inside the files; the deep search shows the tabs with their
+   * counts, the three lists and how much is still being read. Up and Down pick a result. Enter opens the one picked with them
+   * and otherwise starts the deep search, where it opens the picked result. Escape clears the search.
    * @param {string} q lower case search
+   * @param {boolean} [keep] whether the picked result, its preview and its focus stay as they are
    * @returns {void}
    */
-  const searchPage = (q) => {
-    const found = find(q), main = $("main");
+  const searchPage = (q, keep) => {
+    const deep = isDeep(q), found = find(q, deep), main = $("main");
     const total = found.artboards.length + found.comments.length + found.files.length;
     const bar = el("div", "filters"), seg = el("span", "seg");
-    for (const k of ["all", "artboards", "comments", "files"]) {
+    const idOf = (x) => x.href + (x.art ? x.art.id : "");
+    const was = keep && searchPage.at ? searchPage.at() : null, focused = was && document.activeElement.closest(".rs");
+    const deeper = () => {
+      const b = iconed("button", "b", "search", L.deep);
+      b.append(el("kbd", "", "Enter ↵"));
+      b.addEventListener("click", goDeep);
+      return b;
+    };
+    for (const k of deep ? ["all", "artboards", "comments", "files"] : []) {
       const b = el("button", "", `${L.tabs[k]} ${k === "all" ? total : found[k].length}`);
       b.type = "button";
       b.setAttribute("aria-pressed", String(kind === k));
@@ -1150,10 +1221,18 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const where = dropper(inFolder === null ? L.anyFolder : inFolder === "drafts" ? L.drafts : (folderOf(inFolder) || {}).name);
     where.addEventListener("click", () => popup(where, [[null, L.anyFolder], ["drafts", L.drafts], ...folders.map((f) => [f.id, f.name])]
       .map(([id, name]) => [name, () => { inFolder = id; picked = 0; searchPage(q); }])));
-    bar.append(seg, el("span", "grow"), where);
-    const cols = el("div", "results"), left = el("div"), box = el("aside", "peek"), rows = [];
+    if (deep) {
+      const note = el("span", "mut"), count = el("span");
+      note.id = "reading";
+      note.setAttribute("role", "status");
+      count.setAttribute("aria-hidden", "true");
+      note.append(L.reading, " ", count);
+      bar.append(seg, note);
+    } else if (total) bar.append(deeper());
+    bar.append(el("span", "grow"), where);
+    const cols = el("div", "results"), left = el("div"), box = was ? was.box : el("aside", "peek"), rows = [];
     for (const k of ["artboards", "comments", "files"]) {
-      if ((kind !== "all" && kind !== k) || !found[k].length) continue;
+      if ((deep && kind !== "all" && kind !== k) || !found[k].length) continue;
       left.append(el("h2", "", L.tabs[k]));
       for (const x of found[k]) {
         const i = rows.length, a = el("a", "rs"), text = el("span", "grow"), title = el("b", "el"), sub = el("span", "mut el", x.quote ? "" : x.sub);
@@ -1184,10 +1263,19 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       rows.forEach(([a], n) => a.classList.toggle("on", n === picked));
       if (!same) peek(box, rows[picked][1]);
     };
-    searchPage.move = (d) => { pick(picked + d); if (rows[picked]) rows[picked][0].scrollIntoView({ block: "nearest" }); };
+    if (was) {
+      const i = rows.findIndex(([, x]) => idOf(x) === was.id);
+      if (i < 0) box.replaceChildren();
+      picked = Math.max(0, i);
+    }
+    searchPage.at = () => (rows[picked] ? { id: idOf(rows[picked][1]), box } : null);
+    searchPage.move = (d) => { chose = true; pick(picked + d); if (rows[picked]) rows[picked][0].scrollIntoView({ block: "nearest" }); };
     searchPage.open = () => { if (rows[picked]) rows[picked][0].click(); };
     if (!rows.length) {
-      const none = emptyState("search", L.nothingFor(q), inFolder === null ? L.otherWord : L.otherFolder);
+      const busy = deep && (reading || more.pending);
+      const none = !deep ? emptyState("search", L.noName(q), L.deepHelp) : busy ? emptyState("search", L.reading, "")
+        : emptyState("search", L.nothingFor(q), inFolder === null ? L.otherWord : L.otherFolder);
+      if (!deep) none.append(deeper());
       if (inFolder !== null) {
         const every = iconed("button", "b", "folder", L.allFolders);
         every.type = "button";
@@ -1199,8 +1287,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     cols.append(left, box);
     main.className = "pad";
     main.replaceChildren(bar, cols);
+    showReading();
     pick(picked);
-    readScreens();
+    if (focused && rows.length) rows[picked][0].focus({ preventScroll: true });
   };
 
   /**
@@ -1384,12 +1473,16 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Draw the main column: the search for `q`, else the settings, the first steps or the list of the current view.
+   * Draw the main column: the search for `q`, reading in a deep one what is new since it was drawn, else the settings, the first steps or the list of the current view.
    * @param {string} q search text in lower case, empty when not searching
    * @returns {void}
    */
   const paint = (q) => {
-    if (q) return searchPage(q);
+    if (q) {
+      searchPage(q, true);
+      if (isDeep(q)) readScreens();
+      return;
+    }
     if (view === "settings") return settingsPage();
     if (!files.length && !bin.length && (view === "recent" || view === "all")) return startPage();
     $("main").className = "";
@@ -1402,7 +1495,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    * @returns {void}
    */
   const refresh = () => {
-    const sig = JSON.stringify([files, bin, folders, more.items, [...more.editing], [...more.canvases.values()].map((c) => c.status.text), Math.floor(Date.now() / 60000)]);
+    const sig = JSON.stringify([files, bin, folders, !more.pending, more.items, [...more.editing], [...more.canvases.values()].map((c) => c.status.text), Math.floor(Date.now() / 60000)]);
     if (sig === load.sig && loaded) return;
     load.sig = sig;
     if (!loaded) (window.requestIdleCallback || setTimeout)(warmSettings);
@@ -1514,9 +1607,14 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     }
     if (!searching || !(e.target === $("q") || e.target.closest(".rs"))) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); searchPage.move(e.key === "ArrowDown" ? 1 : -1); }
-    if (e.key === "Enter" && e.target === $("q")) { e.preventDefault(); searchPage.open(); }
+    if (e.key === "Enter" && e.target === $("q")) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (chose || isDeep(typed())) searchPage.open();
+      else goDeep();
+    }
   }, true);
-  $("q").addEventListener("input", () => { picked = 0; draw(); });
+  $("q").addEventListener("input", () => { picked = 0; chose = false; deepQ = ""; searchPage.at = null; draw(); });
   $("import").addEventListener("click", () => $("pick").click());
   $("pick").addEventListener("change", () => { const f = $("pick").files[0]; if (f) upload(f); $("pick").value = ""; });
   let depth = 0;
