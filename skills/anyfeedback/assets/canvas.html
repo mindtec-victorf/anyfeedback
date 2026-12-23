@@ -733,9 +733,26 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .tl-ln > b .dot.sel { background: var(--sel); }
 .tl-ln > b .dot.ok { background: var(--ok); }
 .tl-ln > b .dot.bad { background: var(--bad); }
-.tl-now { position: absolute; top: 47px; right: 28px; bottom: 0; width: 0; z-index: 3; pointer-events: none; }
-.tl-now::before { content: ""; position: absolute; left: -.75px; top: 19px; bottom: 0; width: 1.5px; background: var(--t1); }
-.tl-now span { position: absolute; left: 0; top: 0; transform: translateX(-50%); padding: 0 7px; border-radius: 5px; background: var(--t1); color: var(--on-t1); font: 600 11px/20px var(--mono); }
+.tl-play { margin-left: 4px; }
+.tl-v { position: absolute; top: 5px; height: 21px; border-radius: 4px; background: var(--s2); border: 1px solid var(--line2); font: normal 11px/19px var(--mono); color: var(--t3); padding-left: 20px; overflow: hidden; cursor: pointer; }
+.tl-v.lost { border-style: dashed; background: none; }
+.tl-v.lv { border-color: transparent; background: linear-gradient(var(--s2), var(--s2)) padding-box, linear-gradient(90deg, var(--live)) border-box; }
+.tl-v.lv::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, #ffffff40, transparent); animation: tl-shine 1.8s ease-in-out infinite; }
+@keyframes tl-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.tl-mk .num { scale: .8; box-shadow: 0 0 0 2px var(--s1); }
+.tl-mk.fut { opacity: .25; }
+.tl-head { position: absolute; top: 44px; bottom: 0; width: 21px; margin-left: -10px; z-index: 3; cursor: ew-resize; touch-action: none; outline: 0; }
+.tl-head::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 1.5px; background: var(--t1); }
+.tl-head span { position: absolute; left: 50%; top: 3px; transform: translateX(-50%); height: 20px; padding: 0 7px; border-radius: 5px; background: var(--t1); color: var(--on-t1); font: 600 11px/20px var(--mono); white-space: nowrap; }
+.tl-head:focus-visible span { box-shadow: 0 0 0 3px var(--sel-soft); }
+.past { position: absolute; left: 50%; top: 18px; z-index: 31; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 5px 0 14px; border-radius: 9px; background: var(--s1); border: 1px solid var(--line2); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); white-space: nowrap; }
+.past[hidden] { display: none; }
+.past .b { height: 28px; padding: 0 12px; }
+.ab.unborn { visibility: hidden; }
+[data-later] { display: none !important; }
+.frame iframe.era { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; }
+.frame iframe.era.in { opacity: 1; visibility: visible !important; }
+.in-past .frame iframe, .in-past .ab-ft { pointer-events: none; }
 .tl-tip { position: fixed; z-index: 70; width: 236px; padding: 10px 12px; border-radius: 8px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); pointer-events: none; animation: enter var(--t-in) var(--ease); }
 .tl-tip b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .tl-tip span { color: var(--t3); font-size: var(--fs-help); }
@@ -995,9 +1012,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { duplicate: "Duplicar" });
   Object.assign(STR.en, { more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
   Object.assign(STR["pt-BR"], { more: "Mais", commentHere: "Comentar aqui", editText: "Editar texto", approveName: "Aprovar {name}", unapproveName: "Desfazer aprovação de {name}", rejectName: "Recusar {name}", unrejectName: "Desfazer recusa de {name}", moreFor: "Mais para {name}", copyLink: "Copiar link", exportFile: "Exportar .anyc", goTo: "Ir até", fitAll: "Enquadrar tudo", allBoards: "Todas as pranchetas", onlyName: "Só {name}", widthBar: "Largura" });
-  Object.assign(STR.en, { homeL: "Home", clearOne: "Clear", clearAll: "Clear all", redoText: "Not accepted, do it again.", redoWhy: "What is wrong? Enter sends", openClaude: "Open in Claude", findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
+  Object.assign(STR.en, { pastAt: "The canvas at {t}", backNow: "Back to now", play: "Play from the start", timeHead: "Time on the canvas", notKept: "Earlier versions were not kept", homeL: "Home", clearOne: "Clear", clearAll: "Clear all", redoText: "Not accepted, do it again.", redoWhy: "What is wrong? Enter sends", openClaude: "Open in Claude", findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
     stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel", pageLayer: "Page" });
-  Object.assign(STR["pt-BR"], { homeL: "Início", clearOne: "Limpar", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
+  Object.assign(STR["pt-BR"], { pastAt: "O canvas em {t}", backNow: "Voltar para agora", play: "Reproduzir do início", timeHead: "Momento do canvas", notKept: "As versões anteriores não foram guardadas", homeL: "Início", clearOne: "Limpar", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
     stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito", pageLayer: "Página" });
   Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
@@ -1827,7 +1844,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     let settled = false;
     for (const a of S.artboards) {
       const b = cv.box(a.id), f = frames.get(a.id);
-      if (!b || !f || f.sk) continue;
+      if (!b || !f || f.sk || f.sec.classList.contains("unborn")) continue;
       if (f.frTop == null) f.frTop = f.fr.offsetTop;
       const fw = widthOf(a), fh = heightOf(a), px = (x + b.x * s) * d, py = (y + (b.y + f.frTop) * s) * d, pw = fw * s * d, ph = fh * s * d;
       const pad = 40 * s * d;
@@ -2461,6 +2478,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       zoomEnd = setTimeout(() => { stage.classList.remove("zooming"); kickBoard(); }, 220);
     }
     kick();
+    if (moment != null) { clearTimeout(eraWait); eraWait = setTimeout(showMoment, 200); }
     if (!lazyTimer) lazyTimer = setTimeout(() => { lazyTimer = 0; lazyCheck(); }, 150);
     cancelAnimationFrame(camFrame);
     camFrame = requestAnimationFrame(() => {
@@ -3640,6 +3658,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const goTo = (c) => {
+    if (moment != null && c.created_at > moment) setMoment(null);
     const k = c.anchor && c.anchor.kind;
     if (!c.artboard_id && !canvasPins.has(c.id)) { markSeen([c]); openChat(); return; }
     const back = k === "node" || k === "wire" || (k === "canvas" && c.anchor.mode === "backend");
@@ -4523,6 +4542,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawThread();
     drawPanel();
     drawTimeline();
+    if (moment != null) showMoment();
     Checks.draw();
     if (hotStep) lightStep(hotStep);
   };
@@ -5094,26 +5114,167 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     n.style.bottom = innerHeight - r.top + 6 + "px";
   };
 
+  let moment = null, playing = 0, axis = { from: 0, to: 0, width: 0 }, eraWait = 0;
+
   /**
-   * Fill the open timeline: one row per artboard, with its current version, plus one for the comments of the canvas when it has
-   * any, those with comments first. Each row has the color of the state of its artboard, the comments with their pin and the
-   * replies as dots, placed by time from the first one to now, which a line marks at the right end. Marks too close to tell apart move aside. Resolved comments show only with the switch on, which is there when some are resolved.
-   * A mark takes the canvas to its comment. Nothing is redrawn while nothing changed within the minute.
+   * Return the versions of artboard `a` the timeline knows, oldest first: those the server keeps and the one on show, which is
+   * `live`; a screen without a publishing time has only that one, from the start.
+   * @param {Object} a artboard
+   * @returns {{rev: number, at: number, live: boolean}[]} versions with the time each was published
+   */
+  const erasOf = (a) => (a.versions || []).map((v) => ({ rev: v.rev, at: v.at, live: false })).concat({ rev: a.rev, at: a.updated_at || 0, live: true });
+
+  /**
+   * Return the time `at` as the timeline writes it: the hour today, the day and the hour before.
+   * @param {number} at seconds since the epoch
+   * @param {boolean} [hour] false leaves the hour out
+   * @returns {string} text
+   */
+  const stampOf = (at, hour = true) => {
+    const d = new Date(at * 1000), today = d.toDateString() === new Date().toDateString();
+    return d.toLocaleString(L === STR.en ? "en" : "pt-BR", { ...(today && hour ? {} : { month: "short", day: "numeric" }), ...(hour ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}) });
+  };
+
+  const past = el("div", "past");
+  past.hidden = true;
+  past.append(el("span"), el("button", "b", L.backNow));
+  past.lastChild.type = "button";
+  past.addEventListener("pointerdown", (e) => e.stopPropagation());
+  past.lastChild.addEventListener("click", () => glide(null, 260));
+  stage.append(past);
+
+  /**
+   * Show in frame `f` of artboard `a` its version `rev` over the live page, once loaded, or take that off with 0; an artboard
+   * outside the view waits for the next call.
+   * @param {Object} f frame
+   * @param {Object} a artboard
+   * @param {number} rev kept version, or 0
+   * @returns {void}
+   */
+  const showEra = (f, a, rev) => {
+    if ((f.eraRev || 0) === rev) return;
+    clearTimeout(f.eraTimer);
+    if (!rev) {
+      f.eraRev = 0;
+      for (const n of f.fr.querySelectorAll(".era")) n.remove();
+      return;
+    }
+    const b = cv.box(a.id), { x, y, s } = cv.cam;
+    if (!b || x + b.x * s > STAGE.w || y + b.y * s > STAGE.h || x + (b.x + b.w) * s < 0 || y + (b.y + b.h) * s < 0) return;
+    f.eraRev = rev;
+    f.eraTimer = setTimeout(() => {
+      const n = el("iframe", "era");
+      n.setAttribute("sandbox", "allow-scripts");
+      n.tabIndex = -1;
+      n.addEventListener("load", () => {
+        if (f.eraRev !== rev) { n.remove(); return; }
+        for (const o of f.fr.querySelectorAll(".era")) if (o !== n) o.remove();
+        n.classList.add("in");
+      });
+      n.src = `/a/${a.id}/v/${rev}?r=${rev}`;
+      f.fr.append(n);
+    }, 90);
+  };
+
+  /**
+   * Put the canvas and the open timeline at `moment`: each artboard shows the version it had, or none before it was created,
+   * the comments made later leave, the playhead moves and the canvas says which time it shows. At null all is as it is now.
+   * @returns {void}
+   */
+  const showMoment = () => {
+    if (!S) return;
+    const at = moment, box = $("tl"), head = box.querySelector(".tl-head");
+    document.body.classList.toggle("in-past", at != null);
+    past.hidden = at == null;
+    if (at != null) past.firstChild.textContent = L.pastAt.replace("{t}", stampOf(at));
+    for (const a of S.artboards) {
+      const f = frames.get(a.id);
+      if (!f) continue;
+      const eras = erasOf(a), v = at == null ? eras[eras.length - 1] : eras.filter((e) => e.at <= at).pop() || (eras[0].rev > 1 ? eras[0] : null);
+      f.sec.classList.toggle("unborn", !v);
+      showEra(f, a, v && !v.live ? v.rev : 0);
+      if (!S.flow && a.rev) put(f.rev, "textContent", "v" + (v || a).rev);
+    }
+    for (const c of S.comments) {
+      const later = at != null && c.created_at > at, f = frames.get(c.artboard_id);
+      for (const n of [canvasPins.get(c.id), f && f.pins.get(c.id), f && f.areas.get(c.id)]) if (n) n.toggleAttribute("data-later", later);
+    }
+    kickBoard();
+    if (!head) return;
+    const k = at == null ? 1 : (at - axis.from) / (axis.to - axis.from);
+    head.style.left = 172 + k * axis.width + "px";
+    head.firstChild.textContent = at == null ? L.nowTag : stampOf(at);
+    head.setAttribute("aria-valuenow", String(Math.round(k * 100)));
+    head.setAttribute("aria-valuetext", head.firstChild.textContent);
+    for (const m of box.querySelectorAll(".tl-mk")) m.classList.toggle("fut", at != null && Number(m.dataset.time) > at);
+  };
+
+  /**
+   * Take the canvas to time `at`, kept inside the axis of the timeline; its end, or null, is now.
+   * @param {?number} at seconds since the epoch
+   * @returns {void}
+   */
+  const setMoment = (at) => {
+    moment = at == null || at >= axis.to ? null : Math.max(axis.from, at);
+    showMoment();
+  };
+
+  /**
+   * Move from the time on show to `at` in `ms`, at once with reduced motion; a later move takes over.
+   * @param {?number} at seconds since the epoch, or null for now
+   * @param {number} ms duration
+   * @param {?number} [start] time to start from
+   * @returns {void}
+   */
+  const glide = (at, ms, start = moment) => {
+    const mine = ++playing, a = start == null ? axis.to : start, b = at == null ? axis.to : at, t0 = performance.now();
+    if (still()) { setMoment(at); return; }
+    const step = (now) => {
+      if (mine !== playing) return;
+      const k = Math.min(1, Math.max(0, now - t0) / ms);
+      setMoment(k < 1 ? a + (b - a) * k : at);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+
+  /**
+   * Go to the time of the screen point `x` over the axis of the timeline.
+   * @param {number} x clientX
+   * @returns {void}
+   */
+  const seekTo = (x) => {
+    playing++;
+    const r = $("tl").querySelector(".tl-ax").getBoundingClientRect();
+    setMoment(axis.from + ((x - r.left) / r.width) * (axis.to - axis.from));
+  };
+
+  /**
+   * Fill the open timeline: one row per artboard, plus one for the comments of the canvas when it has any, those with comments
+   * first. Each row has the color of the state of its artboard, its versions as bars from when each was published to the next,
+   * and over them the comments with their pin and the replies as dots, placed by time from the first thing known to now. Marks
+   * too close to tell apart move aside. Resolved comments show only with the switch on, which is there when some are resolved.
+   * The playhead takes the canvas to another time (see `showMoment`), a mark takes it to its comment as it was then, and play
+   * runs from the start to now. Nothing is redrawn while nothing changed within the minute, nor while the canvas shows the past.
    * @returns {void}
    */
   const drawTimeline = () => {
     const box = $("tl");
     if (box.hidden || !S) return;
-    const now = Date.now() / 1000, all = S.comments.filter((c) => c.created_at), done = all.filter((c) => c.state === "resolved").length;
+    const now = moment == null ? Date.now() / 1000 : axis.to, all = S.comments.filter((c) => c.created_at), done = all.filter((c) => c.state === "resolved").length;
     const width = box.clientWidth - 200, boards = S.artboards.filter((a) => a.state !== "archived");
-    const sig = JSON.stringify([Math.floor(now / 60), width, solvedToo, boards.map((a) => [a.id, a.label, a.rev, boardState(a)]), all.map((c) => [c.id, c.state, stateOf(c).pin, (c.replies || []).length])]);
+    const sig = JSON.stringify([Math.floor(now / 60), width, solvedToo, boards.map((a) => [a.id, a.label, a.rev, (a.versions || []).length, boardState(a)]), all.map((c) => [c.id, c.state, stateOf(c).pin, (c.replies || []).length])]);
     if (sig === lineSig) return;
     lineSig = sig;
     tipLine(null);
-    const list = all.filter((c) => solvedToo || c.state !== "resolved"), times = list.map((c) => c.created_at);
+    const list = all.filter((c) => solvedToo || c.state !== "resolved"), times = list.map((c) => c.created_at).concat(boards.flatMap((a) => erasOf(a).map((e) => e.at)).filter(Boolean));
     const from = Math.min(now - 300, ...times), first = new Date(from * 1000).toDateString() === new Date().toDateString();
+    axis = { from, to: now, width };
     const hd = el("header"), res = el("button", "tl-res"), ax = el("div", "tl-ax"), rows = el("div", "tl-lns"), top = box.querySelector(".tl-lns") ? box.querySelector(".tl-lns").scrollTop : 0;
     const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const spot = (at) => ((at - from) / (now - from)) * width;
+    const play = headButton("tl-play", "play", L.play, () => glide(null, 6000, from));
+    play.dataset.key = "play";
     res.type = "button";
     res.hidden = !done;
     res.dataset.key = "resolved";
@@ -5123,33 +5284,43 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     res.addEventListener("click", () => { solvedToo = !solvedToo; drawTimeline(); });
     const close = headButton("tl-x", "no", L.close + ", Esc", () => setTimeline(false));
     close.dataset.key = "close";
-    hd.append(el("b", "", L.eyeTime), el("span", "mono", first ? L.today : L.since.replace("{d}", clock(from))), res, close);
+    hd.append(el("b", "", L.eyeTime), el("span", "mono", first ? L.today : L.since.replace("{d}", clock(from))), play, res, close);
     const ticks = ticksOf(from, now), days = ticks.length > 1 && ticks[1] - ticks[0] >= 86400;
-    const stamp = (at, hour) => new Date(at * 1000).toLocaleString(L === STR.en ? "en" : "pt-BR", { ...(first ? {} : { month: "short", day: "numeric" }), ...(hour ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}) });
-    for (const at of ticks) if (((now - at) / (now - from)) * width > 56) ax.append(Object.assign(el("span", "mono", stamp(at, !days)), { style: `left:${((at - from) / (now - from)) * 100}%` }));
-    const row = (label, rev, comments, dot) => {
-      const ln = el("div", "tl-ln"), b = el("b"), track = el("div"), marks = [];
+    for (const at of ticks) if (width - spot(at) > 56) ax.append(Object.assign(el("span", "mono", stampOf(at, !days)), { style: `left:${spot(at)}px` }));
+    const row = (a, label, comments) => {
+      const ln = el("div", "tl-ln"), b = el("b"), track = el("div"), marks = [], dot = a && (boardState(a)[0] || "draft");
       if (dot) b.append(el("i", dot === "orb" ? "orb" : "dot " + dot));
       b.append(el("span", "t", label));
-      if (rev) b.append(el("span", "mono", rev));
       b.title = label;
+      const eras = a && a.updated_at ? erasOf(a) : [];
+      if (eras.length && eras[0].rev > 1) eras.unshift({ rev: 0, at: from });
+      eras.forEach((e, i) => {
+        const x = spot(e.at), w = Math.max(3, (i + 1 < eras.length ? spot(eras[i + 1].at) : width) - x - 2);
+        const bar = el("i", "tl-v" + (e.rev ? "" : " lost") + (e.live && dot === "orb" ? " lv" : ""), e.rev && w > 34 && !S.flow ? "v" + e.rev : "");
+        bar.title = e.rev ? `v${e.rev}, ${stampOf(e.at)}` : L.notKept;
+        bar.style.left = x + 1 + "px";
+        bar.style.width = w + "px";
+        track.append(bar);
+      });
       for (const c of comments) {
         marks.push({ at: c.created_at, c, text: c.text, key: "c" + c.id });
         for (const r of c.replies || []) if (r.created_at) marks.push({ at: r.created_at, c, text: r.text, key: "r" + r.id, agent: r.author === "agent" });
       }
       marks.sort((x, y) => x.at - y.at);
-      spread(marks.map((m) => ((m.at - from) / (now - from)) * width), width, 24).forEach((x, i) => {
+      spread(marks.map((m) => spot(m.at)), width, 24).forEach((x, i) => {
         const m = marks[i], n = el("button", "tl-mk"), pin = m.key[0] === "c";
         n.type = "button";
         n.style.left = x + "px";
         n.dataset.key = m.key;
         n.dataset.text = m.text;
-        n.dataset.at = `${label}, ${stamp(m.at, true)}`;
+        n.dataset.time = String(m.at);
+        n.dataset.at = `${label}, ${stampOf(m.at)}`;
         n.setAttribute("aria-label", `${n.dataset.at}: ${m.text}`);
         n.append(pin ? el("span", "num " + stateOf(m.c).pin, pinText(m.c)) : el("i", "dot" + (m.agent ? " agent" : "")));
         n.addEventListener("click", () => {
           if (hideArchived && m.c.state === "resolved") { hideArchived = false; setPref("anyfeedback.hideArchived", "0"); render(); }
           goTo(m.c);
+          glide(m.at, 220);
         });
         track.append(n);
       });
@@ -5158,20 +5329,35 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     const loose = list.filter((c) => !c.artboard_id);
     const busy = new Set(list.map((c) => c.artboard_id));
-    for (const a of [...boards.filter((b) => busy.has(b.id)), ...boards.filter((b) => !busy.has(b.id))]) row(a.label, S.flow || !a.rev ? "" : "v" + a.rev, list.filter((c) => c.artboard_id === a.id), boardState(a)[0] || "draft");
-    if (loose.length) row(L.canvas, "", loose);
+    for (const a of [...boards.filter((b) => busy.has(b.id)), ...boards.filter((b) => !busy.has(b.id))]) row(a, a.label, list.filter((c) => c.artboard_id === a.id));
+    if (loose.length) row(null, L.canvas, loose);
+    rows.addEventListener("click", (e) => { if (!e.target.closest(".tl-mk") && e.clientX >= ax.getBoundingClientRect().left) seekTo(e.clientX); });
     box.setAttribute("aria-label", L.eyeTime);
-    const cursor = el("div", "tl-now");
-    cursor.append(el("span", "", L.nowTag));
-    box.replaceChildren(hd, ax, rows, cursor);
+    const head = el("div", "tl-head");
+    head.append(el("span"));
+    head.tabIndex = 0;
+    head.dataset.key = "head";
+    for (const [k, v] of [["role", "slider"], ["aria-label", L.timeHead], ["aria-valuemin", "0"], ["aria-valuemax", "100"]]) head.setAttribute(k, v);
+    head.addEventListener("pointerdown", (e) => { playing++; head.setPointerCapture(e.pointerId); });
+    head.addEventListener("pointermove", (e) => { if (head.hasPointerCapture(e.pointerId)) seekTo(e.clientX); });
+    head.addEventListener("keydown", (e) => {
+      const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      playing++;
+      setMoment((moment == null ? axis.to : moment) + (d * (e.shiftKey ? 10 : 1) * (axis.to - axis.from)) / 100);
+    });
+    box.replaceChildren(hd, ax, rows, head);
     rows.scrollTop = top;
+    showMoment();
     const back = focus && box.querySelector(`[data-key="${focus}"]`);
     if (back) back.focus({ preventScroll: true });
   };
 
   /**
-   * Open or close the timeline, the panel under the canvas that shows when each comment was made; the canvas keeps the room
-   * above it and the toolbar moves up with it.
+   * Open or close the timeline, the panel under the canvas with the versions and the comments along the time; the canvas keeps
+   * the room above it, the toolbar moves up with it, and closing it brings the canvas back to now.
    * @param {boolean} on whether it shows
    * @returns {void}
    */
@@ -5179,6 +5365,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const box = $("tl");
     if (box.hidden === !on) return;
     tipLine(null);
+    playing++;
+    if (!on) setMoment(null);
     box.hidden = !on;
     document.body.classList.toggle("tl-open", on);
     lineSig = "";
