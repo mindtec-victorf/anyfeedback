@@ -1723,81 +1723,6 @@ def test_eye_hides_every_comment_until_comment_mode(setup):
     expect(pin).to_be_visible()
 
 
-def test_time_ruler_on_right_click_shows_a_window_of_comments(setup, anyfeedback_home):
-    import sqlite3
-    page, base, c, a = setup
-    for i, age in enumerate((7 * 86400, 3 * 3600, 10)):
-        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": f"c{i}", "author": "Ana",
-            "anchor": {"kind": "canvas", "x": 100 + 60 * i, "y": -60}})
-    db = sqlite3.connect(anyfeedback_home / "anyfeedback.db")
-    db.execute("UPDATE comments SET created_at = (SELECT MAX(created_at) FROM comments) - CASE text WHEN 'c0' THEN 604800 WHEN 'c1' THEN 10800 ELSE 10 END")
-    db.commit()
-    db.close()
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    page.locator("#t-pins").click(button="right")
-    expect(page.locator("#dock.rul .track")).to_be_visible()
-    expect(page.locator(".track .dot")).to_have_count(3)
-    track = page.locator(".track").bounding_box()
-    tick = lambda label: page.locator(".track .tl", has_text=label).bounding_box()
-    y = track["y"] + 16
-    page.mouse.move(track["x"] + 1, y)
-    page.mouse.down()
-    page.mouse.move(tick("1 d")["x"] + tick("1 d")["width"] / 2, y, steps=6)
-    page.mouse.up()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
-    page.mouse.move(track["x"] + track["width"] - 1, y)
-    page.mouse.down()
-    page.mouse.move(tick("1 h")["x"] + tick("1 h")["width"] / 2, y, steps=6)
-    page.mouse.up()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    expect(page.locator(".ruler .count")).to_contain_text("1 of 3")
-    page.locator(".ruler .done").click()
-    expect(page.locator("#t-pins")).to_be_visible()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    page.locator("#t-pins").click(button="right")
-    page.keyboard.press("Escape")
-    expect(page.locator("#dock.rul")).to_have_count(0)
-    page.locator("#t-pins").click()
-    page.locator("#t-pins").click()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
-
-
-def test_time_ruler_filters_kinds_and_keeps_its_window_as_ages(setup):
-    page, base, c, a = setup
-    post = lambda text, author, x: api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": text, "author": author,
-        "anchor": {"kind": "canvas", "x": x, "y": -60}})
-    note = post("note", "Ana", 100)
-    post("which colour?", "agent", 200)
-    api(base, "POST", f"/api/comments/{note['id']}/reply", {"text": "done", "files": []})
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(2)
-    page.locator("#t-pins").click(button="right")
-    for kind in ("comment", "reply", "question"):
-        expect(page.locator(f".track .dot.k-{kind}")).to_have_count(1)
-    page.locator(".ruler .kind.k-reply").click()
-    expect(page.locator(".track .dot.k-reply")).to_have_count(0)
-    page.locator(".ruler .kind.k-comment").click()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    expect(page.locator(".ruler .kind.k-comment")).to_have_attribute("aria-pressed", "false")
-    page.locator(".ruler .kind.k-reply").click()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
-    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: null}}))")
-    page.evaluate("localStorage.setItem('anyfeedback.kinds', JSON.stringify(['comment', 'question']))")
-    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": "new", "author": "Ana", "anchor": {"kind": "canvas", "x": 300, "y": -60}})
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
-    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: 300}}))")
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    expect(page.locator(".canvas-pin:visible")).to_have_count(0)
-
-
 def test_trash_removes_the_comment_after_5s_unless_undone(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "remove me")
@@ -2205,13 +2130,11 @@ def test_tablet_screen_button_offers_the_sizes_and_sets_every_screen(tablet):
     page.wait_for_function("(id) => document.querySelector(`.ab[data-id='${id}'] .frame`).offsetWidth === 768", arg=a)
 
 
-def test_phone_eye_hold_offers_hide_all_archived_and_timeline(phone):
+def test_phone_eye_hold_offers_hide_all_and_archived(phone):
     page, base, c, a = phone
     _hold(page, "t-pins")
-    page.locator(".radial .r-opt", has_text="Timeline").wait_for()
-    expect(page.locator(".radial .r-opt")).to_have_count(3)
-    page.locator(".radial .r-opt", has_text="Timeline").click()
-    expect(page.locator("#dock")).to_have_class(re.compile("rul"))
+    page.locator(".radial .r-opt").first.wait_for()
+    expect(page.locator(".radial .r-opt")).to_have_count(2)
 
 
 def test_tablet_more_button_centers_and_arranges(tablet):

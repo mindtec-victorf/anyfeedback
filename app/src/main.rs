@@ -64,7 +64,7 @@ fn main() {
                 )
                 .on_navigation(move |u| {
                     let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
-                    if !local {
+                    if !local && matches!(u.scheme(), "http" | "https" | "mailto" | "claude") {
                         open_browser(u.as_str());
                     }
                     local
@@ -312,10 +312,15 @@ fn serve() -> Result<u16, String> {
     rx.recv_timeout(Duration::from_secs(15)).map_err(|e| e.to_string())?
 }
 
-/// Opens `url` in the default browser of the system, ignoring a failure to start it.
+/// Opens `url`, a web address, an address of another app (such as `claude://`) or a folder, in the program the system has for
+/// it, ignoring a failure to start it.
 fn open_browser(url: &str) {
     #[cfg(windows)]
-    let cmd = std::process::Command::new("explorer").arg(url).spawn();
+    let cmd = unsafe {
+        use windows::core::{HSTRING, PCWSTR};
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        ShellExecuteW(None, &HSTRING::from("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+    };
     #[cfg(target_os = "macos")]
     let cmd = std::process::Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]

@@ -25,6 +25,22 @@ h1, h2, h3, p { margin: 0; font: inherit; }
 .me small { display: block; font-size: 11.5px; color: var(--t3); }
 .hd { height: 40px; margin-top: 12px; padding: 0 8px 0 16px; display: flex; align-items: center; font-weight: 600; font-size: var(--fs-help); flex: none; }
 .hd .q { margin-left: auto; }
+.hd > .go { flex: 1; height: 28px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hd > .go:hover, .hd > .go.on { background: var(--s3); }
+.bn .crumb { display: flex; align-items: center; gap: 2px; flex: none; color: var(--t3); }
+.bn .crumb .b { border: 0; background: none; color: var(--t2); }
+.bn .crumb .b:hover { background: var(--s3); color: var(--t1); }
+.dirs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; padding: 20px 24px; }
+.dir { position: relative; display: flex; align-items: center; min-width: 0; height: 64px; border: 1px solid var(--line); border-radius: 8px; background: var(--s1); }
+.dir:hover { background: var(--s2); border-color: var(--line2); }
+.dir.over { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel); }
+.dir > .go { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: inherit; background: none; color: var(--t1); font: 600 var(--fs-ui)/1.4 var(--f); text-align: left; cursor: pointer; }
+.dir > .go > .i { width: 24px; height: 24px; flex: none; color: var(--c); }
+.dir > .go > span { min-width: 0; display: flex; flex-direction: column; }
+.dir small { color: var(--t3); font: 400 var(--fs-help)/1.4 var(--f); }
+.dir > .q { display: none; flex: none; margin-right: 4px; }
+.dir:is(:hover, :focus-within) > .q { display: grid; }
+.dir > .ren { flex: 1; min-width: 0; margin: 0 12px; }
 .side .it { position: relative; flex: none; }
 .side .it:hover .row:not(.on) { background: var(--s2); color: var(--t1); }
 .side .it.over .row { box-shadow: inset 0 0 0 2px var(--sel); }
@@ -228,7 +244,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty", trashText: "Deleted files stay here for 14 days.", nothingFor: (q) => `Nothing for “${q}”`, otherWord: "Try another word.", otherFolder: "Try another word, or look in every folder.", allFolders: "All folders",
       open: (n) => `${n} waiting for the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file",
       status: { "": "Draft", doing: "In progress", abandoned: "Abandoned", rejected: "Rejected", approved: "Approved", delivered: "Delivered" }, noStatus: "No status", setStatus: "Status",
-      all: "All files", drafts: "Drafts", foldersH: "Folders", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
+      all: "All files", drafts: "Drafts", foldersH: "Folders", nFiles: (n) => n === 1 ? "1 file" : `${n} files`, loose: "Files outside folders", noFolders: "No folders yet", noFoldersText: "Create one and drag files onto it.", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
       renameFolder: "Rename folder", deleteFolder: "Delete folder", moved: (t, f) => `“${t}” moved to ${f}`,
       folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
       ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`,
@@ -254,7 +270,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia", trashText: "Os arquivos excluídos ficam aqui por 14 dias.", nothingFor: (q) => `Nada para “${q}”`, otherWord: "Tente outra palavra.", otherFolder: "Tente outra palavra ou procure em todas as pastas.", allFolders: "Todas as pastas",
       open: (n) => `${n} esperando o agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc",
       status: { "": "Rascunho", doing: "Em andamento", abandoned: "Abandonado", rejected: "Recusado", approved: "Aprovado", delivered: "Entregue" }, noStatus: "Sem situação", setStatus: "Situação",
-      all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
+      all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", nFiles: (n) => n === 1 ? "1 arquivo" : `${n} arquivos`, loose: "Arquivos fora de pastas", noFolders: "Nenhuma pasta ainda", noFoldersText: "Crie uma e arraste arquivos até ela.", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
       renameFolder: "Renomear pasta", deleteFolder: "Excluir pasta", moved: (t, f) => `“${t}” movido para ${f}`,
       folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
       ago: (s) => s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 172800 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d`,
@@ -501,17 +517,89 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Show the list `v` (recent, foryou, all, drafts, trash, settings or a folder id), remembering it in localStorage except for
-   * the trash and the settings, and clear the search box.
+   * Show the list `v` (recent, foryou, all, folders, drafts, trash, settings or a folder id), remembering it in localStorage
+   * except for the trash and the settings, and clear the search box. Each change is a step of the browser history, so going back
+   * returns to the list before it.
    * @param {string} v view
+   * @param {boolean} [back] whether the history itself asked for it
    * @returns {void}
    */
-  const choose = (v) => {
+  const choose = (v, back) => {
+    if (!back && v !== view) { history.replaceState({ v: view }, ""); history.pushState({ v }, ""); }
     view = v;
     statusFilter = null;
     if (v !== "trash" && v !== "settings") pref("anyfeedback.folder", v);
     $("q").value = "";
     draw();
+  };
+
+  addEventListener("popstate", (e) => { if (e.state && e.state.v) choose(e.state.v, true); });
+
+  /**
+   * Let a file card be dropped on `it`, which marks itself while the card is over it, to move the file to folder `id`.
+   * @param {HTMLElement} it row or tile
+   * @param {(string|null)} id folder id, or null for Drafts
+   * @returns {void}
+   */
+  const takesFiles = (it, id) => {
+    it.addEventListener("dragover", (e) => { if (!e.dataTransfer.types.includes(DRAG)) return; e.preventDefault(); e.stopPropagation(); it.classList.add("over"); });
+    it.addEventListener("dragleave", () => it.classList.remove("over"));
+    it.addEventListener("drop", (e) => {
+      const fid = e.dataTransfer.getData(DRAG);
+      if (!fid) return;
+      e.preventDefault(); e.stopPropagation();
+      it.classList.remove("over");
+      moveFile(fid, id);
+    });
+  };
+
+  /**
+   * Create a folder and open its name for editing.
+   * @returns {Promise<void>}
+   */
+  const newFolder = async () => {
+    const fo = await post("/api/folders", { name: L.untitled });
+    if (!fo) return;
+    side.edit = fo.id;
+    await load();
+  };
+
+  /**
+   * Build the buttons that rename and delete folder `fo`, shown in `it`; deleting sends its files back to Drafts.
+   * @param {Object} fo folder {id, name}
+   * @param {function(): HTMLElement} it row or tile whose name the first one edits
+   * @returns {HTMLButtonElement[]} buttons
+   */
+  const folderActions = (fo, it) => {
+    const rn = iconed("button", "q s sm", "pen", ""), rm = iconed("button", "q s sm", "no", "");
+    for (const [b, label] of [[rn, L.renameFolder], [rm, L.deleteFolder]]) { b.title = label; b.setAttribute("aria-label", label); }
+    rn.addEventListener("click", () => renameFolder(it(), fo));
+    rm.addEventListener("click", async () => {
+      if (!(await post(`/api/folders/${fo.id}/delete`))) return;
+      if (view === fo.id) view = "folders";
+      toast(L.folderGone(fo.name));
+      await load();
+    });
+    return [rn, rm];
+  };
+
+  /**
+   * Build the tile of folder `fo`: its icon in its color, its name, how many files it has and when the last one changed. A click
+   * opens it, and a file card dropped on it moves there.
+   * @param {Object} fo folder {id, name}
+   * @returns {HTMLElement} tile
+   */
+  const folderTile = (fo) => {
+    const inside = files.filter((f) => f.folder_id === fo.id), it = el("div", "dir"), go = iconed("button", "go", "folder", ""), text = el("span");
+    text.append(el("b", "el", fo.name), el("small", "el", [L.nFiles(inside.length), inside.length ? ago(Math.max(...inside.map((f) => f.updated_at))) : ""].filter(Boolean).join(", ")));
+    go.append(text);
+    go.addEventListener("click", () => choose(fo.id));
+    it.style.setProperty("--c", hue(fo.id));
+    it.title = fo.name;
+    it.dataset.key = "d:" + fo.id;
+    it.append(go, ...folderActions(fo, () => it));
+    takesFiles(it, fo.id);
+    return it;
   };
 
   /**
@@ -558,17 +646,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       if (count) b.append(count);
       b.addEventListener("click", () => choose(id));
       it.append(b, ...(extra || []));
-      if (id === "drafts" || folderOf(id)) {
-        it.addEventListener("dragover", (e) => { if (!e.dataTransfer.types.includes(DRAG)) return; e.preventDefault(); e.stopPropagation(); it.classList.add("over"); });
-        it.addEventListener("dragleave", () => it.classList.remove("over"));
-        it.addEventListener("drop", (e) => {
-          const fid = e.dataTransfer.getData(DRAG);
-          if (!fid) return;
-          e.preventDefault(); e.stopPropagation();
-          it.classList.remove("over");
-          moveFile(fid, id === "drafts" ? null : id);
-        });
-      }
+      if (id === "drafts" || folderOf(id)) takesFiles(it, id === "drafts" ? null : id);
       return it;
     };
     const num = (n, cls) => n ? el("span", cls || "mono", String(n)) : null;
@@ -576,33 +654,21 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const who = el("span", "grow");
     who.append(el("b", "el", L.space), el("small", "el", L.local));
     me.append(el("span", "lg", (pref("anyfeedback.name") || L.space).trim().charAt(0).toUpperCase()), who);
-    const hd = el("div", "hd", L.foldersH);
+    const hd = el("div", "hd"), every = el("button", "go" + (current === "folders" ? " on" : ""), L.foldersH);
+    every.type = "button";
+    every.addEventListener("click", () => choose("folders"));
     const add = iconed("button", "q s add", "plus", "");
     add.title = L.newFolder;
     add.setAttribute("aria-label", L.newFolder);
-    add.addEventListener("click", async () => {
-      const fo = await post("/api/folders", { name: L.untitled });
-      if (!fo) return;
-      side.edit = fo.id;
-      await load();
-    });
-    hd.append(add);
+    add.addEventListener("click", newFolder);
+    hd.append(every, add);
     const rows = [me, row("foryou", L.forYou, "inbox", num(more.items.length, "n hot")), row("recent", L.recent, "clock"),
       row("all", PHONE ? L.filesTab : L.all, "grid", num(files.length)), row("drafts", L.drafts, "doc"), hd];
     for (const fo of folders) {
-      const rn = iconed("button", "q s sm", "pen", ""), rm = iconed("button", "q s sm", "no", "");
-      const it = row(fo.id, fo.name, "folder", num(files.filter((f) => f.folder_id === fo.id).length), [rn, rm]);
+      const it = row(fo.id, fo.name, "folder", num(files.filter((f) => f.folder_id === fo.id).length), folderActions(fo, () => it));
       it.querySelector(".i").style.color = hue(fo.id);
       it.title = fo.name;
       it.dataset.key = "s:" + fo.id;
-      for (const [b, label] of [[rn, L.renameFolder], [rm, L.deleteFolder]]) { b.title = label; b.setAttribute("aria-label", label); }
-      rn.addEventListener("click", () => renameFolder(it, fo));
-      rm.addEventListener("click", async () => {
-        if (!(await post(`/api/folders/${fo.id}/delete`))) return;
-        if (view === fo.id) view = "recent";
-        toast(L.folderGone(fo.name));
-        await load();
-      });
       rows.push(it);
     }
     const foot = el("div", "foot");
@@ -889,7 +955,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Build the recent, all files, drafts, folder, trash or For you list. Recent opens with the four counters (each filters what it
+   * Build the recent, all files, folders, drafts, folder, trash or For you list. Folders shows a tile per folder and then the files
+   * outside them; a folder has the way back to it before its name. Recent opens with the four counters (each filters what it
    * counts) and the five newest things waiting of the last 72 hours.
    * @returns {Array<HTMLElement>} content of the main column
    */
@@ -908,6 +975,14 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       return out;
     }
     if (view === "trash") return [band(L.trash), gridOf(bin, emptyState("del", L.emptyTrash, L.trashText))];
+    if (view === "folders") {
+      const add = iconed("button", "b s", "plus", L.newFolder), dirs = el("div", "dirs"), loose = files.filter((f) => !f.folder_id);
+      add.addEventListener("click", newFolder);
+      dirs.append(...folders.map(folderTile));
+      out.push(band(L.foldersH, el("small", "", String(folders.length)), el("span", "grow"), add), folders.length ? dirs : emptyState("folder", L.noFolders, L.noFoldersText));
+      if (loose.length) out.push(band(L.loose, el("small", "", String(loose.length))), gridOf(loose, L.none));
+      return out;
+    }
     const list = view === "recent" || view === "all" ? files : files.filter((f) => (f.folder_id || "drafts") === view);
     if (view === "recent") {
       const sts = el("div", "sts");
@@ -943,7 +1018,14 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       k === null ? L.anyStatus : k ? L.status[k] : L.noStatus, () => { statusFilter = k; draw(); }])));
     const sort = dropper(L[order]);
     sort.addEventListener("click", () => popup(sort, ["newest", "oldest", "name"].map((k) => [L[k], () => { order = k; draw(); }])));
-    out.push(band(title, n, el("span", "grow"), filter, sort), gridOf(list, view === "recent" || view === "all" ? L.none : L.emptyFolder));
+    const bar = band(title, n, el("span", "grow"), filter, sort);
+    if (folderOf(view)) {
+      const crumb = el("div", "crumb"), back = iconed("button", "b s", "back", L.foldersH);
+      back.addEventListener("click", () => choose("folders"));
+      crumb.append(back, el("span", "", "/"));
+      bar.prepend(crumb);
+    }
+    out.push(bar, gridOf(list, view === "recent" || view === "all" ? L.none : L.emptyFolder));
     return out;
   };
 
@@ -1287,7 +1369,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const q = $("q").value.trim().toLowerCase();
     if (view === "trash" && !bin.length && draw.had) view = "recent";
     draw.had = bin.length > 0;
-    if (!["recent", "foryou", "all", "drafts", "trash", "settings"].includes(view) && !folderOf(view)) view = "recent";
+    if (!["recent", "foryou", "all", "folders", "drafts", "trash", "settings"].includes(view) && !folderOf(view)) view = "recent";
     const main = $("main"), layout = q ? "search" : view, before = spots();
     const bones = main.getAttribute("aria-busy") && main.firstElementChild;
     if (bones) leave(bones, bones.getBoundingClientRect());
