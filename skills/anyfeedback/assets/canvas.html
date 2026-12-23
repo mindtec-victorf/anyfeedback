@@ -494,7 +494,9 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .pin.hl { box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--accent); z-index: 3; }
 .th-ok:hover, .th-ok.on { color: var(--ok) !important; }
 html, body { overscroll-behavior: none; }
-.world { transition: none; will-change: transform; }
+.world { transition: none; }
+.touch .world { will-change: transform; }
+body:not(.touch) .world::before { content: ""; position: absolute; z-index: -1; inset: -60000px; border: 1px solid rgb(0 0 0 / .001); pointer-events: none; }
 .world.ac-anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
 .stage.grab, .pan-shield { cursor: grab; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
@@ -1752,7 +1754,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {{x: number, y: number, s: number, moving: boolean}} camera
    */
   const shownCam = () => {
-    const { x, y, s } = cv.cam;
+    const { x, y } = cv.at, { s } = cv.cam;
     if (!world.classList.contains("ac-anim")) return { x, y, s, moving: false };
     const m = new DOMMatrix(getComputedStyle(world).transform);
     return { x: m.e, y: m.f, s: m.a, moving: Math.abs(m.e - x) > 0.5 || Math.abs(m.f - y) > 0.5 || Math.abs(m.a - s) > 1e-4 };

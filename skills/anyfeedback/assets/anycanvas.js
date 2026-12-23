@@ -129,7 +129,7 @@
    * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
-   * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
+   * The handle exposes `cam` {x, y, s}, `at` {x, y} (the place of the world on screen, see `apply`), `userCam` (true once the person moved the camera), `world`, and
    * set, fit, look, setLook, focus, story, path, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
@@ -165,7 +165,7 @@
     svg.append(joinLayer);
     let skin = { join: "uml", colors: "one", palette: null, words: { all: "AND", any: "OR" } };
     let nodes = [], edges = [], layoutKey = "", fitTimer = 0, main = [], steps = new Map(), rankOf = new Map(), focused = null;
-    const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
+    const c = { cam: { x: 0, y: 0, s: 1 }, at: { x: 0, y: 0 }, userCam: false, world };
 
     /**
      * Call every handler registered for `event` with `data`.
@@ -175,7 +175,7 @@
      */
     const emit = (event, data) => { for (const fn of handlers[event] || []) fn(data); };
 
-    let inv = 1, stageInv = 1, invTimer = 0, invAt = 0, glide = null;
+    let inv = 1, stageInv = 1, invTimer = 0, shownScale = null, invAt = 0, glide = null;
 
     const INV_USERS = ".ac-edges, .ac-edge-label" + (opts.invUsers ? ", " + opts.invUsers : "");
 
@@ -195,7 +195,8 @@
     };
 
     /**
-     * Write the camera to the world transform and emit `camera`. `--inv` is written everywhere at once for an animated move and
+     * Write the camera to the world transform and emit `camera`. A move that keeps the scale puts the world on whole device
+     * pixels, so what is already drawn only slides. `--inv` is written everywhere at once for an animated move and
      * 150 ms after the last move; between, while the camera moves, it is written on its users alone (see `setInv`) when it is
      * 10% or more off and was last written 150 ms or more ago.
      * @param {boolean} anim whether the move animates; the world carries the class `ac-anim` while it does
@@ -203,7 +204,10 @@
      */
     const apply = (anim) => {
       world.classList.toggle("ac-anim", !!anim);
-      world.style.transform = `translate(${c.cam.x}px, ${c.cam.y}px) scale(${c.cam.s})`;
+      const { x, y, s } = c.cam, d = s === shownScale ? devicePixelRatio || 1 : 0;
+      shownScale = s;
+      c.at = d ? { x: Math.round(x * d) / d, y: Math.round(y * d) / d } : { x, y };
+      world.style.transform = `translate(${c.at.x}px, ${c.at.y}px) scale(${s})`;
       const want = 1 / c.cam.s;
       clearTimeout(invTimer);
       if (anim) setInv(true);
