@@ -1921,7 +1921,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * than the screen shows it (zoom × device pixel ratio above STILL_SCALE) and whose live page does not show: one screen at a
    * time, nearest the centre first, at 1× or 2× of the page's CSS px, by the
    * server (`/api/render`). The picture becomes the frame's `sharp` layer; a frame keeps one sharp layer, which is dropped when
-   * the frame leaves the view. Nothing is printed while the canvas opens (see `enter`), nor while artboards in view wait for the picture of a newer revision: `cascade` and `drawBoard` ask again once they changed. A frame whose print fails is not printed again until its page changes. Does nothing without WebGL.
+   * the frame leaves the view. Nothing is printed while the canvas opens (see `enter`), nor while artboards in view wait for the picture of a newer revision: `cascade` and `drawBoard` ask again once they changed. A frame whose print fails is not printed again until its page changes; when the server cannot be reached, nothing more is asked until the next call. Does nothing without WebGL.
    * @returns {Promise<void>}
    */
   const sharpen = async () => {
@@ -1946,15 +1946,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
     if (!best) return;
     sharpBusy = true;
-    const { a, f, clip, fw, fh } = best, key = f.glKey, src = a.src || "/a/" + a.id;
+    const { a, f, clip, fw, fh } = best, key = f.glKey, src = f.kept && f.kept.key === key ? f.kept.src : a.src || "/a/" + a.id;
     try {
       const blob = await shotFetch(`/api/render?src=${encodeURIComponent(src)}&w=${Math.round(fw)}&h=${Math.round(fh)}&x=${clip.x}&y=${clip.y}&cw=${clip.w}&ch=${clip.h}&scale=${lvl}&fmt=jpeg`, f);
       if (blob && key === f.glKey) {
         await glLayer(f, "sharp", blob, { x: clip.x / fw, y: clip.y / fh, w: clip.w / fw, h: clip.h / fh }, key);
         if (f.sharp) f.sharp.lvl = lvl;
       }
-      if (!f.sharp || f.sharp.key !== key) f.sharpMiss = key;
-    } catch {}
+      if (!blob && f.kept && src === f.kept.src) f.kept = null;
+      else if (!f.sharp || f.sharp.key !== key) f.sharpMiss = key;
+    } catch { sharpBusy = false; return; }
     sharpBusy = false;
     if (performance.now() - camAt > 250) sharpen();
   };
@@ -2085,6 +2086,75 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     pumpLoads();
   };
 
+  const LEAVE_MAX = 6000;
+
+  /**
+   * Whether the live page of frame `f` can tell what it shows: it is ready, shows the revision of `a` and the frame has the still of that revision.
+   * @param {Object} f frame record
+   * @param {?Object} a artboard
+   * @returns {boolean} whether `askSeen` may be called
+   */
+  const canTell = (f, a) => !!a && !!f.iframe && f.ready && !f.next && f.rev0 === a.rev && !!f.stillKey && f.stillKey.split(":")[0] === String(a.rev) && !!cv.box(a.id);
+
+  /**
+   * Make the still of frame `f` the page as the person last saw it: the live page `ifr` answers with what it shows (see `leave` in the bridge), the server
+   * holds that and draws it once (`/api/kept`), and the prints of `sharpen` come from the same held page. The picture of a page the person did not use is
+   * also kept by the server as the one of its revision; one of a page they used lasts while this window is open. The still stays as it is when the page
+   * gives no answer, or when the frame got another still or another live page meanwhile.
+   * @param {Object} f frame record
+   * @param {Object} a artboard
+   * @param {HTMLIFrameElement} ifr live page of the frame
+   * @returns {Promise<void>} settles when the still is on the board or nothing changes, LEAVE_MAX at most
+   */
+  const askSeen = (f, a, ifr) => new Promise((done) => {
+    const key = f.stillKey, b = cv.box(a.id), src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
+    const sent = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const end = () => { removeEventListener("message", heard); clearTimeout(timer); done(); };
+    const timer = setTimeout(end, LEAVE_MAX);
+    const heard = async (e) => {
+      const m = e.data;
+      if (e.source !== ifr.contentWindow || !m || m.anyfeedback !== 1 || m.type !== "left") return;
+      removeEventListener("message", heard);
+      try {
+        if (typeof m.html !== "string") return;
+        const res = await fetch("/api/kept", sent({ src, html: m.html }));
+        if (!res.ok) return;
+        const kept = (await res.json()).src, same = () => f.stillKey === key && !f.stillWant && (!f.iframe || f.iframe === ifr);
+        const blob = await shotFetch(`/api/shot?src=${encodeURIComponent(kept)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`, f, same);
+        if (!blob || !same()) return;
+        f.kept = { src: kept, key };
+        f.old = null;
+        if (f.sharp) { gl.deleteTexture(f.sharp.tex); f.sharp = null; }
+        await useStill(f, blob, key, b.w);
+        f.leftKey = m.used ? null : key;
+        if (m.used) return;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let text = "";
+        for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        await fetch("/api/shot", sent({ src, r: String(a.rev), w, h, s: STILL_SCALE, data: btoa(text) }));
+      } catch {} finally { end(); }
+    };
+    addEventListener("message", heard);
+    ifr.contentWindow.postMessage({ anyfeedback: 1, type: "leave", again: f.leftKey === key }, "*");
+  });
+
+  /**
+   * Take the live page of frame `f` away like `unload`, leaving as its still the page as the person last saw it (see `askSeen`): the page stays in place
+   * until then, and a page that comes back live meanwhile takes its place at once. A page that cannot tell (see `canTell`) leaves at once with the still it has.
+   * @param {Object} f frame record
+   * @param {?Object} a artboard
+   * @returns {void}
+   */
+  const letGo = (f, a) => {
+    const ifr = f.iframe;
+    if (!canTell(f, a)) { unload(f); return; }
+    askSeen(f, a, ifr).then(() => { ifr.remove(); if (f.leaving === ifr) f.leaving = null; kickBoard(); });
+    f.iframe = null;
+    unload(f);
+    ifr.style.pointerEvents = "none";
+    f.leaving = ifr;
+  };
+
   /**
    * Ask for a still of the whole page of artboard `a` in frame `f` at the artboard's revision and shown size (see
    * `pumpStills`), unless the frame has one of that revision and size or the artboard is generating. A frame whose page
@@ -2159,7 +2229,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @param {string} url picture address
    * @param {Object} f frame record the picture is for
    * @param {function(): boolean} [wanted] whether the picture is still of use
-   * @returns {Promise<?Blob>} the picture, or null when the server has none or fails, or when it is not wanted anymore
+   * @returns {Promise<?Blob>} the picture, or null when the server has none or fails, or when it is not wanted anymore; `old` is
+   * set on one the server took before the way it waits for a page changed
    */
   const shotFetch = async (url, f, wanted = () => true) => {
     if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f }));
@@ -2168,6 +2239,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (!wanted()) return null;
       const res = await fetch(url);
       const body = await res.blob();
+      if (res.headers.get("x-old")) body.old = true;
       return res.ok ? body : null;
     } finally {
       if (shotWait.length) {
@@ -2199,7 +2271,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const { a, key } = want, b = cv.box(id), src = a.src || "/a/" + a.id;
       shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`, f, () => f.stillWant === want)
         .then((blob) => {
-          if (blob && f.stillWant === want) { f.stillWant = null; pumpStills(); return useStill(f, blob, key, b.w); }
+          if (blob && f.stillWant === want) { f.stillWant = null; f.old = blob.old ? key : null; pumpStills(); return useStill(f, blob, key, b.w); }
           if (f.stillWant === want) { want.miss = true; checkSoon(); }
           pumpStills();
         }, () => { if (f.stillWant === want) { want.miss = true; checkSoon(); } pumpStills(); });
@@ -2212,6 +2284,31 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (tier === 2 && rest < 250) { clearTimeout(restTimer); restTimer = setTimeout(pumpStills, 260 - rest); return; }
       printStill(f);
     }
+  };
+
+  let renewing = false;
+
+  /**
+   * Replace the pictures the server took before the way it waits for a page changed (`old`, see `shotFetch`), one at a time and only of artboards in
+   * view, once the canvas opened, the camera rested a second and nothing else is being taken. The old one shows until the new one comes.
+   * @returns {Promise<void>}
+   */
+  const renewStills = async () => {
+    if (renewing || entering || !S) return;
+    const next = byRank().find(({ f, tier }) => tier < 2 && f.old && f.old === f.stillKey && !f.stillWant && !f.leaving);
+    if (!next) return;
+    renewing = true;
+    await new Promise((ok) => setTimeout(ok, 1000));
+    if (performance.now() - camAt > 1000 && !stillRunning && !shotsOut) {
+      const { id, f } = next, a = S.artboards.find((x) => x.id === id), b = cv.box(id), key = f.stillKey;
+      f.old = null;
+      if (a && b) try {
+        const blob = await shotFetch(`/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}`, f, () => f.stillKey === key && !f.stillWant);
+        if (blob && !(f.kept && f.kept.key === key)) await useStill(f, blob, key, b.w);
+      } catch {}
+    }
+    renewing = false;
+    renewStills();
   };
 
   /**
@@ -2228,7 +2325,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     try {
       const src = a.src || "/a/" + a.id, w = Math.round(b.w), h = Math.round(b.h);
       const blob = await shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${w}&h=${h}&s=${STILL_SCALE}`, f, () => f.stillKey === key && !f.stillWant);
-      if (blob) await useStill(f, blob, key, b.w);
+      if (blob && !(f.kept && f.kept.key === key)) await useStill(f, blob, key, b.w);
     } catch {}
     stillRunning--;
     f.printing = false;
@@ -2366,8 +2463,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Unload the pages of artboards that moved away from the view or became too small to read (their frame, label, pins and size stay, and in a browser the frame shows a picture of its page, see `shotStill`) and reload, by drawing
-   * that artboard again, the ones that came near it again at a readable size once the camera has rested 250 ms (it checks
-   * again then); the stills wanted near the view are taken (see `pumpStills`) and the screens in view get sharp at the zoom
+   * that artboard again, the ones that came near it again at a readable size, both once the camera has rested 250 ms (it checks
+   * again then); a page that its still covers from far leaves on it what the person last saw (see `askSeen`); the stills wanted near the view are taken (see `pumpStills`) and the screens in view get sharp at the zoom
    * (see `sharpen`); every still gets the size that fits its frame
    * on screen (`stillSize`) and the class `touched` when it is one of `touched`.
    * @returns {void}
@@ -2375,18 +2472,27 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const lazyCheck = () => {
     pumpStills();
     sharpen();
+    renewStills();
     touchUnder();
     const arts = new Map(S.artboards.map((a) => [a.id, a]));
     for (const [id, f] of frames) {
       if (!gl) stillSize(f);
       f.fr.classList.toggle("touched", touched.includes(id));
       const near = nearView(id);
+      if (!!f.iframe !== !!near && !f.waits && performance.now() - camAt < 250) { clearTimeout(settleTimer); settleTimer = setTimeout(lazyCheck, 300); continue; }
       if (f.iframe && !near) {
         if (f.still) f.fr.classList.add("stilled");
         shotStill(f, arts.get(id));
-        unload(f);
-      } else if (!f.iframe && near && !f.waits) {
-        if (performance.now() - camAt < 250) { clearTimeout(settleTimer); settleTimer = setTimeout(lazyCheck, 300); continue; }
+        letGo(f, arts.get(id));
+      } else if (f.iframe) {
+        const a = arts.get(id);
+        if (pageShows(f)) f.told = "";
+        else if (f.told !== f.stillKey && canTell(f, a)) {
+          if (performance.now() - camAt < 250) { clearTimeout(settleTimer); settleTimer = setTimeout(lazyCheck, 300); continue; }
+          f.told = f.stillKey;
+          askSeen(f, a, f.iframe);
+        }
+      } else if (near && !f.waits) {
         const a = arts.get(id);
         if (a) drawArtboard(a, f.sec);
       }
@@ -7375,6 +7481,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (m.type === "inner") for (const [k, g] of frames) if (k !== id) post(g, { type: "inner", on: false });
     if (m.type === "ready") {
       f.ready = true;
+      f.kept = null;
+      f.leaving?.remove();
       f.fr.classList.remove("waiting");
       f.fr.classList.remove("stilled");
       kickBoard();

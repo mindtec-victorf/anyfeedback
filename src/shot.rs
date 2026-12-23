@@ -228,7 +228,7 @@ fn live_browser(exe: &Path, home: &Path, gpu: bool) -> Result<(u16, String)> {
 /// then every running animation and transition that ends is taken to its end
 /// state, so entrance effects show finished, waits two frames, and repeats while that started new ones (an effect that begins
 /// when another ends), ten rounds at most; then waits two frames for the result to be drawn. The scripts this server adds to
-/// a page (`data-af`, and the bridge) do not count as its own.
+/// a page (`data-af`, and the bridge) do not count as its own. The promise gives true when the page may still change on its own.
 pub fn settle() -> &'static str {
     r"(async () => {
   const two = (f) => requestAnimationFrame(() => requestAnimationFrame(f)), drawn = () => new Promise(two);
@@ -238,24 +238,45 @@ pub fn settle() -> &'static str {
     || document.querySelector(`iframe,frame,video,audio,canvas,object,embed,marquee,animate,animateTransform,animateMotion,set,[loading=lazy],img[src*='.gif' i],img[src^='data:image/gif' i]`)
     || [...document.querySelectorAll('*')].some((e) => e.getAttributeNames().some((n) => n.startsWith('on')));
   try {
-    if (alive() || !document.body) return await wait();
+    if (alive() || !document.body) { await wait(); return true; }
     document.body.getBoundingClientRect();
     await document.fonts.ready;
     const shown = await Promise.all([...document.images].map((i) => i.decode().then(() => true, () => !i.currentSrc)));
-    if (shown.includes(false) || moves()) return await wait();
+    if (shown.includes(false) || moves()) { await wait(); return true; }
     await drawn();
     await drawn();
-    if (moves()) await wait();
-  } catch (e) { await wait(); }
+    if (moves()) { await wait(); return true; }
+    return false;
+  } catch (e) { await wait(); return true; }
 })()"
 }
+
+/// Wait until the page in `ws`, `w`×`h` px, stops changing on screen: pauses the animations that never end, then takes small pictures of it
+/// QUIET_STEP apart until QUIET_SAME in a row equal the one before, or QUIET_MAX has passed, so a page moved by its own scripts, a canvas or a video is
+/// seen at rest, and one that never rests costs a known time. Fails with Internal on any DevTools error.
+fn quiet(ws: &mut Ws, w: u32, h: u32) -> Result<()> {
+    let mut seen = true;
+    ws.call(7, "Runtime.evaluate", json!({"expression": "for (const a of document.getAnimations()) if (a.effect && a.effect.getComputedTiming().iterations === Infinity) a.pause()"}), "", &mut seen)?;
+    let small = json!({"format": "webp", "quality": 60, "optimizeForSpeed": true, "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": 0.25}});
+    let (start, mut last, mut same) = (Instant::now(), String::new(), 0);
+    while same < QUIET_SAME && start.elapsed() < QUIET_MAX {
+        let now = ws.call(8, "Page.captureScreenshot", small.clone(), "", &mut seen)?["data"].as_str().unwrap_or("").to_string();
+        same = if now == last { same + 1 } else { 0 };
+        last = now;
+        if same < QUIET_SAME { std::thread::sleep(QUIET_STEP); }
+    }
+    Ok(())
+}
+const QUIET_STEP: Duration = Duration::from_millis(120);
+const QUIET_SAME: u32 = 2;
+const QUIET_MAX: Duration = Duration::from_secs(4);
 
 /// A tab kept open between pictures: the WebSocket path of its browser, its id and its DevTools connection.
 struct Kept { browser: String, id: String, ws: Ws }
 
 /// Take a picture of `url` at `w`×`h` px in a tab of the browser kept running for pictures, the one in `slot` when that browser still has it
 /// or a new one in a window of its own, which keeps drawing beside the others, waiting for the page to load
-/// (30 s at most) and its entrance effects to end (see `settle`), which run as in a visible tab however many are open: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`.
+/// (30 s at most), its entrance effects to end (see `settle`) and a page that may change on its own to stop moving (see `quiet`), except one held as a person left it (`?kept=`), which run as in a visible tab however many are open: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`.
 /// With `reuse` the tab stays open in `slot` for the next picture, so its process starts once; without it, or when the picture fails, the tab is closed. With `cookies` (DevTools cookie parameters, see `cookies`) a new tab opens in a browser context of its own that holds only
 /// those cookies, which is disposed of with every cookie when the picture is taken or fails, and by the browser itself when
 /// this process ends first; without them it opens in the browser's default context. Fails with Bad when the browser refuses
@@ -295,7 +316,8 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, coo
             if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal("the page did not load".into())); }
             if ws.recv()?["method"] == "Page.loadEventFired" { loaded = true; }
         }
-        ws.call(5, "Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}), "", &mut loaded)?;
+        let alive = ws.call(5, "Runtime.evaluate", json!({"awaitPromise": true, "returnByValue": true, "expression": settle()}), "", &mut loaded)?;
+        if alive["result"]["value"] != false && !url.contains("?kept=") { quiet(&mut ws, w, h)?; }
         let how = if scale < 1.0 { json!({"format": "webp", "quality": 85, "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": scale}}) } else { json!({"format": "png"}) };
         let r = ws.call(4, "Page.captureScreenshot", how, "", &mut loaded)?;
         let img = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))?;
@@ -395,38 +417,47 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep
 
 /// Return the file in `home/shots` that holds the picture of the local page `src` (a path starting with /a/ or /f/) at revision
 /// `rev` in a `w`×`h` window at `scale` (clamped to 0.05–1), whether or not it exists yet;
-/// the name starts from version 2 of how pictures settle (see `settle`), so each version keeps its own pictures.
+/// the name starts from `version` of how pictures settle, SETTLED now (see `settle` and `quiet`) and SETTLED - 1 before it, so each version keeps its own pictures.
 /// Fails with Bad for any other `src`.
-fn shot_file(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
+fn shot_file(home: &Path, version: u32, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
     if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
         return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
     }
     let scale = if scale.is_finite() { scale.clamp(0.05, 1.0) } else { 1.0 };
-    let key = format!("{:x}", Sha256::digest(if scale < 1.0 { format!("2\n{src}\n{rev}\n{w}\n{h}\n{scale}") } else { format!("2\n{src}\n{rev}\n{w}\n{h}") }));
+    let key = format!("{:x}", Sha256::digest(if scale < 1.0 { format!("{version}\n{src}\n{rev}\n{w}\n{h}\n{scale}") } else { format!("{version}\n{src}\n{rev}\n{w}\n{h}") }));
     Ok(home.join("shots").join(format!("{}.{}", &key[..24], if scale < 1.0 { "webp" } else { "png" })))
 }
 
+const SETTLED: u32 = 3;
+
 /// Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`×`h` window
 /// at `scale` (clamped to 0.05–1, see `shot` for the format), taking it from the server at `port` when it is not in
-/// `home/shots` yet. Fails with Bad for any other `src`.
+/// `home/shots` yet, which removes the one of the version before (see `shot_file`). Fails with Bad for any other `src`.
 pub fn cached(home: &Path, port: u16, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
-    let out = shot_file(home, src, rev, w, h, scale)?;
-    if !out.is_file() { shot(home, &format!("http://127.0.0.1:{port}{src}?r={}", percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true, true, &[])?; }
+    let out = shot_file(home, SETTLED, src, rev, w, h, scale)?;
+    if !out.is_file() {
+        shot(home, &format!("http://127.0.0.1:{port}{src}{}r={}", if src.contains('?') { '&' } else { '?' }, percent_encoding::utf8_percent_encode(rev, percent_encoding::NON_ALPHANUMERIC)), w, h, scale, &out, true, true, &[])?;
+        let _ = std::fs::remove_file(shot_file(home, SETTLED - 1, src, rev, w, h, scale)?);
+    }
     Ok(out)
 }
 
-/// Return the cached picture of the local page `src` at revision `rev` in a `w`×`h` window at `scale` (see `cached`), or None
+/// Return the cached picture of the local page `src` at revision `rev` in a `w`×`h` window at `scale` (see `cached`) and
+/// whether it is of the version before (see `shot_file`), which serves until a new one is taken, or None
 /// when none is cached. Fails with Bad for a `src` that is not a page of this server.
-pub fn stored(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<Option<PathBuf>> {
-    let out = shot_file(home, src, rev, w, h, scale)?;
-    Ok(out.is_file().then_some(out))
+pub fn stored(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<Option<(PathBuf, bool)>> {
+    for version in [SETTLED, SETTLED - 1] {
+        let out = shot_file(home, version, src, rev, w, h, scale)?;
+        if out.is_file() { return Ok(Some((out, version != SETTLED))); }
+    }
+    Ok(None)
 }
 
-/// Cache `img`, a JPEG, WebP or PNG picture taken elsewhere (by the desktop app), as the picture of the local page `src` at
+/// Cache `img`, a JPEG, WebP or PNG picture taken elsewhere (from the page a person saw, see `/api/kept`), as the picture of the local page `src` at
 /// revision `rev` in a `w`×`h` window at `scale` (see `cached`), replacing the one cached before. Fails with Bad when `src` is
 /// not a page of this server or `img` is none of those formats, and with TooLarge above 8 MB.
 pub fn keep(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64, img: &[u8]) -> Result<()> {
-    let out = shot_file(home, src, rev, w, h, scale)?;
+    let out = shot_file(home, SETTLED, src, rev, w, h, scale)?;
     let known = img.starts_with(b"\xFF\xD8\xFF") || img.starts_with(b"\x89PNG") || (img.len() > 12 && &img[..4] == b"RIFF" && &img[8..12] == b"WEBP");
     if !known { return Err(Error::Bad("the picture must be a JPEG, WebP or PNG".into())); }
     if img.len() > 8 << 20 { return Err(Error::TooLarge); }
@@ -434,6 +465,7 @@ pub fn keep(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64, img: 
     let part = out.with_extension("part");
     std::fs::write(&part, img)?;
     std::fs::rename(&part, &out)?;
+    let _ = std::fs::remove_file(shot_file(home, SETTLED - 1, src, rev, w, h, scale)?);
     Ok(())
 }
 
@@ -947,11 +979,23 @@ mod tests {
         let home = std::env::temp_dir().join(format!("anyfeedback-keep-{}", rand::random::<u64>()));
         assert!(stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().is_none());
         keep(&home, "/a/x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFFjpeg").unwrap();
-        let p = stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap();
+        let (p, old) = stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap();
+        assert!(!old);
         assert_eq!(std::fs::read(p).unwrap(), b"\xFF\xD8\xFFjpeg");
         assert!(stored(&home, "/a/x", "2", 1100, 900, 0.5).unwrap().is_none());
         assert!(keep(&home, "/a/x", "1", 1100, 900, 0.5, b"<html>").is_err());
         assert!(keep(&home, "https://x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFF").is_err());
+    }
+
+    #[test]
+    fn a_picture_of_the_version_before_serves_until_a_new_one_is_kept() {
+        let home = std::env::temp_dir().join(format!("anyfeedback-old-{}", rand::random::<u64>()));
+        let before = shot_file(&home, SETTLED - 1, "/a/x", "1", 1100, 900, 0.5).unwrap();
+        std::fs::create_dir_all(home.join("shots")).unwrap();
+        std::fs::write(&before, b"old").unwrap();
+        assert_eq!(stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap(), (before.clone(), true));
+        keep(&home, "/a/x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFFjpeg").unwrap();
+        assert!(!stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap().1 && !before.is_file());
     }
 
     #[test]
