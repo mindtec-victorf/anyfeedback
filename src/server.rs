@@ -548,6 +548,7 @@ impl App {
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
         if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8", None)); }
         if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
         if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
         if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }

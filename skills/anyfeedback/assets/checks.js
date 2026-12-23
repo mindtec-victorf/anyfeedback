@@ -687,6 +687,7 @@ window.Checks = (() => {
   const card = (a) => {
     const s = about(a, host.state()), q = el("div", "bp-q ck-card"), top = el("div", "w"), where = el("span", "wr");
     q.dataset.check = a.id;
+    q.dataset.key = "check" + a.id;
     const name = el("button", "bp-go", a.label);
     name.type = "button";
     name.addEventListener("click", () => host.center(a.id));
