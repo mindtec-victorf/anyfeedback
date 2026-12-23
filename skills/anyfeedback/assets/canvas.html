@@ -55,7 +55,7 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .top #t-q { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 var(--g2); }
 .top #t-q b:empty, .top #t-q[aria-pressed="true"] b { display: none; }
 .pin { transform: translate(0, -24px); z-index: 8; }
-.pin.held { background: var(--s3); color: var(--t2); box-shadow: 0 0 0 1.5px var(--t3), 0 4px 12px var(--sh3); }
+.pin.held { background: var(--s3); box-shadow: 0 0 0 1.5px var(--t3), 0 4px 12px var(--sh3); }
 .pin.sending::after, .pin.recv::after { content: ""; position: absolute; inset: -5px; border-radius: 17px 17px 17px 2px; border: 2px solid var(--t1); opacity: 0; animation: wave 1.3s ease-out 3; }
 .dock { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 55; }
 .dock #t-send { width: auto; padding: 0 14px 0 12px; margin-left: var(--g2); gap: 7px; display: flex; align-items: center; background: var(--t1); color: var(--on-t1); font: 550 var(--fs-ui) var(--f); }
@@ -70,8 +70,8 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .pin:not(.canvas-pin), .pin-sub { transform-origin: 0 0; scale: min(3, max(1, var(--inv, 1))); }
 .clusters { position: absolute; inset: 0; pointer-events: none; z-index: 9; overflow: hidden; }
 .clusters div { position: absolute; left: 0; top: 0; will-change: transform; }
-.clusters button { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--text); color: var(--panel); font: 700 12px var(--f); border: 2px solid var(--panel); box-shadow: 0 4px 12px var(--sh2); cursor: zoom-in; }
-.clusters button.wait { background: var(--accent); }
+.clusters button { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--pin); color: var(--paper); font: 700 12px var(--f); border: 2px solid var(--paper); box-shadow: 0 4px 12px var(--sh2); cursor: zoom-in; }
+.clusters button.wait { background: var(--pin-sel); }
 @keyframes pinhit { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); } }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px var(--sel-soft); } }
@@ -455,11 +455,11 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .hint { top: calc(var(--top) + 12px); background: var(--menu); color: var(--menu-text); font: 400 11px var(--f); padding: 6px 12px; border-radius: 6px; }
 .hint kbd { font: 500 11px var(--f); color: var(--menu-muted); }
 .dock button[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); background: var(--menu); color: var(--menu-text); font: 400 11px var(--f); padding: 4px 8px; border-radius: 5px; white-space: nowrap; pointer-events: none; }
-.pin-sub { position: absolute; z-index: 5; transform: translate(-50%, -50%); height: 18px; min-width: 18px; padding: 0 5px; border: 2px solid var(--paper); border-radius: 9px; background: var(--pin); color: var(--t1); font: 600 10px/14px var(--f); cursor: pointer; box-shadow: var(--shadow); }
-.pin-sub.ok { background: var(--ok); color: var(--on-ok); }
-.pin.ok:not(.burst), .pin-sub.ok, .area.ok { opacity: .4; }
+.pin-sub { position: absolute; z-index: 5; transform: translate(-50%, -50%); height: 18px; min-width: 18px; padding: 0 5px; border: 2px solid var(--paper); border-radius: 9px; background: var(--pin); color: var(--paper); font: 600 10px/14px var(--f); cursor: pointer; box-shadow: var(--shadow); }
+.pin-sub.ok { background: var(--pin-ok); }
+.area.ok { opacity: .4; }
 .hide-arrows .ac-edges { display: none; }
-.hide-solved .pin.ok:not(.burst), .hide-solved .pin-sub.ok, .hide-solved .area.ok { display: none; }
+.hide-solved :is(.pin.ok:not(.burst), .pin-sub.ok, .area.ok):not(.on) { display: none; }
 .hide-pins .pin, .hide-pins .pin-sub, .hide-pins .area, .pin.off, .area.off { display: none; }
 #t-pins .caret { position: absolute; right: 3px; bottom: 3px; border-left: 4px solid transparent; border-bottom: 4px solid currentColor; opacity: .45; }
 .undo { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%); z-index: 56; display: flex; align-items: center; gap: 14px; background: var(--menu); color: var(--menu-text); font: 400 12px var(--f); padding: 6px 6px 6px 14px; border-radius: 8px; box-shadow: var(--shadow); animation: logIn .2s ease-out both; white-space: nowrap; }
@@ -558,6 +558,7 @@ body.bp-open:not(.touch) :is(.avs, .empty) { --in-r: var(--bp-w, 348px); }
 }
 @media (prefers-reduced-motion: reduce) {
   html.live body:not(.touch) :is(.nav, .bp), .ab-hd, .ctx .ctx-sub { transition: opacity var(--t-in), display var(--t-in) allow-discrete !important; translate: none !important; scale: 1 !important; }
+  html.live body:not(.touch) .nav.peek { transition: none !important; }
   .nav[hidden], .bp[hidden] { opacity: 0; }
   .ctx { animation: ctxFade var(--t-in) both !important; }
   @starting-style { html.live :is(.nav, .bp):not([hidden]) { opacity: 0; } }
@@ -566,6 +567,9 @@ body.bp-open:not(.touch) :is(.avs, .empty) { --in-r: var(--bp-w, 348px); }
 .warm { position: fixed; left: 0; bottom: 0; width: 40px; height: 20px; opacity: .01; pointer-events: none; }
 .nav { position: fixed; left: 0; top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
 .nav-open .stage { left: var(--nav-w, 264px); background-position-x: calc(var(--nav-w, 264px) * -1); }
+.nav.peek { box-shadow: 8px 0 24px var(--sh3); }
+.nav-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; z-index: 10; }
+body:is(.nav-open, .picking, .sectioning) .nav-edge { display: none; }
 .nav-find { padding: 10px 10px 6px; flex: none; }
 .nav-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--g2); }
 .nav-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); height: 44px; padding: 0 var(--g2) 0 var(--g4); border-top: 1px solid var(--line); font: 600 var(--fs-help) var(--f); }
@@ -713,7 +717,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-tabs button { flex: 1; white-space: nowrap; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 12px 4px 10px; cursor: pointer; }
 .bp-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
 .bp-tabs button b { margin-left: 5px; background: var(--hover); border-radius: 7px; font: 700 9px/14px var(--f); padding: 0 4px; display: inline-block; }
-.bp-tabs button b.hot { background: var(--amber); color: var(--on-ask); }
+.bp-tabs button b.hot { background: var(--pin-ask); color: var(--paper); }
 .bp-body.fade { animation: bpFade var(--t-in) var(--ease); }
 @keyframes bpFade { from { opacity: 0; } }
 .bp-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -722,7 +726,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-step { display: flex; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; }
 .bp-step:hover { background: var(--hover); }
 .bp-step.on { background: var(--accent-soft); }
-.bp-step i { flex: none; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--on-sel); font: 700 10px/20px var(--f); font-style: normal; text-align: center; }
+.bp-step i { flex: none; width: 20px; height: 20px; border-radius: 10px; background: var(--pin-sel); color: var(--paper); font: 700 10px/20px var(--f); font-style: normal; text-align: center; }
 .bp-step b { display: block; font-weight: 600; margin-bottom: 2px; }
 .bp-step p { margin: 0; color: var(--muted); line-height: 1.45; }
 .bp-q.goes { cursor: pointer; }
@@ -754,8 +758,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-empty p { margin: 0; }
 .bp-q .wr .bp-go { align-self: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; padding: 0; color: var(--t2); font: 600 11.5px var(--f); cursor: pointer; }
 .bp-pin { flex: none; width: 20px; height: 20px; border-radius: 50% 50% 50% 4px; display: grid; place-items: center; font: 700 10px var(--f); font-style: normal; border: 1px solid var(--line2); }
-.bp-pin.ask { background: var(--amber); color: var(--on-ask); border: 0; }
-.bp-pin.ok { background: var(--ok); color: var(--on-ask); border: 0; }
+.bp-pin.ask { background: var(--pin-ask); color: var(--paper); border: 0; }
+.bp-pin.ok { background: var(--pin-ok); color: var(--paper); border: 0; }
 .bp-row { display: flex; gap: 6px; margin-top: 5px; }
 .bp-btn { justify-content: center; }
 .bp-row .bp-btn { flex: 1 0 0; }
@@ -2777,8 +2781,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Return where comment `c` sits on its artboard's page as it was when the comment was made, in page px, for an artboard
-   * whose page has not reported positions: a point from its anchor's `rect` and `rel`, an area from the box of its `base`, the
+   * Return where comment `c` sits on its artboard's page as it was when the comment was made, in page px, for a comment
+   * whose position the page has not reported: a point from its anchor's `rect` and `rel`, an area from the box of its `base`, the
    * whole artboard at its top-left corner; null for an anchor with neither.
    * @param {Object} c comment
    * @returns {?{x: number, y: number, kind?: string, w?: number, h?: number, found: string}} position
@@ -2795,8 +2799,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Create, move and restyle the pins and area boxes of every placed comment from the latest positions, or, on an artboard
-   * whose page never reported them, from where the comment was made (see `storedPos`).
+   * Create, move and restyle the pins and area boxes of every placed comment from the latest positions, or, for one whose
+   * page never reported it, as no page does a verdict, from where the comment was made (see `storedPos`).
    * @returns {void}
    */
   const drawPins = () => {
@@ -2810,7 +2814,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const [k, n] of canvasPins) if (!ids.has(k)) { n.remove(); canvasPins.delete(k); }
     for (const c of S.comments) {
       const f = frames.get(c.artboard_id);
-      const p = pos.get(c.id) || (f && !f.ready && storedPos(c));
+      const p = pos.get(c.id) || storedPos(c);
       if (!f || !p) continue;
       let pin = f.pins.get(c.id);
       if (!pin) {
@@ -2834,7 +2838,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (p.kind === "area") {
         let box = f.areas.get(c.id);
         if (!box) { box = el("div", "area"); f.fr.append(box); f.areas.set(c.id, box); }
-        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (p.off ? " off" : "");
+        box.className = "area" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (openId === c.id ? " on" : "") + (p.off ? " off" : "");
         Object.assign(box.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
       }
     }
@@ -2874,7 +2878,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         f.pins.set(key, sub);
       }
       sub.textContent = `${c.number}.${Number(i) + 1}`;
-      sub.className = "pin-sub" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "");
+      sub.className = "pin-sub" + (c.state === "resolved" ? " ok" : c.state === "held" ? " held" : "") + (openId === c.id ? " on" : "");
       Object.assign(sub.style, { left: p.x + "px", top: p.y + "px" });
     }
   };
@@ -3161,8 +3165,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const keep = was && was.querySelector(".answer textarea");
     const draft = keep && wasId === String(openId) ? keep.value : "";
     const hadFocus = keep && document.activeElement === keep;
-    for (const f of frames.values()) for (const [k, n] of f.pins) if (typeof k !== "string") n.classList.toggle("on", k === openId);
+    for (const f of frames.values()) for (const [k, n] of [...f.pins, ...f.areas]) n.classList.toggle("on", (typeof k === "string" ? Number(k.split(":")[1]) : k) === openId);
     for (const [k, n] of canvasPins) n.classList.toggle("on", k === openId);
+    queueClusters();
     clearInterval(spentTimer);
     const c = S && S.comments.find((x) => x.id === openId);
     if (!c) { replying = null; if (was) leave(was); return; }
@@ -3259,7 +3264,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (ended || c.state === "failed") {
       const act = el("div", "act"), post = (verb) => () => fetch(`/api/comments/${c.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
       const ask = () => { replying = c.id; ans.hidden = false; ta.focus(); };
-      act.append(ended ? actButton("main", "ok", L.accept, "", () => { post("resolve")(); leaveSolved(c); }) : actButton("main", "redo", L.tryAgain, "", post("reopen")),
+      act.append(ended ? actButton("main", "ok", L.accept, "", post("resolve")) : actButton("main", "redo", L.tryAgain, "", post("reopen")),
         actButton("", ended ? "redo" : "com", ended ? L.askChange : L.reply, "", ask));
       th.append(act);
       ans.hidden = replying !== c.id && !draft && !pics.length;
@@ -3944,22 +3949,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     showSolved = on;
     setPref("anyfeedback.showResolved", on ? "1" : "0");
     const open = S.comments.find((c) => c.id === openId);
-    if (open && open.state === "resolved") leaveSolved(open);
+    if (!on && open && open.state === "resolved") openId = null;
     render();
     drawTimeline();
   };
 
   /**
-   * Close the card of comment `c`, resolved now, when it is open and the resolved comments are hidden.
-   * @param {Object} c comment
-   * @returns {void}
-   */
-  const leaveSolved = (c) => { if (!showSolved && openId === c.id) { openId = null; drawThread(); } };
-
-  /**
    * Build the check button that closes comment `c` without deleting it, or reopens it when it is already resolved: resolving a
    * comment posts to `/api/comments/{id}/resolve`, taking it out of the pending lists while it stays stored; reopening posts to
-   * `/api/comments/{id}/reopen`, sending it back to open in the agent's inbox. See `leaveSolved` for its open card.
+   * `/api/comments/{id}/reopen`, sending it back to open in the agent's inbox. An open card stays, and its
+   * pin with it, until the person closes it.
    * @param {Object} c comment
    * @returns {HTMLButtonElement} the button
    */
@@ -3972,7 +3971,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     b.setAttribute("aria-label", done ? L.reopen : L.resolved);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (!done) leaveSolved(c);
       fetch(`/api/comments/${c.id}/${done ? "reopen" : "resolve"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
     });
     return b;
@@ -5751,13 +5749,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Handle Escape, one layer at a time: close the context menu; or keep the open composer's text as a held draft on its pin (an
-   * empty composer just closes); or drop the Shift group; or close the open conversation card. Comment mode stays as it is.
+   * Handle Escape, one layer at a time: close the context menu; or the left menu that shows only while the mouse is on it; or
+   * keep the open composer's text as a held draft on its pin (an empty composer just closes); or drop the Shift group; or close
+   * the open conversation card. Comment mode stays as it is.
    * @returns {void}
    */
   const onEscape = () => {
     if (full) return closeFull();
     if (ctx) return closeCtx();
+    if (peekTimer) { peekOff = peekX < EDGE; return closePeek(); }
     if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
     if (group.length) return closeComposer();
     if (openId != null) { openId = null; drawThread(); return; }
@@ -6208,6 +6208,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const showMenu = (menu, x, y) => {
     [...menu.children].forEach((c, i) => { c.style.animationDelay = (40 + i * 22) + "ms"; });
     menu.opener = document.activeElement;
+    menu.fromNav = $("nav").matches(":hover") || $("nav").contains(document.activeElement);
     menu.setAttribute("role", "menu");
     menu.addEventListener("keydown", menuKeys);
     ov.append(menu);
@@ -6933,7 +6934,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const dragPan = (target) => target.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") return;
-    const bg = e.target === stage || e.target === world || target.id === "pan-shield";
+    const bg = e.target === stage || e.target === world || e.target === navEdge || target.id === "pan-shield";
     if (!(e.button === 1 || (e.button === 0 && bg))) return;
     e.preventDefault();
     let lx = e.clientX, ly = e.clientY, moved = 0;
@@ -7604,13 +7605,66 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const setNav = (open) => {
+    closePeek();
     $("nav").hidden = !open;
     document.body.classList.toggle("nav-open", open);
     $("t-nav").setAttribute("aria-expanded", String(open));
     setPref("anyfeedback.nav", open ? "1" : "0");
     if (open) { enterRows(); loadNav(); Checks.load(); }
   };
-  $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
+  $("t-nav").addEventListener("click", () => setNav(!document.body.classList.contains("nav-open")));
+
+  const EDGE = 6, navEdge = el("div", "nav-edge");
+  let peekWait = 0, peekTimer = 0, peekX = 0, peekOff = false;
+
+  /**
+   * Hide the left menu when it shows only while the mouse is on it (see `peekNav`); a menu the person left open stays.
+   * @returns {void}
+   */
+  const closePeek = () => {
+    if (!peekTimer) return;
+    clearInterval(peekTimer);
+    peekTimer = 0;
+    $("nav").classList.remove("peek");
+    $("nav").hidden = true;
+  };
+
+  /**
+   * Show the closed left menu over the canvas, which stays where it is, without changing the choice kept in this browser. It
+   * hides about 200 ms after the mouse leaves it and its button in the top bar, but not while one of its fields has the
+   * cursor or a menu opened from it shows. The button leaves it open (see `setNav`).
+   * @returns {void}
+   */
+  const peekNav = () => {
+    peekWait = 0;
+    if (performance.now() - camAt < 300) { peekWait = setTimeout(peekNav, 150); return; }
+    const nav = $("nav");
+    if (!nav.hidden) return;
+    let out = 0;
+    nav.hidden = false;
+    nav.classList.add("peek");
+    enterRows();
+    loadNav();
+    Checks.load();
+    peekTimer = setInterval(() => {
+      const field = document.activeElement;
+      const held = [nav, $("t-nav"), navEdge].some((n) => n.matches(":hover")) || (field.tagName === "INPUT" && nav.contains(field)) || (ctx && ctx.fromNav);
+      out = held ? 0 : out + 1;
+      if (out > 1) closePeek();
+    }, 100);
+  };
+  const dropPeek = () => { clearTimeout(peekWait); peekWait = 0; };
+  if (!TOUCH) {
+    stage.append(navEdge);
+    navEdge.addEventListener("pointermove", (e) => {
+      peekX = e.clientX;
+      if (e.pointerType === "touch" || e.buttons || texting || peekOff) dropPeek();
+      else if (!peekWait) peekWait = setTimeout(peekNav, 150);
+    });
+    navEdge.addEventListener("pointerdown", dropPeek);
+    navEdge.addEventListener("pointerleave", () => { dropPeek(); peekOff = false; });
+    $("nav").addEventListener("pointermove", (e) => { peekX = e.clientX; });
+  }
 
   /**
    * Open the left menu and put the cursor in its search field.

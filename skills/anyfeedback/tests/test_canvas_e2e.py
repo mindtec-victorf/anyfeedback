@@ -1684,22 +1684,80 @@ def test_an_update_while_a_screen_is_renamed_keeps_the_typed_text(setup):
     expect(name).to_have_text("Customer list")
 
 
-def test_resolved_pins_are_faint_and_follow_the_switch_of_the_timeline(setup):
+def test_resolved_pins_stay_with_their_card_then_follow_the_switch_of_the_timeline(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "bigger")
     m = _inbox(base)[0]
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
     pin = page.locator(".pin.ok")
     expect(pin).to_have_count(1, timeout=3000)
-    expect(page.locator(".thread")).to_have_count(0)
     page.wait_for_timeout(1800)
+    expect(page.locator(".thread")).to_have_count(1)
+    expect(pin).to_be_visible()
+    page.keyboard.press("Escape")
     expect(pin).to_be_hidden()
     expect(page.locator("#t-arch")).to_be_hidden()
     _show_resolved(page)
     expect(pin).to_be_visible()
-    assert pin.evaluate("p => [getComputedStyle(p).opacity, p.classList.contains('lost')]") == ["0.4", False]
+    assert pin.evaluate("p => [getComputedStyle(p).opacity, getComputedStyle(p).color, p.classList.contains('lost')]") == ["1", "rgb(255, 255, 255)", False]
     _show_resolved(page)
     expect(pin).to_be_hidden()
+
+
+def test_the_pin_of_a_verdict_follows_its_state_on_a_page_that_never_places_it(setup):
+    page, base, c, a = setup
+    anchor = {"kind": "verdict", "verdict": "approved", "selector": "body", "tag": "body", "text": "", "rel": {"x": 1, "y": 0}, "rect": {"x": 0, "y": 0, "w": 600, "h": 0}}
+    m = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": anchor, "text": "Approved", "author": "V", "meta": {"via": "verdict"}})
+    pin = page.locator(f'.pin[data-id="{m["id"]}"]')
+    expect(pin).to_have_text(str(m["number"]), timeout=5000)
+    pin.click()
+    page.locator(".thread .th-ok").click()
+    expect(pin).to_have_text("✓", timeout=3000)
+    expect(pin).to_have_class(re.compile(r"\bok\b.*\bon\b"))
+    expect(page.locator(".thread")).to_have_count(1)
+    page.locator(".thread .th-ok").click()
+    expect(pin).to_have_text(str(m["number"]), timeout=3000)
+    expect(pin).not_to_have_class(re.compile(r"\bok\b"))
+
+
+def test_the_closed_left_menu_shows_while_the_mouse_is_on_the_edge(setup):
+    page, base, c, a = setup
+    _settle(page)
+    if "nav-open" in page.evaluate("document.body.className"):
+        page.locator("#t-nav").click()
+        page.wait_for_timeout(500)
+    nav, at = page.locator("#nav"), f"document.querySelector('.ab[data-id=\"{a}\"] .frame').getBoundingClientRect().x"
+    x = page.evaluate(at)
+    page.mouse.move(2, 400)
+    page.mouse.move(400, 400)
+    page.wait_for_timeout(300)
+    expect(nav).to_be_hidden()
+    page.mouse.move(2, 400)
+    page.mouse.move(3, 401)
+    expect(nav).to_be_visible()
+    page.mouse.move(120, 400)
+    page.wait_for_timeout(500)
+    expect(nav).to_be_visible()
+    assert page.evaluate(at) == x and page.evaluate("localStorage.getItem('anyfeedback.nav')") != "1"
+    page.locator("#nav-find").click()
+    page.mouse.move(700, 400)
+    page.wait_for_timeout(500)
+    expect(nav).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(nav).to_be_hidden()
+    page.mouse.move(2, 400)
+    page.mouse.move(3, 401)
+    expect(nav).to_be_visible()
+    page.mouse.move(700, 400)
+    expect(nav).to_be_hidden()
+    page.mouse.move(2, 400)
+    page.mouse.move(3, 401)
+    expect(nav).to_be_visible()
+    page.locator("#t-nav").click()
+    page.mouse.move(700, 400)
+    page.wait_for_timeout(500)
+    expect(nav).to_be_visible()
+    assert page.evaluate(at) == x and page.evaluate("localStorage.getItem('anyfeedback.nav')") == "1"
 
 
 def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
