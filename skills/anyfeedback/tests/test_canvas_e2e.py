@@ -2557,7 +2557,7 @@ def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
     expect(cards).to_have_count(0)
     folder.hover()
     folder.locator(".more").click()
-    page.locator("#menu button", has_text="Delete folder").click()
+    page.locator("#menu button", has_text="Delete folder").click(delay=1200)
     expect(page.locator("#toast")).to_contain_text("went to Drafts")
     expect(page.locator("#h")).to_have_text("Drafts")
     expect(cards).to_have_count(2)
@@ -2594,6 +2594,43 @@ def test_home_folder_shows_one_button_and_the_same_menu_on_the_right_click(setup
     name.fill("Shop")
     name.press("Enter")
     expect(tile.locator("b")).to_have_text("Shop")
+
+
+def test_deleting_for_good_takes_holding_the_button(setup):
+    page, base, c, a = setup
+    for title in ("Checkout", "Invoices"):
+        api(base, "POST", "/api/canvas", {"title": title, "chat_id": "chat-" + title, "chat_label": title})
+    page.goto(base + "/")
+    for title in ("Checkout", "Invoices"):
+        card = page.locator("#grid .card", has_text=title)
+        card.hover()
+        card.locator(".more").click()
+        page.locator("#menu button", has_text="Move to trash").click()
+        expect(card).to_have_count(0)
+    page.locator("#trash-tab").click()
+    cards = page.locator("#grid .card")
+    expect(cards).to_have_count(2)
+    cards.first.hover()
+    cards.first.locator(".more").click()
+    button = page.locator("#menu .hold")
+    button.click()
+    expect(button).to_have_text("Hold to delete")
+    page.wait_for_timeout(1200)
+    expect(cards).to_have_count(2)
+    button.click(delay=500)
+    page.wait_for_timeout(1200)
+    expect(cards).to_have_count(2)
+    button.click(delay=1200)
+    expect(cards).to_have_count(1)
+    expect(page.locator("#toast")).to_contain_text("deleted for good")
+    cards.first.hover()
+    cards.first.locator(".more").click()
+    page.keyboard.press("ArrowDown")
+    page.locator("#menu .hold").focus()
+    page.keyboard.down("Enter")
+    page.wait_for_timeout(1200)
+    page.keyboard.up("Enter")
+    expect(cards).to_have_count(0)
 
 
 def test_send_on_one_canvas_releases_the_held_comments_of_the_whole_file(setup):

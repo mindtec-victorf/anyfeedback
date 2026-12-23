@@ -38,6 +38,50 @@ window.UI = (() => {
   const width = (text) => "w" + ([8, 12, 17, 23].filter((n) => text.length > n).length + 1);
 
   /**
+   * Make button `b` run `run` only when it is held for 1 second, with the mouse, a finger, Enter or Space, for what cannot be
+   * undone: the button fills meanwhile (class `holding`), and letting go, leaving it or Escape before the end cancels and empties
+   * it. A plain click does nothing but show `hint` in place of the label for a moment.
+   * @param {HTMLButtonElement} b button
+   * @param {string} hint text that says to hold it
+   * @param {Function} run action
+   * @returns {void}
+   */
+  const hold = (b, hint, run) => {
+    const label = b.lastChild, text = label.data;
+    let timer = 0, back = 0;
+    const stop = () => { clearTimeout(timer); timer = 0; b.classList.remove("holding"); };
+    const start = () => {
+      if (timer || b.disabled) return;
+      b.classList.add("holding");
+      timer = setTimeout(() => { const on = b.isConnected && b.offsetParent; stop(); if (on) run(); }, 1000);
+    };
+    b.classList.add("hold");
+    b.setAttribute("aria-description", hint);
+    b.addEventListener("pointerdown", (e) => { if (e.button === 0) start(); });
+    for (const t of ["pointerup", "pointerleave", "pointercancel", "blur"]) b.addEventListener(t, stop);
+    b.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
+    b.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") stop();
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (!e.repeat) start();
+    });
+    b.addEventListener("keyup", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (timer) b.click();
+      stop();
+    });
+    b.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      label.data = hint;
+      clearTimeout(back);
+      back = setTimeout(() => { label.data = text; }, 1600);
+    });
+  };
+
+  /**
    * Make the light of `node` follow the mouse with a delay: the CSS variables `--mx` and `--my` hold the position of the light in
    * px inside the node and `--n` how close the mouse is, from 0 at `reach` px away to 1 over it. The light fades out when the
    * mouse leaves the page or enters a frame, holds still while a mouse button is down, and stays off for touch and with reduced
@@ -274,5 +318,5 @@ window.UI = (() => {
     input.addEventListener("blur", () => finish(true));
   };
 
-  return { icon, rename, width, follow, resizer, effects, state, alive, cleared, clear };
+  return { icon, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear };
 })();

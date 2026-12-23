@@ -23,6 +23,11 @@
   --menu: var(--s2); --menu-text: var(--t1); --menu-muted: var(--t3); --menu-hover: var(--s3);
   --ac-edge: var(--sel); --ac-bg: var(--s2); --ac-muted: var(--t3);
 }
+.hold { position: relative; isolation: isolate; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.hold::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bad) 45%, transparent); transform: scaleX(0); transform-origin: 0 0; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+.hold.holding::before { transform: none; transition: transform 1s linear; }
+html[data-effects="off"] .hold.holding::before { transition: transform 1s steps(5) !important; }
+@media (prefers-reduced-motion: reduce) { .hold.holding::before { transition: transform 1s steps(5) !important; } }
 @property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
 button { transition: background .14s, border-color .14s, color .14s, opacity .14s, box-shadow .3s, scale .13s cubic-bezier(.2,.8,.2,1); }

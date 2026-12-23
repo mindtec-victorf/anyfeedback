@@ -117,6 +117,7 @@ main.pad { padding: 24px 32px 60px; }
 .menu button:has(.i) { display: flex; align-items: center; gap: 9px; }
 .menu .i { width: 15px; height: 15px; flex: none; }
 .menu button:hover, .menu button:focus-visible { background: var(--sel); color: var(--on-sel); outline: none; }
+.menu .purge:is(:hover, :focus-visible) { background: var(--bad-soft); color: var(--t1); }
 .menu .danger:is(:hover, :focus-visible) { background: var(--bad); color: var(--on-bad); }
 @media (hover: none) {
   .more { opacity: 1; }
@@ -247,7 +248,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 (() => {
   const STR = {
     en: { searchTab: "Search", filesTab: "Files", stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files and folders", deep: "Search inside files", deepHelp: "Press Enter to look in the artboards, comments and briefs too.", noName: (q) => `No file or folder named “${q}”`, reading: "Reading the artboards…", readN: (n, all) => `${n} of ${all}`, import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
-      pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", more: "More", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
+      pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", more: "More", holdTo: "Hold to delete", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
       trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
       left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty", trashText: "Deleted files stay here for 14 days.", nothingFor: (q) => `Nothing for “${q}”`, otherWord: "Try another word.", otherFolder: "Try another word, or look in every folder.", allFolders: "All folders",
       open: (n) => `${n} waiting for the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file",
@@ -273,7 +274,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
       copy: "Copy", copied: "Copied", noFile: "No file from an agent yet" },
     "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos e pastas", deep: "Buscar dentro dos arquivos", deepHelp: "Aperte Enter para procurar também nas pranchetas, nos comentários e nos briefs.", noName: (q) => `Nenhum arquivo ou pasta com “${q}”`, reading: "Lendo as pranchetas…", readN: (n, all) => `${n} de ${all}`, import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
-      pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", more: "Mais", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
+      pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", more: "Mais", holdTo: "Segure para excluir", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
       trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
       left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia", trashText: "Os arquivos excluídos ficam aqui por 14 dias.", nothingFor: (q) => `Nada para “${q}”`, otherWord: "Tente outra palavra.", otherFolder: "Tente outra palavra ou procure em todas as pastas.", allFolders: "Todas as pastas",
       open: (n) => `${n} esperando o agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc",
@@ -478,7 +479,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    * Open a menu under `btn`, or at `at`, with one item per entry of `options`; choosing one closes the menu and runs its action.
    * Escape or a click elsewhere closes it. `btn` is marked `aria-expanded` meanwhile.
    * @param {HTMLElement} btn button the menu opens under
-   * @param {Array<[string, Function, string=, string=]>} options label, action, icon of `UI.icon` and class of each item
+   * @param {Array<[string, Function, string=, string=]>} options label, action, icon of `UI.icon` and class of each item; one of
+   *   class "purge", which has no way back, runs only when held (see `UI.hold`)
    * @param {{x: number, y: number}} [at] point of the window to open at, for a right click
    * @returns {void}
    */
@@ -491,7 +493,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       const b = icon ? iconed("button", cls || "", icon, label) : el("button", cls || "", label);
       b.type = "button";
       b.setAttribute("role", "menuitem");
-      b.addEventListener("click", () => { shut(); fn(); });
+      if (cls === "purge") UI.hold(b, L.holdTo, () => { shut(); fn(); });
+      else b.addEventListener("click", () => { shut(); fn(); });
       return b;
     }));
     const r = at ? new DOMRect(at.x, at.y, 0, 0) : btn.getBoundingClientRect();
@@ -622,7 +625,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       if (view === fo.id) view = "folders";
       toast(L.folderGone(fo.name));
       await load();
-    }, "del", "danger"],
+    }, "del", "purge"],
   ]);
 
   /**
@@ -791,7 +794,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const gone = () => { onPage(a).remove(); load.sig = null; };
     const dots = moreOf(a, binned ? () => [
       [L.restore, async () => { gone(); if (await act(f, "restore")) toast(L.restored(f.title)); }, "redo"],
-      [L.purge, async () => { gone(); if (await act(f, "purge")) toast(L.purged(f.title)); }, "no", "danger"],
+      [L.purge, async () => { gone(); if (await act(f, "purge")) toast(L.purged(f.title)); }, "no", "purge"],
     ] : (b) => [
       ...(folders.length ? [[L.moveTo, () => popup(b.isConnected ? b : onPage(a).querySelector(".more"), [[null, L.drafts], ...folders.map((x) => [x.id, x.name])]
         .filter(([id]) => id !== (f.folder_id || null)).map(([id, name]) => [name, () => moveFile(f.id, id)])), "folder"]] : []),
