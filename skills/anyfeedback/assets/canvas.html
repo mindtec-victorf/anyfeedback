@@ -85,7 +85,7 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .loader u { display: block; height: 100%; width: 0; background: var(--sel); transition: width var(--t-in); }
 .loader span { color: var(--t3); font-variant-numeric: tabular-nums; }
 .stage { position: fixed; inset: 60px 0 0; background-image: radial-gradient(var(--s3) 1.2px, transparent 1.2px); background-size: 24px 24px; overflow: hidden; }
-.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 1.3s cubic-bezier(.65,0,.25,1); }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform var(--t-travel) var(--ease-camera); }
 .ab { position: absolute; top: 0; transition: opacity var(--t-dim), filter var(--t-dim); }
 .ab-lab { display: flex; align-items: center; gap: 10px; font: 600 17px var(--f); color: var(--muted); margin: 0 0 12px 4px; height: 26px; white-space: nowrap; }
 .ab-lab b { color: var(--ink); }
@@ -453,8 +453,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .th-ok:hover, .th-ok.on { color: var(--ok) !important; }
 html, body { overscroll-behavior: none; }
 .world { transition: none; will-change: transform; }
-.world.ac-anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
-.world.ac-anim.fly { transition: transform 280ms var(--ease); }
+.world.ac-anim { transition: transform var(--t-camera) var(--ease-camera); }
+.world.ac-anim.fly { transition: transform var(--t-fly) var(--ease); }
 .stage.grab, .pan-shield { cursor: grab; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: var(--top) 0 0; z-index: 40; display: none; }
