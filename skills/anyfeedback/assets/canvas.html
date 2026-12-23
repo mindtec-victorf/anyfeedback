@@ -209,6 +209,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .composer .clip { position: absolute; left: 5px; bottom: 5px; min-width: 28px; height: 28px; }
 .composer .att { padding: 0 14px 12px; }
 .composer .err { color: var(--bad); padding: 0 14px 12px; }
+.composer .why { margin: 0; padding: 0 14px 12px; color: var(--t2); line-height: 1.45; }
 .composer.many .th-hd { height: 48px; border-bottom: 0; }
 .composer.many .fd { margin-top: 0; }
 .composer.many .tgt { display: flex; align-items: center; margin: 0; overflow: visible; }
@@ -1039,6 +1040,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const TOUCH = matchMedia("(pointer: coarse)").matches;
   let phoneHead = () => {};
   let S = null, prev = null, picking = false, texting = false, sectioning = false, composer = null, ctx = null, openId = null, camFrame = 0;
+  Object.assign(STR.en, { askVar: "Ask for a variation", varOf: "Variation of {name}", varPlace: "What should change? Optional", varHint: "The agent makes a new version and stacks it on {name}.", varText: "Make a variation of “{name}”.", varSent: "The agent has your request for a variation of {name}" });
+  Object.assign(STR["pt-BR"], { askVar: "Pedir uma variação", varOf: "Variação de {name}", varPlace: "O que deve mudar? Opcional", varHint: "O agente faz uma versão nova e a empilha em {name}.", varText: "Faça uma variação de “{name}”.", varSent: "O agente recebeu o pedido de variação de {name}" });
   Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}" });
   Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}" });
 
@@ -5853,7 +5856,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const f = frames.get(id);
     const sp = toScreen(id, t.x, t.y);
     const node = el("section", "composer" + (many ? " many" : "")), hd = el("header", "th-hd"), tgt = el("div", "tgt");
-    node.setAttribute("aria-label", L.newComment);
+    node.setAttribute("aria-label", t.ask ? L.varOf.replace("{name}", t.ask) : L.newComment);
     const name = () => {
       tgt.replaceChildren();
       tgt.classList.toggle("pending", !!t.pending);
@@ -5883,22 +5886,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       : t.meta || { via: ["area", "canvas", "edge", "node", "wire"].includes(t.kind) ? t.kind : "click" };
     const ta = el("textarea"), fd = el("div", "fd"), ft = el("div", "act");
     ta.rows = 4;
-    ta.placeholder = many ? (many.length === 2 ? L.manyTwo : L.manyMore.replace("{n}", many.length)) : L.placeholder;
-    ta.setAttribute("aria-label", L.comment);
+    ta.placeholder = t.ask ? L.varPlace : many ? (many.length === 2 ? L.manyTwo : L.manyMore.replace("{n}", many.length)) : L.placeholder;
+    ta.setAttribute("aria-label", t.ask ? L.varPlace : L.comment);
     const save = actButton("save", "save", L.save, KEY.save, () => submit(false)), send = actButton("main send", "send", L.sendNow, KEY.send, () => submit(true));
-    ft.append(save, send);
+    ft.append(...(t.ask ? [send] : [save, send]));
     const pics = [], att = imageDraft(node, ta, pics), close = headButton("th-x", "no", L.close, closeComposer);
     if (many) hd.append(tgt, close);
+    else if (t.ask) hd.append(el("b", "", L.varOf.replace("{name}", t.ask)), close);
     else hd.append(el("span", "num", String(Math.max(0, ...S.comments.map((c) => c.number || 0)) + 1)), el("b", "", L.newComment), tgt, close);
     fd.append(ta, att.clip);
-    node.append(hd, fd, att.strip, ft);
+    node.append(hd, fd, att.strip, ...(t.ask ? [el("p", "why", L.varHint.replace("{name}", t.ask))] : []), ft);
     ov.append(node);
     composer = { node, id, at: { x: t.x, y: t.y }, many };
     placeComposer(composer);
     sheet(node, sp);
     composer.retarget = (nt) => { t = nt; composer.pending = null; name(); };
     const submit = composer.submit = async (now) => {
-      const text = ta.value.trim();
+      const text = [t.ask ? L.varText.replace("{name}", t.ask) : "", ta.value.trim()].filter(Boolean).join(" ");
       if (!text || save.disabled) return;
       save.disabled = send.disabled = true;
       const end = performance.now() + 5000;
@@ -5919,6 +5923,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (!S.comments.some((x) => x.id === c.id)) S.comments.push(Object.assign({ replies: [] }, c));
       closeComposer();
       if (now) setPick(false);
+      if (t.ask) {
+        later(L.varSent.replace("{name}", t.ask), () => {}, () => {}, () => fetch(`/api/comments/${c.id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(refresh));
+        return;
+      }
       openId = now ? c.id : null;
       pos.set(c.id, t.kind === "area" ? { kind: "area", x: t.x, y: t.y, w: t.w, h: t.h, found: "selector" } : { x: t.x, y: t.y, found: "selector" });
       log("#" + c.number, now ? L.logSent + " " + (S.chat_label || "") : L.logHeld);
@@ -5926,7 +5934,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       refresh();
     };
     ta.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(e.ctrlKey || e.metaKey); }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(!!t.ask || e.ctrlKey || e.metaKey); }
       if (e.key === "Escape") { e.stopPropagation(); onEscape(); }
     });
     ta.focus();
@@ -6391,7 +6399,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const exportItem = () => menuItem("export", "dl", L.exportFile, () => { location.href = `/api/files/${S.file_id}/download`; });
 
   /**
-   * Open the right-click menu of an artboard row of the left menu: go to it, comment on it, approve and delete.
+   * Open the right-click menu of an artboard row of the left menu: go to it, comment on it, approve it, ask the agent for a
+   * variation of it, which goes at once and can be undone, and delete it.
    * @param {string} id artboard id
    * @param {number} x menu x in viewport px
    * @param {number} y menu y in viewport px
@@ -6405,12 +6414,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const menu = el("div", "ctx");
     menu.append(el("h6", "", a.label || id));
     menu.append(menuItem("go", "frame", L.goTo, () => centerOn(id), "Enter"));
-    menu.append(menuItem("comment", "com", L.comment, () => {
+    const write = (more) => {
       centerOn(id);
-      openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label });
-    }, KEY.com));
+      openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label, ...more });
+    };
+    menu.append(menuItem("comment", "com", L.comment, () => write(), KEY.com));
     menu.append(el("hr"));
     menu.append(menuItem("approve", "ok", a.state === "approved" ? L.unapprove : L.approve, () => decide(id, "approved"), "A"));
+    menu.append(menuItem("variation", "stack", L.askVar, () => write({ ask: a.label || id, meta: { via: "variation" } }), "V"));
     menu.append(el("hr"));
     menu.append(menuItem("delete", "del", L.delArt, () => deleteScreen(id), "Del", "bad"));
     showMenu(menu, x, y);
