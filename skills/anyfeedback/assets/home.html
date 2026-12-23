@@ -65,6 +65,7 @@ main.pad { padding: 24px 32px 60px; }
 .sts button::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--c); }
 .sts button:hover { background: color-mix(in srgb, var(--c) 8%, transparent); }
 .sts b { font-size: 26px; font-weight: 600; color: var(--c); letter-spacing: -.02em; min-width: 20px; }
+.sts b.sk { width: 26px; height: 24px; }
 .sts .lv::before { background: linear-gradient(90deg, var(--live)); }
 .bn { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 20px 6px 24px; border-bottom: 1px solid var(--line); background: var(--s1); }
 .bn h2 { font-size: 14px; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -978,7 +979,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   /**
    * Build the recent, all files, folders, drafts, folder, trash or For you list. Folders shows a tile per folder and then the files
    * outside them; All files shows the folders, when there are any and off the phone, and then every file; a folder has the way back to it before its name. Recent opens with the four counters (each filters what it
-   * counts) and the five newest things waiting of the last 72 hours.
+   * counts, and is a grey block until its number is known) and the five newest things waiting of the last 72 hours.
    * @returns {Array<HTMLElement>} content of the main column
    */
   const listPage = () => {
@@ -1007,15 +1008,15 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (view === "recent") {
       const sts = el("div", "sts");
       for (const [n, label, color, fn, cls] of [
-        [more.items.length, L.waiting, "var(--ask)", () => choose("foryou")],
-        [more.editing.size, L.editing, "var(--working)", () => { statusFilter = "editing"; draw(); }, "lv"],
+        [more.pending ? null : more.items.length, L.waiting, "var(--ask)", () => choose("foryou")],
+        [more.pending ? null : more.editing.size, L.editing, "var(--working)", () => { statusFilter = "editing"; draw(); }, "lv"],
         [files.filter((f) => f.status === "approved").length, L.approved, "var(--sel)", () => { statusFilter = "approved"; draw(); }],
         [files.filter((f) => f.status === "delivered").length, L.delivered, "var(--ok)", () => { statusFilter = "delivered"; draw(); }],
       ]) {
         const b = el("button", cls || "");
         b.type = "button";
         b.style.setProperty("--c", color);
-        b.append(el("b", "", String(n)), el("span", "el", label));
+        b.append(n === null ? el("b", "sk") : el("b", "", String(n)), el("span", "el", label));
         b.addEventListener("click", fn);
         sts.append(b);
       }
