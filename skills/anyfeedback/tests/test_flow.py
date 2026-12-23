@@ -301,6 +301,7 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     open_canvas(page, f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"] .frame').hover()
     page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
     pictures = bool(shot.browser())
@@ -405,7 +406,11 @@ def test_keep_this_one_chooses_from_spread_versions_and_arrows_flip_a_stack(brow
     page.locator('.ab[data-id="new"] .ve').click()
     page.locator('.ab[data-id="new"] .ft-keep').dispatch_event("click")
     page.wait_for_function("document.querySelector('.ab[data-id=\\'new\\'] .ft-keep').hidden", timeout=10000)
-    assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
+    chosen = lambda: json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"]
+    end = time.time() + 10
+    while chosen() != "new" and time.time() < end:
+        page.wait_for_timeout(50)
+    assert chosen() == "new"
     page.close()
 
 
@@ -560,6 +565,7 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, fl
     assert page.locator('.ab[data-id="new"] .ab-pile [data-id="new-b"]').count() == 1
     assert not page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
     page.wait_for_function("document.querySelectorAll('.ac-edge').length === 1")
+    page.locator('.ab[data-id="new"] .frame').hover()
     page.locator('.ab[data-id="new"] .ve').click()
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 3
