@@ -6336,8 +6336,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const commitGroup = () => {
     if (!group.length || composer || [...frames.values()].some((f) => f.aim)) return;
     const g = group.slice();
-    if (g.length === 1) { clearGroup(); openComposer(g[0].id, g[0].t); return; }
-    openComposer(g[0].id, g[0].t, g);
+    if (g.length === 1) { clearGroup(); openComposer(g[0].id, g[0].t); }
+    else openComposer(g[0].id, g[0].t, g);
+    if (composer) Object.assign(composer, { gathered: g, born: performance.now() });
+  };
+
+  /**
+   * Take back the targets of a group whose composer opened less than a second ago, for a Shift click whose target the page tells only
+   * after Shift was released. Nothing happens once something was written.
+   * @returns {void}
+   */
+  const reopenGroup = () => {
+    if (!composer || !composer.gathered || performance.now() - composer.born > 1000 || composer.node.querySelector("textarea").value) return;
+    const g = composer.gathered;
+    closeComposer();
+    for (const x of g) addToGroup(x.id, x.t);
   };
 
   /**
@@ -7384,7 +7397,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       composer.retarget(m);
       post(f, { type: "flash", anchor: m.anchor });
     } else if (m.type === "picked" && picking) {
-      if (m.shift) { addToGroup(id, m); if (!shiftHeld) commitGroup(); }
+      if (m.shift) { if (!shiftHeld) reopenGroup(); addToGroup(id, m); if (!shiftHeld) commitGroup(); }
       else if (group.length) { addToGroup(id, m); commitGroup(); }
       else openComposer(id, m);
     } else if (m.type === "edited") {
