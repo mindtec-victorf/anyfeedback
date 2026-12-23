@@ -199,21 +199,6 @@ Give `--option` (up to 6) whenever the decision has known answers: the person an
 
 The pin shows a "?" until someone answers in its thread. The answer arrives like a comment, with `via=agent answer=yes` on the watcher line, your question as its `text` and the answer last in `thread`. Handle it as in section 2: change what the answer asks for, or reply with `finish --text` alone.
 
-## 3f. Writing on the canvas
-
-To explain a proposal next to its artboards, write on the canvas instead of in a long reply: `$RF draw --canvas <canvas> --file shapes.json`, a JSON list. Coordinates are those of the artboards; read their boxes first and leave 120 px between a section and an artboard outside it.
-
-| `kind` | Fields besides `id`, `x`, `y`, `w` |
-|---|---|
-| `section` | `h`, `text` (title), `color` (hex) |
-| `text` | `text`, `look`: `title` or `body` |
-| `note` | `text`, a short remark |
-| `card` | `text`, `sub` |
-| `list`, `check`, `choice` | `items`: lines to read, to tick, to pick one of; `text`: the question |
-| `arrow` | `from` (shape id), `to` (shape or artboard id), `at`: `[x, y]` from 0 to 1 inside the target |
-
-Text is 28 px high: a section of about 820 px reads well. A shape with the same `id` replaces the one there, so send `items` with the `on` it has now; `--drop <id>,<id>` takes shapes off. What the person ticks or picks arrives as a comment with `via=board shape=<id>`; a comment on a shape has `shape=<id>`.
-
 ## 3e. Building an approved artboard
 
 **The artboard wins over any text.** When a brief, a route or a card says something else (a page, and the artboard shows a modal), build what the artboard shows and ask the person about the difference.

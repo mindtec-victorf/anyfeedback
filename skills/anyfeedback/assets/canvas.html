@@ -294,46 +294,6 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .shape.section > .tx { position: absolute; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
 .shape .grip { position: absolute; right: -8px; bottom: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); cursor: nwse-resize; opacity: 0; transition: opacity .15s; }
 .shape.section:hover .grip { opacity: 1; }
-.shape.by { font: 400 28px/1.5 var(--f); color: var(--t1); border-radius: 12px; cursor: move; touch-action: none; }
-.shape.by:not(.section):hover { box-shadow: 0 0 0 2px var(--line2); outline: 0; }
-.shape.by.sl, .shape.by:not(.section):focus-visible { box-shadow: 0 0 0 3px var(--sel); outline: 0; }
-.shape.by.text { padding: 12px 16px; font-weight: 400; }
-.shape.by.text.title { font-size: 42px; font-weight: 600; line-height: 1.3; }
-.shape.by.text.body { color: var(--t2); }
-.shape.by.note { padding: 14px 22px; border: 2px solid var(--line2); background: var(--s2); font-size: 26px; font-weight: 550; }
-.shape.by.card { padding: 24px 28px; border: 2px solid var(--line2); border-radius: 18px; background: var(--s1); }
-.shape.by.card .tx { font-weight: 600; }
-.shape.by.card small { display: block; color: var(--t3); font-size: 25px; }
-.shape.by .its { margin: 0; padding: 0; }
-.shape.by.list { padding: 12px 16px; }
-.shape.by.list .its { padding-left: 36px; }
-.shape.by.list li { padding: 6px 0; list-style: disc; }
-.shape.by.list li::marker { color: var(--t3); }
-.shape.by.check, .shape.by.choice { padding: 8px 0; }
-.shape.by:is(.check, .choice) > .tx { padding: 12px 16px; color: var(--t2); }
-.shape.by .ck { display: flex; align-items: center; gap: 22px; width: 100%; padding: 14px 16px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.shape.by .ck:hover { background: var(--s2); }
-.shape.by .ck i { display: grid; place-items: center; flex: none; width: 37px; height: 37px; border: 3px solid var(--t3); border-radius: 10px; }
-.shape.by .ck .i { width: 28px; height: 28px; stroke-width: 3; color: var(--bg); opacity: 0; }
-.shape.by .ck[aria-checked="true"] i { border-color: var(--ok); background: var(--ok); }
-.shape.by .ck[aria-checked="true"] .i { opacity: 1; }
-.shape.by .ck[aria-checked="true"] span { color: var(--t3); text-decoration: line-through; }
-.shape.by.choice .its { display: flex; gap: 16px; padding: 8px 16px; }
-.shape.by.choice .b { flex: 1; justify-content: center; height: 66px; padding: 0 22px; border-width: 2px; border-radius: 12px; font-size: 27px; }
-.shape.by.choice .b.on { border-color: var(--ok); color: var(--ok); }
-.shape.by.section { border: 2px solid var(--line2); border-radius: 24px; background: color-mix(in srgb, var(--t1) 2%, transparent); cursor: default; }
-.shape.by.section > .tx { left: 0; top: 0; bottom: auto; margin: 0; padding: 22px 32px; font: 600 27px/1.45 var(--f); color: var(--c, var(--t2)); }
-.shape :is([hidden]) { display: none; }
-.sh-bar { position: absolute; left: 0; bottom: calc(100% + 14px); display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 9px; background: var(--s1); box-shadow: 0 8px 24px var(--sh3); z-index: 8; transform-origin: 0 100%; transform: scale(var(--inv, 1)); font: 13px var(--f); cursor: default; }
-.sh-wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 5; }
-.sh-wires path { fill: none; stroke: var(--sel); stroke-width: 4; }
-.sh-wires marker path { stroke-width: 1.5; }
-.sh-wires .drawing { stroke-dasharray: 100; marker-end: none; }
-.be .sh-wires { display: none; }
-.unwritten { opacity: 0; }
-.sh-cur { position: absolute; left: 0; top: 0; z-index: 9; display: flex; gap: 4px; align-items: flex-start; transform-origin: 0 0; transform: scale(var(--inv, 1)); pointer-events: none; }
-.sh-cur path { fill: var(--t1); stroke: var(--bg); stroke-width: 1.4; }
-.sh-cur b { margin: 14px 0 0 -2px; padding: 2px 7px; border-radius: 5px; background: var(--t1); color: var(--bg); font: 600 11px var(--f); white-space: nowrap; }
 .shape [contenteditable="plaintext-only"] { outline: 2px solid var(--accent); outline-offset: 2px; cursor: text; background: var(--panel); }
 .agents { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 20; pointer-events: none; }
 .agent-cursor { position: absolute; left: 0; top: 0; transition: left .75s cubic-bezier(.65,0,.35,1), top .75s cubic-bezier(.65,0,.35,1), opacity .3s; }
@@ -377,9 +337,6 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-lab b[contenteditable="plaintext-only"] { outline: 0; box-shadow: 0 1.5px 0 var(--sel); cursor: text; }
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
-.ab-lab .vq { display: grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--t3); }
-.ab-lab .vq:hover { color: var(--t1); }
-.ab-lab .vq .i { width: 13px; height: 13px; }
 .ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; }
 .ab:not(:hover, :has(:focus-visible)) :is(.ab-ft, .ab-lab > :is(.vd, .ver, .rev, .tag:not(.wait))) { display: none; }
 .ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
@@ -1065,7 +1022,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span, .sh-bar, .sh-cur", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })).concat(((S && S.shapes) || []).filter((x) => x.author === "agent" && x.kind !== "arrow")), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
@@ -1073,7 +1030,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cv.panBy(-x, -y);
   });
   cv.on("camera", () => onCamera());
-  cv.on("node-drag", (m) => { kick(); kickBoard(); drawArrows(); if (frames.has(m.id)) askPositions(m.id); });
+  cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
     const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
@@ -1096,10 +1053,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { older: "Versões anteriores" });
   Object.assign(STR.en, { eFreeT: "The agent is free", eFree: "Comment on an artboard and it starts here." });
   Object.assign(STR["pt-BR"], { eFreeT: "O agente está livre", eFree: "Comente em uma prancheta e ele começa aqui." });
-  Object.assign(STR.en, { sameAs: "Same artboard as in {list}" });
-  Object.assign(STR["pt-BR"], { sameAs: "Mesma prancheta de {list}" });
-  Object.assign(STR.en, { byWho: "Written by {name}", editIt: "Edit the text", settled: "Settled: {list}", picked: "Picked: {list}", noneSettled: "Nothing is settled now", shapeGone: "Taken off the canvas" });
-  Object.assign(STR["pt-BR"], { byWho: "Escrito por {name}", editIt: "Editar o texto", settled: "Definido: {list}", picked: "Escolhido: {list}", noneSettled: "Nada está definido agora", shapeGone: "Tirado do canvas" });
   Object.assign(STR.en, { dragOrder: "drag to reorder", moveTask: "Reorder, with the arrow keys or by dragging" });
   Object.assign(STR["pt-BR"], { dragOrder: "arraste para reordenar", moveTask: "Reordenar, com as setas ou arrastando" });
   Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}", stopTheImport: "Stop the import", nobodyAt: "Nothing answers at {url}. Start the system and try again.", lastVer: "Last version", againNow: "Capturing the page again", imgT: "Some images are missing", imgText: "{b} of {n} images did not load. The rest of the screen is fine.", asIs: "Keep as is" });
@@ -2976,7 +2929,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       let at = null;
       if (here && k === "node") { const b = cv.box("b:" + c.anchor.node); at = b && { x: b.x + b.w - 6, y: b.y + 6 }; }
       else if (here && k === "wire") at = cv.edgePoint("w:" + c.anchor.wire, c.anchor.t);
-      else if (here && c.anchor.shape && shapeEls.has(c.anchor.shape)) { const n = shapeEls.get(c.anchor.shape); at = { x: n.offsetLeft + n.offsetWidth - 6, y: n.offsetTop + 6 }; }
       else if (here) at = (k === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
       pin.style.display = at ? "" : "none";
       if (at) Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
@@ -4098,14 +4050,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * the agent.
    * @returns {Object[]} comments
    */
-  const chatOf = () => S.comments.filter((c) => c.anchor && c.anchor.kind === "canvas" && !c.anchor.shape && !(c.meta && c.meta.via === "agent")).sort((a, b) => a.id - b.id);
+  const chatOf = () => S.comments.filter((c) => c.anchor && c.anchor.kind === "canvas" && !(c.meta && c.meta.via === "agent")).sort((a, b) => a.id - b.id);
 
   /**
    * Return the comments still waiting for the agent (open, claimed or held to send), oldest first.
    * @returns {Object[]} comments
    */
   const queueOf = (states = ["open", "claimed", "held", "doing", "review"]) => S.comments.filter((c) => states.includes(c.state) && !(c.meta && c.meta.via === "agent")
-    && !(c.anchor && c.anchor.kind === "canvas" && !c.anchor.shape)).sort((a, b) => a.number - b.number);
+    && !(c.anchor && c.anchor.kind === "canvas")).sort((a, b) => a.number - b.number);
 
   /**
    * Send `text` and `images` to the agent as a canvas-wide comment from the chat tab, placed in the middle of the view, and
@@ -4820,43 +4772,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Render the whole canvas from the latest API state.
    * @returns {void}
    */
-  let twins = {}, twinsOf = "";
-
-  /**
-   * Read which artboards of this page are on other pages of the file too, when the artboards here are not the ones read last, and mark them.
-   * @returns {Promise<void>}
-   */
-  const loadTwins = async () => {
-    const key = S.flow ? S.artboards.filter((a) => a.captured).map((a) => a.id).join() : "";
-    if (key === twinsOf) return;
-    twinsOf = key;
-    const got = key ? await fetch(`/api/canvas/${ID}/twins`).then((r) => r.ok ? r.json() : {}).catch(() => ({})) : {};
-    if (key !== twinsOf) return;
-    twins = got;
-    drawSteps();
-  };
-
-  /**
-   * Mark in the label `lab` of artboard `id` that it is on other pages too, with a link to it on the first of them.
-   * @param {HTMLElement} lab label of the artboard
-   * @param {string} id artboard id
-   * @returns {void}
-   */
-  const drawTwin = (lab, id) => {
-    const list = twins[id];
-    let n = lab.querySelector(".vq");
-    if (!list) { if (n) n.remove(); return; }
-    if (!n) {
-      n = el("a", "vq");
-      n.innerHTML = UI.icon("link");
-      n.addEventListener("pointerdown", (e) => e.stopPropagation());
-      lab.querySelector(".rev").after(n);
-    }
-    put(n, "@href", `/c/${list[0].canvas_id}?artboard=${encodeURIComponent(list[0].artboard_id)}`);
-    put(n, "title", L.sameAs.replace("{list}", [...new Set(list.map((x) => x.title))].join(", ")));
-    put(n, "@aria-label", n.title);
-  };
-
   /**
    * Show the flow's reading on the screens: the step number of each screen (a variant shows its screen's, see AnyCanvas `path`)
    * before its name, its flow.json caption (`note`) under it, and the storyboard (no arrows on the main path) when this file
@@ -4870,7 +4785,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const a = S.artboards.find((x) => x.id === sec.dataset.id), lab = sec.querySelector(".ab-lab");
       if (!a || !lab) continue;
       const st = steps.get(a.id) || (a.group && steps.get(a.group)) || "";
-      drawTwin(lab, a.id);
       let i = lab.querySelector(".step");
       if (st && !i) { i = el("i", "step"); lab.prepend(i); }
       if (i) { if (st) i.textContent = st; else i.remove(); }
@@ -4977,7 +4891,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
     tp.setAttribute("aria-label", tp.dataset.tip);
     tp.setAttribute("aria-pressed", String(hidePins));
-    $("empty").hidden = S.artboards.length > 0 || (S.shapes || []).length > 0 || mode === "backend";
+    $("empty").hidden = S.artboards.length > 0 || mode === "backend";
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
     const held = Math.max(heldCount(null), S.file_held || 0);
@@ -5441,7 +5355,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied || saving || before !== edits) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
-        loadTwins();
         loadBrief();
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
@@ -6139,7 +6052,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         return;
       }
       const what = t.name || t.label;
-      tgt.textContent = ["edge", "node", "wire"].includes(t.kind) ? `${L[t.kind]}, ${t.label}` : !f ? t.label || L.canvas : [f.name.textContent, t.kind === "area" ? L.area : "", what].filter(Boolean).join(", ");
+      tgt.textContent = ["edge", "node", "wire"].includes(t.kind) ? `${L[t.kind]}, ${t.label}` : !f ? L.canvas : [f.name.textContent, t.kind === "area" ? L.area : "", what].filter(Boolean).join(", ");
       tgt.title = tgt.textContent;
     };
     name();
@@ -6767,14 +6680,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   }, true);
 
   /**
-   * Save shape `sh` (see the store's `draw`), or several at once, or remove the shape with id `drop`, and draw the shapes the server returns.
-   * @param {(Object|Object[]|null)} sh shape {id, kind, x, y, w, h, text} or list of them, a new one without id
+   * Save shape `sh` (see the store's `shape`), or remove the shape with id `drop`, and draw the shapes the server returns.
+   * @param {(Object|null)} sh shape {id, kind, x, y, w, h, text}, a new one without id
    * @param {string} [drop] id of the shape to remove
    * @returns {Promise<(Object[]|null)>} the shapes, or null when the server refused
    */
   const saveShape = async (sh, drop) => {
     try {
-      const r = await saveEdit("shapes", drop ? { drop } : { shapes: [].concat(sh) });
+      const r = await saveEdit("shapes", drop ? { drop } : { shape: sh });
       if (!r || !r.ok) return null;
       S.shapes = (await r.json()).shapes;
       drawShapes();
@@ -6815,173 +6728,45 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     node.addEventListener("pointerup", up);
   };
 
-  const LINES = ["list", "check", "choice"];
-
   /**
-   * Fill element `n` with what shape `sh` says: its text, the second line of a card, the lines of a list, the boxes to tick or the buttons to
-   * pick from. An element that already shows it is left alone.
-   * @param {HTMLElement} n element of the shape
-   * @param {Object} sh shape
-   * @returns {void}
-   */
-  const fillShape = (n, sh) => {
-    const sig = JSON.stringify([sh.text, sh.sub, sh.items, sh.color, sh.look]), tx = n.querySelector(".tx");
-    if (n.dataset.sig === sig) return;
-    n.dataset.sig = sig;
-    n.classList.toggle("by", sh.author === "agent");
-    n.classList.toggle("title", sh.look === "title");
-    n.classList.toggle("body", sh.look === "body");
-    if (sh.color) n.style.setProperty("--c", sh.color); else n.style.removeProperty("--c");
-    tx.textContent = sh.text;
-    tx.hidden = !sh.text && LINES.includes(sh.kind);
-    if (sh.kind === "card") n.querySelector("small").textContent = sh.sub || "";
-    if (!LINES.includes(sh.kind)) return;
-    const kept = document.activeElement && n.contains(document.activeElement) ? document.activeElement.dataset.i : null;
-    n.querySelector(".its").replaceChildren(...sh.items.map((it, i) => {
-      if (sh.kind === "list") return el("li", "", it.text);
-      const b = el("button", sh.kind === "check" ? "ck" : "b" + (it.on ? " on" : ""));
-      b.type = "button";
-      b.dataset.i = i;
-      b.setAttribute("role", sh.kind === "check" ? "checkbox" : "radio");
-      b.setAttribute("aria-checked", String(it.on));
-      if (sh.kind === "check") { const box = el("i"); box.innerHTML = UI.icon("ok"); b.append(box); }
-      b.append(el("span", "", it.text));
-      b.addEventListener("pointerdown", (e) => e.stopPropagation());
-      b.addEventListener("click", (e) => { e.stopPropagation(); if (picking) n.write(); else answerShape(sh.id, i); });
-      return b;
-    }));
-    if (kept != null) { const b = n.querySelector(`[data-i="${kept}"]`); if (b) b.focus({ preventScroll: true }); }
-  };
-
-  let answering = Promise.resolve();
-
-  /**
-   * Tick or untick line `i` of the check `id`, or pick it in the choice `id`, on screen at once and on the server, and keep what is on now as one
-   * comment of the person for the agent, saved like the others until they send it: it replaces the one of this shape not sent yet.
-   * @param {string} id shape id
-   * @param {number} i index of the line
-   * @returns {void}
-   */
-  const answerShape = (id, i) => {
-    const sh = S.shapes.find((x) => x.id === id);
-    sh.items = sh.items.map((it, k) => ({ ...it, on: k === i ? sh.kind === "choice" || !it.on : sh.kind === "check" && it.on }));
-    drawShapes();
-    const list = sh.items.filter((it) => it.on).map((it) => it.text).join(", "), body = { ...sh };
-    answering = answering.then(async () => {
-      await saveShape(body);
-      const mine = S.comments.filter((c) => c.meta && c.meta.via === "board" && c.meta.shape === id), old = mine.find((c) => c.state === "held");
-      if (old) {
-        S.comments = S.comments.filter((c) => c !== old);
-        await saveEdit(`/api/comments/${old.id}/delete`, {});
-      }
-      if (!list && mine.length === (old ? 1 : 0)) return;
-      const text = [body.text, list ? (body.kind === "choice" ? L.picked : L.settled).replace("{list}", list) : L.noneSettled].filter(Boolean).join(" ");
-      const r = await saveEdit("comments", { artboard_id: null, anchor: { kind: "canvas", shape: id, x: body.x, y: body.y }, text, author: author(), held: true, meta: { via: "board", shape: id } });
-      if (!r || !r.ok) return;
-      const made = await r.json();
-      if (!S.comments.some((c) => c.id === made.id)) S.comments.push(Object.assign({ replies: [] }, made));
-      render();
-    });
-  };
-
-  const shBar = el("div", "sh-bar");
-  shBar.setAttribute("role", "toolbar");
-  shBar.addEventListener("pointerdown", (e) => e.stopPropagation());
-
-  /**
-   * Show the bar of comment, edit and delete over shape element `n`, or take it off with null.
-   * @param {?HTMLElement} n element of a shape an agent wrote
-   * @returns {void}
-   */
-  const pickShape = (n) => {
-    const was = shBar.parentNode;
-    if (was === n) return;
-    if (was) was.classList.remove("sl");
-    shBar.remove();
-    if (!n) return;
-    n.classList.add("sl");
-    shBar.replaceChildren(headButton("", "com", L.comment, n.write), ...(n.edit ? [headButton("", "text", L.editIt, n.edit)] : []), headButton("", "del", L.delShape, n.drop));
-    n.append(shBar);
-  };
-  addEventListener("pointerdown", (e) => { if (shBar.parentNode && !shBar.parentNode.contains(e.target)) pickShape(null); }, true);
-
-  /**
-   * Build the element of shape `sh`, moved by dragging it, a section by its title together with the screens and the shapes
-   * that lie inside it when the drag starts, and resized by its corner grip. A double click edits the text or the
-   * title (an emptied text is deleted, an emptied title becomes "Section"); right-click offers Delete, which can be undone. On one an agent wrote a click, or Enter,
-   * shows its bar (see `pickShape`), Delete takes it off, and in comment mode a click comments on it.
+   * Build the element of shape `sh`: a text, moved by dragging it, or a section, moved by dragging its title together with the
+   * screens whose box lies inside it when the drag starts, and resized by its corner grip. A double click edits the text or the
+   * title (an emptied text is deleted, an emptied title becomes "Section"); right-click offers Delete.
    * @param {Object} sh shape
    * @returns {HTMLElement} the element
    */
   const makeShape = (sh) => {
-    const n = el("div", "shape " + sh.kind), tx = el("div", "tx"), sec = sh.kind === "section";
+    const n = el("div", "shape " + sh.kind), tx = el("div", "tx");
     n.dataset.id = sh.id;
     n.append(tx);
-    if (sh.kind === "card") n.append(el("small"));
-    if (LINES.includes(sh.kind)) {
-      const its = el(sh.kind === "list" ? "ul" : "div", "its");
-      if (sh.kind === "choice") its.setAttribute("role", "radiogroup");
-      n.append(its);
-    }
     const cur = () => (S.shapes || []).find((x) => x.id === n.dataset.id);
-    const handle = sec ? tx : n;
-    n.drop = () => {
-      const id = n.dataset.id;
-      pickShape(null);
-      later(L.shapeGone, (s) => { s.shapes = (s.shapes || []).filter((x) => ![x.id, x.from, x.to].includes(id)); }, () => saveShape(null, id));
-    };
-    n.write = () => {
-      const c = cur(), b = { x: n.offsetLeft + n.offsetWidth, y: n.offsetTop };
-      pickShape(null);
-      if (c) openComposer(null, { kind: "canvas", label: `${(c.text || c.items.map((i) => i.text).join(", ")).slice(0, 38)}, ${L.byWho.replace("{name}", S.chat_label || L.agent)}`, anchor: { kind: "canvas", shape: c.id, ...b }, ...b });
-    };
-    if (!LINES.includes(sh.kind)) n.edit = () => {
-      pickShape(null);
+    const handle = sh.kind === "text" ? n : tx;
+    handle.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
       editInPlace(tx, (v) => {
         const c = cur();
         if (!c) return;
-        n.dataset.sig = "";
-        if (!v && !sec) n.drop();
-        else saveShape(Object.assign({}, c, { text: v || L.section, h: sec ? c.h : Math.max(1, Math.round(n.offsetHeight)) }));
+        if (!v && c.kind === "text") saveShape(null, c.id);
+        else saveShape(Object.assign({}, c, { text: v || L.section, h: c.kind === "text" ? Math.max(1, Math.round(n.offsetHeight)) : c.h }));
       });
-    };
-    handle.addEventListener("dblclick", (e) => { e.stopPropagation(); if (n.edit) n.edit(); });
-    if (sh.author === "agent") {
-      handle.tabIndex = 0;
-      handle.addEventListener("click", (e) => {
-        if (tx.isContentEditable || shBar.contains(e.target)) return;
-        e.stopPropagation();
-        if (picking) n.write(); else pickShape(n);
-      });
-      handle.addEventListener("keydown", (e) => {
-        if (e.target !== handle || tx.isContentEditable) return;
-        const run = { Enter: () => { pickShape(n); shBar.firstChild.focus(); }, Delete: n.drop, Escape: () => pickShape(null) }[e.key];
-        if (!run) return;
-        e.preventDefault();
-        e.stopPropagation();
-        run();
-      });
-    }
+    });
     handle.addEventListener("pointerdown", (e) => {
       const c = cur();
       if (!c) return;
-      const held = (b) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h;
-      const inside = !sec ? [] : S.artboards.map((a) => [a, cv.box(a.id)]).filter(([, b]) => held(b)).map(([a, b]) => [a, b.x, b.y]);
-      const parts = !sec ? [] : S.shapes.filter((x) => x !== c && shapeEls.has(x.id)).map((x) => [x, shapeEls.get(x.id)]).filter(([x, m]) => held({ x: x.x, y: x.y, w: m.offsetWidth, h: m.offsetHeight }));
+      const inside = c.kind !== "section" ? [] : S.artboards.map((a) => [a, cv.box(a.id)])
+        .filter(([, b]) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h).map(([a, b]) => [a, b.x, b.y]);
       let raf = 0;
       dragWorld(e, handle, (dx, dy) => {
         n.style.left = c.x + dx + "px";
         n.style.top = c.y + dy + "px";
-        for (const [x, m] of parts) { m.style.left = x.x + dx + "px"; m.style.top = x.y + dy + "px"; }
         for (const [a, x, y] of inside) Object.assign(a, { x: Math.round(x + dx), y: Math.round(y + dy) });
-        if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (inside.length) render(); else drawArrows(); });
+        if (inside.length && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
       }, (dx, dy) => {
-        cancelAnimationFrame(raf);
-        saveShape([c, ...parts.map(([x]) => x)].map((x) => Object.assign({}, x, { x: x.x + dx, y: x.y + dy })));
+        saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
         for (const [a] of inside) saveEdit("positions", { artboard_id: a.id, x: a.x, y: a.y });
       });
     });
-    if (sec) {
+    if (sh.kind === "section") {
       const grip = el("div", "grip");
       grip.addEventListener("pointerdown", (e) => {
         const c = cur();
@@ -6996,114 +6781,27 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       e.stopPropagation();
       closeCtx();
       const menu = el("div", "ctx");
-      menu.append(menuItem("delete-shape", "del", L.delShape, n.drop, "", "bad"));
+      menu.append(menuItem("delete-shape", "del", L.delShape, () => saveShape(null, n.dataset.id), "", "bad"));
       showMenu(menu, e.clientX, e.clientY);
     });
     return n;
   };
 
-  const SVG_NS = "http://www.w3.org/2000/svg", wires = document.createElementNS(SVG_NS, "svg"), wireEls = new Map();
-  wires.setAttribute("class", "sh-wires");
-  wires.innerHTML = '<defs><marker id="sh-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1l6 3-6 3"/></marker></defs>';
-  world.append(wires);
-
   /**
-   * Draw the arrows an agent put on the canvas (`S.shapes` of kind "arrow"), each from its shape to the shape, the artboard or the point of it that it
-   * names, following both as they move. One whose ends are not on the canvas is not drawn.
-   * @returns {void}
-   */
-  const drawArrows = () => {
-    const list = ((S && S.shapes) || []).filter((x) => x.kind === "arrow"), ids = new Set(list.map((x) => x.id));
-    for (const [k, p] of wireEls) if (!ids.has(k)) { p.remove(); wireEls.delete(k); }
-    const boxOf = (id) => {
-      const n = shapeEls.get(id), f = frames.get(id), b = f && cv.box(id);
-      if (n) return { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight };
-      return b ? { x: b.x + f.fr.offsetLeft, y: b.y + f.fr.offsetTop, w: f.fr.offsetWidth, h: f.fr.offsetHeight } : null;
-    };
-    for (const a of list) {
-      let p = wireEls.get(a.id);
-      if (!p) { p = document.createElementNS(SVG_NS, "path"); p.setAttribute("class", "ln"); p.setAttribute("marker-end", "url(#sh-tip)"); p.setAttribute("pathLength", "100"); wires.append(p); wireEls.set(a.id, p); }
-      const f = boxOf(a.from), whole = boxOf(a.to);
-      p.style.display = f && whole ? "" : "none";
-      if (!f || !whole) continue;
-      const t = a.at ? { x: whole.x + whole.w * a.at[0], y: whole.y + whole.h * a.at[1], w: 0, h: 0 } : whole;
-      const fx = f.x + f.w / 2, fy = f.y + f.h / 2, tx = t.x + t.w / 2, ty = t.y + t.h / 2;
-      if (!a.at && Math.abs(tx - fx) > (f.w + t.w) / 2) {
-        const k = Math.sign(tx - fx), x1 = fx + k * (f.w / 2 + 10), x2 = tx - k * (t.w / 2 + 12), m = (x2 - x1) / 2;
-        p.setAttribute("d", `M${x1} ${fy}C${x1 + m} ${fy} ${x2 - m} ${ty} ${x2} ${ty}`);
-      } else {
-        const k = Math.sign(ty - fy) || 1, x1 = a.at ? Math.max(f.x + 28, Math.min(f.x + f.w - 28, tx)) : fx, y1 = fy + k * (f.h / 2 + 8);
-        const x2 = a.at ? tx : Math.max(t.x + 12, Math.min(t.x + t.w - 12, x1)), y2 = ty - k * (t.h / 2 + 10), m = (y2 - y1) / 2;
-        p.setAttribute("d", `M${x1} ${y1}C${x1} ${y1 + m} ${x2} ${y2 - m} ${x2} ${y2}`);
-      }
-    }
-  };
-
-  let shapesSeen = false, writing = Promise.resolve();
-
-  /**
-   * Show the elements and arrows `made` being written one after the other, in the order the agent gave them, with its name following along; nothing moves with reduced
-   * motion or the effects off.
-   * @param {Object[]} made shapes that just arrived
-   * @returns {void}
-   */
-  const writeShapes = (made) => {
-    if (still() || document.hidden || !made.length) return;
-    const nodeOf = (sh) => shapeEls.get(sh.id) || wireEls.get(sh.id);
-    for (const sh of made) { const n = nodeOf(sh); if (n) n.classList.add("unwritten"); }
-    writing = writing.then(async () => {
-      const cur = el("div", "sh-cur"), ease = { easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" };
-      let from = null;
-      const go = (x, y, ms) => {
-        const at = `${x}px ${y}px`, a = cur.animate([{ translate: from || at }, { translate: at }], { duration: ms, ...ease });
-        from = at;
-        return a.finished;
-      };
-      cur.innerHTML = '<svg viewBox="0 0 17 19" width="17" height="19"><path d="M1.5 1.5l13.5 6.2-5.9 1.9-2.7 6z"/></svg>';
-      cur.append(el("b", "", S.chat_label || L.agent));
-      world.append(cur);
-      for (const sh of made) {
-        const n = nodeOf(sh);
-        if (!n || !n.isConnected) continue;
-        if (sh.kind === "arrow") {
-          n.classList.remove("unwritten");
-          if (n.style.display === "none") continue;
-          const tip = n.getPointAtLength(n.getTotalLength());
-          n.classList.add("drawing");
-          await Promise.all([n.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: 240, easing: "ease-out" }).finished, go(tip.x, tip.y, 240)]);
-          n.classList.remove("drawing");
-          continue;
-        }
-        const x = n.offsetLeft, y = n.offsetTop, w = n.offsetWidth, h = n.offsetHeight, sec = sh.kind === "section", ms = sec ? 260 : Math.min(420, 120 + h * 1.5);
-        await go(x, y, 130);
-        n.classList.remove("unwritten");
-        const show = sec ? [{ width: "40px", height: "40px" }, { width: w + "px", height: h + "px" }] : [{ clipPath: "inset(-12px 100% -12px -12px)" }, { clipPath: "inset(-12px)" }];
-        await Promise.all([n.animate(show, { duration: ms, easing: sec ? "cubic-bezier(.3,.1,.2,1)" : "linear" }).finished, go(x + w, y + (sec ? h : h / 2), ms)]);
-      }
-      cur.remove();
-    }).catch(() => { for (const n of document.querySelectorAll(".unwritten, .sh-cur, .drawing")) { n.classList.remove("unwritten", "drawing"); if (n.matches(".sh-cur")) n.remove(); } });
-  };
-
-  /**
-   * Draw the shapes of the canvas (`S.shapes`) under the screens, and the arrows over them, leaving alone the one being edited. The ones an agent adds while the
-   * canvas is open are written on it (see `writeShapes`).
+   * Draw the texts and sections of the canvas (`S.shapes`) under the screens, leaving alone the one being edited.
    * @returns {void}
    */
   const drawShapes = () => {
-    const list = (S && S.shapes) || [], ids = new Set(list.map((x) => x.id)), made = list.filter((x) => x.author === "agent" && !shapeEls.has(x.id) && !wireEls.has(x.id));
-    for (const [k, n] of shapeEls) if (!ids.has(k)) { if (n.contains(shBar)) pickShape(null); n.remove(); shapeEls.delete(k); }
+    const list = (S && S.shapes) || [], ids = new Set(list.map((x) => x.id));
+    for (const [k, n] of shapeEls) if (!ids.has(k)) { n.remove(); shapeEls.delete(k); }
     for (const sh of list) {
-      if (sh.kind === "arrow") continue;
       let n = shapeEls.get(sh.id);
-      if (n && !n.classList.contains(sh.kind)) { n.remove(); n = null; }
       if (!n) { n = makeShape(sh); shapeEls.set(sh.id, n); shapeLayer.append(n); }
-      if (n.querySelector(".tx").isContentEditable) continue;
-      Object.assign(n.style, { left: sh.x + "px", top: sh.y + "px", width: sh.w + "px", height: sh.kind === "section" ? sh.h + "px" : "" });
-      fillShape(n, sh);
+      const tx = n.querySelector(".tx");
+      if (tx.isContentEditable) continue;
+      Object.assign(n.style, { left: sh.x + "px", top: sh.y + "px", width: sh.w + "px", height: sh.kind === "text" ? "" : sh.h + "px" });
+      tx.textContent = sh.text;
     }
-    drawArrows();
-    if (shapesSeen) writeShapes(made);
-    if (S) shapesSeen = true;
   };
 
   /**

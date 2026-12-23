@@ -173,8 +173,6 @@ pub enum Verb {
         #[arg(long)] edge: Option<String>, #[arg(long, default_value_t = 0.5)] t: f64, #[arg(long)] node: Option<String>, #[arg(long)] wire: Option<String>,
         #[arg(long)] option: Vec<String>, #[arg(long)] suggest: Option<i64>,
     },
-    #[command(about = "Write on the canvas around the artboards: titles, texts, sections, notes, cards, lists, ticks, choices and arrows, from a JSON list; one with the id of a shape already there replaces it. What the person ticks or picks comes back like a comment.")]
-    Draw { #[arg(long)] canvas: String, #[arg(long, help = "JSON file with the list of shapes")] file: Option<PathBuf>, #[arg(long, default_value = "", help = "ids of shapes to take off, comma separated")] drop: String },
     #[command(about = "Link the same element across artboards under one key, so a comment on one shows on all.")]
     Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
     #[command(about = "Open the canvas for a phone on the same Wi-Fi, as the phone button does: turn the local network access on when it is off (keeping the running key when it is on) and print {on, url, qr}, the link with its key and that link as a text QR code. --off turns the access off.")]
@@ -636,7 +634,7 @@ fn csv(v: &str) -> Vec<String> {
 
 /// Format one inbox item as the single watcher line read by the agent: ids, kind, the arrow (edge=from→to) of a comment on an
 /// edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, number of targets, chosen layer),
-/// `target=board` for a pin on the whole artboard, `shape=` for one on something written on the canvas,
+/// `target=board` for a pin on the whole artboard,
 /// whether it is a new answer from a person, whether it reached an agent before (redelivered=1), the files of the images attached to that message (images=path,path), the briefs
 /// still empty (brief=missing:artboard,page,file), then the latest human message on one line, cut to 300 characters. A comment the person
 /// stopped has only its ids, `stopped=1` and what to do.
@@ -660,7 +658,6 @@ pub fn line(item: &Value) -> String {
     if let Some(v) = meta["via"].as_str().filter(|v| !v.is_empty()) { extra += &format!(" via={v}"); }
     if let Some(t) = meta["targets"].as_array() { extra += &format!(" targets={}", t.len()); }
     if let Some(l) = meta["layer"].as_str().filter(|v| !v.is_empty()) { extra += &format!(" layer={l}"); }
-    if let Some(v) = item["anchor"]["shape"].as_str() { extra += &format!(" shape={v}"); }
     if item["anchor"]["board"] == true { extra += " target=board"; }
     if answer { extra += " answer=yes"; }
     if item["redelivered"] == true { extra += " redelivered=1"; }
@@ -1977,11 +1974,6 @@ pub fn run(cli: Cli) {
         Verb::Move { canvas, artboard, x, y } => call("POST", &format!("/api/canvas/{canvas}/positions"), Some(json!({"artboard_id": artboard, "x": x, "y": y})), 15),
         Verb::Ask { canvas, text, artboard, selector, edge, t, node, wire, option, suggest } => call("POST", &format!("/api/canvas/{canvas}/ask"),
             Some(json!({"text": text, "artboard_id": artboard, "selector": selector, "edge": edge, "t": t, "node": node, "wire": wire, "options": option, "suggest": suggest})), 15),
-        Verb::Draw { canvas, file, drop } => {
-            let mut list: Vec<Value> = file.map(|f| serde_json::from_str(&read(&f)).unwrap_or_else(|e| die(format!("{}: not a JSON list of shapes: {e}", f.display())))).unwrap_or_default();
-            for s in list.iter_mut().filter(|s| s.is_object()) { s["author"] = json!("agent"); }
-            call("POST", &format!("/api/canvas/{canvas}/shapes"), Some(json!({"shapes": list, "drop": csv(&drop)})), 15)
-        }
         Verb::Link { canvas, key, pair } => {
             let pairs: Vec<Value> = pair.iter().map(|p| { let (a, s) = p.split_once(':').unwrap_or((p, "")); json!({"artboard": a, "selector": s}) }).collect();
             call("POST", &format!("/api/canvas/{canvas}/links"), Some(json!({"key": key, "pairs": pairs})), 15)

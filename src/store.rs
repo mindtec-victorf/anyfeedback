@@ -726,25 +726,6 @@ impl Store {
         Ok(self.all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL", [])?.iter().map(|r| (s(r, "id"), self.at(&s(r, "id"), &s(r, "flow_dir")))).collect())
     }
 
-    /// Return, by artboard id, where else in its file each artboard of the flow canvas `canvas_id` is: the artboards of other pages outside the trash taken again
-    /// from the same address, width, steps and state (see `flow::source`), as [{canvas_id, title, artboard_id}], in page order. An artboard found nowhere
-    /// else is left out, as is a page that cannot be read.
-    pub fn twins(&self, canvas_id: &str) -> Result<Value> {
-        let rows = self.all("SELECT id, title, flow_dir FROM canvases WHERE flow_dir IS NOT NULL AND deleted_at IS NULL \
-                             AND (id=?1 OR file_id=(SELECT file_id FROM canvases WHERE id=?1)) ORDER BY COALESCE(pos, created_at), id", params![canvas_id])?;
-        let (mut mine, mut there) = (Vec::new(), HashMap::<String, Vec<Value>>::new());
-        for r in &rows {
-            let cid = s(r, "id");
-            let Some(data) = shelf::text(&PathBuf::from(self.at(&cid, &s(r, "flow_dir"))).join("flow.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
-            for a in data["screens"].as_array().into_iter().flatten().flat_map(|x| std::iter::once(x).chain(x["variants"].as_array().into_iter().flatten())) {
-                let (Some(id), true) = (a["id"].as_str(), a["source"]["url"].is_string()) else { continue };
-                if cid == canvas_id { mine.push((id.to_string(), a["source"].to_string())); }
-                else { there.entry(a["source"].to_string()).or_default().push(json!({"canvas_id": cid, "title": r["title"], "artboard_id": id})); }
-            }
-        }
-        Ok(Value::Object(mine.into_iter().filter_map(|(id, k)| Some((id, json!(there.get(&k)?)))).collect()))
-    }
-
     /// Return (path, (screen id, viewport height), folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the
     /// screen or variant id and the height its `vh` lengths are shown with (see `flow::window_height`) when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
     /// image), and the flow folder itself. The flow is read only for a file that can be a screen (see `flow::may_show`). Fail with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
@@ -2073,71 +2054,39 @@ impl Store {
         Ok(Value::Array(out))
     }
 
-    /// Return the shapes drawn on canvas `canvas_id`, in drawing order, each as `shape_of` describes; fail with `NotFound` for an
-    /// unknown canvas.
+    /// Return the shapes drawn on canvas `canvas_id`, in drawing order, as [{id, kind, x, y, w, h, text}]: a "text" is a free
+    /// text on the canvas, a "section" a titled frame that groups the screens inside it; fail with `NotFound` for an unknown
+    /// canvas.
     pub fn shapes(&self, canvas_id: &str) -> Result<Value> {
         self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let v = self.all("SELECT v FROM meta WHERE k=?", params![format!("shapes:{canvas_id}")])?.first().map(|r| s(r, "v"));
         Ok(v.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| json!([])))
     }
 
-    /// Check shape `v` and return it as stored: {kind, x, y, w, h, text}, plus what it has of the rest. `kind` is "text", a free
-    /// text, "section", a titled frame around what lies inside it, "note", a short remark in a box, "card", a box with a title, "list", "check"
-    /// or "choice", lines to read, to tick or to pick one of, or "arrow". x and y are numbers (0 when absent), w and h numbers from 1 to 100000 (320 and 40 when
-    /// absent) and `text` (trimmed) holds at most 4000 characters. `look` is "title" or "body" for a text, `sub` the second line of a card, up to 400
-    /// characters, `color` the hex color of the title of a section, `author` "agent" when an agent wrote it, `items` the 1 to 30 lines
-    /// {text, on}, `on` being the ones the person ticked or picked, and an arrow goes `from` a shape `to` a shape or an artboard, both ids,
-    /// pointing `at` [x, y] of it, fractions from 0 to 1. Fail with `Bad` outside these bounds.
-    fn shape_of(v: &Value) -> Result<Value> {
-        let bad = |m: &str| Error::Bad(m.into());
-        let kind = v["kind"].as_str().filter(|k| ["text", "section", "note", "card", "list", "check", "choice", "arrow"].contains(k))
-            .ok_or_else(|| bad("kind must be text, section, note, card, list, check, choice or arrow"))?;
-        let n = |k: &str, or: f64| match &v[k] {
-            Value::Null => Ok(or),
-            x => x.as_f64().filter(|f| f.is_finite()).map(f64::round).ok_or_else(|| Error::Bad(format!("{k} must be a number"))),
-        };
-        let words = |x: &Value, most: usize| {
-            let t = x.as_str().unwrap_or("").trim();
-            if t.chars().count() > most { Err(Error::Bad(format!("text holds at most {most} characters"))) } else { Ok(t.to_string()) }
-        };
-        let (w, h) = (n("w", 320.0)?, n("h", 40.0)?);
-        if !(1.0..=100000.0).contains(&w) || !(1.0..=100000.0).contains(&h) { return Err(bad("w and h go from 1 to 100000")); }
-        let mut out = json!({"kind": kind, "x": n("x", 0.0)?, "y": n("y", 0.0)?, "w": w, "h": h, "text": words(&v["text"], 4000)?});
-        if v["author"] == "agent" { out["author"] = json!("agent"); }
-        if kind == "text" && (v["look"] == "title" || v["look"] == "body") { out["look"] = v["look"].clone(); }
-        if kind == "card" { out["sub"] = json!(words(&v["sub"], 400)?); }
-        if kind == "section" { out["color"] = flow::color(v.get("color")); }
-        if ["list", "check", "choice"].contains(&kind) {
-            let items = v["items"].as_array().filter(|l| (1..=30).contains(&l.len())).ok_or_else(|| Error::Bad(format!("a {kind} needs 1 to 30 items")))?;
-            out["items"] = items.iter().map(|i| Ok(json!({"text": words(if i.is_string() { i } else { &i["text"] }, 400)?, "on": i["on"] == true}))).collect::<Result<Value>>()?;
-        }
-        if kind == "arrow" {
-            for k in ["from", "to"] { out[k] = json!(v[k].as_str().filter(|s| !s.is_empty() && s.len() <= 200).ok_or_else(|| Error::Bad(format!("an arrow needs {k}")))?); }
-            if let Some(at) = v["at"].as_array() {
-                if at.len() != 2 || at.iter().any(|f| !f.as_f64().is_some_and(|f| (0.0..=1.0).contains(&f))) { return Err(bad("at is [x, y], each from 0 to 1")); }
-                out["at"] = v["at"].clone();
-            }
-        }
-        Ok(out)
-    }
-
-    /// Put each of `list` (see `shape_of`) on canvas `canvas_id`, all or none, and take off the shapes whose ids are in `drop`, with the arrows from or to them; return
-    /// the shapes as `shapes` does. One with the id of a shape replaces it in place; another goes to the end, under its own id when that is
-    /// 1 to 64 letters, digits, "-", "_" or ".", else under a new one. A canvas holds at most 500 shapes. Fail with `NotFound` for
-    /// an unknown canvas and `Bad` for a shape outside its bounds or one too many.
-    pub fn draw(&self, canvas_id: &str, list: &[Value], drop: &[&str]) -> Result<Value> {
+    /// Put `shape` {id, kind, x, y, w, h, text} on canvas `canvas_id`, replacing the shape with its id in place or adding it at
+    /// the end with a new id when it has none or an unknown one, or remove shape `drop` when given; return the shapes as `shapes`
+    /// does. `kind` is "text" or "section", x and y are numbers, w and h numbers from 1 to 100000, and `text` (trimmed) holds at
+    /// most 4000 characters; a canvas holds at most 500 shapes. Fail with `NotFound` for an unknown canvas and `Bad` for a shape
+    /// outside these bounds.
+    pub fn shape(&self, canvas_id: &str, shape: &Value, drop: Option<&str>) -> Result<Value> {
         let mut out: Vec<Value> = self.shapes(canvas_id)?.as_array().cloned().unwrap_or_default();
-        out.retain(|x| !["id", "from", "to"].iter().any(|k| x[*k].as_str().is_some_and(|i| drop.contains(&i))));
-        for v in list {
-            let mut item = Store::shape_of(v)?;
-            let id = v["id"].as_str().unwrap_or("");
-            let at = out.iter().position(|x| x["id"] == id);
-            let own = (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
-            item["id"] = json!(if at.is_some() || own { id.to_string() } else { new_id() });
-            match at {
-                Some(p) => out[p] = item,
-                None if out.len() >= 500 => return Err(Error::Bad("a canvas holds at most 500 shapes".into())),
-                None => out.push(item),
+        match drop {
+            Some(d) => out.retain(|x| x["id"].as_str() != Some(d)),
+            None => {
+                let kind = shape["kind"].as_str().filter(|k| *k == "text" || *k == "section")
+                    .ok_or_else(|| Error::Bad("kind must be text or section".into()))?;
+                let n = |k: &str| shape[k].as_f64().filter(|v| v.is_finite()).ok_or_else(|| Error::Bad(format!("{k} must be a number")));
+                let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
+                if !(1.0..=100000.0).contains(&w) || !(1.0..=100000.0).contains(&h) { return Err(Error::Bad("w and h go from 1 to 100000".into())); }
+                let text = shape["text"].as_str().unwrap_or("").trim().to_string();
+                if text.chars().count() > 4000 { return Err(Error::Bad("text holds at most 4000 characters".into())); }
+                let id = shape["id"].as_str().filter(|i| out.iter().any(|x| x["id"].as_str() == Some(i))).map(str::to_string);
+                let item = json!({"id": id.clone().unwrap_or_else(new_id), "kind": kind, "x": x.round(), "y": y.round(), "w": w.round(), "h": h.round(), "text": text});
+                match id.and_then(|i| out.iter().position(|x| x["id"].as_str() == Some(&i))) {
+                    Some(p) => out[p] = item,
+                    None if out.len() >= 500 => return Err(Error::Bad("a canvas holds at most 500 shapes".into())),
+                    None => out.push(item),
+                }
             }
         }
         self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("shapes:{canvas_id}"), Value::Array(out.clone()).to_string()])?;
@@ -3221,25 +3170,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anyfeedback-shapes-{}", rand::random::<u64>()));
         let st = Store::open(&dir.join("a.db")).unwrap();
         let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
-        let out = st.draw(&cid, &[json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "  Login flow "})], &[]).unwrap();
+        let out = st.shape(&cid, &json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "  Login flow "}), None).unwrap();
         let id = out[0]["id"].as_str().unwrap().to_string();
         assert_eq!(out[0]["text"], json!("Login flow"));
-        st.draw(&cid, &[json!({"id": id, "kind": "text", "x": 30, "y": 0, "w": 200, "h": 40, "text": "Sign in"})], &[]).unwrap();
-        st.draw(&cid, &[json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"})], &[]).unwrap();
+        st.shape(&cid, &json!({"id": id, "kind": "text", "x": 30, "y": 0, "w": 200, "h": 40, "text": "Sign in"}), None).unwrap();
+        st.shape(&cid, &json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"}), None).unwrap();
         let all = st.get_canvas(&cid).unwrap()["shapes"].clone();
         assert_eq!(all.as_array().unwrap().len(), 2);
         assert_eq!(all[0]["text"], json!("Sign in"));
-        assert!(st.draw(&cid, &[json!({"kind": "circle", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"})], &[]).is_err());
-        assert!(st.draw(&cid, &[json!({"kind": "text", "x": 0, "y": 0, "w": 0, "h": 1, "text": "x"})], &[]).is_err());
-        assert_eq!(st.draw(&cid, &[], &[&id]).unwrap().as_array().unwrap().len(), 1);
-        let made = st.draw(&cid, &[json!({"id": "ask", "kind": "check", "author": "agent", "items": ["Keep it", {"text": "Red", "on": true}]}),
-                                   json!({"id": "why", "kind": "note", "text": "No way in"}), json!({"id": "go", "kind": "arrow", "from": "why", "to": "ask", "at": [0.5, 0]})], &[]).unwrap();
-        assert_eq!(made[1]["items"], json!([{"text": "Keep it", "on": false}, {"text": "Red", "on": true}]));
-        assert_eq!((made[1]["id"].clone(), made[1]["author"].clone(), made[3]["at"].clone()), (json!("ask"), json!("agent"), json!([0.5, 0])));
-        assert!(st.draw(&cid, &[json!({"kind": "text", "text": "in"}), json!({"kind": "check"})], &[]).is_err());
-        assert!(st.draw(&cid, &[json!({"kind": "arrow", "from": "why", "to": "ask", "at": [2, 0]})], &[]).is_err());
-        assert_eq!(st.draw(&cid, &[], &["why"]).unwrap().as_array().unwrap().len(), 2);
-        assert!(st.draw("nope", &[json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"})], &[]).is_err());
+        assert!(st.shape(&cid, &json!({"kind": "circle", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
+        assert!(st.shape(&cid, &json!({"kind": "text", "x": 0, "y": 0, "w": 0, "h": 1, "text": "x"}), None).is_err());
+        assert_eq!(st.shape(&cid, &json!({}), Some(&id)).unwrap().as_array().unwrap().len(), 1);
+        assert!(st.shape("nope", &json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
     }
 
     #[test]

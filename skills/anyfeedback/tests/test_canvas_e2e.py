@@ -3044,38 +3044,6 @@ def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     assert api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["w"] == 1600
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="what the agent writes on the canvas is in the Rust engine")
-def test_what_the_agent_writes_can_be_ticked_picked_and_taken_off(setup):
-    page, base, c, a = setup
-    by = {"author": "agent", "w": 760}
-    api(base, "POST", f"/api/canvas/{c}/shapes", {"shapes": [
-        dict(by, id="why", kind="note", x=-900, y=0, text="No way in"),
-        dict(by, id="ask", kind="check", x=-900, y=200, items=["Keep the blocks", "Late in red"]),
-        dict(by, id="where", kind="choice", x=-900, y=500, text="Where?", items=["On the right", "On top"]),
-        {"id": "go", "kind": "arrow", "from": "why", "to": a, "author": "agent"}]})
-    expect(page.locator(".shape.by")).to_have_count(3)
-    expect(page.locator(".unwritten, .sh-cur")).to_have_count(0, timeout=8000)
-    assert page.locator(".sh-wires path.ln").get_attribute("d").startswith("M")
-    page.locator('.shape.check [role="checkbox"]').nth(1).dispatch_event("click")
-    expect(page.locator('.shape.check [role="checkbox"]').nth(1)).to_have_attribute("aria-checked", "true")
-    page.locator('.shape.choice [role="radio"]').nth(0).dispatch_event("click")
-    page.locator('.shape.choice [role="radio"]').nth(1).dispatch_event("click")
-
-    def said():
-        return sorted((m["state"], m["text"]) for m in api(base, "GET", f"/api/canvas/{c}")["comments"] if m["meta"].get("via") == "board")
-
-    end = time.time() + 5
-    while said() != [("held", "Settled: Late in red"), ("held", "Where? Picked: On top")] and time.time() < end:
-        time.sleep(0.1)
-    assert said() == [("held", "Settled: Late in red"), ("held", "Where? Picked: On top")]
-    page.locator(".shape.note").dispatch_event("click")
-    page.locator('.sh-bar button[aria-label="Delete"]').dispatch_event("click")
-    expect(page.locator(".shape.note")).to_have_count(0)
-    page.locator(".undo button").click()
-    expect(page.locator(".shape.note")).to_have_count(1)
-    assert len(api(base, "GET", f"/api/canvas/{c}")["shapes"]) == 4
-
-
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="stopping the agent and the order of its queue are in the Rust engine")
 def test_stop_takes_the_comment_from_the_agent_and_the_queue_is_reordered_with_the_keyboard(setup):
     page, base, c, a = setup
