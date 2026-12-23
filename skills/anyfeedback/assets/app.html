@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>AnyFeedback</title>
 <style>html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0c0e; } .away { visibility: hidden; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }</style>
+<script src="/motion.js"></script>
 </head>
 <body>
 <iframe id="page" title="AnyFeedback"></iframe>
@@ -44,7 +45,7 @@
       page.id = "page";
       page.className = "";
       if (!page.isConnected) { page.addEventListener("load", arrived); document.body.prepend(page); }
-      else if (!matchMedia("(prefers-reduced-motion: reduce)").matches) page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+      else Motion.enter(page, "fade");
     }
     const at = pathOf(page);
     if (kind === "canvas" && loaded.has(page) && kindOf(at) === "canvas") {

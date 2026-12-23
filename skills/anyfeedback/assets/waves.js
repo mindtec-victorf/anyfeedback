@@ -202,8 +202,8 @@ void main() {
     b.append(back);
     box.setAttribute("role", "status");
     document.body.append(box);
-    box.animate([{ opacity: 0, transform: "translateX(-50%) scale(.96)" }, { opacity: 1, transform: "translateX(-50%)" }], { duration: calm.matches ? 0 : 180, easing: "cubic-bezier(.2,.8,.2,1)" });
-    const leave = () => { box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" }).onfinish = () => box.remove(); };
+    Motion.enter(box, "rise");
+    const leave = () => { Motion.leave(box, "rise"); };
     const timer = setTimeout(leave, NOTICE_MS);
     b.addEventListener("click", () => { clearTimeout(timer); UI.effects("full"); leave(); });
   };
@@ -418,7 +418,7 @@ void main() {
   const importing = (waiting) => {
     if (!waiting.length) {
       expected.clear();
-      if (bar) { const box = bar; bar = null; box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" }).onfinish = () => box.remove(); }
+      if (bar) { const box = bar; bar = null; Motion.leave(box, "rise"); }
       return;
     }
     for (const id of waiting) expected.add(id);
@@ -432,7 +432,7 @@ void main() {
       stop.addEventListener("click", () => halt());
       bar.setAttribute("role", "status");
       stage.append(bar);
-      bar.animate([{ opacity: 0, transform: "translateX(-50%) scale(.96)" }, { opacity: 1, transform: "translateX(-50%)" }], { duration: calm.matches ? 0 : 180, easing: "cubic-bezier(.2,.8,.2,1)" });
+      Motion.enter(bar, "rise");
     }
     const n = expected.size, done = n - waiting.length, { one, many, count } = texts(), [, title, sum, line] = bar.children;
     title.textContent = n === 1 ? one : many.replace("{n}", n);

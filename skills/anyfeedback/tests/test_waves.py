@@ -8,7 +8,7 @@ from conftest import api
 
 HTML = """<!doctype html><link rel="stylesheet" href="/style.css"><style>
 #view { position: fixed; inset: 0; overflow: hidden; } .f { position: absolute; width: 200px; height: 140px; background: #fff; }</style>
-<div id="view"></div><script src="/ui.js"></script><script src="/waves.js"></script><script>
+<div id="view"></div><script src="/motion.js"></script><script src="/ui.js"></script><script src="/waves.js"></script><script>
 const view = document.getElementById("view"), swaps = [];
 const picture = (color) => { const c = document.createElement("canvas"); c.width = 100; c.height = 70; const g = c.getContext("2d"); g.fillStyle = color; g.fillRect(0, 0, 100, 70); return c; };
 const frame = (id, x, y) => { const n = document.createElement("div"); n.className = "f"; n.id = id; n.style.left = x + "px"; n.style.top = y + "px"; view.append(n); return n; };

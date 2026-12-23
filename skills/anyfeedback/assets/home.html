@@ -41,7 +41,7 @@ h1, h2, h3, p { margin: 0; font: inherit; }
 .dir > .go > .i { width: 24px; height: 24px; flex: none; color: var(--c); }
 .dir > .go > span { min-width: 0; display: flex; flex-direction: column; }
 .dir small { color: var(--t3); font: 400 var(--fs-help)/1.4 var(--f); }
-.more { color: var(--t3); opacity: 0; transition: opacity .2s ease, background .14s, color .14s; }
+.more { color: var(--t3); opacity: 0; transition: opacity var(--t-in) ease, background var(--t-tint), color var(--t-tint); }
 .more:is(:focus-visible, [aria-expanded="true"]), :is(.dir, .it, .card):hover > .more { opacity: 1; }
 .dir > .more { margin-right: 10px; }
 .naming > .more { visibility: hidden; }
@@ -52,7 +52,7 @@ h1, h2, h3, p { margin: 0; font: inherit; }
 .side .nm :is(.n, .mono) { flex: none; }
 .side .nm .i { width: 15px; height: 15px; }
 .side .more { position: absolute; top: 4px; right: 8px; }
-.side .it:has(.more) .nm .mono { min-width: 18px; text-align: right; transition: opacity .2s ease; }
+.side .it:has(.more) .nm .mono { min-width: 18px; text-align: right; transition: opacity var(--t-in) ease; }
 .side .it:has(.more) .nm:not(:has(.mono)) { padding-right: 34px; }
 .side .it:not(.naming):is(:hover, :has(.more:focus-visible), :has(.more[aria-expanded="true"])) .nm:has(+ .more) .mono { opacity: 0; }
 .side .foot { margin-top: auto; padding-top: 12px; }
@@ -83,7 +83,7 @@ main.pad { padding: 24px 32px 60px; }
 .card:hover { background: var(--s1); }
 .card:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
 .bk { display: block; height: 158px; padding: 18px 18px 0; overflow: hidden; background: color-mix(in srgb, var(--c) 15%, var(--bg)); border-bottom: 1px solid var(--line); }
-.thumb { position: relative; display: block; width: 100%; height: 150px; overflow: hidden; background: var(--paper); border-radius: 5px 5px 0 0; filter: brightness(.8); transition: filter .16s, transform .2s cubic-bezier(.2,.8,.2,1); }
+.thumb { position: relative; display: block; width: 100%; height: 150px; overflow: hidden; background: var(--paper); border-radius: 5px 5px 0 0; filter: brightness(.8); transition: filter var(--t-tint), transform var(--t-in) var(--ease); }
 .card:hover .thumb { filter: none; transform: translateY(-4px); }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--paper); }
 .thumb img.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
@@ -129,8 +129,7 @@ main.pad { padding: 24px 32px 60px; }
 .drop.on { display: grid; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--menu); color: var(--menu-text); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); font-size: var(--fs-help); z-index: 10; }
 .toast button { margin-left: 12px; border: 0; background: none; color: var(--sel); font: 600 var(--fs-help) var(--f); cursor: pointer; padding: 0; }
-.sk { background: var(--s3); border-radius: 4px; animation: pulse 1.1s ease-in-out infinite alternate; }
-@keyframes pulse { to { opacity: .45; } }
+.sk { background: var(--s3); border-radius: 4px; animation: var(--m-pulse); }
 .seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--bg); border: 1px solid var(--line); }
 .seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--t3); display: flex; gap: 6px; align-items: center; justify-content: center; font: 550 var(--fs-help) var(--f); cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--t1); }
@@ -374,94 +373,18 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    * @returns {void}
    */
   const toast = (text, undo) => {
-    const t = $("toast");
+    const t = $("toast"), fresh = t.hidden, shut = () => { if (!t.hidden) Motion.vanish(t); t.hidden = true; };
     t.textContent = text;
     if (undo) {
       const b = el("button", "", L.undo);
       b.type = "button";
-      b.addEventListener("click", () => { t.hidden = true; undo(); });
+      b.addEventListener("click", () => { shut(); undo(); });
       t.append(b);
     }
     t.hidden = false;
+    if (fresh) Motion.enter(t, "rise");
     clearTimeout(toast.t);
-    toast.t = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
-  };
-
-  const root = getComputedStyle(document.documentElement);
-  const ms = (name) => parseFloat(root.getPropertyValue(name));
-  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  /**
-   * Animate node `n` through `frames` in the time of the style variable `time` with the common easing; nothing moves while
-   * effects are off.
-   * @param {Element} n node
-   * @param {Array<Object>} frames keyframes
-   * @param {string} time name of a duration variable
-   * @param {Object} [extra] further options of Element.animate
-   * @returns {(Animation|null)} the running animation
-   */
-  const anim = (n, frames, time, extra) => UI.effects() === "off" ? null
-    : n.animate(frames, Object.assign({ duration: ms(time), easing: root.getPropertyValue("--ease").trim() }, extra));
-
-  /**
-   * Show node `n` arriving: it fades in and grows from 96%, or only fades when less motion is asked.
-   * @param {Element} n node
-   * @returns {void}
-   */
-  const appear = (n) => { anim(n, calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], "--t-in"); };
-
-  /**
-   * Fade out a picture of node `n` where it was (`r`), after the node itself is gone or hidden. The picture takes no click and
-   * carries no id, key or frame.
-   * @param {Element} n node that leaves
-   * @param {DOMRect} r its place in the window
-   * @returns {void}
-   */
-  const leave = (n, r) => {
-    const g = n.cloneNode(true);
-    for (const x of [g, ...g.querySelectorAll("[id], [data-key]")]) { x.removeAttribute("id"); x.removeAttribute("data-key"); }
-    for (const x of g.querySelectorAll("iframe")) x.remove();
-    g.inert = true;
-    g.hidden = false;
-    g.setAttribute("aria-hidden", "true");
-    Object.assign(g.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", margin: "0", zIndex: "4", pointerEvents: "none", boxSizing: "border-box", overflow: "hidden" });
-    document.body.append(g);
-    const a = anim(g, [{ opacity: 1 }, { opacity: 0 }], "--t-out", { fill: "forwards" });
-    if (a) a.onfinish = () => g.remove();
-    else g.remove();
-  };
-
-  /**
-   * Return every keyed node of the page with its place in the window.
-   * @returns {Map<string, {n: Element, r: DOMRect}>} places by key
-   */
-  const spots = () => new Map([...document.querySelectorAll("[data-key]")].map((n) => [n.dataset.key, { n, r: n.getBoundingClientRect() }]));
-
-  /**
-   * Carry the keyed nodes from where they were (`before`, from `spots`) to where they are now: the ones that stay slide, the new
-   * ones arrive and the gone ones fade out. A node caught in the middle of a slide goes on from where it is.
-   * @param {Map<string, {n: Element, r: DOMRect}>} before places before the change
-   * @returns {void}
-   */
-  const slide = (before) => {
-    const now = spots();
-    for (const [k, { n, r }] of now) {
-      const was = before.get(k);
-      if (!was) { appear(n); continue; }
-      const dx = was.r.left - r.left, dy = was.r.top - r.top;
-      if ((dx || dy) && !calm()) anim(n, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], "--t-move");
-    }
-    for (const [k, was] of before) if (!now.has(k)) leave(was.n, was.r);
-  };
-
-  /**
-   * Show `list`, the first list of a browser tab unless given: its first eight nodes rise in one after the other, 25 ms apart.
-   * @param {HTMLElement[]} [list] nodes, already on the page
-   * @returns {void}
-   */
-  const cascade = (list = [...$("main").querySelectorAll("[data-key]")]) => {
-    list.slice(0, 8).forEach((n, i) => anim(n,
-      calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], "--t-in", { delay: i * 25, fill: "backwards" }));
+    toast.t = setTimeout(shut, undo ? 6000 : 3000);
   };
 
   /**
@@ -472,7 +395,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const m = $("menu");
     if (m.hidden) return;
     if (popup.btn) popup.btn.removeAttribute("aria-expanded");
-    leave(m, m.getBoundingClientRect());
+    Motion.vanish(m);
     m.hidden = true;
   };
 
@@ -503,7 +426,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
     m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + "px";
     m.style.transformOrigin = `${r.left + r.width / 2 - parseFloat(m.style.left)}px 0`;
-    appear(m);
+    Motion.enter(m);
     if (m.firstChild) m.firstChild.focus();
   };
 
@@ -1318,7 +1241,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (!WIDE.matches) $("qs").replaceChildren();
     main.replaceChildren(...(WIDE.matches ? [] : [bar]), ...(deep ? [note] : []), cols);
     const shown = searchPage.shown || new Set();
-    cascade(rows.filter(([, x]) => !shown.has(idOf(x))).map(([a]) => a));
+    Motion.cascade(rows.filter(([, x]) => !shown.has(idOf(x))).map(([a]) => a));
     searchPage.shown = new Set(rows.map(([, x]) => idOf(x)));
     showReading();
     pick(picked);
@@ -1492,18 +1415,20 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (view === "trash" && !bin.length && draw.had) view = "recent";
     draw.had = bin.length > 0;
     if (!["recent", "foryou", "all", "folders", "drafts", "trash", "settings"].includes(view) && !folderOf(view)) view = "recent";
-    const main = $("main"), layout = q ? "search" : view, before = spots();
+    const main = $("main"), layout = q ? "search" : view;
+    const settle = Motion.hold(document.body, { kind: "pop", view: () => document.scrollingElement, quiet: !!q || layout !== draw.layout });
     const bones = main.getAttribute("aria-busy") && main.firstElementChild;
-    if (bones) leave(bones, bones.getBoundingClientRect());
+    if (bones) Motion.vanish(bones);
     main.removeAttribute("aria-busy");
     if (!q) { $("qs").replaceChildren(); searchPage.shown = null; }
     side();
     paint(q);
-    if (layout === draw.layout) { if (!q) slide(before); return; }
+    settle();
+    if (layout === draw.layout) return;
     const first = !draw.layout;
     draw.layout = layout;
-    if (!first) anim(main, [{ opacity: q ? .5 : 0 }, { opacity: 1 }], "--t-in");
-    else if (!sessionStorage.getItem("anyfeedback.opened")) { sessionStorage.setItem("anyfeedback.opened", "1"); cascade(); }
+    if (!first) Motion.enter(main, q ? "dim" : "fade");
+    else if (!sessionStorage.getItem("anyfeedback.opened")) { sessionStorage.setItem("anyfeedback.opened", "1"); Motion.cascade(main.querySelectorAll("[data-key]")); }
   };
 
   /**

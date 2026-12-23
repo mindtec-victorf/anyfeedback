@@ -11,7 +11,7 @@ const Motion = (() => {
 
   const NAMED = {
     fade: "enter var(--t-in) var(--ease)", pop: "rise var(--t-in) var(--ease) backwards", "pop-out": "sink var(--t-out) var(--ease) forwards",
-    side: "side var(--t-in) var(--ease) backwards", "side-out": "side-out var(--t-out) var(--ease) forwards", sheet: "sheet var(--t-soft) var(--ease) backwards", burst: "burst var(--t-move) var(--ease) backwards",
+    lift: "lift var(--t-in) var(--ease) backwards", side: "side var(--t-in) var(--ease) backwards", "side-out": "side-out var(--t-out) var(--ease) forwards", sheet: "sheet var(--t-soft) var(--ease) backwards", burst: "burst var(--t-move) var(--ease) backwards",
     orb: "orb 3s linear infinite", halo: "orb 4s linear infinite", breathe: "breathe-light 2.6s ease-in-out infinite alternate", flow: "flow 9s ease-in-out infinite alternate", go: "goa 2.4s linear infinite",
     dot: "dotp 1s ease-in-out infinite", "dot-fast": "dotp .7s ease-in-out infinite", bone: "skl 1.6s linear infinite", pulse: "pulse 1.1s ease-in-out infinite alternate", wait: "tgtWait .7s ease-in-out infinite alternate",
     shine: "tl-shine 1.8s ease-in-out infinite", wobble: "wob 2.4s ease-in-out infinite", caret: "blink 1s steps(1) infinite",
@@ -23,6 +23,7 @@ const Motion = (() => {
 @keyframes enter { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; scale: .96; } }
 @keyframes sink { to { opacity: 0; scale: .96; } }
+@keyframes lift { from { opacity: 0; translate: 0 8px; } }
 @keyframes side { from { opacity: 0; translate: -8px 0; } }
 @keyframes side-out { to { opacity: 0; translate: -8px 0; } }
 @keyframes sheet { from { transform: translateY(100%); } }
@@ -74,14 +75,14 @@ const Motion = (() => {
    */
   const done = (a) => (a ? a.finished.then(() => {}, () => {}) : Promise.resolve());
 
-  const FROM = { pop: { opacity: 0, scale: .96 }, rise: { opacity: 0, translate: "0 8px" }, fade: { opacity: 0 } };
+  const FROM = { pop: { opacity: 0, scale: .96 }, rise: { opacity: 0, translate: "0 8px" }, side: { opacity: 0, translate: "-8px 0" }, fade: { opacity: 0 }, dim: { opacity: .5 } };
   const TO = { opacity: 1, scale: 1, translate: "0 0" };
-  const pair = (kind) => { const from = FROM[level() === "fade" ? "fade" : kind]; return [from, Object.fromEntries(Object.keys(from).map((k) => [k, TO[k]]))]; };
+  const pair = (kind) => { const from = FROM[level() === "fade" && kind !== "dim" ? "fade" : kind]; return [from, Object.fromEntries(Object.keys(from).map((k) => [k, TO[k]]))]; };
 
   /**
    * Show `node`, already on the page, arriving.
    * @param {Element} node node
-   * @param {string} [kind] "pop" grows from 96%, "rise" comes from 8 px below and "fade" only fades
+   * @param {string} [kind] "pop" grows from 96%, "rise" comes from 8 px below, "side" from 8 px to the left, "fade" only fades and "dim" fades from half
    * @param {Object} [extra] see `play`
    * @returns {?Animation} see `play`
    */
@@ -90,11 +91,12 @@ const Motion = (() => {
   /**
    * Fade `node` out where it is, from the opacity it has now, and take it off the page. It takes no click meanwhile.
    * @param {HTMLElement} node node
+   * @param {string} [kind] see `enter`; it goes the way it came
    * @returns {Promise<void>} resolves once it is gone
    */
-  const leave = (node) => {
+  const leave = (node, kind = "pop") => {
     node.inert = true;
-    const a = play(node, [{ opacity: getComputedStyle(node).opacity }, { opacity: 0, ...(level() === "full" ? { scale: .96 } : {}) }], "out", { fill: "forwards" });
+    const a = play(node, [{ opacity: getComputedStyle(node).opacity }, FROM[level() === "fade" ? "fade" : kind]], "out", { fill: "forwards" });
     if (!a) { node.remove(); return Promise.resolve(); }
     return done(a).then(() => node.remove());
   };

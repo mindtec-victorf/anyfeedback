@@ -53,7 +53,7 @@ window.UI = (() => {
     const start = () => {
       if (timer || b.disabled) return;
       b.classList.add("holding");
-      timer = setTimeout(() => { const on = b.isConnected && b.offsetParent; stop(); if (on) run(); }, 1000);
+      timer = setTimeout(() => { const on = b.isConnected && b.offsetParent; stop(); if (on) run(); }, Motion.TIMES.hold);
     };
     b.classList.add("hold");
     b.setAttribute("aria-description", hint);
@@ -245,8 +245,7 @@ window.UI = (() => {
       if (ok && veil) {
         const gone = veil;
         veil = null;
-        gone.classList.add("out");
-        setTimeout(() => gone.remove(), 120);
+        Motion.leave(gone, "fade");
         if (back) back();
       }
       if (missed > 1 && !veil) {

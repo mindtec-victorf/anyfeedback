@@ -186,7 +186,7 @@ window.Checks = (() => {
       removeEventListener("keydown", key, true);
       dialog = null;
       if (from && from.isConnected) from.focus();
-      if (now === true) box.remove(); else { box.classList.add("out"); setTimeout(() => box.remove(), 220); }
+      if (now === true) box.remove(); else Motion.leave(box);
     };
     const key = (e) => {
       if (e.key === "Tab") {
@@ -812,7 +812,7 @@ window.Checks = (() => {
       document.body.append(page);
       loadedAt = 0;
       load();
-    } else { const old = page; page = null; old.classList.add("out"); setTimeout(() => old.remove(), 220); }
+    } else { const old = page; page = null; Motion.leave(old); }
     draw();
   };
   addEventListener("keydown", (e) => { if (e.key === "Escape" && page && !dialog && !e.defaultPrevented) { e.stopPropagation(); toggle(false); } }, true);
