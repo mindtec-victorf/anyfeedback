@@ -4,7 +4,7 @@
 
 ## The pin
 
-- **`kind=area`:** the person dragged a rectangle. `anchor.base` is the element that fills most of it, and `anchor.box` holds the corners as proportions of that element (`x0, y0, x1, y1`). `members` lists the elements inside. Treat the whole region as the target.
+- **`kind=area`:** the person dragged a rectangle. `anchor.base` is the element that fills most of it, and `anchor.box` holds the corners as proportions of that element (`x0, y0, x1, y1`). Treat the whole region as the target.
 - **`via=edit`:** the person edited a text on the artboard with the text tool. `meta.edit` holds `before` and `after`, and `anchor` the element. Write the new text into the element with `patch --text` (on work already built, in the source too); the canvas shows it underlined until the comment is resolved.
 - **`via=variation`:** the person asked for another version of the artboard, saying what should change or leaving it to you. Keep the original and add the version with `$RF flow-add-variant` ([canvas.md](canvas.md)), so the canvas stacks it on the original.
 - **`via=context-menu`:** the person opened the layer menu and chose that exact layer (`layer=` says which one). The choice was intentional: change that element as a whole, not a child or a neighbour.
