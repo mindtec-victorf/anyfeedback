@@ -5441,7 +5441,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         loadBrief();
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { pollAgent(); Motion.enter(stage, "fade"); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
+        if (!prev) { pollAgent(); if (!still()) Motion.enter(stage, "fade"); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, EARLY.canvas ? 0 : 40);
   };
