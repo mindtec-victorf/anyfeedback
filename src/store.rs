@@ -25,6 +25,7 @@ pub const HEARD_MAX: usize = 1000;
 pub const MAX_FLOW_FILES: usize = 5000;
 pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
 pub const TRASH_TTL: f64 = 14.0 * 86400.0;
+const MAX_VERSIONS: i64 = 20;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS canvases (
@@ -46,6 +47,9 @@ CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT, created_at R
 CREATE TABLE IF NOT EXISTS blobs (sha TEXT PRIMARY KEY, mime TEXT, data BLOB);
 CREATE TABLE IF NOT EXISTS refs (artboard_id TEXT, sha TEXT, PRIMARY KEY (artboard_id, sha));
 CREATE INDEX IF NOT EXISTS refs_sha ON refs(sha);
+CREATE TABLE IF NOT EXISTS versions (artboard_id TEXT, rev INTEGER, at REAL, html TEXT, PRIMARY KEY (artboard_id, rev));
+CREATE TRIGGER IF NOT EXISTS versions_ref AFTER DELETE ON versions BEGIN DELETE FROM refs WHERE artboard_id='v:'||OLD.artboard_id||':'||OLD.rev; END;
+CREATE TRIGGER IF NOT EXISTS versions_gone AFTER DELETE ON artboards BEGIN DELETE FROM versions WHERE artboard_id=OLD.id; END;
 ";
 
 /// Return the file extension of image media type `mime`: png, jpg, webp or gif, and "bin" for any other.
@@ -700,6 +704,13 @@ impl Store {
         Ok((s(&r, "html"), flow::window_height(r["view_h"].as_f64(), r["width"].as_i64().unwrap_or(1100))))
     }
 
+    /// Return the HTML that artboard `aid` had at revision `rev`, kept since a later one replaced it (see `publish`), and its
+    /// viewport height as `artboard_html` does; fail with `NotFound` when that version is not kept.
+    pub fn version_html(&self, aid: &str, rev: i64) -> Result<(String, f64)> {
+        let r = self.one("SELECT v.html, a.width, a.view_h FROM versions v JOIN artboards a ON a.id=v.artboard_id WHERE v.artboard_id=? AND v.rev=?", params![aid, rev], aid)?;
+        Ok((s(&r, "html"), flow::window_height(r["view_h"].as_f64(), r["width"].as_i64().unwrap_or(1100))))
+    }
+
     /// Convert a comments row into its JSON form, with `anchor`, `files` and `meta` decoded from their JSON text and its
     /// `images` (see `images_of`).
     fn comment_of(&self, mut m: Map<String, Value>) -> Value {
@@ -724,6 +735,8 @@ impl Store {
     /// `missing_flow`), with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
+    /// Each published artboard has `updated_at`, when its revision was published, and `versions`, the earlier ones still kept as
+    /// {rev, at}, oldest first (see `version_html`).
     /// The screens an import announced and did not bring yet are among the artboards (see `with_arrivals`).
     /// `releases` lists the releases for development of its file (see `releases`).
     /// `flow` tells whether the canvas shows a flow. `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
@@ -756,13 +769,18 @@ impl Store {
                 None => Vec::new(),
             }
         } else {
-            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, view_h, (COALESCE(brief, '')<>'' OR COALESCE(links, '[]') NOT IN ('', '[]')) noted \
+            let mut kept: HashMap<String, Vec<Value>> = HashMap::new();
+            for v in self.all("SELECT v.artboard_id, v.rev, v.at FROM artboards a JOIN versions v ON v.artboard_id=a.id WHERE a.canvas_id=? ORDER BY v.artboard_id, v.rev", params![canvas_id])? {
+                kept.entry(s(&v, "artboard_id")).or_default().push(json!({"rev": v["rev"], "at": v["at"]}));
+            }
+            self.all("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, view_h, updated_at, (COALESCE(brief, '')<>'' OR COALESCE(links, '[]') NOT IN ('', '[]')) noted \
                       FROM artboards WHERE canvas_id=? ORDER BY pos", params![canvas_id])?
                 .into_iter().map(|mut r| {
                     let src = format!("/a/{}", s(&r, "id"));
                     r.insert("src".into(), json!(src));
                     let noted = r.get("noted").and_then(Value::as_i64) == Some(1);
                     r.insert("noted".into(), json!(noted));
+                    r.insert("versions".into(), json!(kept.remove(&s(&r, "id")).unwrap_or_default()));
                     Value::Object(r)
                 }).collect()
         };
@@ -804,6 +822,7 @@ impl Store {
     /// and with `Bad` when the canvas or its file would pass a limit (see `check_publish`). Each base64 data: URI of at least
     /// [`blob::MIN_BLOB`] characters in `html` is stored once in `blobs` and replaced by its `/b/<sha>` address (see
     /// [`blob::extract`]); the artboard's `refs` become the stored blobs its HTML names, and blobs no artboard names are deleted.
+    /// The version it replaces is kept with its blobs, the last 20 of each artboard, out of the limits of the canvas and its file.
     /// Given HTML, any saved freeze-source (see `set_source`) is cleared, since the page the artboard now shows did not come from it.
     /// On a flow canvas the HTML becomes that version of the flow, or a new screen (see `flow::publish`); fail with `Bad` without HTML.
     #[allow(clippy::too_many_arguments)]
@@ -830,6 +849,12 @@ impl Store {
             tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
         }
         let aid = if let Some(aid) = artboard_id {
+            let kept = tx.execute("INSERT OR IGNORE INTO versions SELECT id, rev, updated_at, html FROM artboards WHERE id=?1 AND html<>'' AND html IS NOT ?2 \
+                                   AND html IS NOT (SELECT html FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT 1)", params![aid, html])?;
+            if kept > 0 {
+                tx.execute("INSERT OR IGNORE INTO refs SELECT 'v:'||a.id||':'||a.rev, r.sha FROM artboards a JOIN refs r ON r.artboard_id=a.id WHERE a.id=?", params![aid])?;
+                tx.execute("DELETE FROM versions WHERE artboard_id=?1 AND rev NOT IN (SELECT rev FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT ?2)", params![aid, MAX_VERSIONS])?;
+            }
             tx.execute("UPDATE artboards SET label=?, html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
                        params![label, html, html.is_none(), width, height, now(), x, y, view_h, aid])?;
@@ -2864,6 +2889,33 @@ mod tests {
         st.announce(&cid, &json!({"done": true})).unwrap();
         assert_eq!(seen().iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
         assert!(st.announce("nope", &json!({})).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn republish_keeps_the_last_versions_until_the_artboard_goes() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-versions-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let page = |n: usize| format!("<p>v{n}</p><img src=\"data:image/png;base64,{}\">", format!("{n:04}").repeat(blob::MIN_BLOB / 4 + 1));
+        let aid = st.publish(&cid, "s", Some(&page(1)), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let blobs = || st.all("SELECT sha FROM blobs", []).unwrap().len();
+        let revs = || st.get_canvas(&cid).unwrap()["artboards"][0]["versions"].as_array().unwrap().iter().map(|v| v["rev"].as_i64().unwrap()).collect::<Vec<_>>();
+        st.publish(&cid, "s", Some(&page(1)), Some(&aid), None, None, None, None, None).unwrap();
+        assert!(revs().is_empty());
+        st.publish(&cid, "s", Some(&page(2)), Some(&aid), None, None, None, None, None).unwrap();
+        st.publish(&cid, "s", None, Some(&aid), None, None, None, None, None).unwrap();
+        st.publish(&cid, "s", Some(&page(3)), Some(&aid), None, None, None, None, None).unwrap();
+        assert_eq!(revs(), [2, 3]);
+        assert!(st.version_html(&aid, 3).unwrap().0.contains("<p>v2</p>"));
+        assert!(st.version_html(&aid, 9).is_err());
+        assert_eq!(blobs(), 3);
+        for n in 4..30 { st.publish(&cid, "s", Some(&page(n)), Some(&aid), None, None, None, None, None).unwrap(); }
+        assert_eq!(revs().len(), MAX_VERSIONS as usize);
+        assert_eq!(blobs(), MAX_VERSIONS as usize + 1);
+        st.delete_artboard(&aid).unwrap();
+        assert_eq!(blobs(), 0);
+        assert!(st.all("SELECT rev FROM versions", []).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

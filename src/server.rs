@@ -267,7 +267,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
      ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge|archive|unarchive)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"), ("fstatus", r"^/api/files/([a-z0-9]+)/status$"),
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
-     ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
+     ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("artv", r"^/a/([a-z0-9]+)/v/(\d{1,9})$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
      ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|check|delete)$"),
@@ -520,6 +520,10 @@ impl App {
         if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
         if let Some(m) = route("art", path) {
             let (html, view_h) = self.store.artboard_html(m[0])?;
+            return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+        }
+        if let Some(m) = route("artv", path) {
+            let (html, view_h) = self.store.version_html(m[0], m[1].parse().map_err(|_| Error::NotFound(m[1].into()))?)?;
             return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
         }
         if let Some(m) = route("blob", path) {

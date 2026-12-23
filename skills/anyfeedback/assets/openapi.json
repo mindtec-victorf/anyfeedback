@@ -3,7 +3,7 @@
  "info": {
   "title": "AnyFeedback local API",
   "version": "2.8.0",
-  "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (artboard HTML)."
+  "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (artboard HTML), /a/{artboard}/v/{rev} (an earlier version of it, still kept)."
  },
  "servers": [
   {
