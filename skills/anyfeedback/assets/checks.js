@@ -5,8 +5,8 @@ window.Checks = (() => {
       checks: "Checks", ofN: "{a} of {b}", sum: "Approved artboards delivered: {a} of {b}. Waiting for you: {n}.", all: "Check all", askedAll: "Asked the agent to check {n}",
       hArt: "Artboard", hApproved: "Approved", hResult: "Result", hPage: "Live page", hWhen: "When", noPage: "no page yet", none: "No approved artboard yet", noneText: "Approve an artboard and it shows here, with what the live page has different.",
       diffs: ["{n} difference", "{n} differences"], forYou: "{t} for you", s_now: "Checking now", s_ok: "Delivered", s_none: "Not built yet", s_changed: "Approval changed, check again", s_error: "The page did not open",
-      s_fixing: "The agent is fixing it", s_asked: "Fix requested", s_same: "Same as approved", s_ready: "Ready to accept", s_dev: "In development", clear: "Clear", s_seen: "Checked", a_diff: "Compare", a_ready: "Accept", a_now: "Follow", a_ok: "View proof", a_none: "Release", a_changed: "Check", a_error: "View error",
-      a_fixing: "Follow", a_asked: "Follow", a_same: "Compare", a_seen: "Compare", cardOn: "Check of", cardText: ["1 thing differs from what you approved", "{n} things differ from what you approved"], cardReady: "The page is ready for you to accept",
+      s_fixing: "The agent is fixing it", s_asked: "Fix requested", s_same: "Same as approved", s_ready: "Ready to accept", s_dev: "In development", s_seen: "Checked", a_diff: "Compare", a_ready: "Accept", a_now: "Follow", a_ok: "View proof", a_none: "Release", a_changed: "Check", a_error: "View error",
+      a_fixing: "Follow", a_asked: "Follow", a_same: "Compare", a_seen: "Compare", cardText: ["1 thing differs from what you approved", "{n} things differ from what you approved"], cardReady: "The page is ready for you to accept",
       ready: ["The agent says it is ready. 1 thing differs from what you approved.", "The agent says it is ready. {n} things differ from what you approved."], more: "{n} smaller ones are not listed.",
       back: "Back to the canvas", close: "Close", whole: "See whole screens", one: "One at a time", you: "You approved this", built: "The agent built this", version: "v{v}", missing: "Not there",
       fix: "Fix it", keep: "Keep the new one", fixNote: "The agent changes the page back to this.", keepNote: "Nothing changes. The page stays as it was built.", prev: "Previous", of: "{a} of {b}",
@@ -26,8 +26,8 @@ window.Checks = (() => {
       checks: "Conferências", ofN: "{a} de {b}", sum: "Pranchetas aprovadas entregues: {a} de {b}. Esperando você: {n}.", all: "Conferir todas", askedAll: "Pedido ao agente: conferir {n}",
       hArt: "Prancheta", hApproved: "Aprovada", hResult: "Resultado", hPage: "Página real", hWhen: "Quando", noPage: "sem página ainda", none: "Nenhuma prancheta aprovada", noneText: "Aprove uma prancheta e ela aparece aqui, com o que a página real tem de diferente.",
       diffs: ["{n} diferença", "{n} diferenças"], forYou: "{t} para você", s_now: "Conferindo agora", s_ok: "Entregue", s_none: "Ainda não construída", s_changed: "A aprovação mudou, confira de novo", s_error: "A página não abriu",
-      s_fixing: "O agente está corrigindo", s_asked: "Correção pedida", s_same: "Igual à aprovada", s_ready: "Pronta para aceitar", s_dev: "Em desenvolvimento", clear: "Limpar", s_seen: "Conferida", a_diff: "Comparar", a_ready: "Aceitar", a_now: "Acompanhar", a_ok: "Ver prova", a_none: "Liberar", a_changed: "Conferir", a_error: "Ver erro",
-      a_fixing: "Acompanhar", a_asked: "Acompanhar", a_same: "Comparar", a_seen: "Comparar", cardOn: "Conferência de", cardText: ["1 coisa difere do que você aprovou", "{n} coisas diferem do que você aprovou"], cardReady: "A página está pronta para você aceitar",
+      s_fixing: "O agente está corrigindo", s_asked: "Correção pedida", s_same: "Igual à aprovada", s_ready: "Pronta para aceitar", s_dev: "Em desenvolvimento", s_seen: "Conferida", a_diff: "Comparar", a_ready: "Aceitar", a_now: "Acompanhar", a_ok: "Ver prova", a_none: "Liberar", a_changed: "Conferir", a_error: "Ver erro",
+      a_fixing: "Acompanhar", a_asked: "Acompanhar", a_same: "Comparar", a_seen: "Comparar", cardText: ["1 coisa difere do que você aprovou", "{n} coisas diferem do que você aprovou"], cardReady: "A página está pronta para você aceitar",
       ready: ["O agente diz que está pronto. 1 coisa difere do que você aprovou.", "O agente diz que está pronto. {n} coisas diferem do que você aprovou."], more: "{n} menores não estão na lista.",
       back: "Voltar ao canvas", close: "Fechar", whole: "Ver telas inteiras", one: "Uma por vez", you: "Você aprovou isto", built: "O agente construiu isto", version: "v{v}", missing: "Não está lá",
       fix: "Corrigir", keep: "Manter a nova", fixNote: "O agente volta a página para isto.", keepNote: "Nada muda. A página fica como foi construída.", prev: "Anterior", of: "{a} de {b}",
@@ -690,11 +690,8 @@ window.Checks = (() => {
     const name = el("button", "bp-go", a.label);
     name.type = "button";
     name.addEventListener("click", () => host.center(a.id));
-    where.append(el("i", "dot ask"), el("span", "", T.cardOn), name);
-    top.append(where, el("time", "", when(s.c.at)));
-    const x = bare("no", T.clear, () => { UI.clear([["v" + a.id, s.c.at]]); host.redraw(); });
-    x.classList.add("s", "bp-x");
-    top.append(x);
+    where.append(el("i", "dot ask"), name);
+    top.append(where, el("time", "", s.c.at ? host.age((Date.now() - new Date(s.c.at)) / 1000) : ""));
     q.append(top, el("div", "tx", s.key === "ready" ? T.cardReady : many(T.cardText, s.n)));
     const row = el("div", "bp-row");
     row.append(button("b bp-btn main", ICON[s.key], T["a_" + s.key], () => open(a.id)));
@@ -834,7 +831,7 @@ window.Checks = (() => {
   /**
    * Connect the checks to the canvas page.
    * @param {Object} h what the page gives: state() the canvas on screen, shot(artboard, scale) the address of a picture, say(text) sends a chat
-   * message, toast(text), refresh(), redraw() draws again without loading, author(), center(id), go(canvas id), kept(id) whether the artboard is the one in use or approved, keep(id) keeps it, keepText(id) the words
+   * message, toast(text), refresh(), redraw() draws again without loading, age(seconds) as a short text, author(), center(id), go(canvas id), kept(id) whether the artboard is the one in use or approved, keep(id) keeps it, keepText(id) the words
    * of that button, and release() opens the release menu
    * @returns {void}
    */

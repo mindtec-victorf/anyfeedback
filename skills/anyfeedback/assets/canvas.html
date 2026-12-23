@@ -731,7 +731,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-step p { margin: 0; color: var(--muted); line-height: 1.45; }
 .bp-q.goes { cursor: pointer; }
 .bp-body .bp-q.goes:hover { background: var(--s2); }
-.bp-q .bp-x { flex: none; margin: -4px -6px -4px 0; }
 .bp-claude { flex: none; margin: 10px 12px 0; }
 .bp-foot button { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .bp-foot button:hover { background: var(--s3); color: var(--t1); }
@@ -741,6 +740,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-q .wr { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .bp-q .tx { font-weight: 600; line-height: 1.45; white-space: pre-wrap; }
 .bp-q .got { color: var(--t2); }
+.bp-q .you { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); font-size: 11.5px; }
+.bp-q .tx.said { font-weight: 400; }
 .bp-body.list { padding: 0; gap: 0; }
 .bp-body.list > .bp-btn { flex: none; margin: 10px 16px; }
 .bp-chat { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; overflow-y: auto; }
@@ -958,7 +959,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     en: { emptyTitle: "Nothing on this page yet", emptyText: "Tell the agent what you want to see, or bring in pages that already run.", askAgent: "Ask the agent", importPages: "Import pages", importAsk: "Import the pages of my running system.",
           notOpened: "The page did not open", askAgainText: "Try to import the page “{label}” again.", notAnswering: "The agent is not answering", savedOne: "Your comment is saved and goes out when it comes back.", savedMany: "Your {n} comments are saved and go out when it comes back.", openChat: "Open the chat",
           stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Nothing you wrote was lost.", tryAgain: "Try again", startAgain: "Start again", sawWhy: "See what happened", lastAnswer: "Last answer at {t}", noAnswer: "No answer within 8 seconds", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
-          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", questionOn: "Question on", doneOn: "Done on", replyOn: "Reply on", youAsked: "You asked: “{text}”", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
+          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards", showArch: "Show archived artboards", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use", keepThis: "Keep this one", approveVar: "Approve this variation",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
@@ -976,7 +977,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     "pt-BR": { emptyTitle: "Nada nesta página ainda", emptyText: "Diga ao agente o que você quer ver, ou traga páginas que já funcionam.", askAgent: "Pedir ao agente", importPages: "Importar páginas", importAsk: "Importe as páginas do meu sistema em execução.",
           notOpened: "A página não abriu", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Nada do que você escreveu se perdeu.", tryAgain: "Tentar de novo", startAgain: "Iniciar de novo", sawWhy: "Ver o que aconteceu", lastAnswer: "Última resposta às {t}", noAnswer: "Sem resposta em 8 segundos", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
-          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", questionOn: "Pergunta em", doneOn: "Pronto em", replyOn: "Resposta em", youAsked: "Você pediu: “{text}”", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
+          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas", showArch: "Mostrar pranchetas arquivadas", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
@@ -997,13 +998,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { duplicate: "Duplicar" });
   Object.assign(STR.en, { reloadArt: "Reload", showMore: "Show more", showLess: "Show less", relTitle: "{n} artboards released for development", factOne: "1 artboard", factMany: "{n} artboards", factDev: "{n} in development", factOk: "{n} approved", factAt: "updated {t}", more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
   Object.assign(STR["pt-BR"], { reloadArt: "Recarregar", showMore: "Mostrar mais", showLess: "Mostrar menos", relTitle: "{n} pranchetas liberadas para desenvolvimento", factOne: "1 prancheta", factMany: "{n} pranchetas", factDev: "{n} em desenvolvimento", factOk: "{n} aprovadas", factAt: "atualizado {t}", more: "Mais", commentHere: "Comentar aqui", editText: "Editar texto", approveName: "Aprovar {name}", unapproveName: "Desfazer aprovação de {name}", rejectName: "Recusar {name}", unrejectName: "Desfazer recusa de {name}", moreFor: "Mais para {name}", copyLink: "Copiar link", exportFile: "Exportar .anyc", goTo: "Ir até", fitAll: "Enquadrar tudo", allBoards: "Todas as pranchetas", onlyName: "Só {name}", widthBar: "Largura" });
-  Object.assign(STR.en, { pastAt: "The canvas at {t}", backNow: "Back to now", play: "Play from the start", timeHead: "Time on the canvas", notKept: "Earlier versions were not kept", homeL: "Home", clearOne: "Clear", clearAll: "Clear all", redoText: "Not accepted, do it again.", redoWhy: "What is wrong? Enter sends", openClaude: "Open in Claude", findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
+  Object.assign(STR.en, { pastAt: "The canvas at {t}", backNow: "Back to now", play: "Play from the start", timeHead: "Time on the canvas", notKept: "Earlier versions were not kept", homeL: "Home", clearAll: "Clear all", redoText: "Not accepted, do it again.", redoWhy: "What is wrong? Enter sends", openClaude: "Open in Claude", findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
     stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel", pageLayer: "Page" });
-  Object.assign(STR["pt-BR"], { pastAt: "O canvas em {t}", backNow: "Voltar para agora", play: "Reproduzir do início", timeHead: "Momento do canvas", notKept: "As versões anteriores não foram guardadas", homeL: "Início", clearOne: "Limpar", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
+  Object.assign(STR["pt-BR"], { pastAt: "O canvas em {t}", backNow: "Voltar para agora", play: "Reproduzir do início", timeHead: "Momento do canvas", notKept: "As versões anteriores não foram guardadas", homeL: "Início", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
     stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito", pageLayer: "Página" });
-  Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAddLink: "Add link", bEdit: "Edit the brief", bFail: "Not saved", bNone_artboard: "Write what this artboard is for", bNone_page: "Write what this page is for", bNone_file: "Write what this file is for", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
+  Object.assign(STR.en, { youSaid: "You: {text}", gotIt: "Got it", brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAddLink: "Add link", bEdit: "Edit the brief", bFail: "Not saved", bNone_artboard: "Write what this artboard is for", bNone_page: "Write what this page is for", bNone_file: "Write what this file is for", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bAuto: "automatic · flow-refresh" });
-  Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAddLink: "Adicionar link", bEdit: "Editar o brief", bFail: "Não salvo", bNone_artboard: "Escreva para que serve esta prancheta", bNone_page: "Escreva para que serve esta página", bNone_file: "Escreva para que serve este arquivo", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
+  Object.assign(STR["pt-BR"], { youSaid: "Você: {text}", gotIt: "Entendi", brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAddLink: "Adicionar link", bEdit: "Editar o brief", bFail: "Não salvo", bNone_artboard: "Escreva para que serve esta prancheta", bNone_page: "Escreva para que serve esta página", bNone_file: "Escreva para que serve este arquivo", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
     bBad: "Só links http ou https.", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bAuto: "automático · flow-refresh" });
   Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
     rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}", relOutN: ["{n} stays out", "{n} stay out"],
@@ -3977,7 +3978,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return art ? art.label : L.canvas;
   };
 
-  const rejecting = new Set();
+  const answering = new Set();
 
   /**
    * Send `text` as the person's answer to the agent's question `c` and reload the state.
@@ -3987,7 +3988,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const answerWith = async (c, text) => {
     const r = await fetch(`/api/comments/${c.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, author: author() }) });
-    if (r.ok) { drafts.delete(c.id); rejecting.delete(c.id); markSeen([c]); log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
+    if (r.ok) { drafts.delete(c.id); answering.delete(c.id); markSeen([c]); log("#" + c.number, L.logAnswer + " " + (S.chat_label || "")); refresh(); }
     return r.ok;
   };
 
@@ -4180,8 +4181,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Build the card of a For you entry: a question with its offered answers and a box for another one, finished work with Accept
-   * (resolves the comment) and Reject (asks why in the card and sends it back to the agent), or a reply not seen yet. A click on
-   * the card opens the comment on the canvas (see `goTo`) and the × in its head clears it (see `clearYou`).
+   * (resolves the comment) and Ask for a change (asks what in the card and sends it back to the agent), or a reply not seen yet, whole,
+   * with Reply (writes back in the card) and Got it (clears it, see `clearYou`). The head has the pin, the artboard and the age, and
+   * under it what the person asked. Escape closes the box of an answer and keeps its text. A click on the card opens the comment on
+   * the canvas (see `goTo`).
    * @param {{c: Object, kind: string, at: number}} e entry of `forYou`
    * @returns {HTMLElement} the card
    */
@@ -4194,49 +4197,48 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const head = el("span", "wr");
     q.classList.add("goes");
     q.addEventListener("click", (ev) => { if (!ev.target.closest("button, textarea, a, input") && !String(getSelection())) goTo(c); });
-    head.append(rowPin(c, e.kind === "ask" || e.kind === "answered" ? "ask" : "ok"), el("span", "", e.kind === "done" ? L.doneOn : e.kind === "new" ? L.replyOn : L.questionOn), where);
-    w.append(head, el("time", "", e.at ? ago(Date.now() / 1000 - e.at) : ""));
-    if (e.kind !== "answered" && !UI.cleared(c.id, lastOf(c))) w.append(headButton("s bp-x", "no", L.clearOne, () => clearYou([e])));
+    head.append(rowPin(c, e.kind === "ask" || e.kind === "answered" ? "ask" : "ok"), where);
+    w.append(head, el("time", "", e.at ? age(Date.now() / 1000 - e.at) : ""));
     q.append(w);
     const reply = agentReply(c), last = (c.replies || []).filter((r) => r.author !== "agent").pop();
     if (e.kind === "done" || e.kind === "new") {
-      const said = reply ? reply.text : titleOf(c), tx = el("div", "tx" + (said.length > 90 ? " long" : ""), said), got = el("div", "got", L.youAsked.replace("{text}", titleOf(c)));
-      tx.dataset.fold = "tx" + c.id;
-      got.dataset.fold = "got" + c.id;
-      q.append(tx, got);
+      const fresh = e.kind === "new", said = reply ? reply.text : titleOf(c), tx = el("div", "tx" + (fresh ? " said" : said.length > 90 ? " long" : ""), said);
+      if (!fresh) tx.dataset.fold = "tx" + c.id;
+      if (reply) q.append(el("div", "you", L.youSaid.replace("{text}", titleOf(c))));
+      q.append(tx);
       const ba = Checks.beforeButton(c);
       if (ba) q.append(ba);
-      if (e.kind === "done") {
-        const row = el("div", "bp-row"), yes = el("button", "b bp-btn"), no = el("button", "b bp-btn");
-        yes.type = no.type = "button";
-        yes.innerHTML = UI.icon("ok");
-        yes.append(L.accept);
-        yes.addEventListener("click", () => markSeen([c]) || fetch(`/api/comments/${c.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh()));
-        no.innerHTML = UI.icon("no");
-        no.append(L.reject);
-        const ask = () => {
-          const why = el("textarea");
-          why.rows = 1;
-          why.dataset.id = c.id;
-          why.placeholder = L.redoWhy;
-          why.value = drafts.get(c.id) || "";
-          why.addEventListener("input", () => drafts.set(c.id, why.value));
-          why.addEventListener("keydown", (ev) => {
-            if (ev.key !== "Enter" || ev.shiftKey) return;
-            ev.preventDefault();
-            answerWith(c, why.value.trim() || L.redoText);
-          });
-          return why;
-        };
-        no.addEventListener("click", () => {
-          rejecting.add(c.id);
-          const why = ask();
-          row.replaceWith(why);
-          why.focus();
+      const row = el("div", "bp-row");
+      const ask = () => {
+        const why = el("textarea");
+        why.rows = 1;
+        why.dataset.id = c.id;
+        why.placeholder = fresh ? L.reply : L.redoWhy;
+        why.value = drafts.get(c.id) || "";
+        why.addEventListener("input", () => drafts.set(c.id, why.value));
+        why.addEventListener("keydown", (ev) => {
+          if (ev.key === "Escape") { ev.stopPropagation(); answering.delete(c.id); why.replaceWith(row); row.querySelector("button").focus(); }
+          if (ev.key !== "Enter" || ev.shiftKey) return;
+          ev.preventDefault();
+          const text = why.value.trim() || (fresh ? "" : L.redoText);
+          if (text) answerWith(c, text);
         });
-        row.append(yes, no);
-        q.append(rejecting.has(c.id) ? ask() : row);
+        return why;
+      };
+      const write = () => {
+        const why = ask();
+        answering.add(c.id);
+        row.replaceWith(why);
+        why.focus();
+      };
+      if (fresh) {
+        row.append(actButton("bp-btn", "com", L.reply, "", write));
+        if (!UI.cleared(c.id, lastOf(c))) row.append(actButton("bp-btn", "ok", L.gotIt, "", () => clearYou([e])));
+      } else {
+        const accept = () => markSeen([c]) || fetch(`/api/comments/${c.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh());
+        row.append(actButton("bp-btn", "ok", L.accept, "", accept), actButton("bp-btn", "redo", L.askChange, "", write));
       }
+      q.append(answering.has(c.id) ? ask() : row);
       return q;
     }
     q.append(el("div", "tx" + (c.text.length > 90 ? " long" : ""), c.text));
@@ -4583,12 +4585,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           foot.append(next);
         }
         foot.append(el("span", "n-l", L.waitingN.replace("{n}", waiting)));
-        if (waiting > 1) {
-          const all = el("button", "bp-clear", L.clearAll);
-          all.type = "button";
-          all.addEventListener("click", () => clearYou(fresh, checks));
-          foot.append(all);
-        }
+        const all = el("button", "bp-clear", L.clearAll);
+        all.type = "button";
+        all.addEventListener("click", () => clearYou(fresh, checks));
+        foot.append(all);
       }
     }
     const top = !changed && p.querySelector(".bp-body") ? p.querySelector(".bp-body").scrollTop : 0;
@@ -7399,11 +7399,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   }
   $("t-zoom").addEventListener("click", () => cv.key("fit"));
   /**
-   * Format an age in seconds as "now", minutes, hours or days in the page language.
+   * Format an age in seconds as "now", minutes, hours or days, short.
    * @param {number} sec age in seconds
    * @returns {string} label
    */
-  const ago = (sec) => sec < 90 ? L.now : L.ago.replace("{t}", sec < 3600 ? Math.round(sec / 60) + " min" : sec < 172800 ? Math.round(sec / 3600) + " h" : Math.round(sec / 86400) + " d");
+  const age = (sec) => sec < 90 ? L.now : sec < 3600 ? Math.round(sec / 60) + " min" : sec < 172800 ? Math.round(sec / 3600) + " h" : Math.round(sec / 86400) + " d";
+
+  /**
+   * Format an age in seconds as a sentence in the page language, "now" when it is short.
+   * @param {number} sec age in seconds
+   * @returns {string} label
+   */
+  const ago = (sec) => sec < 90 ? L.now : L.ago.replace("{t}", age(sec));
 
   $("t-pins").addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); setTimeline($("tl").hidden); });
   $("t-pins").addEventListener("click", () => {
@@ -8276,7 +8283,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     foldTexts(briefBox);
   };
 
-  Checks.mount({ state: () => S, shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
+  Checks.mount({ state: () => S, age: (sec) => age(sec), shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
     center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), live: (x) => isLive(x), kept: (id) => { const g = verOf(id); return g ? g[1][Math.max(0, g[1].findIndex((x) => x.state === "chosen"))].id === id : S.artboards.some((x) => x.id === id && x.state === "approved"); },
     keep: (id) => { if (verOf(id)) keepVersion(id); else decide(id, "approved"); }, keepText: (id) => (verOf(id) ? L.keepThis : L.approveVar), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
 

@@ -883,13 +883,13 @@ def test_a_finished_change_is_cleared_or_sent_back_from_the_panel(setup):
     cards = page.locator("#bp .bp-q")
     expect(cards).to_have_count(2, timeout=5000)
     first = cards.first
-    first.get_by_role("button", name="Reject").click()
+    first.get_by_role("button", name="Ask for a change").click()
     box = first.locator("textarea")
     box.fill("Too big now")
     box.press("Enter")
     expect(cards).to_have_count(1, timeout=5000)
     assert any(r["text"] == "Too big now" for m in api(base, "GET", f"/api/canvas/{c}")["comments"] for r in m["replies"])
-    cards.first.get_by_role("button", name="Clear").click()
+    page.locator("#bp .bp-clear").click()
     expect(cards).to_have_count(0)
 
 
@@ -2760,6 +2760,11 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
     expect(card.filter(has_text="Reply to why blue?")).to_have_count(1, timeout=5000)
     expect(card).to_have_count(1, timeout=3000)
     expect(page.locator("#t-q b")).to_have_text("1")
+    expect(card.locator(".you")).to_have_text("You: why blue?")
+    card.get_by_role("button", name="Reply").click()
+    card.locator("textarea").fill("half")
+    card.locator("textarea").press("Escape")
+    expect(card.get_by_role("button", name="Got it")).to_be_visible()
     card.locator(".bp-go").click()
     expect(page.locator(".thread")).to_have_attribute("data-id", str(ids["why blue?"]))
     expect(card).to_have_count(0)
