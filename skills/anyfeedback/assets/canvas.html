@@ -293,7 +293,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .agent-cursor .say { position: absolute; left: 18px; top: 42px; background: var(--panel); color: var(--ink); border: 1.5px solid var(--c); font: 600 11.5px var(--mono); padding: 4px 8px; border-radius: 8px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 6px 14px var(--sh2); }
 .agent-cursor .say:empty { display: none; }
 .agent-cursor.leaving { opacity: 0; }
-.agent-cursor .ripple { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--c); animation: var(--m-ring); }
+.agent-cursor .ripple { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--c); animation: var(--m-ripple); }
 .agent-sel { position: absolute; border: 2px dashed var(--c); background: color-mix(in srgb, var(--c) 9%, transparent); border-radius: 6px; transition: all var(--t-agent) var(--ease-agent), opacity var(--t-soft); pointer-events: none; z-index: 19; }
 .agent-sel .dim { position: absolute; right: -2px; bottom: -24px; background: var(--c); color: var(--paper); font: 700 11px var(--mono); padding: 3px 7px; border-radius: 5px; transform-origin: 100% 0; transform: scale(var(--inv, 1)); white-space: nowrap; }
 .agent-caret { position: absolute; width: 2px; background: var(--c); animation: var(--m-caret); transition: all var(--t-agent) var(--ease-agent); z-index: 19; }
@@ -692,9 +692,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .tl-tip span { color: var(--t3); font-size: var(--fs-help); }
 .bp-tabs { flex: none; position: relative; display: flex; padding: 0 4px; border-bottom: 1px solid var(--line); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 var(--more-l, 0px), #000 calc(100% - var(--more-r, 0px)), transparent); }
 .bp-tabs::-webkit-scrollbar { display: none; }
-.bp-tabs button { flex: none; white-space: nowrap; border: 0; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 12px 12px 12px; cursor: pointer; }
+.bp-tabs button { flex: none; position: relative; white-space: nowrap; border: 0; background: transparent; color: var(--muted); font: 600 12px var(--f); padding: 12px 12px 12px; cursor: pointer; }
 .bp-tabs button.on { color: var(--text); }
-.bp-tabs > i { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--text); transform-origin: 0 0; transition: transform var(--t-move) var(--ease); }
+.bp-tabs button::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--text); opacity: 0; transition: opacity var(--t-in) var(--ease); }
+.bp-tabs button.on::after { opacity: 1; }
 .bp-tabs button b { margin-left: 5px; background: var(--hover); border-radius: 7px; font: 700 9px/14px var(--f); padding: 0 4px; display: inline-block; }
 .bp-tabs button b.hot { background: var(--pin-ask); color: var(--paper); }
 .bp-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -771,7 +772,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-steps .done::before { background: var(--t1); }
 .bp-steps .on { position: relative; overflow: hidden; color: var(--t1); }
 .bp-steps .on::before { background: linear-gradient(90deg, #2f7bff, #8a4dff, #ff5c86, #ffa127); }
-.bp-steps .on::after { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, transparent, #fff, transparent); animation: var(--m-shine); }
+.bp-steps .on::after { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, transparent, #fff, transparent); animation: var(--m-step); }
 :root:is([data-effects="light"], [data-effects="off"]) .bp-steps .on::after { display: none; }
 .bp-fold { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .bp-more { align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--t2); font: 550 var(--fs-help) var(--f); cursor: pointer; }
@@ -4486,9 +4487,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     requestAnimationFrame(() => { grow(); list.scrollTop = list.scrollHeight; });
   };
 
-  const tabBar = el("div", "bp-tabs"), tabLine = el("i");
+  const tabBar = el("div", "bp-tabs");
   tabBar.setAttribute("role", "tablist");
-  tabBar.append(tabLine);
 
   /**
    * Fade the edges of the tab strip that hide more tabs.
@@ -4501,14 +4501,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Place the line under the open tab and bring that whole tab into the strip, which scrolls sideways when the tabs do not fit.
-   * @param {boolean} [show] bring the open tab into view even when the strip was scrolled by hand
+   * Mark the edges of the tab strip, which scrolls sideways when the tabs do not fit, and bring the whole open tab into it.
+   * @param {boolean} show bring the open tab into view, and not only mark the edges
    * @returns {void}
    */
   const placeTabs = (show) => {
     const on = tabBar.querySelector(".on");
     if (!on || !tabBar.clientWidth) return;
-    tabLine.style.transform = `translateX(${on.offsetLeft + 8}px) scaleX(${on.offsetWidth - 16})`;
     const l = on.offsetLeft - 24, r = on.offsetLeft + on.offsetWidth + 24 - tabBar.clientWidth;
     if (show && (tabBar.scrollLeft > l || tabBar.scrollLeft < r)) tabBar.scrollTo({ left: tabBar.scrollLeft > l ? l : r, behavior: Motion.level() === "full" ? "smooth" : "instant" });
     tabEdges();

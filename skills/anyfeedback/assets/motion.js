@@ -14,8 +14,8 @@ const Motion = (() => {
     lift: "lift var(--t-in) var(--ease) backwards", side: "side var(--t-in) var(--ease) backwards", "side-out": "side-out var(--t-out) var(--ease) forwards", sheet: "sheet var(--t-soft) var(--ease) backwards", burst: "burst var(--t-move) var(--ease) backwards",
     orb: "orb 3s linear infinite", halo: "orb 4s linear infinite", breathe: "breathe-light 2.6s ease-in-out infinite alternate", flow: "flow 9s ease-in-out infinite alternate", go: "goa 2.4s linear infinite",
     dot: "dotp 1s ease-in-out infinite", "dot-fast": "dotp .7s ease-in-out infinite", bone: "skl 1.6s linear infinite", pulse: "pulse 1.1s ease-in-out infinite alternate", wait: "tgtWait .7s ease-in-out infinite alternate",
-    shine: "tl-shine 1.8s ease-in-out infinite", wobble: "wob 2.4s ease-in-out infinite", caret: "blink 1s steps(1) infinite",
-    ping: "wave 1.3s ease-out 3", "ping-fast": "wave .9s ease-out 3", "ping-ok": "wave .8s ease-out 2", ring: "ring .7s ease-out both", snap: "snap .55s var(--ease-spring) both",
+    shine: "tl-shine 1.8s ease-in-out infinite", step: "tl-shine 1.6s ease-in-out infinite", wobble: "wob 2.4s ease-in-out infinite", caret: "blink 1s steps(1) infinite",
+    ping: "wave 1.3s ease-out 3", "ping-fast": "wave .9s ease-out 3", "ping-ok": "wave .8s ease-out 2", ring: "ring .7s ease-out both", ripple: "ring .6s ease-out both", snap: "snap .55s var(--ease-spring) both",
     hit: "hit .55s var(--ease-spring)", "pin-hit": "pinhit .6s ease 3", changed: "chg 1.8s ease-out",
   };
 
