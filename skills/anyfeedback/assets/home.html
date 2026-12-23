@@ -1033,7 +1033,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       if (!same) peek(box, rows[picked][1]);
     };
     searchPage.move = (d) => { pick(picked + d); if (rows[picked]) rows[picked][0].scrollIntoView({ block: "nearest" }); };
-    searchPage.open = () => { if (rows[picked]) location.assign(rows[picked][0].href); };
+    searchPage.open = () => { if (rows[picked]) rows[picked][0].click(); };
     if (!rows.length) left.append(el("div", "empty", L.none));
     cols.append(left, box);
     main.className = "pad";

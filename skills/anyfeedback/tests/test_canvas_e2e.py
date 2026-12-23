@@ -2971,6 +2971,33 @@ def test_app_frame_pages_fade_in_and_survive_the_history_and_a_download(browser,
     chrome.close()
 
 
+def test_the_app_keeps_the_canvas_loaded_behind_the_home_page(browser, base):
+    ids = [api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-kept", "chat_label": "p", "new_file": True})["id"] for t in ("Kept one", "Kept two")]
+    for c in ids:
+        api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    at = "(path) => document.getElementById('page').contentWindow.location.pathname === path"
+    seen = page.frame_locator("#page")
+    page.goto(f"{base}/app#/c/{ids[0]}")
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    page.evaluate("document.getElementById('page').contentWindow.kept = 1")
+    seen.locator("#in-file").click()
+    page.wait_for_function(at, arg="/")
+    expect(seen.locator(".card", has_text="Kept two").first).to_be_visible(timeout=10000)
+    page.go_back()
+    page.wait_for_function(at, arg=f"/c/{ids[0]}")
+    assert page.evaluate("document.getElementById('page').contentWindow.kept") == 1
+    page.go_forward()
+    page.wait_for_function(at, arg="/")
+    seen.locator(".card", has_text="Kept two").first.click(position={"x": 20, "y": 20})
+    page.wait_for_function(at, arg=f"/c/{ids[1]}")
+    assert page.evaluate("document.getElementById('page').contentWindow.kept") == 1
+    expect(seen.locator("#title")).to_have_text("Kept two", timeout=10000)
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    assert page.locator("iframe").count() == 2
+    page.close()
+
+
 def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Nothing", "chat_id": "chat-nothing", "chat_label": "p", "new_file": True})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})

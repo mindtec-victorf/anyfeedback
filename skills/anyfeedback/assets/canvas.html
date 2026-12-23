@@ -1233,7 +1233,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
   let hideArrows = null, lookFile = null;
   const showing = new Map();
-  const expanded = new Set((() => { try { return JSON.parse(getPref("anyfeedback.expanded." + ID, "[]")); } catch (e) { return []; } })());
+  /**
+   * Return the screens whose versions this browser spread or stacked on this canvas (see `isOpen`).
+   * @returns {string[]} keys
+   */
+  const savedExpanded = () => { try { return JSON.parse(getPref("anyfeedback.expanded." + ID, "[]")); } catch (e) { return []; } };
+  const expanded = new Set(savedExpanded());
   const PALETTES = {
     theme: null,
     vivid: ["#0d99ff", "#ff7a1a", "#0bb37a", "#e5484d", "#7c5cff", "#f2b705", "#ff4d8d", "#12b5cb"],
@@ -7159,10 +7164,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * and the address changes (pushed to the history when `push`, so Back returns here).
    * @param {string} id canvas to show
    * @param {boolean} push whether to add the address to the browser history
+   * @param {boolean} [again] open the canvas from the start even when it is the one on screen
    * @returns {void}
    */
-  const go = (id, push) => {
-    if (!id || id === ID) return;
+  const go = (id, push, again) => {
+    if (!id || (id === ID && !again)) return;
     settle();
     closeCtx();
     openId = null;
@@ -7173,6 +7179,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     S = null;
     prev = null;
     range = savedRange();
+    hideArrows = null;
+    expanded.clear();
+    for (const k of savedExpanded()) expanded.add(k);
     mode = getPref("anyfeedback.mode." + ID, "wire");
     cv.look(savedCam());
     if (push) history.pushState(null, "", "/c/" + id);
@@ -7180,6 +7189,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const a of $("nav").querySelectorAll("a[data-id]")) a.classList.toggle("on", a.dataset.id === id);
     refresh();
   };
+  addEventListener("message", (e) => {
+    if (e.source !== parent || parent === window || e.origin !== location.origin || !e.data || e.data.anyfeedback !== "open") return;
+    history.replaceState(null, "", e.data.path);
+    missing = false;
+    if (composer) closeComposer();
+    Checks.close();
+    openLoader();
+    go(location.pathname.split("/").filter(Boolean).pop(), false, true);
+  });
   addEventListener("popstate", () => go(location.pathname.split("/").filter(Boolean).pop(), false));
 
   /**
@@ -7438,7 +7456,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const warmPanels = () => {
-    if (TOUCH) return;
+    if (TOUCH || warmPanels.done) return;
+    warmPanels.done = true;
     const nav = $("nav"), bp = $("bp"), root = document.documentElement.classList;
     const was = [panelOpen, panelForced, panelTab, nav.hidden, bp.hidden, document.body.className];
     root.remove("live");
@@ -7461,6 +7480,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const openLoader = () => {
     const t0 = performance.now(), box = $("loader");
+    box.hidden = false;
+    box.classList.remove("gone");
+    $("ld-bar").parentElement.hidden = false;
     const tick = setInterval(() => {
       if (missing && L) {
         clearInterval(tick);
@@ -7492,7 +7514,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       clearInterval(tick);
       warmPanels();
       box.classList.add("gone");
-      setTimeout(() => { box.hidden = true; }, 300);
+      setTimeout(() => { if (box.classList.contains("gone")) box.hidden = true; }, 300);
     }, 100);
   };
 

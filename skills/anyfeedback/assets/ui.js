@@ -209,6 +209,7 @@ window.UI = (() => {
   };
 
   effects();
+  addEventListener("storage", (e) => { if (e.key === "anyfeedback.effects") effects(); });
   for (const n of document.querySelectorAll("[data-icon]")) n.insertAdjacentHTML("afterbegin", icon(n.dataset.icon));
   return { icon, width, follow, resizer, effects, state, alive };
 })();
