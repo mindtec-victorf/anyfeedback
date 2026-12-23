@@ -664,6 +664,47 @@ def test_the_work_of_the_agent_ends_in_one_wave(setup):
     assert page.evaluate("window.__waves") == 1
 
 
+def test_reload_starts_its_wave_from_the_window_as_it_is_in_the_app_and_has_none_in_a_browser(setup, browser):
+    page, base, c, a = setup
+    count = """window.__waves = []; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.classList && n.classList.contains('wave')) {
+        const k = n.querySelector('.past canvas'); window.__waves.push([...k.getContext('2d').getImageData(k.width / 2, k.height / 2, 1, 1).data]); } })
+        .observe(document.getElementById('world'), { childList: true, subtree: true });"""
+    app = browser.new_page(viewport={"width": 1400, "height": 900})
+    app.add_init_script("""localStorage.setItem('anyfeedback.effects', 'light');
+        if (window === top) { const w = new EventTarget(); w.postMessage = (t) => {
+            const m = JSON.parse(t); if (m.anyfeedback !== 'capture') return;
+            const k = Object.assign(document.createElement('canvas'), { width: innerWidth * 2, height: innerHeight * 2 }), g = k.getContext('2d');
+            g.fillStyle = '#00ff00'; g.fillRect(0, 0, k.width, k.height);
+            w.dispatchEvent(new MessageEvent('message', { data: { ...m, data: window.__late ? null : k.toDataURL('image/jpeg').split(',')[1] } })); };
+          window.chrome = { webview: w }; }""")
+    app.goto(f"{base}/app#/c/{c}", wait_until="domcontentloaded")
+    alone = browser.new_page(viewport={"width": 1400, "height": 900})
+    alone.goto(f"{base}/c/{c}", wait_until="domcontentloaded")
+
+    def reload(view):
+        view.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
+        view.locator(".ctx button", has_text="Reload").first.click()
+
+    seen = app.frame_locator("#page")
+    expect(seen.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=15000)
+    frame = next(f for f in app.frames if f"/c/{c}" in f.url)
+    frame.evaluate(count)
+    reload(seen)
+    frame.wait_for_function("window.__waves.length === 1", timeout=10000)
+    red, green, blue, _ = frame.evaluate("window.__waves[0]")
+    assert green > 240 and red < 20 and blue < 20
+    app.wait_for_timeout(1500)
+    app.evaluate("window.__late = true")
+    expect(alone.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=15000)
+    alone.evaluate(count)
+    reload(seen)
+    reload(alone)
+    app.wait_for_timeout(3000)
+    assert len(frame.evaluate("window.__waves")) == 1 and alone.evaluate("window.__waves") == []
+    app.close()
+    alone.close()
+
+
 def test_roster_lists_agents_and_camera_settles_once(setup):
     page, base, c, a = setup
     page.evaluate("""window.__fits = 0; new MutationObserver(() => window.__fits++).observe(document.getElementById('world'), {attributes: true, attributeFilter: ['style']});""")

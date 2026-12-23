@@ -6001,17 +6001,84 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (p.click) { p.click = false; const r = el("span", "ripple"); p.node.querySelector(".wob > div").append(r); setTimeout(() => r.remove(), 650); }
   };
 
+  const SEEN_MS = 700, SEEN_MAX = 4096, OVER = ".top, .nav, .bp, .dock, .avs, .past, .focus-card, .hint, .undo, .notice, .log > *, .ov > *, .clusters > *, .agents > *, .pin, .pin-sub, .pick-mark, .ab-hd i";
+  let seenAsks = 0;
+
+  /**
+   * Return the window of the app this canvas runs in, which can take a picture of itself, or null in a browser.
+   * @returns {?Window} window
+   */
+  const appWindow = () => {
+    try { return parent !== window && parent.chrome && parent.chrome.webview ? parent : null; } catch { return null; }
+  };
+
+  /**
+   * Ask the app for a picture of its window as it is now.
+   * @returns {Promise<?HTMLImageElement>} the decoded picture, or null in a browser or when none comes within SEEN_MS
+   */
+  const windowPicture = () => new Promise((ok) => {
+    const host = appWindow(), id = ++seenAsks;
+    if (!host) { ok(null); return; }
+    const done = (img) => { clearTimeout(timer); removeEventListener("message", heard); ok(img); };
+    const timer = setTimeout(done, SEEN_MS, null);
+    const heard = (e) => {
+      if (e.source !== host || e.origin !== location.origin || !e.data || e.data.anyfeedback !== "capture" || e.data.id !== id) return;
+      if (!e.data.data) { done(null); return; }
+      const img = new Image();
+      img.src = "data:image/jpeg;base64," + e.data.data;
+      img.decode().then(() => done(img), () => done(null));
+    };
+    addEventListener("message", heard);
+    host.postMessage({ anyfeedback: "capture", id }, location.origin);
+  });
+
+  /**
+   * Return what frame `f` shows now, with its scroll, typed text and running animations, cut from a picture of the app's window
+   * taken once a closing menu is gone. The parts outside the stage or under a panel, a pin or a balloon (OVER) come from the still of the frame.
+   * @param {Object} f frame record whose live page shows
+   * @returns {Promise<?HTMLCanvasElement>} picture of the whole frame, or null in a browser, when the picture is late, or when the frame moved meanwhile
+   */
+  const asSeen = async (f) => {
+    if (!appWindow() || document.hidden) return null;
+    while (document.querySelector(".ctx.closing")) await new Promise((go) => setTimeout(go, 16));
+    await new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go)));
+    const r = f.fr.getBoundingClientRect(), v = stage.getBoundingClientRect();
+    const holes = [...document.querySelectorAll(OVER)].map((n) => n.getBoundingClientRect()).filter((b) => b.width && b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom);
+    const img = await windowPicture(), now = f.fr.getBoundingClientRect();
+    if (!img || ["x", "y", "width", "height"].some((k) => Math.abs(now[k] - r[k]) > 0.5)) return null;
+    const k = img.naturalWidth / innerWidth, z = Math.min(k, SEEN_MAX / Math.max(r.width, r.height)), pic = el("canvas"), g = pic.getContext("2d");
+    pic.width = Math.max(1, Math.round(r.width * z));
+    pic.height = Math.max(1, Math.round(r.height * z));
+    const under = f.still && Waves.copy(f.fr, f.still);
+    const old = () => { g.fillStyle = "#fff"; g.fillRect(0, 0, pic.width, pic.height); if (under) g.drawImage(under, 0, 0, pic.width, pic.height); };
+    old();
+    const x = Math.max(r.left, v.left, 0), y = Math.max(r.top, v.top, 0), w = Math.min(r.right, v.right, innerWidth) - x, h = Math.min(r.bottom, v.bottom, innerHeight) - y;
+    if (w <= 0 || h <= 0) return null;
+    g.drawImage(img, x * k, y * k, w * k, h * k, (x - r.left) * z, (y - r.top) * z, w * z, h * z);
+    if (holes.length) {
+      g.beginPath();
+      for (const b of holes) g.rect((b.left - r.left) * z - 1, (b.top - r.top) * z - 1, b.width * z + 2, b.height * z + 2);
+      g.clip();
+      old();
+    }
+    return pic;
+  };
+
   /**
    * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
-   * It comes with a wave where one runs (see `wave`). Otherwise, halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
+   * It comes with a wave where one runs (see `wave`), which in the app starts from what the old page shows at that moment (see `asSeen`), and
+   * there is none when that picture does not come. In a browser it starts from the still of the old revision, and a page loaded again (see
+   * `reloadScreen`), which no still shows as it is, changes without a wave. Without one, halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
    * @param {string} id artboard id
    * @param {Object} m ready message from the new frame
-   * @returns {void}
+   * @returns {Promise<void>}
    */
-  const crossfade = (id, m) => {
-    const f = frames.get(id), next = f.next, old = f.iframe;
+  const crossfade = async (id, m) => {
+    const f = frames.get(id), next = f.next, app = appWindow();
     if (!next) return;
-    const shows = pageShows(f);
+    const seen = app && pageShows(f) && !still() && !f.sec.classList.contains("working") ? await asSeen(f) : null;
+    if (f.next !== next || !f.iframe) return;
+    const shows = pageShows(f), old = f.iframe;
     f.next = null;
     f.fr.classList.remove("waiting");
     old.removeAttribute("data-artboard");
@@ -6023,8 +6090,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     post(f, { type: "pick", on: picking });
     sendLinks(id);
     askPositions(id);
-    const a = S.artboards.find((x) => x.id === id), has = !!f.still && !!a && f.shown.split(":")[0] === String(a.rev), prior = has ? f.prior : f.still;
+    const a = S.artboards.find((x) => x.id === id), has = !!f.still && !!a && f.shown.split(":")[0] === String(a.rev), prior = app ? seen : f.again ? null : has ? f.prior : f.still;
     f.prior = null;
+    f.again = false;
     const settle = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; };
     if (prior && shows && wave(f, { from: prior, to: has ? f.still : nextStill(f), swap: settle, soft: true })) return;
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
@@ -6621,15 +6689,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Load the page of artboard `id` again from its published version, which puts back everything a person changed in it by using
-   * it; the page on screen stays until the new one is ready, and the change comes with a wave (see `wave`), which runs at once over
-   * the picture of the artboard when its page is not the one on screen.
+   * it; the page on screen stays until the new one is ready, and the change comes with a wave from what that page shows then (see
+   * `crossfade`), or at once over the picture of the artboard when its page is not the one on screen.
    * @param {string} id artboard id
    * @returns {void}
    */
   const reloadScreen = (id) => {
     const f = frames.get(id);
     if (!f) return;
-    if (f.still && pageShows(f)) f.prior = Waves.copy(f.fr, f.still);
+    if (pageShows(f)) f.again = true;
     else if (f.still) wave(f, { from: f.still });
     if (f.ready) f.rev0 = -1; else unload(f);
     render();
