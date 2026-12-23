@@ -236,5 +236,43 @@ window.UI = (() => {
     try { localStorage.setItem("anyfeedback.cleared", JSON.stringify(m)); } catch (e) { return; }
   };
 
-  return { icon, width, follow, resizer, effects, state, alive, cleared, clear };
+  /**
+   * Let the person change the name `name` shows where it is: a text box takes its exact place and font inside `host`, with only a
+   * blue underline, and nothing around it moves. Enter or leaving the box ends with the new name, Escape gives it up. `host` keeps
+   * the class `naming` meanwhile.
+   * @param {HTMLElement} name element that shows the name
+   * @param {HTMLElement} host row or tile around it that receives the box
+   * @param {{value: string, label: string}} o name now and what the box is called
+   * @param {function(string): void} end receives the new name once, or "" when it is empty, the same or given up
+   * @returns {void}
+   */
+  const rename = (name, host, { value, label }, end) => {
+    const input = document.createElement("input"), look = getComputedStyle(name), after = name.nextElementSibling;
+    host.classList.add("naming");
+    const at = name.getBoundingClientRect(), box = host.getBoundingClientRect(), next = after && after.getBoundingClientRect();
+    const right = next && next.width && next.left >= at.right - 1 ? next.left - 8 : box.right - 16;
+    input.className = "ren";
+    input.value = value;
+    input.setAttribute("aria-label", label);
+    Object.assign(input.style, { left: at.left - box.left - host.clientLeft + "px", top: at.top - box.top - host.clientTop + "px", width: right - at.left + "px", height: at.height + "px", font: look.font, color: look.color });
+    name.style.visibility = "hidden";
+    host.append(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      const text = input.value.trim();
+      input.remove();
+      name.style.visibility = "";
+      host.classList.remove("naming");
+      end(keep && text !== value ? text : "");
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); e.stopPropagation(); });
+    input.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
+    input.addEventListener("blur", () => finish(true));
+  };
+
+  return { icon, rename, width, follow, resizer, effects, state, alive, cleared, clear };
 })();

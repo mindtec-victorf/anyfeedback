@@ -1010,7 +1010,7 @@ def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, b
     link = panel.locator(".lk a")
     expect(link.locator("b")).to_have_text("<img src=x onerror=alert(1)>")
     assert link.get_attribute("href") == "https://github.com/acme/app/blob/main/List.tsx" and panel.locator("img").count() == 0
-    assert "Herdado" in panel.locator(".up").text_content() or "From the Page" in panel.locator(".up").text_content()
+    expect(panel.locator(".up p")).to_have_text("Page: <b>Fluxo de importação</b>")
     panel.locator(".plus").click()
     panel.locator(".add input.u").fill("https://trello.com/c/abc")
     panel.locator(".add input.l").fill("Cartão")

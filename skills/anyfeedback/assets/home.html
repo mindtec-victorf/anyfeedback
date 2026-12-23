@@ -17,7 +17,9 @@ h1, h2, h3, p { margin: 0; font: inherit; }
 .mono { font: var(--fs-mono) var(--mono); color: var(--t3); white-space: nowrap; }
 .top { position: fixed; inset: 0 0 auto; z-index: 5; padding-left: 14px; }
 .top .nm { width: 206px; margin-left: 4px; font-weight: 600; }
-.top .fld { width: 420px; flex: 0 1 420px; }
+.top .fld { width: 420px; min-width: 180px; flex: 0 1 420px; }
+.qs { display: flex; align-items: center; gap: 6px; flex: none; }
+.qs:empty { display: none; }
 .side { position: fixed; top: var(--top); bottom: 0; left: 0; width: 248px; padding: 10px 0; border-right: 1px solid var(--line); background: var(--s1); display: flex; flex-direction: column; overflow-y: auto; }
 .me { display: flex; gap: 10px; align-items: center; height: 44px; margin: 0 6px 8px; padding: 0 10px; }
 .me .lg { width: 26px; height: 26px; border-radius: 6px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--line2); display: grid; place-items: center; font-weight: 650; font-size: var(--fs-help); flex: none; }
@@ -40,7 +42,7 @@ h1, h2, h3, p { margin: 0; font: inherit; }
 .dir small { color: var(--t3); font: 400 var(--fs-help)/1.4 var(--f); }
 .dir > .q { display: none; flex: none; margin-right: 4px; }
 .dir:is(:hover, :focus-within) > .q { display: grid; }
-.dir > .ren { flex: 1; min-width: 0; margin: 0 12px; }
+.naming > .sm { display: none !important; }
 .side .it { position: relative; flex: none; }
 .side .it:hover .row:not(.on) { background: var(--s2); color: var(--t1); }
 .side .it.over .row { box-shadow: inset 0 0 0 2px var(--sel); }
@@ -52,7 +54,7 @@ h1, h2, h3, p { margin: 0; font: inherit; }
 .side .sm:nth-of-type(3) { right: 8px; }
 .side .it:hover .sm, .side .it:focus-within .sm { display: grid; }
 .side .it:hover .nm .mono, .side .it:focus-within .nm .mono { display: none; }
-.side .ren { display: block; width: calc(100% - 12px); height: 28px; margin: 2px 6px; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--sel); background: var(--bg); color: var(--t1); font: inherit; padding: 0 6px; outline: none; }
+.side .it.naming .nm .mono { display: block; }
 .side .foot { margin-top: auto; padding-top: 12px; }
 main { margin: var(--top) 0 0 248px; min-width: 0; padding-bottom: 60px; }
 main.pad { padding: 24px 32px 60px; }
@@ -93,7 +95,7 @@ main.pad { padding: 24px 32px 60px; }
 .info { padding: 11px 14px 12px 18px; }
 .info .tr { display: flex; align-items: center; gap: 8px; height: 24px; }
 .info .t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 4px; }
-.info .t[contenteditable="true"] { box-shadow: 0 0 0 2px var(--sel); padding: 0 3px; cursor: text; }
+.info .t[contenteditable="true"] { border-radius: 0; box-shadow: 0 1.5px 0 var(--sel); cursor: text; }
 .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px 9px 9px 2px; background: var(--sel); color: var(--on-sel); font: 700 10.5px/18px var(--f); text-align: center; flex: none; }
 .info .m { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: var(--fs-help); color: var(--t3); white-space: nowrap; min-width: 0; }
 .st { display: flex; align-items: center; gap: 6px; flex: none; padding: 0; border: 0; background: none; color: var(--t3); font: inherit; cursor: pointer; }
@@ -134,7 +136,8 @@ main.pad { padding: 24px 32px 60px; }
 .sw[aria-checked="true"] { background: var(--t1); }
 .sw[aria-checked="true"]::after { background: var(--bg); margin-left: auto; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 18px; }
-.filters > .mut { margin-left: 8px; font-size: var(--fs-help); }
+.reading { margin-bottom: 14px; color: var(--t3); font-size: var(--fs-help); }
+.reading[hidden] { display: none; }
 .results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 32px; }
 .results h2 { font-size: var(--fs-group); font-weight: 600; margin: 22px 0 12px; }
 .results h2:first-child { margin-top: 0; }
@@ -225,6 +228,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   <i class="mk" aria-hidden="true"></i>
   <b class="nm">AnyFeedback</b>
   <label class="fld" data-icon="search"><input id="q" type="search" autocomplete="off"><kbd id="qk">Ctrl K</kbd></label>
+  <span class="qs" id="qs"></span>
   <span class="grow"></span>
   <button class="b w2" id="import" type="button" data-icon="up"><span id="import-l"></span></button>
   <button class="b go w2" id="new" type="button" data-icon="plus"><span id="new-l"></span></button>
@@ -239,7 +243,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 <script>
 (() => {
   const STR = {
-    en: { searchTab: "Search", filesTab: "Files", stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files and folders", deep: "Search inside files", deepHelp: "Look in the artboards, comments and briefs too.", noName: (q) => `No file or folder named “${q}”`, reading: "Reading the artboards…", readN: (n, all) => `${n} of ${all}`, import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
+    en: { searchTab: "Search", filesTab: "Files", stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files and folders", deep: "Search inside files", deepHelp: "Press Enter to look in the artboards, comments and briefs too.", noName: (q) => `No file or folder named “${q}”`, reading: "Reading the artboards…", readN: (n, all) => `${n} of ${all}`, import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
       pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
       trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
       left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty", trashText: "Deleted files stay here for 14 days.", nothingFor: (q) => `Nothing for “${q}”`, otherWord: "Try another word.", otherFolder: "Try another word, or look in every folder.", allFolders: "All folders",
@@ -265,7 +269,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       cmd1: "Set up AnyFeedback in this agent. Follow the steps in github.com/mindtec-victorf/anyfeedback, then tell me when it is connected.",
       step2: "Ask for your first screen", step2p: "The agent opens the file here, and you comment on it.", cmd2: "Show me the orders screen in AnyFeedback",
       copy: "Copy", copied: "Copied", noFile: "No file from an agent yet" },
-    "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos e pastas", deep: "Buscar dentro dos arquivos", deepHelp: "Procure também nas pranchetas, nos comentários e nos briefs.", noName: (q) => `Nenhum arquivo ou pasta com “${q}”`, reading: "Lendo as pranchetas…", readN: (n, all) => `${n} de ${all}`, import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
+    "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos e pastas", deep: "Buscar dentro dos arquivos", deepHelp: "Aperte Enter para procurar também nas pranchetas, nos comentários e nos briefs.", noName: (q) => `Nenhum arquivo ou pasta com “${q}”`, reading: "Lendo as pranchetas…", readN: (n, all) => `${n} de ${all}`, import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
       pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
       trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
       left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia", trashText: "Os arquivos excluídos ficam aqui por 14 dias.", nothingFor: (q) => `Nada para “${q}”`, otherWord: "Tente outra palavra.", otherFolder: "Tente outra palavra ou procure em todas as pastas.", allFolders: "Todas as pastas",
@@ -315,6 +319,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const isCombo = (e, k) => e.code === k.code && e.altKey === !!k.alt && e.shiftKey === !!k.shift && (e.ctrlKey || e.metaKey) === !!k.ctrl;
 
   let folders = [], files = [], bin = [], loaded = false, version = "";
+  const WIDE = matchMedia("(min-width: 1280px)");
   const PHONE = matchMedia("(max-width: 600px) and (pointer: coarse)").matches;
   let view = PHONE ? "foryou" : pref("anyfeedback.folder") || "recent", statusFilter = null, order = "newest";
   let showOlder = false;
@@ -445,11 +450,12 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Show the first list of a browser tab: its first eight keyed nodes rise in one after the other, 25 ms apart.
+   * Show `list`, the first list of a browser tab unless given: its first eight nodes rise in one after the other, 25 ms apart.
+   * @param {HTMLElement[]} [list] nodes, already on the page
    * @returns {void}
    */
-  const cascade = () => {
-    [...$("main").querySelectorAll("[data-key]")].slice(0, 8).forEach((n, i) => anim(n,
+  const cascade = (list = [...$("main").querySelectorAll("[data-key]")]) => {
+    list.slice(0, 8).forEach((n, i) => anim(n,
       calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], "--t-in", { delay: i * 25, fill: "backwards" }));
   };
 
@@ -605,30 +611,18 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Turn the name of folder row `it` into a text box for folder `fo`: Enter or leaving it saves a new non-empty name, Escape
-   * keeps the old one; the lists reload either way.
-   * @param {HTMLElement} it folder row
+   * Edit the name of folder `fo` in its row or tile `it` (see `UI.rename`), save a new one and reload the lists.
+   * @param {HTMLElement} it folder row or tile
    * @param {Object} fo folder {id, name}
    * @returns {void}
    */
   const renameFolder = (it, fo) => {
-    const inp = el("input", "ren");
-    inp.value = fo.name;
-    inp.setAttribute("aria-label", L.renameFolder);
-    it.replaceChildren(inp);
-    inp.focus();
-    inp.select();
-    let done = false;
-    const end = async (keep) => {
-      if (done) return;
-      done = true;
-      const name = inp.value.trim();
-      if (keep && name && name !== fo.name) await post(`/api/folders/${fo.id}/rename`, { name });
+    const name = it.querySelector(".nm span, .go b");
+    UI.rename(name, it, { value: fo.name, label: L.renameFolder }, async (text) => {
+      if (text) { name.textContent = text; await post(`/api/folders/${fo.id}/rename`, { name: text }); }
       load.sig = null;
       load();
-    };
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); });
-    inp.addEventListener("blur", () => end(true));
+    });
   };
 
   /**
@@ -957,8 +951,19 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
+   * Build the band and the tiles of the folders, with the button that creates one.
+   * @returns {HTMLElement[]} content
+   */
+  const folderBlock = () => {
+    const add = iconed("button", "b s", "plus", L.newFolder), dirs = el("div", "dirs");
+    add.addEventListener("click", newFolder);
+    dirs.append(...folders.map(folderTile));
+    return [band(L.foldersH, el("small", "", String(folders.length)), el("span", "grow"), add), folders.length ? dirs : emptyState("folder", L.noFolders, L.noFoldersText)];
+  };
+
+  /**
    * Build the recent, all files, folders, drafts, folder, trash or For you list. Folders shows a tile per folder and then the files
-   * outside them; a folder has the way back to it before its name. Recent opens with the four counters (each filters what it
+   * outside them; All files shows the folders, when there are any and off the phone, and then every file; a folder has the way back to it before its name. Recent opens with the four counters (each filters what it
    * counts) and the five newest things waiting of the last 72 hours.
    * @returns {Array<HTMLElement>} content of the main column
    */
@@ -978,14 +983,13 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     }
     if (view === "trash") return [band(L.trash), gridOf(bin, emptyState("del", L.emptyTrash, L.trashText))];
     if (view === "folders") {
-      const add = iconed("button", "b s", "plus", L.newFolder), dirs = el("div", "dirs"), loose = files.filter((f) => !f.folder_id);
-      add.addEventListener("click", newFolder);
-      dirs.append(...folders.map(folderTile));
-      out.push(band(L.foldersH, el("small", "", String(folders.length)), el("span", "grow"), add), folders.length ? dirs : emptyState("folder", L.noFolders, L.noFoldersText));
+      const loose = files.filter((f) => !f.folder_id);
+      out.push(...folderBlock());
       if (loose.length) out.push(band(L.loose, el("small", "", String(loose.length))), gridOf(loose, L.none));
       return out;
     }
     const list = view === "recent" || view === "all" ? files : files.filter((f) => (f.folder_id || "drafts") === view);
+    if (view === "all" && folders.length && !PHONE) out.push(...folderBlock());
     if (view === "recent") {
       const sts = el("div", "sts");
       for (const [n, label, color, fn, cls] of [
@@ -1192,8 +1196,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 
   /**
    * Draw the search results for `q` and the preview of the picked one. While typing they are the files whose name or folder
-   * matches, with the folder filter and the button that searches inside the files; the deep search shows the tabs with their
-   * counts, the three lists and how much is still being read. Up and Down pick a result. Enter opens the one picked with them
+   * matches; the deep search shows the three lists and how much is still being read. The button that searches inside the files, or
+   * the tabs with their counts in the deep search, and the folder filter stand beside the search box, or above the results in a
+   * narrow window. Results that were not on screen rise in (see `cascade`). Up and Down pick a result. Enter opens the one picked with them
    * and otherwise starts the deep search, where it opens the picked result. Escape clears the search.
    * @param {string} q lower case search
    * @param {boolean} [keep] whether the picked result, its preview and its focus stay as they are
@@ -1202,7 +1207,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const searchPage = (q, keep) => {
     const deep = isDeep(q), found = find(q, deep), main = $("main");
     const total = found.artboards.length + found.comments.length + found.files.length;
-    const bar = el("div", "filters"), seg = el("span", "seg");
+    const bar = WIDE.matches ? $("qs") : el("div", "filters"), seg = el("span", "seg");
     const idOf = (x) => x.href + (x.art ? x.art.id : "");
     const was = keep && searchPage.at ? searchPage.at() : null, focused = was && document.activeElement.closest(".rs");
     const deeper = () => {
@@ -1221,15 +1226,13 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const where = dropper(inFolder === null ? L.anyFolder : inFolder === "drafts" ? L.drafts : (folderOf(inFolder) || {}).name);
     where.addEventListener("click", () => popup(where, [[null, L.anyFolder], ["drafts", L.drafts], ...folders.map((f) => [f.id, f.name])]
       .map(([id, name]) => [name, () => { inFolder = id; picked = 0; searchPage(q); }])));
-    if (deep) {
-      const note = el("span", "mut"), count = el("span");
-      note.id = "reading";
-      note.setAttribute("role", "status");
-      count.setAttribute("aria-hidden", "true");
-      note.append(L.reading, " ", count);
-      bar.append(seg, note);
-    } else if (total) bar.append(deeper());
-    bar.append(el("span", "grow"), where);
+    const note = el("p", "reading"), count = el("span");
+    note.id = "reading";
+    note.hidden = true;
+    note.setAttribute("role", "status");
+    count.setAttribute("aria-hidden", "true");
+    note.append(L.reading, " ", count);
+    bar.replaceChildren(deep ? seg : deeper(), ...(WIDE.matches ? [] : [el("span", "grow")]), where);
     const cols = el("div", "results"), left = el("div"), box = was ? was.box : el("aside", "peek"), rows = [];
     for (const k of ["artboards", "comments", "files"]) {
       if ((deep && kind !== "all" && kind !== k) || !found[k].length) continue;
@@ -1275,7 +1278,6 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       const busy = deep && (reading || more.pending);
       const none = !deep ? emptyState("search", L.noName(q), L.deepHelp) : busy ? emptyState("search", L.reading, "")
         : emptyState("search", L.nothingFor(q), inFolder === null ? L.otherWord : L.otherFolder);
-      if (!deep) none.append(deeper());
       if (inFolder !== null) {
         const every = iconed("button", "b", "folder", L.allFolders);
         every.type = "button";
@@ -1286,7 +1288,11 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     }
     cols.append(left, box);
     main.className = "pad";
-    main.replaceChildren(bar, cols);
+    if (!WIDE.matches) $("qs").replaceChildren();
+    main.replaceChildren(...(WIDE.matches ? [] : [bar]), ...(deep ? [note] : []), cols);
+    const shown = searchPage.shown || new Set();
+    cascade(rows.filter(([, x]) => !shown.has(idOf(x))).map(([a]) => a));
+    searchPage.shown = new Set(rows.map(([, x]) => idOf(x)));
     showReading();
     pick(picked);
     if (focused && rows.length) rows[picked][0].focus({ preventScroll: true });
@@ -1463,6 +1469,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const bones = main.getAttribute("aria-busy") && main.firstElementChild;
     if (bones) leave(bones, bones.getBoundingClientRect());
     main.removeAttribute("aria-busy");
+    if (!q) { $("qs").replaceChildren(); searchPage.shown = null; }
     side();
     paint(q);
     if (layout === draw.layout) { if (!q) slide(before); return; }
@@ -1615,6 +1622,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     }
   }, true);
   $("q").addEventListener("input", () => { picked = 0; chose = false; deepQ = ""; searchPage.at = null; draw(); });
+  WIDE.addEventListener("change", () => { if (typed()) draw(); });
   $("import").addEventListener("click", () => $("pick").click());
   $("pick").addEventListener("change", () => { const f = $("pick").files[0]; if (f) upload(f); $("pick").value = ""; });
   let depth = 0;

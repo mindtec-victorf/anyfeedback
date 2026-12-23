@@ -292,6 +292,14 @@ def test_batch_mode_holds_until_send(setup):
     expect(page.locator("#t-send")).to_be_hidden()
 
 
+def _show_resolved(page):
+    """Press the switch of the timeline that shows the resolved comments, opening the timeline and closing it again."""
+    page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
+    page.locator('.ctx [data-act="timeline"]').click()
+    page.get_by_role("switch", name="Resolved").click()
+    page.locator(".tl-x").click()
+
+
 def test_answer_in_thread_reopens(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "bigger")
@@ -302,6 +310,7 @@ def test_answer_in_thread_reopens(setup):
     expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
     page.keyboard.press("Escape")
     expect(page.locator(".thread")).to_have_count(0)
+    _show_resolved(page)
     page.locator(".pin.ok").click()
     ans = page.locator(".thread .answer textarea")
     ans.fill("almost, a bit more")
@@ -1607,20 +1616,22 @@ def test_an_update_while_a_screen_is_renamed_keeps_the_typed_text(setup):
     expect(name).to_have_text("Customer list")
 
 
-def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
+def test_resolved_pins_are_faint_and_follow_the_switch_of_the_timeline(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "bigger")
     m = _inbox(base)[0]
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
     pin = page.locator(".pin.ok")
     expect(pin).to_have_count(1, timeout=3000)
-    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
     page.wait_for_timeout(1800)
-    assert pin.evaluate("p => [getComputedStyle(p).opacity, p.classList.contains('lost')]") == ["0.4", False]
-    page.locator("#t-arch").click()
     expect(pin).to_be_hidden()
-    page.locator("#t-arch").click()
+    expect(page.locator("#t-arch")).to_be_hidden()
+    _show_resolved(page)
     expect(pin).to_be_visible()
+    assert pin.evaluate("p => [getComputedStyle(p).opacity, p.classList.contains('lost')]") == ["0.4", False]
+    _show_resolved(page)
+    expect(pin).to_be_hidden()
 
 
 def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
@@ -2301,12 +2312,12 @@ def test_agent_question_is_answered_in_the_for_you_tab(setup):
     assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
 
 
-def test_pending_comment_is_resolved_in_the_agent_tab(setup):
+def test_pending_comment_is_resolved_in_the_queue_of_for_you(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t, "author": "V"})["id"] for t in ("Bigger title", "Darker footer")]
     page.reload()
     page.locator("#t-q").click()
-    page.locator('#bp [data-tab="agent"]').click()
+    page.locator("#bp .bp-next").click()
     rows = page.locator("#bp .bp-q")
     expect(rows).to_have_count(2)
     rows.first.locator("button.th-ok").click()
@@ -2593,7 +2604,8 @@ def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(s
     expect(page.locator("#t-q b")).to_have_text("", timeout=5000)
     assert page.locator("#bp").is_hidden()
     page.locator("#t-q").click()
-    expect(page.locator('.bp-tabs button[data-tab="agent"].on')).to_be_visible(timeout=5000)
+    expect(page.locator('.bp-tabs button[data-tab="you"].on')).to_be_visible(timeout=5000)
+    page.locator("#bp .bp-next").click()
     expect(page.locator(".bp-q.open")).to_contain_text("make it blue")
     page.locator('.bp-tabs button[data-tab="chat"]').click()
     box = page.locator('#bp textarea[data-id="chat"]')
@@ -3094,10 +3106,10 @@ def test_home_says_what_to_do_when_a_search_or_the_trash_is_empty(setup):
     page.locator("#q").fill("invoice")
     empty = page.locator("main .empty")
     expect(empty.locator("b")).to_have_text("No file or folder named “invoice”")
-    empty.locator("button", has_text="Search inside files").click()
+    page.locator("#qs button", has_text="Search inside files").click()
     expect(empty.locator("b")).to_have_text("Nothing for “invoice”", timeout=10000)
     expect(empty.locator("button")).to_have_count(0)
-    page.locator("main .drp").first.click()
+    page.locator("#qs .drp").first.click()
     page.locator("#menu button", has_text="Store").click()
     empty.locator("button", has_text="All folders").click()
     expect(empty.locator("p")).to_have_text("Try another word.")
