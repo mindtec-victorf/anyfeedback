@@ -418,8 +418,7 @@ window.Checks = (() => {
       said.set(id + c.at, { list: got.list, total: got.total, answers: new Map() });
       host.redraw();
     }
-    const rev = [...(a.versions || []), { rev: a.rev, at: a.updated_at }].find((v) => String(v.rev) === String(c.approved_version ?? a.rev)) || {};
-    const total = c.found ? c.found.total : said.get(id + c.at).total, names = [[T.you, [fill(T.version, { v: c.approved_version ?? a.rev }), when((rev.at || 0) * 1000)].filter(Boolean).join(", ")], [T.built, when(c.at)]];
+    const total = c.found ? c.found.total : said.get(id + c.at).total, names = [[T.you, fill(T.version, { v: c.approved_version ?? a.rev })], [T.built, when(c.at)]];
     const list = () => listOf(id, c), rest = total - list().length, delivered = a.state === "delivered";
     w.note.textContent = [total && !delivered ? many(T.ready, total) : "", rest > 0 ? fill(T.more, { n: rest }) : ""].filter(Boolean).join(" ");
     const first = list().findIndex((d) => !d.answer);
