@@ -735,7 +735,8 @@ impl Store {
 
     /// Return the canvas with its artboards (each with the `src` its page loads from), edges, back-end view, links
     /// {key: [{artboard, selector}]}, comments (each with replies and its `queue` place, see `queue_of`, null when it is not
-    /// waiting for the agent), live status, flow error, `chat_host` (the app session id
+    /// waiting for the agent; a claimed or doing one also has `sign_at`, the last time its agent claimed it, set a step, marked it
+    /// doing or replied on it, 0 when never, and `live_until`, `claim_ttl()` seconds later, until when it counts as being worked on), live status, flow error, `chat_host` (the app session id
     /// recorded for its chat by [`Store::set_host`], empty when none) and `file_held`, the number of held
     /// comments in every canvas of its file. A canvas bound to a flow folder
     /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
@@ -810,6 +811,12 @@ impl Store {
         }
         let queue = self.queue_of(&s(&c, "chat_id"))?;
         for t in top.iter_mut() {
+            if t["state"] == "claimed" || t["state"] == "doing" {
+                let own = replies.get(&t["id"].as_i64().unwrap_or(0)).into_iter().flatten().filter(|r| r["author"] == "agent").filter_map(|r| r["created_at"].as_f64());
+                let sign = own.chain(["claimed_at", "step_at"].iter().filter_map(|k| t[*k].as_f64())).fold(0.0, f64::max);
+                t["sign_at"] = json!(sign);
+                t["live_until"] = json!(sign + claim_ttl());
+            }
             t["queue"] = t["id"].as_i64().and_then(|id| queue.get(&id)).cloned().unwrap_or(Value::Null);
             t["replies"] = Value::Array(t["id"].as_i64().and_then(|id| replies.remove(&id)).unwrap_or_default());
         }
@@ -1801,7 +1808,7 @@ impl Store {
 
     /// Put the top-level comment `comment_id` in `state` and return it, after posting `text` as an agent reply when it is not
     /// empty: "doing" while the agent works on it, "delivered" once its artboard may be delivered (see `require_delivery`),
-    /// "review" when it waits for the person to check it. The state stays until it changes again, the agent reopens it or the
+    /// "review" when it waits for the person to check it. Marking it doing is a sign of life, as `set_step` is. The state stays until it changes again, the agent reopens it or the
     /// person replies. Fail with `Bad` for another state, a reply, or "delivered" without proof (a comment with no artboard never
     /// has one), and `NotFound` for an unknown comment.
     pub fn set_comment_state(&self, comment_id: i64, state: &str, text: &str) -> Result<Value> {
@@ -1814,7 +1821,7 @@ impl Store {
             self.require_delivery(art.as_deref(), &format!("comment {comment_id}"))?;
         }
         if !text.is_empty() { self.reply(comment_id, text, &[])?; }
-        self.write("UPDATE comments SET state=? WHERE id=?", params![state, comment_id])?;
+        self.write("UPDATE comments SET state=?1, step_at=CASE WHEN ?1='doing' THEN ?2 ELSE step_at END WHERE id=?3", params![state, now(), comment_id])?;
         self.comment(comment_id)
     }
 
@@ -2108,8 +2115,8 @@ impl Store {
     }
 
     /// Return the file `file_id` as {id, title, chat_id, canvases}, each canvas outside the trash as {id, title, chat_label, flow,
-    /// open, working, review, asking, answered} in the order of `ordered`: `open` counts the comments waiting for the agent, `working`
-    /// those the agent holds now or marked doing, `review` those ready for the person to review, `asking` the agent's
+    /// open, working, live, review, asking, answered} in the order of `ordered`: `open` counts the comments waiting for the agent, `working`
+    /// those the agent holds now or marked doing, `live` those among them with a sign of the agent in the last `claim_ttl()` seconds (see `sign_at` in `get_canvas`), `review` those ready for the person to review, `asking` the agent's
     /// questions waiting for the person and `answered` the comments closed as answered the person has not reopened; fail with
     /// `NotFound` for an unknown file.
     pub fn get_file(&self, file_id: &str) -> Result<Value> {
@@ -2118,10 +2125,12 @@ impl Store {
         let mut rows = self.all("SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing')) working, \
+                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing') AND MAX(COALESCE(c.claimed_at, 0), COALESCE(c.step_at, 0), \
+                              COALESCE((SELECT MAX(r.created_at) FROM comments r WHERE r.parent_id=c.id AND r.author='agent'), 0)) > ?2) live, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='review') review, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='answered') answered \
-                             FROM canvases v WHERE v.file_id=? AND v.deleted_at IS NULL", params![file_id])?;
+                             FROM canvases v WHERE v.file_id=?1 AND v.deleted_at IS NULL", params![file_id, now() - claim_ttl()])?;
         let order = self.ordered(file_id)?;
         rows.sort_by_key(|r| order.iter().position(|id| *id == s(r, "id")).unwrap_or(usize::MAX));
         let canvases: Vec<Value> = rows.into_iter().map(|mut r| { let b = r["flow"].as_i64() == Some(1); r.insert("flow".into(), json!(b)); Value::Object(r) }).collect();
@@ -3149,6 +3158,28 @@ mod tests {
         assert_eq!((page()["answered"].clone(), page()["asking"].clone()), (json!(1), json!(1)));
         assert_eq!(st.resolve(c, false).unwrap()["state"], json!("resolved"));
         assert_eq!((page()["answered"].clone(), page()["asking"].clone()), (json!(0), json!(1)));
+    }
+
+    #[test]
+    fn a_comment_left_doing_is_live_only_while_its_agent_gives_signs_and_keeps_its_state() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-live-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let v = st.create_canvas("Shell", "chat", "ds", "", false).unwrap();
+        let (cid, fid) = (v["id"].as_str().unwrap(), v["file_id"].as_str().unwrap());
+        let c = st.add_comment(cid, None, &json!({"kind": "canvas"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.set_comment_state(c, "doing", "Making it bigger").unwrap();
+        let seen = || {
+            let (k, p) = (st.get_canvas(cid).unwrap()["comments"][0].clone(), st.get_file(fid).unwrap()["canvases"][0].clone());
+            (k["state"].clone(), k["live_until"].as_f64().unwrap() > now(), p["working"].clone(), p["live"].clone())
+        };
+        assert_eq!(seen(), (json!("doing"), true, json!(1), json!(1)));
+        let old = now() - 25.0 * 3600.0;
+        st.write("UPDATE comments SET step_at=NULL, claimed_at=NULL, created_at=?", params![old]).unwrap();
+        assert!(st.expire_claims().unwrap().is_empty());
+        assert_eq!(seen(), (json!("doing"), false, json!(1), json!(0)));
+        assert!((st.get_canvas(cid).unwrap()["comments"][0]["sign_at"].as_f64().unwrap() - old).abs() < 1.0);
+        st.set_step(c, "Editing the title").unwrap();
+        assert_eq!(seen(), (json!("doing"), true, json!(1), json!(1)));
     }
 
     #[test]

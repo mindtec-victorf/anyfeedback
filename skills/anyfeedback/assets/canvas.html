@@ -496,6 +496,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 html, body { overscroll-behavior: none; }
 .world { transition: none; will-change: transform; }
 .world.ac-anim { transition: transform .7s cubic-bezier(.65,0,.25,1); }
+.world.ac-anim.fly { transition: transform 280ms var(--ease); }
 .stage.grab, .pan-shield { cursor: grab; }
 .stage.grabbing, .pan-shield.grabbing { cursor: grabbing; }
 .pan-shield { position: fixed; inset: var(--top) 0 0; z-index: 40; display: none; }
@@ -969,7 +970,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     en: { emptyTitle: "Nothing on this page yet", emptyText: "Tell the agent what you want to see, or bring in pages that already run.", askAgent: "Ask the agent", importPages: "Import pages", importAsk: "Import the pages of my running system.",
           notOpened: "The page did not open", askAgain: "Ask to retry", askAgainText: "Try to import the page “{label}” again.", notAnswering: "The agent is not answering", savedOne: "Your comment is saved and goes out when it comes back.", savedMany: "Your {n} comments are saved and go out when it comes back.", openChat: "Open the chat",
           stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
-          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", questionOn: "Question on", doneOn: "Done on", replyOn: "Reply on", youAsked: "You asked: “{text}”", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bInherited: "Inherited", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
+          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", questionOn: "Question on", doneOn: "Done on", replyOn: "Reply on", youAsked: "You asked: “{text}”", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bInherited: "Inherited", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards", showArch: "Show archived artboards", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use", keepThis: "Keep this one", approveVar: "Approve this variation",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
@@ -987,7 +988,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     "pt-BR": { emptyTitle: "Nada nesta página ainda", emptyText: "Diga ao agente o que você quer ver, ou traga páginas que já funcionam.", askAgent: "Pedir ao agente", importPages: "Importar páginas", importAsk: "Importe as páginas do meu sistema em execução.",
           notOpened: "A página não abriu", askAgain: "Pedir de novo", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
-          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", questionOn: "Pergunta em", doneOn: "Pronto em", replyOn: "Resposta em", youAsked: "Você pediu: “{text}”", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bInherited: "Herdado", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
+          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", questionOn: "Pergunta em", doneOn: "Pronto em", replyOn: "Resposta em", youAsked: "Você pediu: “{text}”", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bInherited: "Herdado", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas", showArch: "Mostrar pranchetas arquivadas", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
@@ -2904,13 +2905,36 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Describe the state of top-level comment `c` for the person: the one the agent works on now shows what it is doing (or
+   * Tell whether the agent works on comment `c` now: it holds it or marked it doing, and gave a sign on it (claimed it, set a step,
+   * marked it doing or replied) in the last minutes, as the server tells in `live_until`. An agent that only listens gives none.
+   * @param {Object} c comment
+   * @returns {boolean} whether it is being worked on
+   */
+  const isLive = (c) => (c.state === "claimed" || c.state === "doing") && !(c.live_until <= Date.now() / 1000);
+
+  /**
+   * Tell whether comment `c` was left with the agent: it holds it or marked it doing, with no recent sign (see `isLive`).
+   * @param {Object} c comment
+   * @returns {boolean} whether it stands still
+   */
+  const isLeft = (c) => (c.state === "claimed" || c.state === "doing") && !isLive(c);
+
+  /**
+   * Say why comment `c` stands still (see `isLeft`), as [whether its agent is offline or only quiet, when its last sign was].
+   * @param {Object} c comment
+   * @returns {string[]} the two texts
+   */
+  const leftText = (c) => [S.listening ? L.agentQuiet : L.agentOff, L.lastUp.replace("{t}", ago(Date.now() / 1000 - (c.sign_at || c.created_at)))];
+
+  /**
+   * Describe the state of top-level comment `c` for the person: one left with the agent says so (see `leftText`), the one the agent works on now shows what it is doing (or
    * "Working"), one sent and waiting shows its place in the agent's queue, and the others their state.
    * @param {Object} c comment
    * @returns {{cls: string, label: string, pin: string}} class of its state chip, its label and the class of its pin
    */
   const stateOf = (c) => {
     const q = c.queue || {};
+    if (isLeft(c)) return { cls: "open", label: leftText(c).join(", "), pin: "" };
     if (q.now) return { cls: "claimed", label: q.step || L.claimed, pin: "busy" };
     if (q.pos) return { cls: "open", label: L.queued.replace("{n}", q.pos).replace("{of}", q.of), pin: c.state === "open" && !c.delivered_at ? "sending" : "recv" };
     const pin = c.state === "open" ? (c.delivered_at ? "recv" : "sending") : ({ held: "held", claimed: "busy", resolved: "ok", delivered: "ok", failed: "fail", asking: "ask", answered: "ans", doing: "doing", review: "rev" }[c.state] || "");
@@ -2931,6 +2955,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const cardTitle = (c) => {
     const q = c.queue || {};
+    if (isLeft(c)) return leftText(c)[0];
     if (q.now) return L.cardNow;
     if (q.pos) return L.cardNext.replace("{n}", q.pos + L.ordinals.split(",")[["one", "two", "few", "other"].indexOf(new Intl.PluralRules("en", { type: "ordinal" }).select(q.pos))]);
     return { held: L.cardHeld, open: L.cardSent, claimed: L.cardNow, doing: L.cardNow, asking: L.cardAsk, review: L.cardDone, delivered: L.cardDone, failed: L.cardFailed }[c.state] || L[c.state] || c.state;
@@ -3180,7 +3205,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const msgs = el("div", "msgs");
     msgs.append(msg(c), ...(c.replies || []).map(msg));
     th.append(hd, msgs);
-    if (q.now) {
+    if (isLeft(c)) {
+      const w = el("div", "lv waitline"), [why, when] = leftText(c);
+      w.innerHTML = UI.icon("clock");
+      w.append(el("span", "", why), el("time", "", when));
+      th.append(w);
+    } else if (q.now) {
       const w = el("div", "lv"), at = c.claimed_at, time = el("time", "", at ? spent(at) : "");
       w.append(el("i", "orb"), el("span", "live", q.step || S.status.text || L.claimed), time);
       if (at) spentTimer = setInterval(() => { time.textContent = spent(at); }, 1000);
@@ -3663,13 +3693,51 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawPanel();
   };
 
+  const FLY_MS = 280;
+
+  /**
+   * Move the camera to `cam` in one move of FLY_MS, position and zoom together, from where it is shown now, even in the middle of
+   * another move, and call `done` on arrival. It goes at once under reduced motion, with the effects off or when it is there
+   * already. A press, the wheel or a key on the way stops it where it is (see `halt`), and `done` is called then.
+   * @param {{x: number, y: number, s: number}} cam camera
+   * @param {function(): void} [done] called once, unless another flight starts before
+   * @returns {void}
+   */
+  const flyCam = (cam, done = () => {}) => {
+    const from = shownCam(), here = Math.hypot(cam.x - from.x, cam.y - from.y) < 1 && Math.abs(cam.s / from.s - 1) < 0.001;
+    clearTimeout(flyCam.timer);
+    flyCam.done = null;
+    const plain = here || still();
+    world.classList.toggle("fly", !plain);
+    cv.look(cam, !plain);
+    lazyCheck();
+    if (plain) { done(); return; }
+    flyCam.done = () => { clearTimeout(flyCam.timer); flyCam.done = null; world.classList.remove("ac-anim", "fly"); done(); };
+    flyCam.timer = setTimeout(flyCam.done, FLY_MS + 20);
+  };
+
+  /**
+   * Stop the flight of the camera (see `flyCam`) at the point it is at; does nothing when there is none.
+   * @returns {void}
+   */
+  const halt = () => {
+    if (!flyCam.done) return;
+    const { x, y, s } = shownCam();
+    cv.look({ x, y, s });
+    flyCam.halted = true;
+    flyCam.done();
+  };
+  for (const type of ["wheel", "pointerdown"]) $("stage").addEventListener(type, halt, { capture: true, passive: true });
+  addEventListener("keydown", halt, true);
+
   /**
    * Open comment `c` from the panel: switch to the view it belongs to and, when the comments, or the resolved
-   * ones it is among, are hidden, show them again; a comment of the chat opens the chat tab. For a comment on a screen, when its pin is
-   * missing or the zoom is under GO_ZOOM, zoom so the screen fills most of the stage (at least GO_ZOOM, so its page and
-   * pins load); have the page scroll its element into view, and wait up to 3 s for its pin to show; then bring the pin to the
-   * middle of the stage, once more 400 ms later when its page moved it and the person did not move the canvas, make it blink and
-   * open its thread beside it. Its reply counts as seen.
+   * ones it is among, are hidden, show them again; a comment of the chat opens the chat tab. The camera flies in one move (see `flyCam`)
+   * to the pin, in the middle of the stage, zooming in when the zoom is under GO_ZOOM; there the pin blinks and its thread opens
+   * beside it. When the pin of a comment on a screen does not show yet, the camera goes to the screen first, its page scrolls the
+   * element into view, and the pin is waited for up to 3 s. When its page moves the pin more than 8 px in the 400 ms after, the
+   * camera follows it. A person who moves the canvas on the way keeps it where they stopped it, and the thread still opens. Going
+   * to another comment drops this one. Its reply counts as seen.
    * @param {Object} c comment
    * @returns {void}
    */
@@ -3685,36 +3753,40 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       setPref("anyfeedback.hidePins", "0");
       render();
     }
-    const st = $("stage").getBoundingClientRect();
+    const st = $("stage").getBoundingClientRect(), trip = goTo.trip = (goTo.trip || 0) + 1;
     const pinOf = () => { const f = frames.get(c.artboard_id); return (f && f.pins.get(c.id)) || canvasPins.get(c.id); };
     const b = c.artboard_id && cv.box(c.artboard_id);
-    if (b && (!pinOf() || cv.cam.s < GO_ZOOM)) {
-      const z = Math.min(1, Math.max(GO_ZOOM, Math.min((st.width * 0.85) / b.w, (st.height * 0.85) / b.h)));
-      cv.look({ x: st.width / 2 - (b.x + b.w / 2) * z, y: st.height / 2 - (b.y + Math.min(b.h, st.height / z) / 2) * z, s: z });
-      lazyCheck();
-    }
+    const near = b ? Math.min(1, Math.max(GO_ZOOM, Math.min((st.width * 0.85) / b.w, (st.height * 0.85) / b.h))) : GO_ZOOM;
+    const aim = (pin) => {
+      const f = c.artboard_id && frames.get(c.artboard_id), s = cv.cam.s < GO_ZOOM ? near : cv.cam.s, half = 12 * (f ? s * Math.min(3, Math.max(1, 1 / s)) : 1);
+      const at = f ? cv.box(c.artboard_id) : { x: 0, y: 0 }, x = at.x + (f ? f.fr.offsetLeft : 0) + parseFloat(pin.style.left), y = at.y + (f ? f.fr.offsetTop : 0) + parseFloat(pin.style.top);
+      return { x: st.width / 2 - x * s - half, y: st.height / 2 - y * s + half, s };
+    };
+    const ready = () => { const pin = pinOf(); return pin && !pin.classList.contains("off") ? pin : null; };
+    if (openId !== c.id && openId != null) { openId = null; drawThread(); }
+    if (b && !ready() && (!pinOf() || cv.cam.s < GO_ZOOM)) flyCam({ x: st.width / 2 - (b.x + b.w / 2) * near, y: st.height / 2 - (b.y + Math.min(b.h, st.height / near) / 2) * near, s: near });
     const t0 = performance.now();
     let asked = false;
-    const land = () => {
-      const pin = pinOf();
-      const f = c.artboard_id && frames.get(c.artboard_id);
-      if (pin && f && !asked && pin.classList.contains("off")) { asked = true; post(f, { type: "reveal", anchor: c.anchor }); }
-      if ((!pin || pin.classList.contains("off")) && performance.now() - t0 < 3000) { setTimeout(land, 100); return; }
-      if (pin) {
-        if (!f && cv.cam.s < GO_ZOOM) cv.look({ x: st.width / 2 - parseFloat(pin.style.left) * GO_ZOOM, y: st.height / 2 - parseFloat(pin.style.top) * GO_ZOOM, s: GO_ZOOM });
-        const centre = () => {
-          const r = (pinOf() || pin).getBoundingClientRect(), s = $("stage").getBoundingClientRect();
-          if (r.width) cv.panBy(s.left + s.width / 2 - (r.left + r.width / 2), s.top + s.height / 2 - (r.top + r.height / 2));
-          return [cv.cam.x, cv.cam.y, cv.cam.s].join();
-        };
-        const rest = centre();
-        setTimeout(() => { if ([cv.cam.x, cv.cam.y, cv.cam.s].join() === rest) centre(); }, 400);
-        pin.classList.remove("hit"); void pin.offsetWidth; pin.classList.add("hit");
-      }
+    const arrive = () => {
+      if (trip !== goTo.trip) return;
+      const pin = pinOf(), rest = [cv.cam.x, cv.cam.y, cv.cam.s].join();
+      if (pin) { pin.classList.remove("hit"); void pin.offsetWidth; pin.classList.add("hit"); }
       openId = c.id;
       drawThread();
       markSeen([c]);
+      setTimeout(() => {
+        const now = trip === goTo.trip && [cv.cam.x, cv.cam.y, cv.cam.s].join() === rest && ready(), to = now && aim(now);
+        if (to && !flyCam.halted && Math.hypot(to.x - cv.cam.x, to.y - cv.cam.y) > 8) flyCam(to);
+      }, 400);
     };
+    const land = () => {
+      if (trip !== goTo.trip) return;
+      const pin = ready(), f = c.artboard_id && frames.get(c.artboard_id);
+      if (!pin && pinOf() && f && !asked) { asked = true; post(f, { type: "reveal", anchor: c.anchor }); }
+      if (!pin && performance.now() - t0 < 3000) { setTimeout(land, 100); return; }
+      if (pin && !flyCam.halted) flyCam(aim(pin), arrive); else arrive();
+    };
+    flyCam.halted = false;
     land();
   };
 
@@ -4176,7 +4248,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Fill the top of For you with the agent's side: what it works on now with its step and, folded, what is next in its queue and
+   * Fill the top of For you with the agent's side: what it works on now with its step, what was left with it, still and with the time
+   * of its last sign (see `isLeft`), and, folded, what is next in its queue and
    * the comments the person saved, with the button that sends them all.
    * @param {HTMLElement} body tab body
    * @param {Object[]} queue comments waiting for the agent, see `queueOf`
@@ -4185,17 +4258,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const agentWork = (body, queue) => {
     const held = queue.filter((c) => c.state === "held"), now = queue.filter((c) => c.state === "claimed" || c.state === "doing" || (c.state !== "held" && c.queue && c.queue.now));
     const next = queue.filter((c) => c.state !== "held" && !now.includes(c)).sort((a, b) => ((a.queue || {}).pos || 0) - ((b.queue || {}).pos || 0) || a.number - b.number);
-    for (const c of now) {
-      const card = el("div", "bp-now"), hd = el("div", "hd"), line = el("div"), go = el("button", "bp-go", titleOf(c)), steps = el("div", "bp-steps");
-      const step = (c.queue || {}).step || S.status.text, time = el("time"), pin = el("span", "num live", pinText(c));
+    for (const c of now.sort((a, b) => isLeft(a) - isLeft(b))) {
+      const left = isLeft(c), card = el("div", "bp-now"), hd = el("div", "hd"), line = el("div"), go = el("button", "bp-go", titleOf(c)), steps = el("div", "bp-steps");
+      const step = (c.queue || {}).step || S.status.text, time = el("time"), pin = el("span", left ? "num" : "num live", pinText(c));
       card.dataset.id = c.id;
       go.type = "button";
       go.dataset.fold = "go" + c.id;
       go.addEventListener("click", () => goTo(c));
+      line.append(pin, go);
+      if (left) {
+        const [why, when] = leftText(c);
+        time.textContent = when;
+        hd.append(why, time, resolveButton(c));
+        card.append(hd, line, el("p", "", whereOf(c)));
+        body.append(card);
+        continue;
+      }
       time.dataset.since = String(c.claimed_at || c.delivered_at || c.created_at);
       time.textContent = spent(time.dataset.since);
       hd.append(el("i", "orb"), L.nowL, time, resolveButton(c));
-      line.append(pin, go);
       const editing = c.state === "doing" || (c.queue || {}).step;
       [[L.stepReceived, "done"], [L.stepEditing, editing ? "on" : ""], [L.stepPublishes, ""]].forEach(([s, cls]) => steps.append(el("span", cls, s)));
       card.append(hd, line, el("p", "", whereOf(c) + (step ? ". " + step : "")), steps);
@@ -4541,6 +4622,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!a) return;
     S.listening = a.listening;
     drawListening();
+    const left = S.comments.filter(isLeft).map((c) => c.id).concat(a.listening).join();
+    if (pollAgent.left !== undefined && pollAgent.left !== left) { render(); loadNav(); }
+    pollAgent.left = left;
     const pic = $("agent-pic"), v = a.avatar || "";
     pic.hidden = !v;
     pic.title = a.label;
@@ -7228,7 +7312,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const t = el("span", "t");
       t.append(el("b", "", c.title));
       a.append(t);
-      if (c.working) a.append(el("i", "orb"));
+      if (c.live ?? c.working) a.append(el("i", "orb"));
       const dots = el("span", "dots");
       a.append(dots);
       pageDots(c.id, dots);
@@ -7936,7 +8020,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   Checks.mount({ state: () => S, shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
-    center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
+    center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), live: (x) => isLive(x), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
 
   (async () => {
     cv.look(savedCam());

@@ -2620,6 +2620,22 @@ def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(s
     expect(page.locator('.bp-tabs button[data-tab="chat"].on')).to_be_visible()
 
 
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="the last sign of the agent is in the Rust engine")
+def test_a_comment_left_doing_says_the_agent_is_offline_and_can_still_be_resolved(setup):
+    page, base, c, a = setup
+    cid = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": "move it", "author": "V"})["id"]
+    api(base, "POST", f"/api/comments/{cid}/state", {"state": "doing", "text": "On it"})
+    page.locator("#t-q").click()
+    card = page.locator("#bp .bp-now")
+    expect(card.locator(".orb")).to_have_count(1, timeout=5000)
+    page.clock.set_fixed_time(datetime.datetime.now() + datetime.timedelta(hours=25))
+    page.reload()
+    expect(card).to_contain_text("last update 25 h ago")
+    expect(card.locator(".orb, .bp-steps, .live")).to_have_count(0)
+    card.locator("button.th-ok").click()
+    expect(card).to_have_count(0, timeout=4000)
+
+
 def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_thread_beside_it(setup):
     page, base, c, a = setup
     cid = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": "move it", "author": "V"})["id"]

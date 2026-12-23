@@ -1514,7 +1514,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   /**
    * Read every page of the listed files and return what waits for the person: the agent's questions, the changes ready for
    * review and the approved artboards whose last check found differences still to answer, newest first; with the pages themselves and the ids of the files being
-   * edited (a live status or a comment the agent holds).
+   * edited (a live status or a comment its agent gave a recent sign on).
    * @param {Array<Object>} list files from /api/files
    * @returns {Promise<{canvases: Map<string, Object>, items: Array<Object>, editing: Set<string>}>} details
    */
@@ -1526,7 +1526,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
         const c = await json(`/api/canvas/${entry.id}`).catch(() => null);
         if (!c) return;
         canvases.set(c.id, c);
-        if (c.status.text || entry.working) editing.add(f.id);
+        if (c.status.text || (entry.live ?? entry.working)) editing.add(f.id);
         const label = (id) => (c.artboards.find((a) => a.id === id) || {}).label, page = c.chat_label || c.title;
         for (const m of c.comments) {
           if (m.state !== "asking" && m.state !== "review") continue;

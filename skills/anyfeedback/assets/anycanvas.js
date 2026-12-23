@@ -829,11 +829,12 @@
     };
 
     /**
-     * Put the camera at `cam` without animating, dropping what a mouse wheel glide still owed, and mark it as moved by the person, so layout changes stop refitting.
+     * Put the camera at `cam`, animating the move only with `anim`, dropping what a mouse wheel glide still owed, and mark it as moved by the person, so layout changes stop refitting.
      * @param {{x: number, y: number, s: number}} cam screen offset of the world origin and scale, the scale kept between 0.02 and 8
+     * @param {boolean} [anim] whether the move animates, as in `fit`
      * @returns {void}
      */
-    const look = (cam) => { if (glide) { cancelAnimationFrame(glide.raf); glide = null; } c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(false); };
+    const look = (cam, anim = false) => { if (glide) { cancelAnimationFrame(glide.raf); glide = null; } c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(anim); };
 
     /**
      * Move the camera by a screen delta and mark it as moved by the person, so layout changes stop refitting.
