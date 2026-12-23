@@ -807,7 +807,12 @@ impl App {
             "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
             "layout" => (st.layout(id, &need(b, "artboard_id")?, &need(b, "layout")?)?, "artboard"),
             "label" => (st.relabel(id, &need(b, "artboard_id")?, &need(b, "label")?)?, "artboard"),
-            "shapes" => (json!({"shapes": st.shape(id, b.get("shape").unwrap_or(&Value::Null), b.get("drop").and_then(Value::as_str))?}), "artboard"),
+            "shapes" => {
+                let drop: Vec<&str> = match b.get("drop") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).collect(), d => d.and_then(Value::as_str).into_iter().collect() };
+                let list = b.get("shapes").and_then(Value::as_array).cloned().unwrap_or_else(|| b.get("shape").filter(|s| s.is_object()).cloned().into_iter().collect());
+                if list.is_empty() && drop.is_empty() { return Err(Error::Bad("missing shape, shapes or drop".into())); }
+                (json!({"shapes": st.draw(id, &list, &drop)?}), "artboard")
+            }
             "links" => {
                 let pairs: Vec<(String, String)> = b.get("pairs").and_then(Value::as_array).ok_or_else(|| Error::Bad("missing pairs".into()))?
                     .iter().map(|x| (text(x, "artboard"), text(x, "selector"))).collect();

@@ -3044,6 +3044,77 @@ def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     assert api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["w"] == 1600
 
 
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="what the agent writes on the canvas is in the Rust engine")
+def test_what_the_agent_writes_can_be_ticked_picked_and_taken_off(setup):
+    page, base, c, a = setup
+    by = {"author": "agent", "w": 760}
+    api(base, "POST", f"/api/canvas/{c}/shapes", {"shapes": [
+        dict(by, id="why", kind="note", x=-900, y=0, text="No way in"),
+        dict(by, id="ask", kind="check", x=-900, y=200, items=["Keep the blocks", "Late in red"]),
+        dict(by, id="where", kind="choice", x=-900, y=500, text="Where?", items=["On the right", "On top"]),
+        {"id": "go", "kind": "arrow", "from": "why", "to": a, "author": "agent"}]})
+    expect(page.locator(".shape.by")).to_have_count(3)
+    expect(page.locator(".unwritten, .sh-cur")).to_have_count(0, timeout=8000)
+    assert page.locator(".sh-wires path.ln").get_attribute("d").startswith("M")
+    page.locator('.shape.check [role="checkbox"]').nth(1).dispatch_event("click")
+    expect(page.locator('.shape.check [role="checkbox"]').nth(1)).to_have_attribute("aria-checked", "true")
+    page.locator('.shape.choice [role="radio"]').nth(0).dispatch_event("click")
+    page.locator('.shape.choice [role="radio"]').nth(1).dispatch_event("click")
+
+    def said():
+        return sorted((m["state"], m["text"]) for m in api(base, "GET", f"/api/canvas/{c}")["comments"] if m["meta"].get("via") == "board")
+
+    end = time.time() + 5
+    while said() != [("held", "Settled: Late in red"), ("held", "Where? Picked: On top")] and time.time() < end:
+        time.sleep(0.1)
+    assert said() == [("held", "Settled: Late in red"), ("held", "Where? Picked: On top")]
+    page.locator(".shape.note").dispatch_event("click")
+    page.locator('.sh-bar button[aria-label="Delete"]').dispatch_event("click")
+    expect(page.locator(".shape.note")).to_have_count(0)
+    page.locator(".undo button").click()
+    expect(page.locator(".shape.note")).to_have_count(1)
+    assert len(api(base, "GET", f"/api/canvas/{c}")["shapes"]) == 4
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="stopping the agent and the order of its queue are in the Rust engine")
+def test_stop_takes_the_comment_from_the_agent_and_the_queue_is_reordered_with_the_keyboard(setup):
+    page, base, c, a = setup
+    chat = api(base, "GET", f"/api/canvas/{c}")["chat_id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t})["id"] for t in ("one", "two", "three")]
+    api(base, "POST", f"/api/comments/{ids[0]}/claim", {"chat_id": chat})
+    page.reload()
+    page.locator(".bp-now .b.stop").wait_for()
+    if page.locator(".bp-next").get_attribute("aria-expanded") == "false":
+        page.locator(".bp-next").click()
+    page.locator(f'.bp-grip[data-id="{ids[2]}"]').focus()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator(".bp-q.next .bp-go").first).to_have_text("three")
+    end = time.time() + 5
+    order = lambda: [i["id"] for i in api(base, "GET", f"/api/inbox?chat={chat}")]
+    while order() != [ids[2], ids[1]] and time.time() < end:
+        time.sleep(0.1)
+    assert order() == [ids[2], ids[1]]
+    page.locator(".bp-now .b.stop").click()
+    expect(page.locator(".bp-now")).to_have_count(0)
+    while not any(i.get("stopped") for i in api(base, "GET", f"/api/inbox?chat={chat}")) and time.time() < end:
+        time.sleep(0.1)
+    assert [i["id"] for i in api(base, "GET", f"/api/inbox?chat={chat}") if i.get("stopped")] == [ids[0]]
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="a new capture that failed is told by the Rust engine")
+def test_a_new_capture_that_failed_shows_over_the_artboard_until_the_last_version_is_kept(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/arrivals", {"unfrozen": [{"id": a, "error": "could not open http://127.0.0.1:9/orders: net::ERR_CONNECTION_REFUSED"}]})
+    box = page.locator(f'.ab[data-id="{a}"] .sk.bad')
+    expect(box.locator("h3")).to_have_text("The page did not open")
+    expect(box.locator("p")).to_have_text("Nothing answers at 127.0.0.1:9/orders. Start the system and try again.")
+    box.locator("button", has_text="Last version").dispatch_event("click")
+    expect(box).to_have_count(0)
+    page.reload()
+    page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
+    expect(box).to_have_count(0)
+
+
 DROP_PNG ="""(sel) => new Promise((res) => {
     const c = document.createElement('canvas'); c.width = 40; c.height = 30;
     const g = c.getContext('2d'); g.fillStyle = '#e0457b'; g.fillRect(0, 0, 40, 30);

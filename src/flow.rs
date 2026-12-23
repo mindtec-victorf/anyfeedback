@@ -343,7 +343,7 @@ pub(crate) fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 }
 
 /// Return `v` when it is a hex CSS color ("#rgb" or "#rrggbb"), else null.
-fn color(v: Option<&Value>) -> Value {
+pub(crate) fn color(v: Option<&Value>) -> Value {
     match v.and_then(Value::as_str) {
         Some(c) if (c.len() == 4 || c.len() == 7) && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()) => json!(c),
         _ => Value::Null,
