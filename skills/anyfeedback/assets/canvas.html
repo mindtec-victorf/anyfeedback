@@ -13,10 +13,11 @@ body.af-away .chip .d, body.af-away .release::before, body.af-away .ab.dev .fram
 button { font: inherit; }
 [hidden] { display: none !important; }
 .top { position: fixed; inset: 0 0 auto; z-index: 50; }
-.top .mk { cursor: default; }
+.top .mk { margin-left: 4px; }
+.top .mk:focus-visible { outline: 2px solid var(--sel); outline-offset: 3px; }
 .title-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin-left: var(--g1); white-space: nowrap; }
-.title-wrap .in { color: var(--t3); overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
-.title-wrap a.in:hover { color: var(--t1); }
+.title-wrap .in { font: 600 var(--fs-ui)/1.45 var(--f); overflow: hidden; text-overflow: ellipsis; }
+body:not(.touch) .in:not(:empty) + #title { display: none; }
 #title { font: 600 var(--fs-ui)/1.45 var(--f); overflow: hidden; text-overflow: ellipsis; }
 .status { display: none; align-items: center; gap: 7px; min-width: 0; margin-left: var(--g2); font-size: var(--fs-help); color: var(--t2); }
 .status.note, .sheet .status { display: flex; }
@@ -115,12 +116,8 @@ button { font: inherit; }
 .gl-on .frame.held::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--paper); box-shadow: 0 12.6px 21.2px 12.7px var(--sh2); }
 .far .frame.has-still:not(.touched) iframe { visibility: hidden; }
 .picking .frame { box-shadow: 0 0 0 2px var(--sel), 0 18px 50px var(--sh1); }
-@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.ab.dev .frame::before, .ab.shipped .frame::before { content: ""; position: absolute; z-index: 2; pointer-events: none; inset: calc(-4px * var(--inv, 1)); padding: calc(2px * var(--inv, 1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
-.ab.dev .frame::before { background: conic-gradient(from var(--ang), transparent 0deg, var(--accent) 80deg, var(--sel) 120deg, transparent 200deg, transparent 360deg); animation: orbit 1.6s linear infinite, blinkb 1.3s ease-in-out infinite; }
-.ab.shipped .frame::before { background: var(--ok); }
-@keyframes orbit { to { --ang: 360deg; } }
-@keyframes blinkb { 50% { opacity: .5; } }
+.ab.dev .frame { outline: 3px solid var(--sel); outline-offset: 3px; }
+.ab.shipped .frame { outline: 3px solid var(--ok); outline-offset: 3px; }
 .sk { position: absolute; inset: 0; overflow: hidden; content-visibility: auto; background: var(--s1); }
 .sk div { position: absolute; left: 6%; width: 88%; border-radius: calc(4px * var(--inv, 1)); background: var(--s3); }
 .sk div:nth-of-type(1) { top: 9%; width: 22%; height: 5%; }
@@ -354,12 +351,13 @@ body:has(.avs:not([hidden])) .importing { top: 62px; }
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
 .stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
-.ab-lab { container-type: inline-size; width: calc(100% / max(1, var(--inv, 1))); scale: max(1, var(--inv, 1)); transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
+.ab:hover { z-index: 5; }
+.ab-lab { container-type: inline-size; width: calc(100% / 1.4); scale: 1.4; transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
 .ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
-.ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; opacity: 0; transition: opacity .12s; }
-.ab:is(.sel, :hover) .ab-lab .vd, .ab-lab .vd:focus-within, .ab-lab .vd:has([aria-pressed="true"]) { opacity: 1; }
+.ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; }
+.ab:not(:hover, :has(:focus-visible)) > :is(.ab-ft, .ab-lab > :is(.vd, .ver, .rev, .bi, .tag:not(.wait))) { display: none; }
 .ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
 .ab-lab .vd .no[aria-pressed="true"] { color: var(--bad); }
 @container (max-width: 220px) { .ab-lab .vd, .ab-lab .tag, .ab-lab .ver, .ab-lab .bi { display: none; } }
@@ -384,14 +382,15 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-pile button { --dx: calc(var(--d) * 8px * var(--k, 1)); --dy: calc(var(--d) * 6px * var(--k, 1)); position: absolute; inset: 0; z-index: calc(64 - var(--d)); box-sizing: border-box; padding: 0; border: solid var(--t3); border-width: calc(1px * var(--k, 1)); background: var(--s2); filter: brightness(calc(1 - var(--d) * .15)); transform: translate(var(--dx), calc(var(--dy) * -1)); clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - var(--dx)) 100%, calc(100% - var(--dx)) var(--dy), 0 var(--dy)); transition: transform .42s var(--ease), clip-path .42s var(--ease); cursor: pointer; }
 .ab:hover .ab-pile button { --dx: calc(var(--d) * 14px * var(--k, 1)); --dy: calc(var(--d) * 9px * var(--k, 1)); }
 .ab-pile button:hover, .ab-pile button:focus-visible { border-color: var(--sel); }
-.ab-pile { position: absolute; left: 0; z-index: 0; --k: var(--inv, 1); }
-.ab:has(> .ab-pile > button) > .ab-lab { translate: 0 calc(-20px * var(--inv, 1)); }
+.ab-pile { position: absolute; left: 0; z-index: 0; --k: 1.4; }
+.ab:has(> .ab-pile > button) > .ab-lab { translate: 0 -28px; }
 @media (prefers-reduced-motion: reduce) { .ab-pile button { transition: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
-.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / max(1, var(--inv, 1))); height: 30px; margin-top: 8px; scale: max(1, var(--inv, 1)); transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
-.ab-ft button[hidden], .ab > .ab-ft[hidden], .ab.ft-off > .ab-ft { display: none; }
-.ab:not(.ft-off):has(> .ab-ft:not([hidden])) > .ab-note { margin-top: calc(44px * var(--inv, 1)); }
+.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / 1.4); height: 30px; margin-top: 8px; scale: 1.4; transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
+.ab-ft button[hidden], .ab > .ab-ft[hidden] { display: none; }
+.ab-ft::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
+.ab:hover:has(> .ab-ft:not([hidden])) > .ab-note { visibility: hidden; }
 .ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
 .ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); }
 .ab-ft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -593,7 +592,6 @@ body.nav-open:not(.touch) :is(.dock, .avs, .empty) { --in-l: var(--nav-w, 264px)
 body.bp-open:not(.touch) :is(.dock, .avs, .empty) { --in-r: var(--bp-w, 348px); }
 .ab-hd { transition: opacity var(--t-in) var(--ease), display var(--t-in) allow-discrete; }
 .ab:not(.sel) .ab-hd { opacity: 0; }
-.ab-lab .vd .q { transition: opacity var(--t-in) var(--ease); }
 .ctx { animation: ctxIn var(--t-in) var(--ease) both; }
 .ctx.closing { animation: ctxOut var(--t-out) var(--ease) forwards; }
 .ctx .ctx-sub { transform-origin: 0 0; transition: opacity var(--t-in) var(--ease), scale var(--t-in) var(--ease), display var(--t-out) allow-discrete; opacity: 0; scale: .96; }
@@ -757,6 +755,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-step i { flex: none; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--on-sel); font: 700 10px/20px var(--f); font-style: normal; text-align: center; }
 .bp-step b { display: block; font-weight: 600; margin-bottom: 2px; }
 .bp-step p { margin: 0; color: var(--muted); line-height: 1.45; }
+.bp-q.goes { cursor: pointer; }
+.bp-body .bp-q.goes:hover { background: var(--s2); }
+.bp-q .bp-x { flex: none; margin-left: 2px; }
+.bp-claude { flex: none; margin: 10px 12px 0; }
+.bp-clear { align-self: flex-end; height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: var(--t2); font: 550 var(--fs-help) var(--f); cursor: pointer; }
+.bp-clear:hover { background: var(--s3); color: var(--t1); }
 .bp-q { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .bp-q.asking { border-color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
 .bp-q .w { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
@@ -860,9 +864,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 <body>
 <header class="top">
   <button id="t-nav" class="q" type="button" data-icon="left" aria-expanded="false" aria-controls="nav"></button>
-  <i class="mk" title="AnyFeedback" role="img" aria-label="AnyFeedback"></i>
+  <a class="mk" id="t-home" href="/"></a>
   <div class="title-wrap" id="tw">
-    <a class="in" id="in-file" href="/"></a><span class="in" id="in-sep" hidden>/</span>
+    <span class="in" id="in-file"></span>
     <div id="title"></div>
     <div class="status" id="status"><i class="orb" id="status-orb" aria-hidden="true" hidden></i><span id="status-text"></span></div>
   </div>
@@ -991,9 +995,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { duplicate: "Duplicar" });
   Object.assign(STR.en, { more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
   Object.assign(STR["pt-BR"], { more: "Mais", commentHere: "Comentar aqui", editText: "Editar texto", approveName: "Aprovar {name}", unapproveName: "Desfazer aprovação de {name}", rejectName: "Recusar {name}", unrejectName: "Desfazer recusa de {name}", moreFor: "Mais para {name}", copyLink: "Copiar link", exportFile: "Exportar .anyc", goTo: "Ir até", fitAll: "Enquadrar tudo", allBoards: "Todas as pranchetas", onlyName: "Só {name}", widthBar: "Largura" });
-  Object.assign(STR.en, { findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
+  Object.assign(STR.en, { homeL: "Home", clearOne: "Clear", clearAll: "Clear all", redoText: "Not accepted, do it again.", redoWhy: "What is wrong? Enter sends", openClaude: "Open in Claude", findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
     stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel", pageLayer: "Page" });
-  Object.assign(STR["pt-BR"], { findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
+  Object.assign(STR["pt-BR"], { homeL: "Início", clearOne: "Limpar", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
     stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito", pageLayer: "Página" });
   Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bFrom: "From the {level}: “{text}”", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bHas: "Has a brief", bAuto: "automatic · flow-refresh" });
@@ -1017,7 +1021,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount }));
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab-lab, .ab-pile, .ab-ft, .ab-note, .ab-hd, .ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .ab.dev .frame, .ab.shipped .frame, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
@@ -1212,7 +1216,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     showMenu(menu, Math.min(r.left, innerWidth - 270), r.bottom);
   };
 
-  const OPEN_ZOOM = 0.7;
+  const OPEN_ZOOM = 0.7, GO_ZOOM = 0.55;
 
   /**
    * Return the camera a canvas opens with: OPEN_ZOOM, centred on the point that was at the centre of the view when this canvas
@@ -2446,36 +2450,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * loaded (`lazyCheck`) is checked at most every 150 ms. The open thread follows its pin through `follow`.
    * @returns {void}
    */
-  const FOOT_ZOOM = 0.25, FOOT_ROOM = 70;
-
-  /**
-   * Keep in each frame entry of `arts` the free height, in canvas px, between the artboard and the nearest artboard below it
-   * that shares part of its width (Infinity when none does).
-   * @param {Object[]} arts artboards drawn on the canvas
-   * @returns {void}
-   */
-  const footGaps = (arts) => {
-    const boxes = arts.map((a) => cv.box(a.id));
-    arts.forEach((a, i) => {
-      const b = boxes[i], f = frames.get(a.id);
-      if (!b || !f) return;
-      f.gap = Math.min(Infinity, ...boxes.filter((o) => o && o !== b && o.y >= b.y + b.h && o.x < b.x + b.w && o.x + o.w > b.x).map((o) => o.y - b.y - b.h));
-    });
-  };
-
-  /**
-   * Hide the strip under every artboard while the zoom is under `FOOT_ZOOM`, and under each artboard whose free height below
-   * holds less than `FOOT_ROOM` screen px, the room of the strip and the next artboard's name.
-   * @returns {void}
-   */
-  const fitFeet = () => {
-    for (const f of frames.values()) f.sec.classList.toggle("ft-off", cv.cam.s < FOOT_ZOOM || f.gap * cv.cam.s < FOOT_ROOM);
-  };
-
   const onCamera = () => {
     $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
     stage.classList.toggle("far", cv.cam.s < LIVE_ZOOM);
-    fitFeet();
     kickBoard();
     if (cv.cam.s !== zoomS) {
       zoomS = cv.cam.s;
@@ -3655,14 +3632,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Open comment `c` from the panel: switch to the view it belongs to and, when the comments are hidden or the time ruler leaves
-   * this one out, show every comment again; for a comment on a screen, zoom so the screen fills most
-   * of the stage (at least LIVE_MIN, so its page and pins load), have the page scroll its element into view, and wait up to 3 s
-   * for its pin to show; then bring the pin to the middle of the stage, make it blink and open its thread beside it.
+   * this one out, show every comment again; a comment of the chat opens the chat tab. For a comment on a screen, when its pin is
+   * missing or the zoom is under GO_ZOOM, zoom so the screen fills most of the stage (at least GO_ZOOM, so its page and
+   * pins load); have the page scroll its element into view, and wait up to 3 s for its pin to show; then bring the pin to the
+   * middle of the stage, make it blink and open its thread beside it. Its reply counts as seen.
    * @param {Object} c comment
    * @returns {void}
    */
   const goTo = (c) => {
     const k = c.anchor && c.anchor.kind;
+    if (!c.artboard_id && !canvasPins.has(c.id)) { markSeen([c]); openChat(); return; }
     const back = k === "node" || k === "wire" || (k === "canvas" && c.anchor.mode === "backend");
     if (k !== "question" && back !== (mode === "backend")) setMode(back ? "backend" : "wire");
     if (hidePins || !shown(c)) {
@@ -3677,8 +3656,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const st = $("stage").getBoundingClientRect();
     const pinOf = () => { const f = frames.get(c.artboard_id); return (f && f.pins.get(c.id)) || canvasPins.get(c.id); };
     const b = c.artboard_id && cv.box(c.artboard_id);
-    if (b && !pinOf()) {
-      const z = Math.min(1, Math.max(LIVE_MIN, Math.min((st.width * 0.85) / b.w, (st.height * 0.85) / b.h)));
+    if (b && (!pinOf() || cv.cam.s < GO_ZOOM)) {
+      const z = Math.min(1, Math.max(GO_ZOOM, Math.min((st.width * 0.85) / b.w, (st.height * 0.85) / b.h)));
       cv.look({ x: st.width / 2 - (b.x + b.w / 2) * z, y: st.height / 2 - (b.y + Math.min(b.h, st.height / z) / 2) * z, s: z });
       lazyCheck();
     }
@@ -3690,12 +3669,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if (pin && f && !asked && pin.classList.contains("off")) { asked = true; post(f, { type: "reveal", anchor: c.anchor }); }
       if ((!pin || pin.classList.contains("off")) && performance.now() - t0 < 3000) { setTimeout(land, 100); return; }
       if (pin) {
+        if (!f && cv.cam.s < GO_ZOOM) cv.look({ x: st.width / 2 - parseFloat(pin.style.left) * GO_ZOOM, y: st.height / 2 - parseFloat(pin.style.top) * GO_ZOOM, s: GO_ZOOM });
         const r = pin.getBoundingClientRect();
         cv.panBy(st.left + st.width / 2 - (r.left + r.width / 2), st.top + st.height / 2 - (r.top + r.height / 2));
         pin.classList.remove("hit"); void pin.offsetWidth; pin.classList.add("hit");
       }
       openId = c.id;
       drawThread();
+      markSeen([c]);
     };
     land();
   };
@@ -3883,9 +3864,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const clockOf = (t) => t ? new Date(t * 1000).toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "";
 
   /**
+   * Return the id of the last message of comment `c`: of its last reply, or its own.
+   * @param {Object} c comment
+   * @returns {number} id
+   */
+  const lastOf = (c) => ((c.replies || []).slice(-1)[0] || c).id;
+
+  /**
+   * Take the entries `list` of For you out of it (see `UI.clear`) and draw the panel again.
+   * @param {{c: Object}[]} list entries of `forYou`
+   * @param {Object[]} [checks] artboards whose check waits for the person
+   * @returns {void}
+   */
+  const clearYou = (list, checks = []) => {
+    UI.clear(list.map((e) => [e.c.id, lastOf(e.c)]).concat(checks.map((a) => ["v" + a.id, S.checks[a.id].at])));
+    markSeen(list.map((e) => e.c));
+    drawPanel();
+  };
+
+  /**
    * Return what the For you tab lists: the questions that wait for an answer, the work the agent finished and the person has not
    * accepted (state review), and the replies the person has not seen (see `unseen`), each with its time, split in
-   * `fresh` (the first YOU_MAX of the last 72 hours, questions first, then finished work, then replies, newest first in each) and
+   * `fresh` (the first YOU_MAX of the last 72 hours the person did not clear, questions first, then finished work, then replies, newest first in each) and
    * `old` (everything else, and the questions already answered).
    * @returns {{fresh: Object[], old: Object[]}} entries {c, kind, at}, kind being ask, done, new or answered
    */
@@ -3897,7 +3897,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const all = [...newest(qs.filter((c) => c.state === "asking").map(entry("ask"))), ...newest(done.map(entry("done"))),
       ...newest(unseen().filter((c) => !done.includes(c)).map(entry("new")))];
     const recent = (e) => !e.at || Date.now() / 1000 - e.at < RECENT;
-    const fresh = all.filter(recent).slice(0, YOU_MAX);
+    const fresh = all.filter((e) => recent(e) && !UI.cleared(e.c.id, lastOf(e.c))).slice(0, YOU_MAX);
     return { fresh, old: [...all.filter((e) => !fresh.includes(e)), ...qs.filter((c) => c.state !== "asking").map(entry("answered"))] };
   };
 
@@ -3925,8 +3925,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Build the card of a For you entry: a question with its offered answers and a box for another one, finished work with Accept
-   * (resolves the comment) and Ask for a change (opens it on the canvas, where a reply reopens it), or a reply not seen yet. The
-   * place in its head opens the comment on the canvas (see `goTo`).
+   * (resolves the comment) and Reject (asks why in the card and sends it back to the agent), or a reply not seen yet. A click on
+   * the card opens the comment on the canvas (see `goTo`) and the × in its head clears it (see `clearYou`).
    * @param {{c: Object, kind: string, at: number}} e entry of `forYou`
    * @returns {HTMLElement} the card
    */
@@ -3937,8 +3937,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     where.type = "button";
     where.addEventListener("click", () => goTo(c));
     const head = el("span", "wr");
+    q.classList.add("goes");
+    q.addEventListener("click", (ev) => { if (!ev.target.closest("button, textarea, a, input") && !String(getSelection())) goTo(c); });
     head.append(rowPin(c, e.kind === "ask" || e.kind === "answered" ? "ask" : "ok"), el("span", "", e.kind === "done" ? L.doneOn : e.kind === "new" ? L.replyOn : L.questionOn), where);
     w.append(head, el("time", "", e.at ? ago(Date.now() / 1000 - e.at) : ""));
+    if (e.kind !== "answered" && !UI.cleared(c.id, lastOf(c))) w.append(headButton("s bp-x", "no", L.clearOne, () => clearYou([e])));
     q.append(w);
     const reply = agentReply(c), last = (c.replies || []).filter((r) => r.author !== "agent").pop();
     if (e.kind === "done" || e.kind === "new") {
@@ -3951,9 +3954,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         yes.innerHTML = UI.icon("ok");
         yes.append(L.accept);
         yes.addEventListener("click", () => fetch(`/api/comments/${c.id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(() => refresh()));
-        no.innerHTML = UI.icon("com");
-        no.append(L.askChange);
-        no.addEventListener("click", () => goTo(c));
+        no.innerHTML = UI.icon("no");
+        no.append(L.reject);
+        no.addEventListener("click", () => {
+          const why = el("textarea");
+          why.rows = 1;
+          why.dataset.id = c.id;
+          why.placeholder = L.redoWhy;
+          why.value = drafts.get(c.id) || "";
+          why.addEventListener("input", () => drafts.set(c.id, why.value));
+          why.addEventListener("keydown", (ev) => {
+            if (ev.key !== "Enter" || ev.shiftKey) return;
+            ev.preventDefault();
+            answerWith(c, why.value.trim() || L.redoText);
+          });
+          row.replaceWith(why);
+          why.focus();
+        });
         row.append(yes, no);
         q.append(row);
       }
@@ -4042,6 +4059,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const chatTab = (body) => {
     const list = el("div", "bp-chat"), chat = chatOf();
+    if (S.chat_host) {
+      const go = el("button", "b bp-btn bp-claude");
+      go.type = "button";
+      go.innerHTML = UI.icon("com");
+      go.append(L.openClaude);
+      go.addEventListener("click", openAgent);
+      body.append(go);
+    }
     if (!chat.length) list.append(emptyState("com", L.eChatT, L.eChat));
     const message = (m, mine, who) => {
       const box = el("div", "msg " + (mine ? "me" : "agent")), head = el("span", "who", who);
@@ -4163,6 +4188,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     else if (panelTab === "agent") agentTab(body, queue);
     else {
       if (!waiting) body.append(emptyState("ok", L.eYouT, L.eYou));
+      if (waiting > 1) {
+        const all = el("button", "bp-clear", L.clearAll);
+        all.type = "button";
+        all.addEventListener("click", () => clearYou(fresh, checks));
+        body.append(all);
+      }
       for (const a of checks) body.append(Checks.card(a));
       for (const e of fresh) body.append(youCard(e));
       if (old.length) {
@@ -4325,6 +4356,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const box = $("bp").querySelector("textarea");
     if (box) box.focus();
   };
+
+  /**
+   * Open the chat of the agent that works on this canvas in the app it runs in; when that app is not known, open the chat tab here.
+   * @returns {void}
+   */
+  const openAgent = () => {
+    const h = S && S.chat_host;
+    if (!h) { openChat(); return; }
+    window.open(h.startsWith("local_") ? `claude://code/continue?session=${encodeURIComponent(h)}` : `claude://code/${encodeURIComponent(h)}`, "_top");
+  };
+
   /**
    * Read the agent list and take the one of this canvas's chat: whether it listens now (see `drawListening`) and the picture it
    * chose, a short text or an image, shown in the top bar and hidden when it chose none.
@@ -4411,7 +4453,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     document.title = S.title + " · AnyFeedback";
     $("title").textContent = S.title;
     $("in-file").textContent = S.file_title || "";
-    $("in-sep").hidden = !S.file_title;
     $("chat").textContent = S.chat_label || S.chat_id;
     const waiting = S.comments.some((c) => c.state === "open" && !c.delivered_at);
     const received = S.comments.some((c) => c.state === "open" && c.delivered_at);
@@ -4439,8 +4480,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (mode === "backend") cv.set(backView());
     else cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
       .concat((S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d }))), edges });
-    footGaps(arts);
-    fitFeet();
     phoneHead();
     keepCache = { key: "", ids: new Set() };
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
@@ -4547,10 +4586,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * agent finishes, "done" once the agent finished, or null when it was never released, the release failed, or a person
    * commented on it after its latest release.
    * @param {string} id artboard id
+   * @param {string} [canvas] page the screen is on, the one open when absent
    * @returns {("dev"|"done"|null)} development state of the screen
    */
-  const releaseOf = (id) => {
-    const r = S.releases.filter((x) => x.pages.some((p) => p.canvas_id === ID && p.artboards.includes(id))).pop();
+  const releaseOf = (id, canvas = ID) => {
+    const r = S.releases.filter((x) => x.pages.some((p) => p.canvas_id === canvas && p.artboards.includes(id))).pop();
     if (!r || r.state === "failed") return null;
     if (r.id > 0 && S.comments.some((c) => c.artboard_id === id && c.id > r.id && !(c.meta && c.meta.via === "agent"))) return null;
     return ["resolved", "answered", "delivered"].includes(r.state) ? "done" : "dev";
@@ -5799,8 +5839,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Append the actions of an artboard to its right-click menu: comment (on the element under the cursor, else by turning
-   * comment mode on), edit text, compare, approve, reject, the send actions while comments are held, and the "More" submenu
-   * with copy link, copy selector, export of the file, hide and delete.
+   * comment mode on), edit text, compare, approve, reject, archive, full screen, the send actions while comments are held, and
+   * the "More" submenu with copy link, copy selector, export of the file and delete.
    * @param {HTMLElement} menu menu element
    * @param {string} id artboard id
    * @param {Object} [layer] layer under the cursor
@@ -5816,6 +5856,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!verOf(id)) menu.append(menuItem("approve", "ok", (a && a.state === "approved" ? L.unapproveName : L.approveName).replace("{name}", name), () => decide(id, "approved")));
     else if (a.state !== "chosen") menu.append(menuItem("approve", "ok", L.approveVar, () => keepVersion(id)));
     menu.append(menuItem("reject", "no", (a && a.state === "rejected" ? L.unrejectName : L.rejectName).replace("{name}", name), () => decide(id, "rejected")));
+    menu.append(menuItem("archive", "eyeOff", a && a.state === "archived" ? L.unarchive : L.archive, () => archiveScreen(id)));
+    menu.append(menuItem("full", "full", L.fullL, () => openFull(id)));
     const wrap = el("div", "has-sub"), sub = el("div", "ctx-sub"), more = el("button", "mi");
     more.type = "button";
     more.dataset.act = "more";
@@ -5832,7 +5874,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     sub.append(menuItem("link", "link", L.copyLink, () => copy(`${location.origin}/c/${ID}?artboard=${encodeURIComponent(id)}`)));
     if (layer) sub.append(menuItem("selector", "clip", L.copySel, () => copy(layer.anchor.selector)));
     sub.append(exportItem(), el("hr"));
-    moreActions(sub, id);
+    sub.append(menuItem("delete", "del", L.delArt, () => deleteScreen(id), "", "bad"));
     if (heldCount(null)) sendActions(sub, id);
     wrap.append(more, sub);
     menu.append(wrap);
@@ -7669,7 +7711,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   Checks.mount({ state: () => S, shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
-    center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease() });
+    center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
 
   (async () => {
     cv.look(savedCam());
@@ -7679,6 +7721,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     L = STR[cfg.lang] || STR.en;
     Checks.speak(cfg.lang);
     $("t-nav").title = L.canvases;
+    $("t-home").title = L.homeL;
+    $("t-home").setAttribute("aria-label", L.homeL);
     $("t-arrange").dataset.tip = L.arrange;
     $("t-arrange").setAttribute("aria-label", L.arrange);
     $("t-nav").setAttribute("aria-label", L.canvases);
@@ -7700,7 +7744,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       { label: L.importPages, icon: "up", act: () => openChat(L.importAsk) }]));
     $("avs").querySelector("b").textContent = L.notAnswering;
     $("avs").querySelector("button").append(L.openChat);
-    $("avs").querySelector("button").addEventListener("click", () => openChat());
+    $("avs").querySelector("button").addEventListener("click", () => openAgent());
     UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain }, () => { listen(); refresh(); fetchAgents(); });
     $("hint").replaceChildren(...(TOUCH ? [el("span", "", L.touchHint)] : [el("span", "", L.hint), el("kbd", "", L.hintEsc.replace("{key}", KEY.move))]));
     listen();

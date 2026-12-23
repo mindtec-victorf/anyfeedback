@@ -5,7 +5,7 @@ window.Checks = (() => {
       checks: "Checks", ofN: "{a} of {b}", sum: "Approved artboards delivered: {a} of {b}. Waiting for you: {n}.", all: "Check all", askedAll: "Asked the agent to check {n}",
       hArt: "Artboard", hApproved: "Approved", hResult: "Result", hPage: "Live page", hWhen: "When", noPage: "no page yet", none: "No approved artboard yet", noneText: "Approve an artboard and it shows here, with what the live page has different.",
       diffs: ["{n} difference", "{n} differences"], forYou: "{t} for you", s_now: "Checking now", s_ok: "Delivered", s_none: "Not built yet", s_changed: "Approval changed, check again", s_error: "The page did not open",
-      s_fixing: "The agent is fixing it", s_same: "Same as approved", s_ready: "Ready to accept", s_seen: "Checked", a_diff: "Compare", a_ready: "Accept", a_now: "Follow", a_ok: "View proof", a_none: "Release", a_changed: "Check", a_error: "View error",
+      s_fixing: "The agent is fixing it", s_same: "Same as approved", s_ready: "Ready to accept", s_dev: "In development", clear: "Clear", s_seen: "Checked", a_diff: "Compare", a_ready: "Accept", a_now: "Follow", a_ok: "View proof", a_none: "Release", a_changed: "Check", a_error: "View error",
       a_fixing: "Follow", a_same: "Compare", a_seen: "Compare", cardOn: "Check of", cardText: ["1 thing differs from what you approved", "{n} things differ from what you approved"], cardReady: "The page is ready for you to accept",
       ready: ["The agent says it is ready. 1 thing differs from what you approved.", "The agent says it is ready. {n} things differ from what you approved."], more: "{n} smaller ones are not listed.",
       back: "Back to the canvas", close: "Close", whole: "See whole screens", one: "One at a time", you: "You approved this", built: "The agent built this", version: "v{v}", missing: "Not there",
@@ -25,7 +25,7 @@ window.Checks = (() => {
       checks: "Conferências", ofN: "{a} de {b}", sum: "Pranchetas aprovadas entregues: {a} de {b}. Esperando você: {n}.", all: "Conferir todas", askedAll: "Pedido ao agente: conferir {n}",
       hArt: "Prancheta", hApproved: "Aprovada", hResult: "Resultado", hPage: "Página real", hWhen: "Quando", noPage: "sem página ainda", none: "Nenhuma prancheta aprovada", noneText: "Aprove uma prancheta e ela aparece aqui, com o que a página real tem de diferente.",
       diffs: ["{n} diferença", "{n} diferenças"], forYou: "{t} para você", s_now: "Conferindo agora", s_ok: "Entregue", s_none: "Ainda não construída", s_changed: "A aprovação mudou, confira de novo", s_error: "A página não abriu",
-      s_fixing: "O agente está corrigindo", s_same: "Igual à aprovada", s_ready: "Pronta para aceitar", s_seen: "Conferida", a_diff: "Comparar", a_ready: "Aceitar", a_now: "Acompanhar", a_ok: "Ver prova", a_none: "Liberar", a_changed: "Conferir", a_error: "Ver erro",
+      s_fixing: "O agente está corrigindo", s_same: "Igual à aprovada", s_ready: "Pronta para aceitar", s_dev: "Em desenvolvimento", clear: "Limpar", s_seen: "Conferida", a_diff: "Comparar", a_ready: "Aceitar", a_now: "Acompanhar", a_ok: "Ver prova", a_none: "Liberar", a_changed: "Conferir", a_error: "Ver erro",
       a_fixing: "Acompanhar", a_same: "Comparar", a_seen: "Comparar", cardOn: "Conferência de", cardText: ["1 coisa difere do que você aprovou", "{n} coisas diferem do que você aprovou"], cardReady: "A página está pronta para você aceitar",
       ready: ["O agente diz que está pronto. 1 coisa difere do que você aprovou.", "O agente diz que está pronto. {n} coisas diferem do que você aprovou."], more: "{n} menores não estão na lista.",
       back: "Voltar ao canvas", close: "Fechar", whole: "Ver telas inteiras", one: "Uma por vez", you: "Você aprovou isto", built: "O agente construiu isto", version: "v{v}", missing: "Não está lá",
@@ -42,7 +42,7 @@ window.Checks = (() => {
       asApproved: "Como você aprovou", decide: ["Responda 1 diferença para decidir a entrega.", "Responda {n} diferenças para decidir a entrega."], k_button: "Botão {n}", k_link: "Link {n}", k_input: "Campo {n}", k_picture: "Imagem {n}", k_text: "“{n}”", k_list: "Lista {n}",
     },
   };
-  const DOT = { diff: "ask", ready: "ask", changed: "ask", error: "bad", ok: "ok", none: "sel", same: "sel", seen: "sel", fixing: "orb", now: "orb" };
+  const DOT = { diff: "ask", ready: "ask", changed: "ask", error: "bad", ok: "ok", none: "sel", same: "sel", seen: "sel", fixing: "orb", now: "orb", dev: "orb" };
   const ICON = { diff: "cmp", ready: "ok", now: "eye", ok: "eye", none: "rocket", changed: "redo", error: "eye", fixing: "eye", same: "cmp", seen: "cmp" };
 
   let host = null, T = TEXT.en, dialog = null, page = null, others = new Map(), order = [], loadedAt = 0, pending = null;
@@ -96,7 +96,7 @@ window.Checks = (() => {
    * Return where the check of artboard `a` stands: now (being checked), error (its page did not open), changed (another version
    * was approved since), ok (delivered), fixing (what the person asked to fix is with the agent), diff (`n` differences wait for an
    * answer), ready (all are to be kept, or none is left, and only accepting is missing), seen (checked, with no list of differences) or
-   * none (never checked).
+   * dev (released and still being built) or none (never checked).
    * @param {Object} a artboard
    * @param {Object} S state of its canvas
    * @returns {{key: string, n: number, c: ?Object}} the state, with the check
@@ -105,7 +105,7 @@ window.Checks = (() => {
     const c = (S.checks || {})[a.id], is = (key, n = 0) => ({ key, n, c });
     if (c && c.running && (!c.at || c.running > c.at) && (Date.now() - new Date(c.running)) / 1000 < RUNNING) return is("now");
     if (a.state === "delivered") return is("ok");
-    if (!c || !c.at) return is("none");
+    if (!c || !c.at) return is(a.state === "developing" || host.building(S.id, a.id) ? "dev" : "none");
     if (c.error) return is("error");
     if (c.approved_version != null && String(c.approved_version) !== String(a.rev)) return is("changed");
     if (!c.found && !said.has(a.id + c.at)) return is("seen");
@@ -547,7 +547,7 @@ window.Checks = (() => {
    * Return the artboards of the canvas on screen whose check waits for the person.
    * @returns {Object[]} artboards
    */
-  const waiting = () => { const S = host.state(); return S ? S.artboards.filter((a) => counted(a) && ["diff", "ready"].includes(about(a, S).key)) : []; };
+  const waiting = () => { const S = host.state(); return S ? S.artboards.filter((a) => counted(a) && ["diff", "ready"].includes(about(a, S).key) && !UI.cleared("v" + a.id, S.checks[a.id].at)) : []; };
 
   /**
    * Build the For you card of the check of artboard `a`.
@@ -562,6 +562,9 @@ window.Checks = (() => {
     name.addEventListener("click", () => host.center(a.id));
     where.append(el("i", "dot ask"), el("span", "", T.cardOn), name);
     top.append(where, el("time", "", when(s.c.at)));
+    const x = bare("no", T.clear, () => { UI.clear([["v" + a.id, s.c.at]]); host.redraw(); });
+    x.classList.add("s", "bp-x");
+    top.append(x);
     q.append(top, el("div", "tx", s.key === "ready" ? T.cardReady : many(T.cardText, s.n)));
     const row = el("div", "bp-row");
     row.append(button("b bp-btn main", ICON[s.key], T["a_" + s.key], () => open(a.id)));
@@ -636,8 +639,8 @@ window.Checks = (() => {
     if (!page) return;
     const wait = list.filter((r) => ["diff", "ready", "changed", "error"].includes(r.s.key)).length, head = el("div", "ck-head"), t = el("div");
     t.append(el("h1", "", T.checks), el("p", "", list.length ? fill(T.sum, { a: done, b: list.length, n: wait }) : T.none));
-    const all = button("b w3", "redo", T.all, () => ask(rows().filter((r) => r.s.key !== "ok" && r.s.key !== "none").map((r) => r.a)));
-    all.disabled = !list.some((r) => r.s.key !== "ok" && r.s.key !== "none");
+    const all = button("b w3", "redo", T.all, () => ask(rows().filter((r) => !["ok", "none", "dev"].includes(r.s.key)).map((r) => r.a)));
+    all.disabled = !list.some((r) => !["ok", "none", "dev"].includes(r.s.key));
     head.append(t, all, bare("no", `${T.close}, Esc`, () => toggle(false)));
     if (!list.length) { page.replaceChildren(head, UI.state("ok", T.none, T.noneText, [])); return; }
     const table = el("table", "ck-table"), hr = el("tr"), body = el("tbody"), thead = el("thead");
@@ -658,7 +661,7 @@ window.Checks = (() => {
       cell("", res);
       cell("mono ck-url", s.c && s.c.url ? s.c.url.replace(/^https?:\/\//, "").replace(/\?.*$/, "") : s.c ? "" : T.noPage);
       cell("ck-when", s.key === "now" ? when(s.c.running) : s.c ? when(s.c.at) : "");
-      if (s.key === "ok" && !(s.c && s.c.at)) cell("");
+      if (s.key === "dev" || (s.key === "ok" && !(s.c && s.c.at))) cell("");
       else cell("", button("b s w2" + (s.key === "diff" || s.key === "ready" ? " main" : ""), ICON[s.key], T["a_" + s.key], () => act(r)));
       body.append(tr);
     }
