@@ -8078,7 +8078,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   });
   $("nav").addEventListener("keydown", (e) => {
     const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (e.key === "Escape" && e.target.id === "nav-find") { e.target.value = ""; filterNav(); }
+    if (e.key === "Escape" && e.target.id === "nav-find") { e.target.value = ""; filterNav(); if (peekTimer) closePeek(); }
     if (e.key === "Enter" || e.key === " " || e.target.tagName === "INPUT") e.stopPropagation();
     if (!d) return;
     e.preventDefault();
@@ -8618,7 +8618,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     briefEdit = close;
     if (old.nextElementSibling) old.nextElementSibling.remove();
     old.replaceWith(ta);
-    sec.querySelector(".lv .q").replaceWith(st);
+    sec.querySelector(".bl .q").replaceWith(st);
     ta.focus({ preventScroll: true });
   };
 
