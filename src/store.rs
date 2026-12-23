@@ -67,11 +67,13 @@ pub struct Store {
     files: Mutex<Option<(i64, String, bool, Value)>>,
     heard: Mutex<HashMap<String, f64>>,
     arrivals: Mutex<HashMap<String, Arrivals>>,
+    troubles: Mutex<HashMap<(String, String), (Value, String)>>,
 }
 
 struct Arrivals {
     list: Vec<Value>,
     stopped: bool,
+    again: bool,
     until: f64,
 }
 
@@ -256,7 +258,7 @@ impl Store {
     /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
+        let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), troubles: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
         st.wal = st.db()?.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m == "wal");
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
@@ -386,7 +388,8 @@ impl Store {
     }
 
     /// Record what the import running on canvas `canvas_id` says in `b` and return {id, waiting, stopped}, the number of screens still
-    /// waiting and whether a person stopped the import, which then ends itself: `screens` [{id, label, width, height}] announces the screens to come, replacing the ones announced before (at
+    /// waiting and whether a person stopped the import, which then ends itself: `screens` [{id, label, width, height, recipe}] announces the screens to come, `recipe` being how to
+    /// capture each again (see `retry`), replacing the ones announced before, or, when the import is a retry of one of them, only the same ones (at
     /// most MAX_ARRIVALS; one with an invalid id is left out); `failed` [{id, error}] marks screens that will not come; `error` marks every screen still
     /// waiting; `stop` true is the person stopping the import, which takes the screens still waiting off the canvas; `done` true ends the import, forgetting the ones without an error. Each call keeps the import alive ARRIVAL_TTL
     /// seconds more. The canvas shows the announced screens (see `with_arrivals`) until they arrive; they are kept in memory
@@ -400,8 +403,12 @@ impl Store {
             let size = |v: &Value, or: i64| v.as_i64().filter(|n| *n > 0).unwrap_or(or).min(20_000);
             let list = l.iter().filter(|x| x["id"].as_str().is_some_and(flow::is_id)).take(MAX_ARRIVALS).map(|x| json!({
                 "id": x["id"], "label": x["label"].as_str().unwrap_or("").chars().take(120).collect::<String>(),
-                "width": size(&x["width"], 1440), "height": size(&x["height"], 900), "error": null, "in": false})).collect();
-            all.insert(canvas_id.into(), Arrivals { list, until: 0.0, stopped: false });
+                "width": size(&x["width"], 1440), "height": size(&x["height"], 900), "recipe": x["recipe"], "error": null, "in": false})).collect::<Vec<Value>>();
+            let list = match all.remove(canvas_id).filter(|a| a.again) {
+                Some(a) => a.list.into_iter().map(|x| list.iter().find(|y| y["id"] == x["id"]).cloned().unwrap_or(x)).collect(),
+                None => list,
+            };
+            all.insert(canvas_id.into(), Arrivals { list, until: 0.0, stopped: false, again: false });
         }
         let Some(a) = all.get_mut(canvas_id) else { return Ok(json!({"id": canvas_id, "waiting": 0, "stopped": false})) };
         if b["stop"] == true { a.stopped = true; } else { a.until = now() + ARRIVAL_TTL; }
@@ -414,6 +421,34 @@ impl Store {
         let stopped = a.stopped;
         if a.list.iter().all(|x| x["in"] == true) && (!stopped || b["done"] == true) { all.remove(canvas_id); }
         Ok(json!({"id": canvas_id, "waiting": waiting, "stopped": stopped}))
+    }
+
+    /// Start capturing the announced screen `id` of canvas `canvas_id` again (see `announce`): it waits once more, for ARRIVAL_TTL
+    /// seconds until its import speaks, and the next screens announced keep the others. Return its recipe {page, before, state}, or None when no
+    /// announced screen failed under that id with a recipe.
+    pub fn retry(&self, canvas_id: &str, id: &str) -> Option<Value> {
+        let mut all = self.arrivals.lock().unwrap_or_else(|e| e.into_inner());
+        let a = all.get_mut(canvas_id)?;
+        let x = a.list.iter_mut().find(|x| x["id"] == id && x["in"] == false && !x["error"].is_null() && x["recipe"].is_object())?;
+        x["error"] = Value::Null;
+        (a.until, a.again, a.stopped) = (now() + ARRIVAL_TTL, true, false);
+        Some(x["recipe"].clone())
+    }
+
+    /// Record what a new capture of screens already on canvas `canvas_id` says in `b`: `unfrozen` [{id, error}] are the ones that failed and still
+    /// show the version they had, and `settled` [id] the ones whose failure no longer matters. A failure is kept in memory and shows as the
+    /// `trouble` of its artboard while the artboard stays at the same revision.
+    pub fn recaptured(&self, canvas_id: &str, b: &Value) -> Result<()> {
+        let (bad, fine) = (b["unfrozen"].as_array().cloned().unwrap_or_default(), b["settled"].as_array().cloned().unwrap_or_default());
+        if bad.is_empty() && fine.is_empty() { return Ok(()); }
+        let arts = self.get_canvas(canvas_id)?["artboards"].clone();
+        let mut all = self.troubles.lock().unwrap_or_else(|e| e.into_inner());
+        for id in fine.iter().filter_map(Value::as_str) { all.remove(&(canvas_id.to_string(), id.to_string())); }
+        for f in &bad {
+            let Some(a) = arts.as_array().and_then(|l| l.iter().find(|a| a["id"] == f["id"])) else { continue };
+            all.insert((canvas_id.into(), f["id"].as_str().unwrap_or("").into()), (a["rev"].clone(), f["error"].as_str().unwrap_or("").chars().take(400).collect()));
+        }
+        Ok(())
     }
 
     /// Mark the waiting screens of every import that went silent (see `announce`) as failed with an empty error and return the
@@ -777,6 +812,8 @@ impl Store {
     /// Each published artboard has `updated_at`, when its revision was published, and `versions`, the earlier ones still kept as
     /// {rev, at}, oldest first (see `version_html`).
     /// The screens an import announced and did not bring yet are among the artboards (see `with_arrivals`).
+    /// An artboard of a flow has `captured`, whether it was taken from a running page, and `history`, the edited pages kept from before each new capture (see `flow::history`);
+    /// one whose last new capture failed has `trouble`, why (see `recaptured`).
     /// `releases` lists the releases for development of its file (see `releases`).
     /// `flow` tells whether the canvas shows a flow. `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
     /// Fail with `NotFound` for an unknown canvas.
@@ -823,6 +860,9 @@ impl Store {
                     Value::Object(r)
                 }).collect()
         };
+        for ((_, id), (rev, why)) in self.troubles.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|((c, _), _)| c == canvas_id) {
+            if let Some(a) = arts.iter_mut().find(|a| a["id"] == id.as_str() && a["rev"] == *rev) { a["trouble"] = json!(why); }
+        }
         self.with_arrivals(canvas_id, &mut arts);
         let mut links = Map::new();
         for r in self.all("SELECT key, artboard_id, selector FROM links WHERE canvas_id=? ORDER BY rowid", params![canvas_id])? {
@@ -2984,6 +3024,14 @@ mod tests {
         assert_eq!(st.announce(&cid, &json!({})).unwrap()["stopped"], true);
         assert_eq!(st.announce(&cid, &json!({"done": true})).unwrap()["stopped"], true);
         assert_eq!(st.announce(&cid, &json!({})).unwrap()["stopped"], false);
+        st.announce(&cid, &json!({"screens": [{"id": "g", "label": "g", "recipe": {"page": {"id": "g"}}}, {"id": "h", "label": "h"}], "failed": [{"id": "g", "error": "x"}, {"id": "h", "error": "y"}]})).unwrap();
+        assert_eq!((st.retry(&cid, "g"), st.retry(&cid, "g"), st.retry(&cid, "h")), (Some(json!({"page": {"id": "g"}})), None, None));
+        st.announce(&cid, &json!({"screens": [{"id": "g", "label": "g"}]})).unwrap();
+        assert_eq!(seen()[2..].iter().map(|a| (a.0.as_str(), a.2.as_deref())).collect::<Vec<_>>(), [("g", None), ("h", Some("y"))]);
+        st.recaptured(&cid, &json!({"unfrozen": [{"id": "a", "error": "no answer"}]})).unwrap();
+        assert_eq!(st.get_canvas(&cid).unwrap()["artboards"][0]["trouble"], "no answer");
+        st.recaptured(&cid, &json!({"settled": ["a"]})).unwrap();
+        assert!(st.get_canvas(&cid).unwrap()["artboards"][0]["trouble"].is_null());
         assert!(st.announce("nope", &json!({})).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

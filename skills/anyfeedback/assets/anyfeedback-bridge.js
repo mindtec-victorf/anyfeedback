@@ -779,9 +779,9 @@
   document.documentElement.style.setProperty("overscroll-behavior", "auto", "important");
 
   /**
-   * Announce this artboard to the parent with its content height.
+   * Announce this artboard to the parent with its content height, how many images it has and how many of them did not load.
    * @returns {void}
    */
-  const ready = () => send("ready", { artboard, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) });
+  const ready = () => send("ready", { artboard, images: document.images.length, broken: [...document.images].filter((i) => i.complete && i.currentSrc && !i.naturalWidth).length, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) });
   if (document.readyState === "complete") ready(); else addEventListener("load", ready);
 })();

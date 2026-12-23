@@ -419,6 +419,39 @@ impl App {
         Ok(json!({"artboard": aid, "file": file, "matches": n, "bytes_before": old.len(), "bytes_after": new.len()}))
     }
 
+    /// Capture artboard `aid` of canvas `canvas_id` again in the background with the command line of AnyFeedback (see `command_line`) and
+    /// return {id}: a screen its import could not bring is imported again, with what that import was given (see `Store::retry`), and one already there
+    /// is refreshed, its last failure forgotten; how it ends reaches the canvas as any import does. Fail with `Bad` when this
+    /// program has no command line beside it.
+    fn capture(&self, canvas_id: &str, aid: &str) -> Result<Value> {
+        let mut cmd = std::process::Command::new(command_line().ok_or_else(|| Error::Bad("the command line of AnyFeedback is not installed with this app".into()))?);
+        let mut spec = None;
+        if let Some(r) = self.store.retry(canvas_id, aid) {
+            let file = std::env::temp_dir().join(format!("anyfeedback-retry-{:016x}.json", rand::random::<u64>()));
+            std::fs::write(&file, json!([r["page"]]).to_string())?;
+            cmd.args(["flow-import", "--canvas", canvas_id, "--pages"]).arg(&file);
+            for u in r["before"].as_array().into_iter().flatten().filter_map(Value::as_str) { cmd.args(["--before", u]); }
+            if let Some(s) = r["state"].as_str() { cmd.args(["--state", s]); }
+            spec = Some(file);
+        } else {
+            self.store.recaptured(canvas_id, &json!({"settled": [aid]}))?;
+            cmd.args(["flow-refresh", "--canvas", canvas_id, "--id", aid]);
+        }
+        let null = std::process::Stdio::null;
+        cmd.current_dir(crate::home()).stdin(null()).stdout(null()).stderr(null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let mut child = cmd.spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            if let Some(f) = spec { let _ = std::fs::remove_file(f); }
+        });
+        Ok(json!({"id": aid}))
+    }
+
     /// Send `event` to every live page of canvas `canvas_id` and wake every inbox long-poll.
     pub fn emit(&self, canvas_id: &str, event: &str) {
         let _ = self.events.send((canvas_id.to_string(), event.to_string()));
@@ -756,10 +789,12 @@ impl App {
                 (st.move_to(id, &need(b, "artboard_id")?, &b["x"], &b["y"])?, "artboard")
             }
             "arrivals" => {
+                st.recaptured(id, b)?;
                 let r = st.announce(id, b)?;
-                if ["screens", "failed", "error", "done", "stop"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
+                if ["screens", "failed", "error", "done", "stop", "unfrozen", "settled"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
                 (r, "artboard")
             }
+            "capture" => (self.capture(id, &need(b, "artboard_id")?)?, "artboard"),
             "arrange" => (st.arrange(id)?, "artboard"),
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
@@ -1235,6 +1270,14 @@ pub fn answer(port: u16) -> Result<Option<Value>> {
 pub fn health(port: u16) -> Option<u64> {
     let v = probe(port)?;
     (v["version"] == VERSION).then(|| v["pid"].as_u64()).flatten()
+}
+
+/// Return the program that runs the command line of AnyFeedback: this one, or, from the desktop app, the `anyfeedback` installed beside
+/// it; None when there is none.
+fn command_line() -> Option<std::path::PathBuf> {
+    let me = std::env::current_exe().ok()?;
+    if me.file_stem()? == "anyfeedback" { return Some(me); }
+    Some(me.with_file_name(format!("anyfeedback{}", std::env::consts::EXE_SUFFIX))).filter(|p| p.is_file())
 }
 
 /// Ask the system to end process `pid`, with `tree` also the ones it started: at once on Windows, with SIGTERM elsewhere, which

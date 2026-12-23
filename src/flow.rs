@@ -460,7 +460,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
             let note = text(v.get("note").or_else(|| if group.is_null() { None } else { s.get("note") }), 200);
             screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "note": note, "path": rel, "width": vw,
                                 "height": size(v.get("height"), height)?, "view_h": view_h, "x": coord(v.get("x"))?, "y": coord(v.get("y"))?, "group": group,
-                                "state": state, "rev": rev, "history": items(v, "history").iter().filter(|h| h["page"].as_str().is_some_and(|p| p.starts_with("base/"))).cloned().collect::<Vec<_>>(),
+                                "state": state, "rev": rev, "captured": v["source"].is_object(), "history": items(v, "history").iter().filter(|h| h["page"].as_str().is_some_and(|p| p.starts_with("base/"))).cloned().collect::<Vec<_>>(),
                                 "noted": v["brief"].as_str().is_some_and(|b| !b.is_empty()) || v["links"].as_array().is_some_and(|l| !l.is_empty())}));
             if !layout.is_null() && !variants.is_empty() && vid == sid {
                 if let Some(head) = screens.last_mut() { head["layout"] = layout.clone(); }

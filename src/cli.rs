@@ -14,6 +14,7 @@ static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 const BEAT: Duration = Duration::from_secs(2);
 const STOPPED: &str = "the person stopped the import";
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static REDO: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 static SNAP: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
 const PINNED: &str = "github:mindtec-victorf/anysnap#v1.10.0";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
@@ -317,11 +318,13 @@ fn die(msg: impl std::fmt::Display) -> ! {
 
 /// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":code,"message":msg}`
 /// as one JSON line to stdout, so a caller that parses stdout always gets JSON. The screens a running import still waits for show
-/// `msg` on the canvas (see `announce`).
+/// `msg` on the canvas (see `announce`), as the one a refresh was taking does (see `flow_refresh`).
 fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     let msg = msg.to_string();
     let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(url) = waiting { hear(&url, &json!({"error": msg})); }
+    let redo = REDO.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some((url, id)) = redo { hear(&url, &json!({"unfrozen": [{"id": id, "error": msg}]})); }
     eprintln!("anyfeedback: {msg}");
     println!("{}", json!({"error": code, "message": msg}));
     std::process::exit(1)
@@ -1038,18 +1041,32 @@ fn with_flow(at: &FlowAt, f: impl FnOnce(&Path) -> crate::Result<Value>) -> Valu
 /// frozen, and return the answer. End the process with the error of the import or of the server; the pages already shown stay.
 /// The screens to come show on the canvas at once (see `announce`).
 fn flow_import(at: &FlowAt, pages: &Value, before: &[String], state: Option<&str>) -> Value {
-    if let Some(c) = &at.canvas { announce(c, pages); }
+    if let Some(c) = &at.canvas { announce(c, pages, before, state); }
     with_live_flow(at, |dir, told| crate::flow::import(dir, pages, before, state, told))
 }
 
+/// Refresh the flow that `at` names (see `crate::flow::refresh`) and return the answer, telling its canvas which screens could not be
+/// captured and keep the version they had, and which ones were. End the process with the error of the refresh or of the server, which the
+/// screen `only` shows.
+fn flow_refresh(at: &FlowAt, only: Option<&str>, state: Option<&str>) -> Value {
+    let url = at.canvas.as_ref().map(|c| format!("{}/api/canvas/{}/arrivals", ensure(), enc(c)));
+    *REDO.lock().unwrap_or_else(|e| e.into_inner()) = url.clone().zip(only.map(String::from));
+    let out = with_flow(at, |f| crate::flow::refresh(f, only, state));
+    REDO.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(u) = url { hear(&u, &json!({"unfrozen": out["failed"], "settled": out["refreshed"]})); }
+    out
+}
+
 /// Tell canvas `canvas` which screens an import is about to bring, `pages` ({id, label, width?, height?}), so it shows each in its
-/// place, waiting, and keep telling it every BEAT that the import runs, until `with_live_flow` or `fail` ends it; an import that
+/// place, waiting, and can capture it again with the same `before` and `state` when it fails, and keep telling it every BEAT that the import runs, until `with_live_flow` or `fail` ends it; an import that
 /// is killed goes silent and the canvas shows its screens as stopped. Once the person stops the import on the canvas, AnySnap ends
 /// (see `halt`) and the pages without a report fail with `STOPPED`. Does nothing when `pages` is not a list.
-fn announce(canvas: &str, pages: &Value) {
+fn announce(canvas: &str, pages: &Value, before: &[String], state: Option<&str>) {
     let Some(list) = pages.as_array() else { return };
     let url = format!("{}/api/canvas/{}/arrivals", ensure(), enc(canvas));
-    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"]})).collect();
+    let state = state.map(|s| std::path::absolute(s).unwrap_or_else(|_| s.into()));
+    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"],
+        "recipe": {"page": p, "before": before, "state": state}})).collect();
     hear(&url, &json!({"screens": screens}));
     *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
     std::thread::spawn(|| loop {
@@ -1778,7 +1795,7 @@ pub fn run(cli: Cli) {
         Verb::FlowAddWire { at, from, to, label, step, id, color } =>
             with_flow(&at, |f| crate::flow::add_wire(f, &from, &to, &label, step, id.as_deref(), color.as_deref())),
         Verb::FlowAddStep { at, title, text } => with_flow(&at, |f| crate::flow::add_step(f, &title, &text)),
-        Verb::FlowRefresh { at, id, state } => with_flow(&at, |f| crate::flow::refresh(f, id.as_deref(), state.as_deref())),
+        Verb::FlowRefresh { at, id, state } => flow_refresh(&at, id.as_deref(), state.as_deref()),
         Verb::Changes { at, screen } => with_flow(&at, |f| crate::flow::changes(f, &screen)),
         Verb::History { at, artboard } => {
             let mut out = with_flow(&at, |f| crate::flow::history(f, &artboard));

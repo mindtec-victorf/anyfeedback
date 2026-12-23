@@ -959,7 +959,7 @@
   },
   "/api/canvas/{id}/arrivals": {
    "post": {
-    "summary": "Tell the canvas which screens a running import will bring (`screens`), which failed (`failed`) or that all did (`error`), and when it ended (`done`); each call keeps it alive 20 s. The screens show as generating artboards until they arrive.",
+    "summary": "Tell the canvas which screens a running import will bring (`screens`), which failed (`failed`) or that all did (`error`), and when it ended (`done`); each call keeps it alive 20 s. The screens show as generating artboards until they arrive. `stop` is the person stopping the import, which ends once an answer has `stopped` true. `unfrozen` ({id, error}) are screens already there whose new capture failed and `settled` the ids whose failure no longer shows.",
     "tags": [
      "agent"
     ],
@@ -994,7 +994,57 @@
          "screens": {"type": "array", "items": {"type": "object"}},
          "failed": {"type": "array", "items": {"type": "object"}},
          "error": {"type": "string"},
-         "done": {"type": "boolean"}
+         "done": {"type": "boolean"},
+         "stop": {"type": "boolean"},
+         "unfrozen": {"type": "array", "items": {"type": "object"}},
+         "settled": {"type": "array", "items": {"type": "string"}}
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/capture": {
+   "post": {
+    "summary": "Capture an artboard again in the background: a screen its import could not bring, or one already there that was taken from a running page.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "artboard_id"
+        ],
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         }
         }
        }
       }
