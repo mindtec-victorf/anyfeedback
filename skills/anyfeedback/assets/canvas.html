@@ -1002,9 +1002,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel", pageLayer: "Page" });
   Object.assign(STR["pt-BR"], { pastAt: "O canvas em {t}", backNow: "Voltar para agora", play: "Reproduzir do início", timeHead: "Momento do canvas", notKept: "As versões anteriores não foram guardadas", homeL: "Início", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
     stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito", pageLayer: "Página" });
-  Object.assign(STR.en, { youSaid: "You: {text}", gotIt: "Got it", brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAddLink: "Add link", bEdit: "Edit the brief", bFail: "Not saved", bNone_artboard: "Write what this artboard is for", bNone_page: "Write what this page is for", bNone_file: "Write what this file is for", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
+  Object.assign(STR.en, { stopAsked: "Asked the agent to stop", youSaid: "You: {text}", gotIt: "Got it", brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAddLink: "Add link", bEdit: "Edit the brief", bFail: "Not saved", bNone_artboard: "Write what this artboard is for", bNone_page: "Write what this page is for", bNone_file: "Write what this file is for", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bAuto: "automatic · flow-refresh" });
-  Object.assign(STR["pt-BR"], { youSaid: "Você: {text}", gotIt: "Entendi", brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAddLink: "Adicionar link", bEdit: "Editar o brief", bFail: "Não salvo", bNone_artboard: "Escreva para que serve esta prancheta", bNone_page: "Escreva para que serve esta página", bNone_file: "Escreva para que serve este arquivo", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
+  Object.assign(STR["pt-BR"], { stopAsked: "Pedido de parada enviado ao agente", youSaid: "Você: {text}", gotIt: "Entendi", brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAddLink: "Adicionar link", bEdit: "Editar o brief", bFail: "Não salvo", bNone_artboard: "Escreva para que serve esta prancheta", bNone_page: "Escreva para que serve esta página", bNone_file: "Escreva para que serve este arquivo", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
     bBad: "Só links http ou https.", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bAuto: "automático · flow-refresh" });
   Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
     rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}", relOutN: ["{n} stays out", "{n} stay out"],
@@ -4352,7 +4352,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Stop the agent on comment `c`, which goes to the comments the person keeps.
+   * Ask the agent to stop on comment `c`, which goes to the comments the person keeps, and say so once the server took it: the agent
+   * hears of it and can no longer report on the comment, but what it is doing at that moment may still end.
    * @param {Object} c comment being worked on
    * @returns {void}
    */
@@ -4360,7 +4361,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     Object.assign(c, { state: "held", queue: null });
     S.status = { text: "", artboards: [] };
     render();
-    saveEdit(`/api/comments/${c.id}/stop`, {});
+    saveEdit(`/api/comments/${c.id}/stop`, {}).then((r) => { if (r && r.ok) notice(L.stopAsked); });
   };
 
   /**
@@ -5275,6 +5276,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Show `text` for 4 s where the notices with Undo show, in place of the one there, whose change is sent then.
+   * @param {string} text notice text
+   * @returns {void}
+   */
+  const notice = (text) => {
+    settle();
+    for (const n of document.querySelectorAll(".undo.said")) n.remove();
+    const box = el("div", "undo said");
+    box.setAttribute("role", "status");
+    box.append(el("span", "", text));
+    document.body.append(box);
+    setTimeout(() => box.remove(), 4000);
+  };
+
+  /**
    * Apply a change on screen at once and hold it for 5 s with a notice offering Undo (or Ctrl+Z, named only where there is a keyboard): `mask` applies it to a canvas
    * state, here and on every state fetched meanwhile, and `commit` sends it to the server when the 5 s end, when another change
    * starts or when the page closes. Undo drops the change and reloads the state from the server.
@@ -5286,6 +5302,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const later = (text, mask, commit, back) => {
     settle();
+    for (const n of document.querySelectorAll(".undo.said")) n.remove();
     const box = el("div", "undo");
     const b = el("button", "", L.undo);
     b.type = "button";

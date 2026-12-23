@@ -3068,6 +3068,7 @@ def test_stop_takes_the_comment_from_the_agent_and_the_queue_is_reordered_with_t
         time.sleep(0.1)
     assert order() == [ids[2], ids[1]]
     page.locator(".bp-now .b.stop").click()
+    expect(page.locator(".undo.said")).to_have_text("Asked the agent to stop")
     expect(page.locator(".bp-now")).to_have_count(0)
     while not any(i.get("stopped") for i in api(base, "GET", f"/api/inbox?chat={chat}")) and time.time() < end:
         time.sleep(0.1)
