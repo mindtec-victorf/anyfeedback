@@ -501,7 +501,7 @@ html, body { overscroll-behavior: none; }
 .touch .dock #t-q, .touch .dock #t-send { order: 5; }
 .touch .dock #t-pins .caret { display: none; }
 .phone .top, .phone #t-q b { display: none !important; }
-.phone .stage, .phone.bp-open .stage, .phone.nav-open .stage { inset: 0; }
+.phone .stage, .phone.bp-open .stage, .phone.nav-open .stage { inset: 0; background-position-x: 0; }
 .phone .dock { flex-wrap: wrap; padding-top: 0; }
 .grab { flex: 1 0 100% !important; height: 22px; display: grid; place-items: center; touch-action: none; cursor: grab; }
 .grab::before, .sheet .sh-grab::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .25; }
@@ -565,7 +565,7 @@ body.bp-open:not(.touch) :is(.avs, .empty) { --in-r: var(--bp-w, 348px); }
 @keyframes ctxFade { from { opacity: 0; } }
 .warm { position: fixed; left: 0; bottom: 0; width: 40px; height: 20px; opacity: .01; pointer-events: none; }
 .nav { position: fixed; left: 0; top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
-.nav-open .stage { left: var(--nav-w, 264px); }
+.nav-open .stage { left: var(--nav-w, 264px); background-position-x: calc(var(--nav-w, 264px) * -1); }
 .nav-find { padding: 10px 10px 6px; flex: none; }
 .nav-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--g2); }
 .nav-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); height: 44px; padding: 0 var(--g2) 0 var(--g4); border-top: 1px solid var(--line); font: 600 var(--fs-help) var(--f); }
@@ -4813,6 +4813,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Return the latest release for development that covers screen `id`, made on any page of the file, or undefined.
+   * @param {string} id artboard id
+   * @param {string} [canvas] page the screen is on, the one open when absent
+   * @returns {(Object|undefined)} release
+   */
+  const lastRelease = (id, canvas = ID) => S.releases.filter((x) => x.pages.some((p) => p.canvas_id === canvas && p.artboards.includes(id))).pop();
+
+  /**
+   * Whether the agent finished release `r`; an answer to it alone does not finish it.
+   * @param {Object} r release
+   * @returns {boolean} whether it is finished
+   */
+  const releaseEnded = (r) => r.state === "resolved" || r.state === "delivered";
+
+  /**
    * Return where screen `id` stands in development: "dev" from the moment it is released, on any page of the file, until the
    * agent finishes, "done" once the agent finished, or null when it was never released, the release failed, or a person
    * commented on it after its latest release.
@@ -4821,10 +4836,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {("dev"|"done"|null)} development state of the screen
    */
   const releaseOf = (id, canvas = ID) => {
-    const r = S.releases.filter((x) => x.pages.some((p) => p.canvas_id === canvas && p.artboards.includes(id))).pop();
+    const r = lastRelease(id, canvas);
     if (!r || r.state === "failed") return null;
     if (r.id > 0 && S.comments.some((c) => c.artboard_id === id && c.id > r.id && !(c.meta && c.meta.via === "agent"))) return null;
-    return ["resolved", "answered", "delivered"].includes(r.state) ? "done" : "dev";
+    return releaseEnded(r) ? "done" : "dev";
   };
 
   /**
@@ -4835,23 +4850,25 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const factsOf = () => {
     const arts = S.artboards.filter((a) => a.state !== "archived"), n = (f) => arts.filter(f).length;
     if (!arts.length) return "";
-    const dev = n((a) => releaseOf(a.id) === "dev"), ok = n((a) => ["approved", "chosen", "delivered"].includes(a.state));
+    const now = releaseNow(), dev = now ? now.total - now.done : 0, ok = n((a) => ["approved", "chosen", "delivered"].includes(a.state));
     const at = Math.max(0, ...arts.map((a) => a.updated_at || 0), ...S.comments.flatMap((c) => [c, ...(c.replies || [])]).map((c) => c.created_at || 0));
     return [(arts.length === 1 ? L.factOne : L.factMany).replace("{n}", arts.length), dev ? L.factDev.replace("{n}", dev) : ok ? L.factOk.replace("{n}", ok) : "", at ? L.factAt.replace("{t}", ago(Date.now() / 1000 - at)) : ""].filter(Boolean).join(" · ");
   };
 
   /**
-   * Return the latest release of the file while the agent still has artboards of it to deliver, or null.
-   * @returns {({id: number, total: number, done: number}|null)} release in development
+   * Return how many artboards of the page open were released for development, over all its releases and each counted once, and how many of
+   * them are delivered: marked so, or in a release the agent finished. Archived and rejected ones, and ones whose latest release failed, are left out.
+   * @returns {({total: number, done: number}|null)} counts, or null while the page has nothing left to deliver
    */
   const releaseNow = () => {
-    const r = S.releases[S.releases.length - 1];
-    return r && r.state !== "failed" && r.done < r.total ? r : null;
+    const out = S.artboards.filter((a) => !["archived", "rejected"].includes(a.state)).map((a) => [a, lastRelease(a.id)]).filter(([, r]) => r && r.state !== "failed");
+    const done = out.filter(([a, r]) => a.state === "delivered" || releaseEnded(r)).length;
+    return done < out.length ? { total: out.length, done } : null;
   };
 
   /**
    * Show the release button in the top bar, disabled while the canvas has no screens: "Release for development" with the arrow that opens
-   * the scopes, or, while a release is in development, how many of its artboards are delivered, with a progress bar and no
+   * the scopes, or, while the page has released artboards in development, how many of them are delivered, with a progress bar and no
    * arrow. The label is also the button's accessible name and tooltip; screens up to 600 px wide show only the icon.
    * @returns {void}
    */
@@ -5018,7 +5035,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const list = pages.map((p) => ({ canvas_id: p.canvas_id, artboards: p.artboards.map((a) => a.id) }));
     later(counted(L.relToast, plan.total).replace("{who}", agentHere), (d) => {
       if (d.releases.some((r) => r.id === -1)) return;
-      d.releases.push({ id: -1, canvas_id: ID, state: "open", pages: list, total: plan.total, done: 0 });
+      d.releases.push({ id: -1, canvas_id: ID, state: "open", pages: list });
       for (const a of d.artboards) if (fresh.has(a.id)) a.state = "approved";
     }, () => fetch(`/api/canvas/${ID}/handover`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
       body: JSON.stringify({ scope: plan.scope, pages: list, text, author: author() }) }).catch(() => null).then((r) => { if (!r || !r.ok) releaseFailed(); }));
@@ -5027,7 +5044,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Act on a click on the release button: release the approved artboards of this page, or open the scopes (see `openRelease`)
-   * when there are none or a release is still in development.
+   * when there are none or the page still has released ones in development.
    * @returns {Promise<void>} resolves once done
    */
   const releaseApproved = async () => {
@@ -7378,27 +7395,48 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   }, 400);
 
   const boxSides = () => ({ l: stage.offsetLeft, r: innerWidth - stage.offsetLeft - stage.offsetWidth });
-  let stageNow = boxSides(), stageGoal = stageNow;
-  new MutationObserver(() => {
-    const at = stage.offsetLeft, shift = parseFloat(getComputedStyle(stage).translate) || 0, held = [stage.style.left, stage.style.right];
-    stage.style.left = stage.style.right = "";
-    const goal = boxSides();
-    if (goal.l === stageGoal.l && goal.r === stageGoal.r) { [stage.style.left, stage.style.right] = held; return; }
-    const now = held[0] || held[1] ? { l: at, r: stageNow.r } : stageNow;
-    stageGoal = goal;
-    for (const a of stage.getAnimations()) a.cancel();
-    if (still() || TOUCH) { stageNow = goal; return; }
-    const l = Math.min(now.l + shift, goal.l), r = Math.min(now.r, goal.r);
+  const openSides = () => ["nav-open", "bp-open"].map((k) => document.body.classList.contains(k)).join();
+  let stageNow = boxSides(), stageGoal = stageNow, stageOpen = openSides(), stageTimer = 0;
+
+  /**
+   * Put the left and right sides of the stage at `l` and `r` px from the window's, and move the camera by what the left one moved, so every
+   * artboard, pin and dot of the background stays at the same point of the screen.
+   * @param {number} l left side
+   * @param {number} r right side
+   * @returns {void}
+   */
+  const placeStage = (l, r) => {
+    const own = l === stageGoal.l, by = stageNow.l - l;
+    stage.style.left = own ? "" : l + "px";
+    stage.style.backgroundPositionX = own ? "" : -l + "px";
+    stage.style.right = r === stageGoal.r ? "" : r + "px";
     stageNow = { l, r };
-    if (l !== goal.l) stage.style.left = l + "px";
-    if (r !== goal.r) stage.style.right = r + "px";
-    const run = stage.animate([{ translate: `${now.l + shift - l}px 0` }, { translate: `${goal.l - l}px 0` }], { duration: 220, easing: EASE, fill: "forwards" });
-    run.onfinish = () => {
-      stage.style.left = stage.style.right = "";
-      run.cancel();
-      stageNow = goal;
-    };
-  }).observe(document.body, { attributeFilter: ["class"] });
+    if (by) cv.shift(by, 0);
+  };
+
+  /**
+   * Leave the stage only the room between the panels, once the camera is not on an animated move.
+   * @returns {void}
+   */
+  const settleStage = () => {
+    if (world.classList.contains("ac-anim") && shownCam().moving) stageTimer = setTimeout(settleStage, 60);
+    else placeStage(stageGoal.l, stageGoal.r);
+  };
+  const sides = new MutationObserver(() => {
+    const held = [stage.style.left, stage.style.right, stage.style.backgroundPositionX];
+    stage.style.left = stage.style.right = stage.style.backgroundPositionX = "";
+    const goal = boxSides(), open = openSides();
+    if (goal.l === stageGoal.l && goal.r === stageGoal.r) { [stage.style.left, stage.style.right, stage.style.backgroundPositionX] = held; return; }
+    const slides = open !== stageOpen && !still() && !TOUCH;
+    stageOpen = open;
+    stageGoal = goal;
+    clearTimeout(stageTimer);
+    if (!slides) { placeStage(goal.l, goal.r); return; }
+    placeStage(Math.min(stageNow.l, goal.l), Math.min(stageNow.r, goal.r));
+    stageTimer = setTimeout(settleStage, 220);
+  });
+  sides.observe(document.body, { attributeFilter: ["class"] });
+  sides.observe(document.documentElement, { attributeFilter: ["style"] });
 
   /**
    * Hide the rows of the left menu whose name does not hold what is typed in its search field, and the pages being trashed.

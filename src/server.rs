@@ -425,13 +425,16 @@ impl App {
         self.chat.notify_waiters();
     }
 
-    /// Send an "artboard" event to every other canvas in the latest release for development that covers canvas `canvas_id`, or was
-    /// made on it, whose pages show how much of that release is delivered.
+    /// Send an "artboard" event to every other canvas of each release for development that covers canvas `canvas_id`, or was made on
+    /// it, whose pages show how much of what was released there is delivered.
     fn emit_release(&self, canvas_id: &str) -> Result<()> {
         let list = self.store.releases(canvas_id)?;
-        let Some(last) = list.as_array().and_then(|l| l.last()) else { return Ok(()) };
-        let on: Vec<&str> = last["pages"].as_array().into_iter().flatten().map(|p| &p["canvas_id"]).chain([&last["canvas_id"]]).filter_map(Value::as_str).collect();
-        if on.contains(&canvas_id) { for c in on { if c != canvas_id { self.emit(c, "artboard"); } } }
+        let mut told = vec![canvas_id];
+        for r in list.as_array().into_iter().flatten() {
+            let on: Vec<&str> = r["pages"].as_array().into_iter().flatten().map(|p| &p["canvas_id"]).chain([&r["canvas_id"]]).filter_map(Value::as_str).collect();
+            if !on.contains(&canvas_id) { continue; }
+            for c in on { if !told.contains(&c) { told.push(c); self.emit(c, "artboard"); } }
+        }
         Ok(())
     }
 

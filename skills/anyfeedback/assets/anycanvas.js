@@ -130,7 +130,7 @@
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, look, setLook, focus, story, path, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
@@ -845,6 +845,14 @@
     const panBy = (dx, dy) => { c.userCam = true; c.cam.x += dx; c.cam.y += dy; apply(false); };
 
     /**
+     * Move the camera by a screen delta to make up for a stage that moved in the window; unlike `panBy`, it does not count as a move of the person.
+     * @param {number} dx horizontal pixels
+     * @param {number} dy vertical pixels
+     * @returns {void}
+     */
+    const shift = (dx, dy) => { c.cam.x += dx; c.cam.y += dy; apply(false); };
+
+    /**
      * Zoom by `factor` keeping the viewport point (cx, cy) fixed, with the scale held between 0.02 and 8.
      * @param {number} factor scale multiplier
      * @param {number} cx viewport x
@@ -1090,7 +1098,7 @@
      */
     const path = () => ({ steps: new Map(edges.length ? steps : []), main: edges.length ? main.slice() : [] });
 
-    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };

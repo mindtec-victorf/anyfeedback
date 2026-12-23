@@ -1924,6 +1924,34 @@ def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup)
     expect(ab).not_to_have_class(re.compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
 
 
+def test_the_release_button_counts_the_artboards_released_on_the_page_open(setup):
+    page, base, c, a = setup
+    add = lambda canvas, label: api(base, "POST", f"/api/canvas/{canvas}/artboards", {"label": label, "html": "<p>x</p>"})["id"]
+    release = lambda canvas: api(base, "POST", f"/api/canvas/{canvas}/handover", {"scope": "page", "pages": api(base, "GET", f"/api/canvas/{canvas}/handover")["page"]["pages"], "text": "go", "author": "V"})["id"]
+    file = api(base, "GET", f"/api/canvas/{c}")["file_id"]
+    other, empty = (api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-x", "chat_label": "proto", "file": file})["id"] for t in ("Second", "Third"))
+    add(empty, "Alone")
+    b = page.locator("#t-release")
+    first = release(c)
+    late = add(c, "Late")
+    release(c)
+    for label in ("One", "Two", "Three"):
+        add(other, label)
+    second = release(other)
+    expect(b).to_have_text("In development, 0 of 2", timeout=5000)
+    api(base, "POST", f"/api/artboards/{late}/verify", {"ok": True})
+    api(base, "POST", f"/api/artboards/{late}/state", {"state": "delivered"})
+    expect(b).to_have_text("In development, 1 of 2", timeout=5000)
+    api(base, "POST", f"/api/comments/{second}/resolve", {"answered": True})
+    page.goto(f"{base}/c/{other}")
+    expect(b).to_have_text("In development, 0 of 3", timeout=5000)
+    page.goto(f"{base}/c/{empty}")
+    expect(b).to_have_text("Release for development", timeout=5000)
+    api(base, "POST", f"/api/comments/{first}/resolve", {"answered": False})
+    page.goto(f"{base}/c/{c}")
+    expect(b).to_have_text("Release for development", timeout=5000)
+
+
 def test_release_can_be_undone_within_5_seconds(setup):
     page, base, c, a = setup
     page.locator("#t-release-more").click()
@@ -2975,6 +3003,28 @@ def test_layer_list_uses_the_element_name_and_the_compare_key_starts_comparing(s
     page.locator(f'.ab[data-id="{a}"] .ab-lab b').click()
     page.keyboard.press("KeyD")
     expect(page.locator("#stage.comparing")).to_have_count(1)
+
+
+def test_the_panels_cover_the_canvas_without_moving_what_is_on_it(setup):
+    page, base, c, a = setup
+    _settle(page)
+    watch = """(id) => { const at = () => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect(), s = getComputedStyle(document.getElementById('stage'));
+            const dots = (document.getElementById('stage').getBoundingClientRect().left + parseFloat(s.backgroundPositionX)) % 22; return [r.x, r.y, dots].map(Math.round).join(); };
+        window.__at = new Set([at()]); const step = () => { window.__at.add(at()); window.__raf = requestAnimationFrame(step); }; step(); }"""
+    page.evaluate(watch, a)
+    for key in ("#t-nav", "#t-q", "#t-nav", "#t-nav", "#t-q"):
+        page.locator(key).click()
+        page.wait_for_timeout(450)
+    edge = page.locator("#rz-nav").bounding_box()
+    page.mouse.move(edge["x"] + 2, 400)
+    page.mouse.down()
+    page.mouse.move(edge["x"] + 90, 400, steps=6)
+    page.mouse.up()
+    page.keyboard.press("Escape")
+    page.evaluate("document.body.classList.add('tl-open')")
+    page.wait_for_timeout(300)
+    assert len(page.evaluate("[...window.__at]")) == 1, page.evaluate("[...window.__at]")
+    assert page.evaluate("document.getElementById('stage').getBoundingClientRect().left === document.getElementById('nav').getBoundingClientRect().right")
 
 
 _WIDE_RED = "<body style='margin:0;background:#d00;height:2000px'></body>"

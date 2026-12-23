@@ -101,9 +101,9 @@ fn named(list: &Value) -> Vec<(String, String)> {
     out
 }
 
-/// Return whether a release whose comment is in `state` ended: the agent finished it or gave it up.
+/// Return whether a release whose comment is in `state` ended: the agent finished it or gave it up. An answer alone does not end it.
 fn ended(state: &str) -> bool {
-    ["resolved", "answered", "delivered", "failed"].contains(&state)
+    ["resolved", "delivered", "failed"].contains(&state)
 }
 
 /// Add a top-level comment (see `Store::add_comment_with`) inside the open transaction `tx` and return its id; fail with
@@ -1602,7 +1602,7 @@ impl Store {
                     if st == "delivered" { done += 1; }
                 }
             }
-            if ["resolved", "answered", "delivered"].contains(&last["state"].as_str().unwrap_or("")) { done = total; }
+            if ["resolved", "delivered"].contains(&last["state"].as_str().unwrap_or("")) { done = total; }
             (last["total"], last["done"]) = (json!(total), json!(done));
         }
         Ok(Value::Array(out))
@@ -2837,6 +2837,9 @@ mod tests {
         st.record_verify(&stock, &json!({"ok": true})).unwrap();
         st.set_artboard_state(&stock, "delivered").unwrap();
         assert_eq!(st.releases(&one).unwrap()[0]["done"], json!(1));
+        st.resolve(r["id"].as_i64().unwrap(), true).unwrap();
+        assert_eq!(st.releases(&one).unwrap()[0]["done"], json!(1));
+        assert!(split(&st.handover_plan(&one, "page").unwrap()).1.contains(&why(&list, "developing")));
         st.fail(r["id"].as_i64().unwrap(), "no project").unwrap();
         assert_eq!(st.handover_plan(&one, "file").unwrap()["total"], json!(2));
         assert!(matches!(st.handover_plan(&one, "all"), Err(Error::Bad(_))));
