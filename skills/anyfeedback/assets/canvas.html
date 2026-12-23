@@ -1045,6 +1045,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { askVar: "Pedir uma variação", varOf: "Variação de {name}", varPlace: "O que deve mudar? Opcional", varHint: "O agente faz uma versão nova e a empilha em {name}.", varText: "Faça uma variação de “{name}”.", varSent: "O agente recebeu o pedido de variação de {name}" });
   Object.assign(STR.en, { older: "Older versions" });
   Object.assign(STR["pt-BR"], { older: "Versões anteriores" });
+  Object.assign(STR.en, { eFreeT: "The agent is free", eFree: "Comment on an artboard and it starts here." });
+  Object.assign(STR["pt-BR"], { eFreeT: "O agente está livre", eFree: "Comente em uma prancheta e ele começa aqui." });
   Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}" });
   Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}" });
 
@@ -4420,7 +4422,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     else {
       body.classList.add("list");
       agentWork(body, queue);
-      if (!waiting && !queue.length) body.append(emptyState("ok", L.eYouT, L.eYou));
+      if (!waiting && !queue.length) body.append(S.listening ? emptyState("com", L.eFreeT, L.eFree) : emptyState("ok", L.eYouT, L.eYou));
       for (const a of checks) body.append(Checks.card(a));
       for (const e of fresh) body.append(youCard(e));
       foldRow(body, "seen", L.seen, old, youCard);
