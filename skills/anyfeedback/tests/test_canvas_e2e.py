@@ -2500,20 +2500,23 @@ def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash
     expect(page.locator("#tn")).to_have_text("")
     card = cards.filter(has_text="shop")
     card.hover()
-    card.locator('button[aria-label="Move to trash"]').click()
+    card.locator(".more").click()
+    page.locator("#menu button", has_text="Move to trash").click()
     expect(cards).to_have_count(1)
     expect(page.locator("#toast")).to_contain_text("moved to the trash")
     page.locator("#toast button").click()
     expect(cards).to_have_count(2, timeout=4000)
     card = cards.filter(has_text="shop")
     card.hover()
-    card.locator('button[aria-label="Move to trash"]').click()
+    card.locator(".more").click()
+    page.locator("#menu button", has_text="Move to trash").click()
     expect(page.locator("#tn")).to_have_text("1", timeout=4000)
     page.locator("#trash-tab").click()
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("deleted for good in 14 days")
     cards.first.hover()
-    cards.first.locator('button[aria-label="Restore"]').click()
+    cards.first.locator(".more").click()
+    page.locator("#menu button", has_text="Restore").click()
     expect(page.locator("#tn")).to_have_text("", timeout=4000)
     expect(cards).to_have_count(2)
 
@@ -2533,7 +2536,8 @@ def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
     expect(folder).to_be_visible()
     card = cards.filter(has_text="shop")
     card.hover()
-    card.locator('button[aria-label="Move to…"]').click()
+    card.locator(".more").click()
+    page.locator("#menu button", has_text="Move to…").click()
     page.locator("#menu button", has_text="Project X").click()
     expect(page.locator("#toast")).to_contain_text("moved to Project X")
     expect(cards.filter(has_text="shop")).to_contain_text("Project X")
@@ -2552,11 +2556,44 @@ def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
     expect(page.locator("#toast")).to_contain_text("moved to Project X")
     expect(cards).to_have_count(0)
     folder.hover()
-    folder.locator('button[aria-label="Delete folder"]').click()
+    folder.locator(".more").click()
+    page.locator("#menu button", has_text="Delete folder").click()
     expect(page.locator("#toast")).to_contain_text("went to Drafts")
     expect(page.locator("#h")).to_have_text("Drafts")
     expect(cards).to_have_count(2)
     assert [f["folder_id"] for f in api(base, "GET", "/api/files")] == [None, None]
+
+
+def test_home_folder_shows_one_button_and_the_same_menu_on_the_right_click(setup):
+    page, base, c, a = setup
+    api(base, "POST", "/api/folders", {"name": "Store"})
+    page.goto(base + "/")
+    page.locator('#side [data-view="all"] .nm').click()
+    tile, items = page.locator(".dir"), page.locator("#menu button")
+    more, shown = tile.locator(".more"), "b => getComputedStyle(b).opacity"
+    expect(tile.locator("button")).to_have_count(2)
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(400)
+    width = tile.locator(".go").bounding_box()["width"]
+    assert more.evaluate(shown) == "0"
+    tile.hover()
+    page.wait_for_timeout(400)
+    assert more.evaluate(shown) == "1" and tile.locator(".go").bounding_box()["width"] == width
+    more.click()
+    expect(items).to_have_text(["Rename", "Delete folder"])
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(400)
+    assert more.evaluate(shown) == "1"
+    page.keyboard.press("Escape")
+    expect(page.locator("#menu")).to_be_hidden()
+    tile.click(button="right")
+    expect(items).to_have_text(["Rename", "Delete folder"])
+    items.first.click()
+    name = tile.locator("input.ren")
+    expect(name).to_be_focused()
+    name.fill("Shop")
+    name.press("Enter")
+    expect(tile.locator("b")).to_have_text("Shop")
 
 
 def test_send_on_one_canvas_releases_the_held_comments_of_the_whole_file(setup):
