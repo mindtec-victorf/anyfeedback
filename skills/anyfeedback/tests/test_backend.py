@@ -186,7 +186,7 @@ def test_join_symbols_follow_the_arrow_menu_and_stay_per_file(browser, base, tmp
         if not page.locator(".ctx:not(.closing)").count():
             page.locator("#t-arrows").click(button="right")
         page.locator(f'.ctx:not(.closing) button[data-value="{value}"]').click()
-        expect(page.locator(f'.ctx:not(.closing) button[data-value="{value}"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(f'.ctx:not(.closing) button[data-value="{value}"]')).to_have_attribute("aria-checked", "true")
 
     pick("bpmn")
     page.wait_for_function("document.querySelectorAll('.ac-joins polygon').length === 1 && !document.querySelector('.ac-joins rect')")

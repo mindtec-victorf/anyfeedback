@@ -263,8 +263,6 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .ctx button::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--rf-2); transform: scaleY(0); transition: transform .15s; }
 .ctx button:hover::before, .ctx button:focus-visible::before { transform: scaleY(1); }
 .ctx button[disabled] { opacity: .4; cursor: default; }
-.ctx .act b { margin-left: auto; font: 700 11px var(--mono); background: var(--rf-2); color: var(--ink); border-radius: 99px; padding: 1px 8px; }
-.ctx .act i { font-style: normal; color: var(--rf-2); width: 14px; text-align: center; }
 .ctx h6 { margin: 6px 10px 4px; font: 700 10px var(--mono); letter-spacing: .14em; color: var(--rf-2); text-transform: uppercase; }
 .ctx button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; color: inherit; text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 .ctx button:hover, .ctx button:focus-visible { background: var(--sel-soft); outline: 0; }
@@ -444,13 +442,13 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ctx .has-sub.open > .ctx-sub { display: block; }
 .ctx .swatch { margin-left: auto; display: flex; gap: 3px; }
 .ctx .swatch span { width: 9px; height: 9px; border-radius: 50%; }
-.ctx .act i { color: var(--menu-muted); }
 .ctx .phone { padding: 6px 12px 4px; }
 .ctx .phone p { margin: 0 0 8px; color: var(--menu-muted); font-size: 11px; line-height: 1.4; }
 .ctx .phone .qr { background: var(--paper); border-radius: 8px; padding: 6px; width: 188px; margin: 0 auto 8px; }
 .ctx .phone .qr svg { display: block; width: 100%; height: auto; }
 .ctx .phone code { display: block; font: 500 10px var(--f); color: var(--menu-text); word-break: break-all; user-select: all; margin-bottom: 4px; }
-.ctx .act b { background: var(--hl2); color: var(--menu-text); font: 500 10px var(--f); }
+.ctx .mi > b { margin-left: auto; padding: 1px 8px; border-radius: 99px; background: var(--hl2); color: var(--menu-text); font: 500 10px var(--f); }
+.ctx .pick[aria-checked="false"] > .i { visibility: hidden; }
 .log { left: 50%; bottom: 64px; transform: translateX(-50%); align-items: center; font: 500 11px var(--f); }
 .log div { background: var(--menu); color: var(--menu-text); border-radius: 6px; padding: 6px 10px; box-shadow: 0 2px 10px var(--sh2); }
 .log div b { color: var(--t1); }
@@ -536,7 +534,6 @@ html, body { overscroll-behavior: none; }
 @keyframes rIn { from { transform: translate(var(--dx), var(--dy)) scale(.3); opacity: 0; } }
 .touch-area { position: fixed; border: 1.5px dashed var(--accent); background: var(--sel-soft); pointer-events: none; z-index: 45; display: none; }
 .touch-area.on { display: block; }
-.ctx .act.sel::after { content: "✓"; margin-left: auto; }
 .stage.wheeling iframe { pointer-events: none; }
 .dock #t-zoom { width: 54px; font: 11.5px var(--mono); }
 html.live body:not(.touch) :is(.nav, .bp) { transition: translate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), display var(--t-move) allow-discrete; }
@@ -1219,10 +1216,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     } else box.append(el("p", "", L.phoneFail));
     menu.append(box);
     if (info && info.on) {
-      const off = el("button", "act", L.phoneOff);
-      off.type = "button";
-      off.onclick = () => { fetch("/api/lan", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"on":false}' }); closeCtx(); };
-      menu.append(off);
+      menu.append(menuItem("phone-off", "no", L.phoneOff, () => fetch("/api/lan", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"on":false}' })));
     }
     const r = $("t-phone").getBoundingClientRect();
     showMenu(menu, Math.min(r.left, innerWidth - 270), r.bottom);
@@ -1290,22 +1284,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const group = (title, name, d, items) => {
       menu.append(el("h6", "", title));
       for (const [value, label, extra] of items) {
-        const b = el("button", "act");
-        b.type = "button";
-        b.dataset.pref = name;
-        b.dataset.value = value;
-        b.setAttribute("aria-pressed", String(cur(name, d) === value));
-        b.append(el("i", "", cur(name, d) === value ? "✓" : ""), el("span", "", label));
-        if (extra) b.append(extra);
-        b.addEventListener("click", () => {
+        const b = menuItem(name, "ok", label, () => {
           setPref(`anyfeedback.${name}.${S.file_id}`, value);
           cv.setLook(edgeLook());
           drawSteps();
-          for (const o of menu.querySelectorAll(`[data-pref="${name}"]`)) {
-            o.setAttribute("aria-pressed", String(o === b));
-            o.querySelector("i").textContent = o === b ? "✓" : "";
-          }
-        });
+          for (const o of menu.querySelectorAll(`[data-pref="${name}"]`)) o.setAttribute("aria-checked", String(o === b));
+        }, "", "pick", true);
+        b.dataset.pref = name;
+        b.dataset.value = value;
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(cur(name, d) === value));
+        if (extra) b.append(extra);
         menu.append(b);
       }
     };
@@ -6464,13 +6453,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const sendActions = (menu, artboardId) => {
     menu.append(el("h6", "", L.actions));
     const act = (key, label, n, fn) => {
-      const b = el("button", "act");
-      b.type = "button";
-      b.dataset.act = key;
+      const b = menuItem(key, "send", label, fn);
       b.disabled = n === 0;
-      b.innerHTML = UI.icon("send");
-      b.append(el("span", "", label), el("b", "", String(n)));
-      b.addEventListener("click", fn);
+      b.append(el("b", "", String(n)));
       menu.append(b);
     };
     if (artboardId) act("send-board", L.sendBoard, heldCount(artboardId), () => release(artboardId));
@@ -6795,11 +6780,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       e.preventDefault();
       e.stopPropagation();
       closeCtx();
-      const menu = el("div", "ctx"), del = el("button", "act");
-      del.type = "button";
-      del.append(el("i", "", "×"), el("span", "", L.delShape));
-      del.addEventListener("click", () => { closeCtx(); saveShape(null, n.dataset.id); });
-      menu.append(del);
+      const menu = el("div", "ctx");
+      menu.append(menuItem("delete-shape", "del", L.delShape, () => saveShape(null, n.dataset.id), "", "bad"));
       showMenu(menu, e.clientX, e.clientY);
     });
     return n;
@@ -6943,9 +6925,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @param {function(): void} fn action
    * @param {string} [key] key shown on the right, as written on the keyboard
    * @param {string} [cls] extra class
+   * @param {boolean} [stay] whether the menu stays open when the row is chosen
    * @returns {HTMLButtonElement} the row
    */
-  const menuItem = (act, icon, text, fn, key, cls) => {
+  const menuItem = (act, icon, text, fn, key, cls, stay) => {
     const b = el("button", "mi" + (cls ? " " + cls : ""));
     b.type = "button";
     b.dataset.act = act;
@@ -6953,7 +6936,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     b.innerHTML = UI.icon(icon);
     b.append(el("span", "", text));
     if (key) { b.dataset.key = key.toLowerCase(); b.append(el("kbd", "", key)); }
-    b.addEventListener("click", () => { closeCtx(); fn(); });
+    b.addEventListener("click", () => { if (!stay) closeCtx(); fn(); });
     return b;
   };
 
