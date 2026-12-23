@@ -564,7 +564,12 @@ body:is(.nav-open, .picking, .sectioning) .nav-edge { display: none; }
 .nav .row .t b { font-weight: inherit; }
 .nav .row.drag { opacity: .45; }
 .nav .row .mono { color: var(--t3); font: var(--fs-mono) var(--mono); flex: none; }
-.nav .row .dots { display: flex; gap: 3px; margin-left: auto; }
+.nav .row .dots { display: flex; margin-left: auto; }
+.nav .row .dots i { position: relative; width: 10px; height: 10px; margin: 0; flex: none; box-shadow: 0 0 0 2px var(--s1); }
+.nav .row .dots i + i { margin-left: -1px; }
+.nav .row:hover .dots i { box-shadow: 0 0 0 2px var(--s2); }
+.nav .row.on .dots i { box-shadow: 0 0 0 2px var(--s3); }
+.nav .row .nn { display: flex; justify-content: flex-end; flex: none; width: 24px; }
 .nav .row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; }
 .nav .row .dot.sel { background: var(--sel); }
 .nav .row .dot.ok { background: var(--ok); } .nav .row .dot.ask { background: var(--ask); }
@@ -7817,12 +7822,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const t = el("span", "t");
       t.append(el("b", "", c.title));
       a.append(t);
-      if (c.live ?? c.working) a.append(el("i", "orb"));
-      const dots = el("span", "dots");
-      a.append(dots);
+      const dots = el("span", "dots"), count = el("span", "nn");
+      if (c.live ?? c.working) dots.append(el("i", "orb"));
+      a.append(dots, count);
       pageDots(c.id, dots);
       const you = c.asking + (c.answered || 0) + c.review, agent = c.working + c.open;
-      if (you) a.append(el("span", "n hot", String(you)));
+      if (you) count.append(el("span", "n hot", String(you)));
       a.title = [you && L.forYou.replace("{n}", you), agent && L.pendingN.replace("{n}", agent)].filter(Boolean).join(" · ");
       a.addEventListener("click", (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(c.id, true); });
       a.draggable = true;
@@ -7860,10 +7865,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     let c;
     try { c = await (await fetch("/api/canvas/" + id)).json(); } catch (e) { return; }
     const states = new Set(c.artboards.map((a) => a.state));
-    box.replaceChildren(...[...new Set(Object.keys(STATE_DOT).filter((k) => states.has(k)).map((k) => STATE_DOT[k]))].map((c) => el("i", "dot " + c)));
+    box.replaceChildren(...box.querySelectorAll(".orb"), ...[...new Set(Object.keys(STATE_DOT).filter((k) => states.has(k)).map((k) => STATE_DOT[k]))].map((c) => el("i", "dot " + c)));
   };
 
-  const STATE_DOT = { developing: "sel", approved: "sel", delivered: "ok", rejected: "bad" };
+  const STATE_DOT = { rejected: "bad", developing: "sel", approved: "sel", delivered: "ok" };
 
   /**
    * Return the dot class of artboard `a` in the lists: the one that asks for the person while its check waits, else the one of its state.
