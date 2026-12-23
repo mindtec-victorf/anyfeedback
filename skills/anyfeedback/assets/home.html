@@ -1046,10 +1046,11 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
    * Draw the settings: the person's name, the effects (kept in `anyfeedback.effects` as full, light or off), the installed
    * version and the shortcuts (kept in `anyfeedback.keys`, the key the canvas reads). Clicking a shortcut takes the next letter
    * or digit pressed, with its modifiers; Escape keeps the old one.
+   * @param {HTMLElement} [main] element that receives them, the main column when missing
    * @returns {void}
    */
-  const settingsPage = () => {
-    const main = $("main"), set = el("div", "set"), cols = el("div", "cols"), one = el("div"), two = el("div");
+  const settingsPage = (main = $("main")) => {
+    const set = el("div", "set"), cols = el("div", "cols"), one = el("div"), two = el("div");
     const group = (title, ...rows) => { const s = el("section", "sg"); s.append(el("h2", "", title), ...rows); return s; };
     const row = (label, help, control, cls) => {
       const r = el("div", "sr" + (cls || "")), t = el("div", "grow");
@@ -1145,6 +1146,20 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
+   * Lay the settings out once out of sight, so they open at once the first time they are asked for.
+   * @returns {void}
+   */
+  const warmSettings = () => {
+    if (view === "settings") return;
+    const box = el("div");
+    box.style.cssText = "position:fixed;inset:0;visibility:hidden";
+    settingsPage(box);
+    document.body.append(box);
+    void box.offsetHeight;
+    box.remove();
+  };
+
+  /**
    * Draw the start of an installation with no file yet: the text that sets up the skill in an agent and the first request, each
    * with a button that copies it.
    * @returns {void}
@@ -1229,6 +1244,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const sig = JSON.stringify([files, bin, folders, more.items, [...more.editing], [...more.canvases.values()].map((c) => c.status.text), Math.floor(Date.now() / 60000)]);
     if (sig === load.sig && loaded) return;
     load.sig = sig;
+    if (!loaded) (window.requestIdleCallback || setTimeout)(warmSettings);
     loaded = true;
     if (view === "settings" && !$("q").value.trim()) return side();
     draw();

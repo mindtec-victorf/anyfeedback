@@ -13,7 +13,7 @@ const view = document.getElementById("view"), swaps = [];
 const picture = (color) => { const c = document.createElement("canvas"); c.width = 100; c.height = 70; const g = c.getContext("2d"); g.fillStyle = color; g.fillRect(0, 0, 100, 70); return c; };
 const frame = (id, x, y) => { const n = document.createElement("div"); n.className = "f"; n.id = id; n.style.left = x + "px"; n.style.top = y + "px"; view.append(n); return n; };
 const change = (id) => Waves.change(document.getElementById(id), { from: picture("#fff"), to: picture("#24a"), swap: () => swaps.push(id) });
-Waves.mount(view, () => ({ slow: "Effects are light now", back: "Go back", one: "Importing 1 page", many: "Importing {n} pages", count: "{a} of {n}" }));
+window.wave = Waves.mount(view, () => ({ slow: "Effects are light now", back: "Go back", one: "Importing 1 page", many: "Importing {n} pages", count: "{a} of {n}" }));
 </script>"""
 
 CLOCK = """window.STEP = 16; let at = 1000;
@@ -36,6 +36,7 @@ def page(browser: Browser, base: str) -> Iterator[Page]:
     p.route("**/waves-only", lambda r: r.fulfill(content_type="text/html", body=HTML))
     p.add_init_script(CLOCK)
     p.goto(f"{base}/waves-only")
+    p.evaluate("wave")
     yield p
     p.close()
 
@@ -78,6 +79,16 @@ def test_a_wave_on_a_frame_that_has_one_takes_its_place(page):
     assert page.evaluate("[change('f0'), change('f0'), document.querySelectorAll('.wave').length]") == [True, True, 1]
     expect(page.locator(".wave")).to_have_count(0)
     assert page.evaluate("swaps") == ["f0", "f0"]
+
+
+def test_the_wave_is_light_while_the_full_one_is_not_compiled(page):
+    page.add_init_script("""const get = WebGL2RenderingContext.prototype.getProgramParameter;
+      WebGL2RenderingContext.prototype.getProgramParameter = function (p, k) { return k === 0x91B1 ? false : get.call(this, p, k); };
+      const extension = WebGL2RenderingContext.prototype.getExtension;
+      WebGL2RenderingContext.prototype.getExtension = function (n) { return n === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: 0x91B1 } : extension.call(this, n); };""")
+    page.reload()
+    _frames(page, 1)
+    assert page.evaluate("change('f0') && document.querySelector('#f0 > .wave').className") == "wave light"
 
 
 def test_losing_the_gpu_ends_the_wave_with_the_new_page_and_the_next_ones_are_light(page):

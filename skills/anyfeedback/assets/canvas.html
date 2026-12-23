@@ -588,8 +588,8 @@ html.live body:not(.touch) :is(.nav, .bp) { transition: translate var(--t-move) 
 .nav[hidden] { translate: -100% 0; }
 .bp[hidden] { translate: 100% 0; }
 .dock { translate: calc((var(--in-l, 0px) - var(--in-r, 0px)) / 2) 0; transition: translate var(--t-move) var(--ease); }
-body.nav-open:not(.touch) { --in-l: var(--nav-w, 264px); }
-body.bp-open:not(.touch) { --in-r: var(--bp-w, 348px); }
+body.nav-open:not(.touch) :is(.dock, .avs, .empty) { --in-l: var(--nav-w, 264px); }
+body.bp-open:not(.touch) :is(.dock, .avs, .empty) { --in-r: var(--bp-w, 348px); }
 .ab-hd { transition: opacity var(--t-in) var(--ease), display var(--t-in) allow-discrete; }
 .ab:not(.sel) .ab-hd { opacity: 0; }
 .ab-lab .vd .q { transition: opacity var(--t-in) var(--ease); }
@@ -1610,7 +1610,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   const boardCv = new URLSearchParams(location.search).has("nogl") ? null : el("canvas", "board-gl");
   const gl = boardCv && boardCv.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
-  let boardFrame = 0, glProg = null, glQuad = null, glU = {};
+  let boardFrame = 0, glProg = null, glQuad = null, glU = null;
   if (gl) {
     stage.prepend(boardCv);
     stage.classList.add("gl-on");
@@ -1632,6 +1632,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         o = c * in_ * alpha;
       }`));
     gl.linkProgram(glProg);
+    for (const t of ["pointerover", "pointerout"]) world.addEventListener(t, (e) => { if (e.target.closest && e.target.closest(".ab.archived")) kickBoard(); });
+  }
+
+  /**
+   * Take the board's GPU program into use once the GPU has compiled it, which it does on its own threads where it can
+   * (KHR_parallel_shader_compile), so opening a canvas never waits for it.
+   * @returns {boolean} whether the board can draw
+   */
+  const boardReady = () => {
+    if (glU) return true;
+    const later = gl.getExtension("KHR_parallel_shader_compile");
+    if (later && !gl.isContextLost() && !gl.getProgramParameter(glProg, later.COMPLETION_STATUS_KHR)) return false;
+    glU = {};
     gl.useProgram(glProg);
     for (const k of ["r", "uv", "vp", "tex", "col", "img", "page", "rad", "dim", "was", "wasH", "mixed", "alpha"]) glU[k] = gl.getUniformLocation(glProg, k);
     gl.uniform1i(glU.was, 1);
@@ -1645,8 +1658,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    for (const t of ["pointerover", "pointerout"]) world.addEventListener(t, (e) => { if (e.target.closest && e.target.closest(".ab.archived")) kickBoard(); });
-  }
+    return true;
+  };
 
   /**
    * Draw the board on the next frame (see `drawBoard`), once however many times it is asked before then. Asked on every camera
@@ -1785,6 +1798,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const drawBoard = () => {
     boardFrame = 0;
     if (!gl || !S) return;
+    if (!boardReady()) { kickBoard(); return; }
     if (swapped) {
       swapAt = performance.now();
       if (swapped.was) swapped.was.at = swapAt;
@@ -3392,6 +3406,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const [h, list] = vg || ["", []], n = list.length, top = list.findIndex((x) => x.id === f.aid);
     const cards = vg && !isOpen(h) ? Array.from({ length: n - 1 }, (_, i) => list[(top - i - 1 + n) % n]) : [];
     const key = cards.map((m) => m.id).join(" ");
+    if (!key && !f.pile.dataset.key) return;
     f.pile.style.top = f.fr.offsetTop + "px";
     f.pile.style.width = f.fr.style.width;
     f.pile.style.height = f.fr.style.height;
@@ -3434,9 +3449,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     select(id);
   };
 
+  let settling = 0;
+
   /**
    * Stack or spread the versions of the screen artboard `id` belongs to, each version moving from where it was to where it
-   * goes (fading in instead when motion is off); the choice is kept in this browser for this canvas.
+   * goes (fading in instead when motion is off), with no page loaded or unloaded until they stop; the choice is kept in this browser for this canvas.
    * @param {string} id artboard id
    * @returns {void}
    */
@@ -3453,6 +3470,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const key = h + "|" + ((S.artboards.find((x) => x.id === h) || {}).layout || "stack");
     if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
     setPref("anyfeedback.expanded." + ID, JSON.stringify([...expanded]));
+    clearTimeout(settling);
+    settling = setTimeout(() => { settling = 0; lazyCheck(); }, 440);
     render();
     for (const m of list) {
       const node = nodeOf(m.id);
@@ -4419,7 +4438,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     phoneHead();
     keepCache = { key: "", ids: new Set() };
     for (const id of [...frames.keys()]) if (!arts.some((a) => a.id === id)) { unload(frames.get(id)); if (gl) glForget(frames.get(id)); frames.delete(id); }
-    lazyCheck();
+    if (!settling) lazyCheck();
     kickBoard();
     drawShapes();
     drawSteps();
@@ -4880,7 +4899,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         loadBrief();
-        if (!$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
+        if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, 40);
@@ -7005,6 +7024,17 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let cascaded = false;
 
   /**
+   * Fade in the first rows of the left menu one after the other, the first time the menu shows with rows already listed.
+   * @returns {void}
+   */
+  const enterRows = () => {
+    const rows = $("nav").querySelectorAll(".nav-list .row");
+    if (cascaded || !rows.length || still()) return;
+    cascaded = true;
+    [...rows].slice(0, 8).forEach((n, i) => n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: i * 25, easing: EASE, fill: "backwards" }));
+  };
+
+  /**
    * Run `change` on the left menu and animate what it moved: rows and headings that changed place glide from where they were,
    * rows that appeared fade in, and the first rows the menu ever shows come in one after the other. With reduced motion, or
    * while the menu is closed, only the change happens.
@@ -7234,7 +7264,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     document.body.classList.toggle("nav-open", open);
     $("t-nav").setAttribute("aria-expanded", String(open));
     setPref("anyfeedback.nav", open ? "1" : "0");
-    if (open) { loadNav(); Checks.load(); }
+    if (open) { enterRows(); loadNav(); Checks.load(); }
   };
   $("t-nav").addEventListener("click", () => setNav($("nav").hidden));
 
@@ -7403,8 +7433,29 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   });
 
   /**
+   * Lay out both side panels once, open, behind the loading screen, and leave them as they were, so the first time the person opens
+   * one it is as fast as the next ones: the text is measured, the dates have their formatter and the pages of the file are listed.
+   * @returns {void}
+   */
+  const warmPanels = () => {
+    if (TOUCH) return;
+    const nav = $("nav"), bp = $("bp"), root = document.documentElement.classList;
+    const was = [panelOpen, panelForced, panelTab, nav.hidden, bp.hidden, document.body.className];
+    root.remove("live");
+    panelOpen = panelForced = true;
+    drawPanel();
+    nav.hidden = false;
+    document.body.classList.add("nav-open");
+    void nav.offsetHeight;
+    [panelOpen, panelForced, panelTab, nav.hidden, bp.hidden, document.body.className] = was;
+    drawPanel();
+    void nav.offsetHeight;
+    root.add("live");
+  };
+
+  /**
    * Show the loading screen until every screen in the view, other than the ones still generating, has its page or a still, or for 15 s at most, with how many of them
-   * are ready, then fade it out. When the server does not know the canvas, the screen stays and says so, with a link to the
+   * are ready, then prepare the side panels (see `warmPanels`) and fade it out. When the server does not know the canvas, the screen stays and says so, with a link to the
    * home page.
    * @returns {void}
    */
@@ -7439,6 +7490,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       $("ld-bar").style.width = (need ? (done / need) * 100 : 100) + "%";
       if (done < need && performance.now() - t0 < 15000) return;
       clearInterval(tick);
+      warmPanels();
       box.classList.add("gone");
       setTimeout(() => { box.hidden = true; }, 300);
     }, 100);

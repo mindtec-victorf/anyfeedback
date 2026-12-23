@@ -2585,6 +2585,18 @@ def test_the_strip_under_an_artboard_says_where_it_stands(setup):
     expect(strip.locator("span")).to_contain_text("Approved", timeout=5000)
 
 
+def test_the_panels_are_prepared_behind_the_loading_screen_and_stay_closed(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Prepared", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
+    assert page.evaluate("[document.getElementById('nav').hidden, document.getElementById('bp').hidden, document.body.classList.contains('nav-open'), document.body.classList.contains('bp-open')]") == [True, True, False, False]
+    assert page.locator("#bp .bp-tabs").count() == 1
+    expect(page.locator("#nav-pages .row")).to_have_count(1)
+    page.close()
+
+
 def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "make it blue", "author": "V"})

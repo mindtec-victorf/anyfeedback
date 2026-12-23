@@ -74,7 +74,7 @@ void main() {
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const running = new Map(), queue = [];
-  let texts = () => ({}), stage = null, gpu, full = null, used = 0, count = 0, ended = 0, burst = 0, queueTimer = 0, lastTurn = 0;
+  let texts = () => ({}), stage = null, gpu = null, compiled = null, full = null, used = 0, count = 0, ended = 0, burst = 0, queueTimer = 0, lastTurn = 0;
 
   /**
    * Return an element with class `cls` holding `kids`.
@@ -91,16 +91,15 @@ void main() {
   };
 
   /**
-   * Return the GPU program that draws the full wave, compiled the first time it is asked for, or null when this browser has no
-   * WebGL2, the program does not compile or the GPU took the context back.
-   * @returns {?{canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, at: Object<string, WebGLUniformLocation>}} program
+   * Compile the GPU program that draws the full wave and keep it in `gpu`, which stays null when this browser has no WebGL2, the
+   * program does not compile or the GPU takes the context back. The GPU compiles it on its own threads where it can
+   * (KHR_parallel_shader_compile) and the page only looks every 50 ms whether it is done, so nothing waits for it.
+   * @returns {Promise<void>} resolved when `gpu` has its value
    */
-  const program = () => {
-    if (gpu !== undefined) return gpu;
+  const compile = async () => {
     const canvas = make("canvas", "wave"), gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
-    gpu = null;
-    if (!gl) return gpu;
-    const pr = gl.createProgram();
+    if (!gl) return;
+    const later = gl.getExtension("KHR_parallel_shader_compile"), pr = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
       const s = gl.createShader(type);
       gl.shaderSource(s, src);
@@ -108,7 +107,8 @@ void main() {
       gl.attachShader(pr, s);
     }
     gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return gpu;
+    while (later && !gl.isContextLost() && !gl.getProgramParameter(pr, later.COMPLETION_STATUS_KHR)) await new Promise((ok) => setTimeout(ok, 50));
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;
     gl.useProgram(pr);
     const at = {};
     for (const k of ["now", "old", "size", "p", "v", "t", "seed"]) at[k] = gl.getUniformLocation(pr, k);
@@ -121,8 +121,14 @@ void main() {
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
     canvas.setAttribute("aria-hidden", "true");
     canvas.addEventListener("webglcontextlost", () => { gpu = null; if (full) full.end(); });
-    return (gpu = { canvas, gl, at });
+    gpu = { canvas, gl, at };
   };
+
+  /**
+   * Compile the full wave the first time it is asked for (see `compile`).
+   * @returns {Promise<void>} resolved when `gpu` has its value
+   */
+  const ready = () => (compiled = compiled || compile());
 
   /**
    * Put picture `src` on texture unit `unit` of the full wave and return its texture. Rows go bottom first, so an ImageBitmap
@@ -324,7 +330,7 @@ void main() {
 
   /**
    * Change what the artboard frame `node` shows from picture `from` to the page under it with a wave, full or light. It is full while the effects
-   * are full, none is running and fewer than BUDGET ran since the canvas was last quiet for REST_MS; light otherwise. A wave already
+   * are full, its program is ready (see `compile`), none is running and fewer than BUDGET ran since the canvas was last quiet for REST_MS; light otherwise. A wave already
    * running on the frame ends first. Nothing happens, and the caller changes the page its own way, with reduced motion, effects
    * off, a hidden tab, a picture that has not loaded, or a frame out of view or smaller than SIDE_MIN px on screen.
    * @param {HTMLElement} node artboard frame
@@ -343,7 +349,7 @@ void main() {
     if (!old) return false;
     if (running.has(node)) running.get(node).end();
     if (!running.size && performance.now() - ended > REST_MS) used = 0;
-    const heavy = mode === "full" && !full && used < BUDGET && program();
+    const heavy = mode === "full" && !full && used < BUDGET && ready() && gpu;
     if (heavy) used++;
     (heavy ? runFull : runLight)(node, r.width / node.offsetWidth, old, { to, swap, soft });
     return true;
@@ -429,16 +435,16 @@ void main() {
   };
 
   /**
-   * Prepare the waves of a canvas. The program of the full wave compiles while the page is idle, so the first one does not stall.
+   * Prepare the waves of a canvas. The program of the full wave compiles while the page is idle (see `compile`).
    * @param {HTMLElement} view element the artboards are seen through
    * @param {function(): {slow: string, back: string, one: string, many: string, count: string}} words texts of the notice and of
    *   the import bar, read when they show
-   * @returns {void}
+   * @returns {Promise<void>} resolved when the full wave can run, or is known not to
    */
   const mount = (view, words) => {
     stage = view;
     texts = words;
-    (window.requestIdleCallback || setTimeout)(() => { if (UI.effects() === "full" && !calm.matches) program(); });
+    return new Promise((ok) => (window.requestIdleCallback || setTimeout)(() => ok(UI.effects() === "full" && !calm.matches ? ready() : undefined)));
   };
 
   return { mount, change, arrive, glow, copy, importing };
