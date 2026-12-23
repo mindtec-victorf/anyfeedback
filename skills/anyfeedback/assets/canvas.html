@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>AnyFeedback</title>
+<script>window.EARLY = { config: fetch("/api/config"), canvas: fetch("/api/canvas/" + location.pathname.split("/")[2]) };
+for (const p of Object.values(EARLY)) p.catch(() => {});</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;550;600;650;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -67,7 +69,8 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .pin.clustered { visibility: hidden; }
 .pin:not(.canvas-pin), .pin-sub { transform-origin: 0 0; scale: min(3, max(1, var(--inv, 1))); }
 .clusters { position: absolute; inset: 0; pointer-events: none; z-index: 9; overflow: hidden; }
-.clusters button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--text); color: var(--panel); font: 700 12px var(--f); border: 2px solid var(--panel); box-shadow: 0 4px 12px var(--sh2); cursor: zoom-in; }
+.clusters div { position: absolute; left: 0; top: 0; will-change: transform; }
+.clusters button { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: auto; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--text); color: var(--panel); font: 700 12px var(--f); border: 2px solid var(--panel); box-shadow: 0 4px 12px var(--sh2); cursor: zoom-in; }
 .clusters button.wait { background: var(--accent); }
 @keyframes pinhit { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); } }
 @keyframes dotp { 50% { transform: scale(1.6); opacity: .5; } }
@@ -1625,6 +1628,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const kickBoard = () => { if (gl && !boardFrame) boardFrame = requestAnimationFrame(drawBoard); };
 
   /**
+   * Return the color the style sheet gives the variable `name`, as the board takes it.
+   * @param {string} name custom property
+   * @returns {number[]} red, green, blue and alpha, from 0 to 1
+   */
+  const colorOf = (name) => {
+    const g = Object.assign(el("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+    g.fillStyle = getComputedStyle(stage).getPropertyValue(name).trim();
+    g.fillRect(0, 0, 1, 1);
+    return [...g.getImageData(0, 0, 1, 1).data].map((v) => v / 255);
+  };
+
+  /**
    * Make a GPU texture from picture `blob`, with mipmaps so it stays smooth at every smaller size, and resolve with it and its
    * size in px; resolve with null when the picture cannot be read.
    * @param {Blob} blob picture
@@ -1735,6 +1750,58 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Return the camera the world shows at this frame: the one `cv` holds, or, while the world animates a move (class `ac-anim`), the
+   * point of the animation it is at, `moving` telling whether it has not reached the camera yet.
+   * @returns {{x: number, y: number, s: number, moving: boolean}} camera
+   */
+  const shownCam = () => {
+    const { x, y, s } = cv.cam;
+    if (!world.classList.contains("ac-anim")) return { x, y, s, moving: false };
+    const m = new DOMMatrix(getComputedStyle(world).transform);
+    return { x: m.e, y: m.f, s: m.a, moving: Math.abs(m.e - x) > 0.5 || Math.abs(m.f - y) > 0.5 || Math.abs(m.a - s) > 1e-4 };
+  };
+
+  const ENTER_MS = 420, ENTER_GAP = 45, ENTER_SPREAD = 500, ENTER_WAIT = 15000;
+  let entering = !!gl, enterAt = 0, plate = null;
+
+  /**
+   * Give frame `f` its place in the opening of the canvas and return how much of its picture shows now, from 0 (the plate that
+   * keeps its place) to 1. While the canvas opens, each artboard in view enters once its picture or its live page is ready: the
+   * nearest the centre of the view first, one every ENTER_GAP or less, so all of them start within ENTER_SPREAD. One that has no picture yet holds nobody.
+   * It enters whole at once with light effects, with none, under reduced motion or when its live page already shows.
+   * @param {Object} f frame record
+   * @param {boolean} shows whether its live page shows (see `pageShows`)
+   * @param {number} now time of the frame being drawn
+   * @returns {number} part shown, already eased
+   */
+  const entered = (f, shows, now) => {
+    if (!entering || shows) return 1;
+    if (f.born == null) return 0;
+    const p = Math.max(0, Math.min(1, (now - f.born) / ENTER_MS));
+    return 1 - (1 - p) ** 3;
+  };
+
+  /**
+   * Start the entrances that are due (see `entered`) among the artboards in view, in order of their distance to the centre of the
+   * view, and end the opening, for good, once every one of them has entered or ENTER_WAIT after the first drawing, with the
+   * performance mark "anyfeedback:open".
+   * @param {number} now time of the frame being drawn
+   * @returns {void}
+   */
+  const enter = (now) => {
+    if (!enterAt) enterAt = now;
+    const plain = still() || UI.effects() !== "full", list = byRank().filter(({ f, tier }) => tier < 2 && !f.sk);
+    const gap = Math.min(ENTER_GAP, ENTER_SPREAD / list.length);
+    let last = Math.max(enterAt, ...list.map(({ f }) => (f.born == null ? 0 : f.born + gap)));
+    for (const { f } of list) {
+      if (f.born != null || !f.base) continue;
+      f.born = plain ? now - ENTER_MS : Math.max(now, last);
+      last = f.born + gap;
+    }
+    if (now - enterAt > ENTER_WAIT || list.every(({ f }) => (f.born != null && now - f.born >= ENTER_MS) || pageShows(f))) { entering = false; performance.mark("anyfeedback:open"); checkSoon(); }
+  };
+
+  /**
    * Draw every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
    * page and shadow and so moves as one piece: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
@@ -1748,7 +1815,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * the sharp part of the old one fades out, and the board redraws every frame until it ends. The labels, pins and live pages stay in the world
    * above it, so a live page covers its picture while it shows. While the world animates a camera move (class `ac-anim`) the
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. The fade of the
-   * picture `cascade` changed last starts at the first frame that draws it, and `cascade` goes on from there. Does nothing without WebGL.
+   * picture `cascade` changed last starts at the first frame that draws it, and `cascade` goes on from there. While the canvas
+   * opens, an artboard is a plate in the color of the placeholders, at its final place and size, and its page rises out of it, from 96% of the size and transparent to
+   * whole (see `enter`). Does nothing without WebGL.
    * @returns {void}
    */
   const drawBoard = () => {
@@ -1761,21 +1830,23 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       swapped = null;
       cascade();
     }
-    const anim = world.classList.contains("ac-anim");
-    const m = anim ? new DOMMatrix(getComputedStyle(world).transform) : null;
-    const d = devicePixelRatio || 1, w = STAGE.w, h = STAGE.h, { x, y, s } = m ? { x: m.e, y: m.f, s: m.a } : cv.cam;
-    if (m && (Math.abs(m.e - cv.cam.x) > 0.5 || Math.abs(m.f - cv.cam.y) > 0.5 || Math.abs(m.a - cv.cam.s) > 1e-4)) kickBoard();
+    const d = devicePixelRatio || 1, w = STAGE.w, h = STAGE.h, { x, y, s, moving } = shownCam();
+    if (moving) kickBoard();
     if (boardCv.width !== Math.round(w * d) || boardCv.height !== Math.round(h * d)) { boardCv.width = Math.round(w * d); boardCv.height = Math.round(h * d); }
     gl.viewport(0, 0, boardCv.width, boardCv.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(glU.vp, boardCv.width, boardCv.height);
     let settled = false;
+    const now = performance.now();
+    if (entering) { enter(now); kickBoard(); }
+    if (entering && !plate) plate = colorOf("--s1");
     for (const a of S.artboards) {
       const b = cv.box(a.id), f = frames.get(a.id);
       if (!b || !f || f.sk || f.sec.classList.contains("unborn")) continue;
       if (f.frTop == null) f.frTop = f.fr.offsetTop;
-      const fw = widthOf(a), fh = heightOf(a), px = (x + b.x * s) * d, py = (y + (b.y + f.frTop) * s) * d, pw = fw * s * d, ph = fh * s * d;
+      const fw = widthOf(a), fh = heightOf(a);
+      let px = (x + b.x * s) * d, py = (y + (b.y + f.frTop) * s) * d, pw = fw * s * d, ph = fh * s * d, z = s;
       const pad = 40 * s * d;
       if (px - pad > boardCv.width || py - pad > boardCv.height || px + pw + pad < 0 || py + ph + pad < 0) continue;
       gl.uniform4f(glU.page, px, py, pw, ph);
@@ -1783,13 +1854,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       gl.uniform1i(glU.img, 2);
       gl.uniform4f(glU.r, px - pad, py - pad, pw + 2 * pad, ph + 2 * pad);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const shows = pageShows(f), into = entered(f, shows, now);
       gl.uniform1i(glU.img, 0);
-      gl.uniform4f(glU.col, 1, 1, 1, 1);
       gl.uniform4f(glU.r, px, py, pw, ph);
+      if (into < 1) {
+        gl.uniform4f(glU.col, ...plate);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        if (!into) continue;
+        const k = 0.96 + 0.04 * into;
+        px += pw * (1 - k) / 2;
+        py += ph * (1 - k) / 2;
+        pw *= k;
+        ph *= k;
+        z = s * k;
+        gl.uniform4f(glU.page, px, py, pw, ph);
+        gl.uniform4f(glU.r, px, py, pw, ph);
+      }
+      gl.uniform1f(glU.alpha, into);
+      gl.uniform4f(glU.col, 1, 1, 1, 1);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.uniform1i(glU.img, 1);
       gl.uniform4f(glU.uv, 0, 0, 1, 1);
-      const shows = pageShows(f), dim = f.sec.classList.contains("archived") && !f.sec.matches(":hover");
+      const dim = f.sec.classList.contains("archived") && !f.sec.matches(":hover");
       const size = dim && shows ? -1 : ["base", "sharp"].some((k) => f[k] && f[k].pw === fw) ? fw : shows ? -1 : f.base && f.base.pw;
       gl.uniform1f(glU.dim, dim ? 1 : 0);
       const part = f.was && f.was.ms ? Math.min(1, (performance.now() - f.was.at) / f.was.ms) : 1;
@@ -1807,9 +1893,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           gl.uniform1f(glU.wasH, L.ph / f.was.ph);
         }
         gl.uniform1f(glU.mixed, fading ? mixed : 1);
-        gl.uniform1f(glU.alpha, k === "sharp" && f.was && L.key !== f.base.key ? 1 - mixed : 1);
+        gl.uniform1f(glU.alpha, into * (k === "sharp" && f.was && L.key !== f.base.key ? 1 - mixed : 1));
         gl.bindTexture(gl.TEXTURE_2D, L.tex);
-        const lw = (L.pw || fw) * s * d, lh = (L.ph || fh) * s * d;
+        const lw = (L.pw || fw) * z * d, lh = (L.ph || fh) * z * d;
         gl.uniform4f(glU.r, px + L.box.x * lw, py + L.box.y * lh, L.box.w * lw, L.box.h * lh);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
@@ -1826,11 +1912,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * than the screen shows it (zoom × device pixel ratio above STILL_SCALE) and whose live page does not show: one screen at a
    * time, nearest the centre first, at 1× or 2× of the page's CSS px, by the
    * server (`/api/render`). The picture becomes the frame's `sharp` layer; a frame keeps one sharp layer, which is dropped when
-   * the frame leaves the view. While artboards in view wait for the picture of a newer revision nothing is printed: `cascade` and `drawBoard` ask again once they changed. A frame whose print fails is not printed again until its page changes. Does nothing without WebGL.
+   * the frame leaves the view. Nothing is printed while the canvas opens (see `enter`), nor while artboards in view wait for the picture of a newer revision: `cascade` and `drawBoard` ask again once they changed. A frame whose print fails is not printed again until its page changes. Does nothing without WebGL.
    * @returns {Promise<void>}
    */
   const sharpen = async () => {
-    if (!gl || !S || sharpBusy || byRank().some(({ f, tier }) => tier < 2 && (f.fresh || (f.shown && (f.stillWant || f.printing))))) return;
+    if (!gl || !S || sharpBusy || entering || byRank().some(({ f, tier }) => tier < 2 && (f.fresh || (f.shown && (f.stillWant || f.printing))))) return;
     const d = devicePixelRatio || 1, { x, y, s } = cv.cam, W = STAGE.w, H = STAGE.h, need = s * d;
     const lvl = need > 1 ? 2 : 1;
     let best = null, bestD = Infinity;
@@ -2043,7 +2129,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         }
         setStill(f, blob, { x: 0, y: 0, w: 1, h: 1 }, key, 0, tex);
         if (!f.iframe) f.fr.classList.add("stilled");
-        if (first) { keepCache.key = ""; lazyCheck(); }
+        if (first) checkSoon();
       }
     } finally {
       if (f.readying === key) f.readying = null;
@@ -2105,9 +2191,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`, f, () => f.stillWant === want)
         .then((blob) => {
           if (blob && f.stillWant === want) { f.stillWant = null; pumpStills(); return useStill(f, blob, key, b.w); }
-          if (f.stillWant === want) want.miss = true;
+          if (f.stillWant === want) { want.miss = true; checkSoon(); }
           pumpStills();
-        }, () => { if (f.stillWant === want) want.miss = true; pumpStills(); });
+        }, () => { if (f.stillWant === want) { want.miss = true; checkSoon(); } pumpStills(); });
     }
     const busy = order.some(({ f, tier }) => tier < 2 && f.printing), rest = performance.now() - camAt;
     for (const { f, tier } of order) {
@@ -2237,7 +2323,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN or the artboard was touched and is
    * readable at that zoom, loaded or not, by mouse and finger alike; and it is among the LAZY_KEEP
-   * artboards nearest the centre of the view that the person touched (see `touch`), that have no still to show yet or that something on them waits for (see `unplaced`), whose
+   * artboards nearest the centre of the view that the person touched (see `touch`), that have no still to show once the server answered it has none, or that something on them waits for (see `unplaced`), whose
    * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
    * artboard shows its still on the board. Readable is
    * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen or below LIVE_MIN) and may
@@ -2256,7 +2342,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const w = STAGE.w, h = STAGE.h, near = [], wanted = unplaced();
       for (const a of S.artboards) {
         const b = cv.box(a.id), f = frames.get(a.id);
-        if (!b || (f && f.still && !touched.includes(a.id) && !wanted.has(a.id))) continue;
+        if (!b || (f && (f.still || (f.stillWant && !f.stillWant.miss)) && !touched.includes(a.id) && !wanted.has(a.id))) continue;
         const k = f && f.iframe ? 2 : 1, mx = w * LAZY_MARGIN * k, my = h * LAZY_MARGIN * k;
         const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
         const close = s >= LIVE_MIN;
@@ -2281,22 +2367,29 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     pumpStills();
     sharpen();
     touchUnder();
+    const arts = new Map(S.artboards.map((a) => [a.id, a]));
     for (const [id, f] of frames) {
-      stillSize(f);
+      if (!gl) stillSize(f);
       f.fr.classList.toggle("touched", touched.includes(id));
       const near = nearView(id);
       if (f.iframe && !near) {
         if (f.still) f.fr.classList.add("stilled");
-        shotStill(f, S.artboards.find((x) => x.id === id));
+        shotStill(f, arts.get(id));
         unload(f);
       } else if (!f.iframe && near && !f.waits) {
         if (performance.now() - camAt < 250) { clearTimeout(settleTimer); settleTimer = setTimeout(lazyCheck, 300); continue; }
-        const a = S.artboards.find((x) => x.id === id);
+        const a = arts.get(id);
         if (a) drawArtboard(a, f.sec);
       }
     }
   };
-  let settleTimer = 0;
+  let settleTimer = 0, checkTimer = 0;
+
+  /**
+   * Run `lazyCheck` with a fresh choice of near artboards 30 ms from now, once for all the pictures that arrive until then.
+   * @returns {void}
+   */
+  const checkSoon = () => { if (!checkTimer) checkTimer = setTimeout(() => { checkTimer = 0; keepCache.key = ""; if (S) lazyCheck(); }, 30); };
 
   const STRESS = new URLSearchParams(location.search).get("stress");
 
@@ -2397,7 +2490,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const onCamera = () => {
-    $("t-zoom").textContent = Math.round(cv.cam.s * 100) + "%";
+    put($("t-zoom"), "textContent", Math.round(cv.cam.s * 100) + "%");
     stage.classList.toggle("far", cv.cam.s < LIVE_ZOOM);
     kickBoard();
     if (cv.cam.s !== zoomS) {
@@ -3645,52 +3738,90 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const waitingForMe = () => !S ? [] : S.comments.filter((c) => c.state === "asking" || c.state === "review").sort((a, b) => a.number - b.number).concat(unseen());
 
-  const clusterLayer = el("div", "clusters");
+  const clusterLayer = el("div", "clusters"), bubbleLayer = el("div"), bubbles = new Map();
+  clusterLayer.append(bubbleLayer);
   stage.append(clusterLayer);
-  let clusterRaf = 0, nextWait = 0;
+  let clusterRaf = 0, nextWait = 0, pinSpots = null;
+
   /**
-   * Group the pins that sit less than 26 px apart on screen: each pin of a group is hidden and the group shows as one bubble
-   * with how many comments it holds, marked `wait` when one of them waits for the person (see `waitingForMe`). Clicking a
-   * bubble zooms in 2.5 times (up to 200%) around it, so its pins come apart. Runs after a render and after the camera moves.
+   * Read where the pins that show stand, without their place on screen: each with its comment id, whether it waits for the person
+   * (see `waitingForMe`), the artboard it sits on, or null on the canvas, and its position there in world px.
+   * @returns {{id: number, pin: HTMLElement, wait: boolean, art: ?string, x: number, y: number}[]} pins
+   */
+  const readPins = () => {
+    const wait = new Set(waitingForMe().map((c) => c.id)), list = [];
+    const add = (art, top, left) => (pin, id) => {
+      if (typeof id === "number" && pin.offsetParent !== null) list.push({ id, pin, wait: wait.has(id), art, x: left + parseFloat(pin.style.left), y: top + parseFloat(pin.style.top) });
+    };
+    for (const [art, f] of frames) if (f.pins.size) f.pins.forEach(add(art, f.fr.offsetTop, f.fr.offsetLeft));
+    canvasPins.forEach(add(null, 0, 0));
+    return list;
+  };
+
+  /**
+   * Group the pins in view that sit less than 26 px apart on screen: each pin of a group is hidden and the group shows as one bubble
+   * with how many comments it holds, marked `wait` when one of them waits for the person. Clicking a
+   * bubble zooms in 2.5 times (up to 200%) around it, so its pins come apart. Runs after a render and after the camera moves,
+   * and on every frame of an animated move. The places come from `readPins`, read again only after a render, and the camera
+   * (see `shownCam`), so moving the camera reads no layout; the bubbles ride on one layer that moves with the camera, and a pin
+   * or a bubble is written only when its group changes, or the zoom does.
    * @returns {void}
    */
   const clusterPins = () => {
     clusterRaf = 0;
-    const sr = stage.getBoundingClientRect(), wait = new Set(waitingForMe().map((c) => c.id)), pts = [];
-    const all = [...frames.values()].flatMap((f) => [...f.pins]).concat([...canvasPins]);
-    for (const [id, pin] of all) {
-      pin.classList.remove("clustered");
-      if (typeof id !== "number" || pin.offsetParent === null) continue;
-      const r = pin.getBoundingClientRect();
-      if (!r.width || r.right < sr.left || r.left > sr.right || r.bottom < sr.top || r.top > sr.bottom) continue;
-      pts.push({ id, pin, x: r.left + r.width / 2 - sr.left, y: r.top + r.height / 2 - sr.top });
+    if (!pinSpots) pinSpots = readPins();
+    const { x: cx, y: cy, s, moving } = shownCam(), k = s * Math.min(3, Math.max(1, 1 / s)), pts = [];
+    if (moving) clusterRaf = requestAnimationFrame(clusterPins);
+    for (const p of pinSpots) {
+      const b = p.art === null ? { x: 0, y: 0 } : cv.box(p.art), q = 12 * (p.art === null ? 1 : k);
+      if (!b) continue;
+      const x = (b.x + p.x) * s + q, y = (b.y + p.y) * s - q;
+      if (x + q + cx >= 0 && x - q + cx <= STAGE.w && y + q + cy >= 0 && y - q + cy <= STAGE.h) pts.push({ p, x, y, used: false });
     }
-    pts.sort((a, b) => a.x - b.x);
-    const used = new Set(), bubbles = [];
-    for (const p of pts) {
-      if (used.has(p)) continue;
-      const g = pts.filter((q) => !used.has(q) && Math.hypot(q.x - p.x, q.y - p.y) < 26);
-      if (g.length < 2) continue;
-      for (const q of g) { used.add(q); q.pin.classList.add("clustered"); }
-      const x = g.reduce((t, q) => t + q.x, 0) / g.length, y = g.reduce((t, q) => t + q.y, 0) / g.length;
-      const b = el("button", g.some((q) => wait.has(q.id)) ? "wait" : "", String(g.length));
-      b.type = "button";
-      Object.assign(b.style, { left: x + "px", top: y + "px" });
-      b.addEventListener("click", () => {
-        const w = cv.toWorld(sr.left + x, sr.top + y), z = Math.min(2, cv.cam.s * 2.5);
-        cv.look({ x: sr.width / 2 - w.x * z, y: sr.height / 2 - w.y * z, s: z });
-      });
-      bubbles.push(b);
-    }
-    clusterLayer.replaceChildren(...bubbles);
+    pts.sort((u, v) => u.x - v.x);
+    bubbleLayer.style.transform = `translate(${Math.round(cx)}px, ${Math.round(cy)}px)`;
+    const seen = new Set(), hidden = new Set();
+    pts.forEach((p, i) => {
+      if (p.used) return;
+      const g = [p];
+      for (let j = i + 1; j < pts.length && pts[j].x - p.x < 26; j++) if (!pts[j].used && Math.hypot(pts[j].x - p.x, pts[j].y - p.y) < 26) g.push(pts[j]);
+      if (g.length < 2) return;
+      for (const q of g) { q.used = true; hidden.add(q.p.pin); }
+      const key = g.map((q) => q.p.id).sort((u, v) => u - v).join();
+      const at = `${Math.round(g.reduce((t, q) => t + q.x, 0) / g.length)}px ${Math.round(g.reduce((t, q) => t + q.y, 0) / g.length)}px`;
+      let n = bubbles.get(key);
+      if (!n) {
+        n = el("button", "", String(g.length));
+        n.type = "button";
+        n.addEventListener("click", () => {
+          const r = n.getBoundingClientRect(), w = cv.toWorld(r.left + r.width / 2, r.top + r.height / 2), z = Math.min(2, cv.cam.s * 2.5);
+          cv.look({ x: STAGE.w / 2 - w.x * z, y: STAGE.h / 2 - w.y * z, s: z });
+        });
+        bubbles.set(key, n);
+        bubbleLayer.append(n);
+      }
+      put(n, "className", g.some((q) => q.p.wait) ? "wait" : "");
+      if (n.at !== at) { n.at = at; n.style.translate = at; }
+      seen.add(key);
+    });
+    for (const [key, n] of bubbles) if (!seen.has(key)) { n.remove(); bubbles.delete(key); }
+    for (const { pin } of pinSpots) if (pin.classList.contains("clustered") !== hidden.has(pin)) pin.classList.toggle("clustered");
   };
+
   /**
    * Regroup the pins (see `clusterPins`) on the next frame, once however often it is asked before.
    * @returns {void}
    */
-  const queueClusters = () => { if (!clusterRaf) clusterRaf = requestAnimationFrame(clusterPins); };
-  cv.on("camera", queueClusters);
-  world.addEventListener("transitionend", (e) => { if (e.target === world) queueClusters(); });
+  const moveClusters = () => { if (!clusterRaf) clusterRaf = requestAnimationFrame(clusterPins); };
+
+  /**
+   * Read the pins again (see `readPins`) and regroup them on the next frame.
+   * @returns {void}
+   */
+  const queueClusters = () => { pinSpots = null; moveClusters(); };
+  cv.on("camera", moveClusters);
+  cv.on("node-drag", moveClusters);
+  world.addEventListener("transitionend", (e) => { if (e.target === world) moveClusters(); });
   addEventListener("keydown", (e) => {
     if (e.code !== "KeyN" || e.ctrlKey || e.metaKey || e.altKey || composer || e.target.closest("textarea, input, [contenteditable]")) return;
     const list = waitingForMe();
@@ -4980,9 +5111,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      const mine = ++asked, before = edits;
+      const mine = ++asked, before = edits, early = EARLY.canvas;
+      EARLY.canvas = null;
       try {
-        const r = await fetch(`/api/canvas/${ID}`);
+        const r = await (early || fetch(`/api/canvas/${ID}`));
         if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
         const data = await r.json();
         data.releases = data.releases || [];
@@ -4993,7 +5125,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
-    }, 40);
+    }, EARLY.canvas ? 0 : 40);
   };
 
   /**
@@ -7617,9 +7749,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Show the loading screen until every screen in the view, other than the ones still generating, has its page or a still, or for 15 s at most, with how many of them
-   * are ready, then prepare the side panels (see `warmPanels`) and fade it out. When the server does not know the canvas, the screen stays and says so, with a link to the
-   * home page.
+   * Show the loading screen until the artboards are on the canvas, each in its place, and fade it out: their pictures enter after that
+   * (see `enter`), and the side panels are prepared once the opening ends (see `warmPanels`). Without WebGL it stays until every screen in the view, other than the
+   * ones still generating, has its page or a still, or for 15 s at most, with how many of them are ready. When the server does not
+   * know the canvas, the screen stays and says so, with a link to the home page.
    * @returns {void}
    */
   const openLoader = () => {
@@ -7627,9 +7760,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     box.hidden = false;
     box.classList.remove("gone");
     $("ld-bar").parentElement.hidden = false;
-    const tick = setInterval(() => {
+    const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(warmPanels); };
+    const tick = () => {
       if (missing && L) {
-        clearInterval(tick);
         $("ld-title").textContent = L.missing;
         $("ld-bar").parentElement.hidden = true;
         const home = document.createElement("a");
@@ -7639,27 +7772,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         $("ld-txt").replaceChildren(home);
         return;
       }
-      if (!S || !L) return;
-      const { x, y, s } = cv.cam, W = STAGE.w, H = STAGE.h;
-      let need = 0, done = 0;
-      for (const a of S.artboards) {
-        const b = cv.box(a.id);
-        if (!b || a.state === "generating") continue;
-        const l = x + b.x * s, t = y + b.y * s;
-        if (l > W || t > H || l + b.w * s < 0 || t + b.h * s < 0) continue;
-        need++;
-        const f = frames.get(a.id);
-        if (f && (f.ready || f.still)) done++;
+      if (!S || !L) { setTimeout(tick, 16); return; }
+      if (!gl) {
+        const seen = byRank().filter(({ f, tier }) => tier < 2 && !f.waits), done = seen.filter(({ f }) => f.ready || f.still).length;
+        $("ld-title").textContent = L.opening;
+        $("ld-txt").textContent = L.openReady.replace("{n}", done).replace("{m}", seen.length);
+        $("ld-bar").style.width = (seen.length ? (done / seen.length) * 100 : 100) + "%";
+        if (done < seen.length && performance.now() - t0 < 15000) { setTimeout(tick, 100); return; }
       }
-      $("ld-title").textContent = L.opening;
-      $("ld-txt").textContent = L.openReady.replace("{n}", done).replace("{m}", need);
-      $("ld-bar").style.width = (need ? (done / need) * 100 : 100) + "%";
-      if (done < need && performance.now() - t0 < 15000) return;
-      clearInterval(tick);
-      warmPanels();
       box.classList.add("gone");
       setTimeout(() => { if (box.classList.contains("gone")) box.hidden = true; }, 300);
-    }, 100);
+      warm();
+    };
+    tick();
   };
 
   let briefTab = "page", briefArt = null, briefData = null, briefSeq = 0;
@@ -7816,7 +7941,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cv.look(savedCam());
     openLoader();
     let cfg = {};
-    try { cfg = await (await fetch("/api/config")).json(); } catch (e) { cfg = {}; }
+    try { cfg = await (await EARLY.config).json(); } catch (e) { cfg = {}; }
     L = STR[cfg.lang] || STR.en;
     Checks.speak(cfg.lang);
     $("t-nav").title = L.canvases;
