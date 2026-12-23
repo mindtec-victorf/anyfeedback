@@ -724,8 +724,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .tl-ln > div::before { content: ""; position: absolute; left: 0; right: 0; top: 15px; height: 1px; background: var(--line); }
 .tl-ln > b { position: absolute; left: 16px; top: 6px; width: 140px; display: flex; gap: 7px; align-items: baseline; font-weight: 550; white-space: nowrap; }
 .tl-ln > b > .t { overflow: hidden; text-overflow: ellipsis; }
-.tl-mk { position: absolute; top: 3px; width: 26px; height: 26px; margin-left: -13px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
-.tl-mk:is(:hover, :focus-visible) { z-index: 2; }
+.tl-mk { z-index: 4; position: absolute; top: 3px; width: 26px; height: 26px; margin-left: -13px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
+.tl-mk:is(:hover, :focus-visible) { z-index: 5; }
 .tl-mk .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--t3); box-shadow: 0 0 0 3px var(--s1); }
 .tl-mk .dot.agent { background: var(--sel); }
 .tl-ln > b .orb, .tl-ln > b .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; align-self: center; }
@@ -3653,7 +3653,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * this one out, show every comment again; a comment of the chat opens the chat tab. For a comment on a screen, when its pin is
    * missing or the zoom is under GO_ZOOM, zoom so the screen fills most of the stage (at least GO_ZOOM, so its page and
    * pins load); have the page scroll its element into view, and wait up to 3 s for its pin to show; then bring the pin to the
-   * middle of the stage, make it blink and open its thread beside it. Its reply counts as seen.
+   * middle of the stage, once more 400 ms later when its page moved it and the person did not move the canvas, make it blink and
+   * open its thread beside it. Its reply counts as seen.
    * @param {Object} c comment
    * @returns {void}
    */
@@ -3689,8 +3690,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       if ((!pin || pin.classList.contains("off")) && performance.now() - t0 < 3000) { setTimeout(land, 100); return; }
       if (pin) {
         if (!f && cv.cam.s < GO_ZOOM) cv.look({ x: st.width / 2 - parseFloat(pin.style.left) * GO_ZOOM, y: st.height / 2 - parseFloat(pin.style.top) * GO_ZOOM, s: GO_ZOOM });
-        const r = pin.getBoundingClientRect();
-        cv.panBy(st.left + st.width / 2 - (r.left + r.width / 2), st.top + st.height / 2 - (r.top + r.height / 2));
+        const centre = () => {
+          const r = (pinOf() || pin).getBoundingClientRect(), s = $("stage").getBoundingClientRect();
+          if (r.width) cv.panBy(s.left + s.width / 2 - (r.left + r.width / 2), s.top + s.height / 2 - (r.top + r.height / 2));
+          return [cv.cam.x, cv.cam.y, cv.cam.s].join();
+        };
+        const rest = centre();
+        setTimeout(() => { if ([cv.cam.x, cv.cam.y, cv.cam.s].join() === rest) centre(); }, 400);
         pin.classList.remove("hit"); void pin.offsetWidth; pin.classList.add("hit");
       }
       openId = c.id;
