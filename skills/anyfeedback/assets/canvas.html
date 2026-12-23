@@ -833,21 +833,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .brief { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: bpFade var(--t-in) var(--ease); }
 .brief .bbody { flex: 1; min-height: 0; overflow: auto; font: var(--fs-ui)/1.45 var(--f); }
 .brief section { padding: 14px 16px; border-bottom: 1px solid var(--line); }
-.brief .seg { display: flex; gap: 2px; margin-bottom: 12px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
-.brief .seg button { flex: 1; height: 26px; border: 0; border-radius: 5px; background: none; color: var(--t3); font: 550 12px var(--f); cursor: pointer; }
-.brief .seg button:hover { color: var(--t1); }
-.brief .seg button.on { background: var(--s3); color: var(--t1); }
-.brief .seg button[hidden], .brief .add[hidden] { display: none; }
-.brief .h { display: flex; align-items: center; gap: 8px; min-height: 19px; font-weight: 600; color: var(--t1); overflow-wrap: anywhere; }
-.brief .foot { display: flex; margin-top: 8px; color: var(--t3); font-size: 11.5px; }
-.brief .cnt { margin-left: auto; font: var(--fs-mono) var(--mono); }
-.brief textarea { display: block; width: 100%; min-height: 150px; field-sizing: content; margin-top: 10px; padding: 9px 11px; border: 1px solid var(--line2); border-radius: 6px; resize: none; background: var(--bg); color: var(--t2); font: var(--fs-ui)/1.6 var(--f); }
-@supports not (field-sizing: content) { .brief textarea { resize: vertical; } }
-.brief textarea:focus { color: var(--t1); }
-.brief .up p { margin: 5px 0 0; color: var(--t3); white-space: pre-line; overflow-wrap: anywhere; }
-.brief .up b { color: var(--t2); font-weight: 600; }
-.brief .up .bp-fold { -webkit-line-clamp: 2; }
-.brief .plus { min-width: 24px; height: 24px; margin: -3px 0; }
+.brief .add[hidden] { display: none; }
+.brief .h { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 600; color: var(--t1); }
+.brief .h .b { margin-left: auto; }
+.brief .lv { display: flex; align-items: center; gap: 6px; height: 24px; color: var(--t3); font-size: 11.5px; }
+.brief .lv .i { width: 14px; height: 14px; }
+.brief .lv .st { margin-left: auto; font: var(--fs-mono) var(--mono); }
+.brief .lv .q { min-width: 24px; height: 24px; margin: 0 -5px 0 auto; }
+.brief .nm { margin: 2px 0 0; font-weight: 600; color: var(--t2); overflow-wrap: anywhere; }
+.brief .first .nm { font-size: 15px; color: var(--t1); }
+.brief .bt, .brief textarea { display: block; width: 100%; margin: 5px 0 0; padding: 0; border: 0; background: none; color: var(--t3); font: var(--fs-ui)/1.6 var(--f); white-space: pre-wrap; overflow-wrap: anywhere; }
+.brief .bt { cursor: text; }
+.brief .first .bt { color: var(--t1); }
+.brief .bt.none { color: var(--t3); }
+.brief .bt.bp-fold { -webkit-line-clamp: 2; }
+.brief textarea { min-height: 1.6em; field-sizing: content; resize: none; outline: 0; border-radius: 1px; color: var(--t1); box-shadow: 0 0 0 6px var(--bg), 0 0 0 7px var(--line2); }
+@supports not (field-sizing: content) { .brief textarea { min-height: 150px; resize: vertical; } }
 .brief .lk { position: relative; display: flex; margin-top: 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); }
 .brief .lk:hover { background: var(--s3); }
 .brief .lk a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 7px 10px; color: inherit; text-decoration: none; }
@@ -957,7 +958,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     en: { emptyTitle: "Nothing on this page yet", emptyText: "Tell the agent what you want to see, or bring in pages that already run.", askAgent: "Ask the agent", importPages: "Import pages", importAsk: "Import the pages of my running system.",
           notOpened: "The page did not open", askAgainText: "Try to import the page “{label}” again.", notAnswering: "The agent is not answering", savedOne: "Your comment is saved and goes out when it comes back.", savedMany: "Your {n} comments are saved and go out when it comes back.", openChat: "Open the chat",
           stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Nothing you wrote was lost.", tryAgain: "Try again", startAgain: "Start again", sawWhy: "See what happened", lastAnswer: "Last answer at {t}", noAnswer: "No answer within 8 seconds", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
-          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", questionOn: "Question on", doneOn: "Done on", replyOn: "Reply on", youAsked: "You asked: “{text}”", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bInherited: "Inherited", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
+          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", questionOn: "Question on", doneOn: "Done on", replyOn: "Reply on", youAsked: "You asked: “{text}”", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards", showArch: "Show archived artboards", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use", keepThis: "Keep this one", approveVar: "Approve this variation",
           sendFail: "Could not send. Your text is kept; try again.", sendN: "Send", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
@@ -975,7 +976,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     "pt-BR": { emptyTitle: "Nada nesta página ainda", emptyText: "Diga ao agente o que você quer ver, ou traga páginas que já funcionam.", askAgent: "Pedir ao agente", importPages: "Importar páginas", importAsk: "Importe as páginas do meu sistema em execução.",
           notOpened: "A página não abriu", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Nada do que você escreveu se perdeu.", tryAgain: "Tentar de novo", startAgain: "Iniciar de novo", sawWhy: "Ver o que aconteceu", lastAnswer: "Última resposta às {t}", noAnswer: "Sem resposta em 8 segundos", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
-          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", questionOn: "Pergunta em", doneOn: "Pronto em", replyOn: "Resposta em", youAsked: "Você pediu: “{text}”", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bInherited: "Herdado", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
+          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", questionOn: "Pergunta em", doneOn: "Pronto em", replyOn: "Resposta em", youAsked: "Você pediu: “{text}”", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas", showArch: "Mostrar pranchetas arquivadas", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
           sendFail: "Não foi possível enviar. Seu texto foi mantido; tente de novo.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
@@ -1000,9 +1001,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     stEditing: "editing", stApproved: "approved", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel", pageLayer: "Page" });
   Object.assign(STR["pt-BR"], { pastAt: "O canvas em {t}", backNow: "Voltar para agora", play: "Reproduzir do início", timeHead: "Momento do canvas", notKept: "As versões anteriores não foram guardadas", homeL: "Início", clearOne: "Limpar", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
     stEditing: "editando", stApproved: "aprovada", stDeveloping: "desenvolvendo", stDelivered: "entregue", stRejected: "reprovada", stArchived: "arquivada", stGenerating: "gerando", stDraft: "rascunho", resizeL: "Redimensionar o menu esquerdo", resizeR: "Redimensionar o painel direito", pageLayer: "Página" });
-  Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
+  Object.assign(STR.en, { brief: "Brief", bFile: "File", bPage: "Page", bArtboard: "Artboard", bLinks: "Links", bAddLink: "Add link", bEdit: "Edit the brief", bFail: "Not saved", bNone_artboard: "Write what this artboard is for", bNone_page: "Write what this page is for", bNone_file: "Write what this file is for", bAdd: "Add", bUrl: "https://…", bLabel: "Label (optional)",
     bBad: "Only http or https links.", bSaved: "Saved", bSaving: "Saving…", bRemove: "Remove link", bAuto: "automatic · flow-refresh" });
-  Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
+  Object.assign(STR["pt-BR"], { brief: "Brief", bFile: "Arquivo", bPage: "Página", bArtboard: "Prancheta", bLinks: "Links", bAddLink: "Adicionar link", bEdit: "Editar o brief", bFail: "Não salvo", bNone_artboard: "Escreva para que serve esta prancheta", bNone_page: "Escreva para que serve esta página", bNone_file: "Escreva para que serve este arquivo", bAdd: "Adicionar", bUrl: "https://…", bLabel: "Rótulo (opcional)",
     bBad: "Só links http ou https.", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bAuto: "automático · flow-refresh" });
   Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
     rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}", relOutN: ["{n} stays out", "{n} stay out"],
@@ -4534,7 +4535,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(panelTab === key));
       if (n) b.append(el("b", key === "you" ? "hot" : "", String(n)));
-      b.addEventListener("click", () => { if (key === "brief" && panelTab !== key) briefTab = briefArt ? "artboard" : "page"; panelTab = key; panelPicked = true; drawPanel(); });
+      b.addEventListener("click", () => { panelTab = key; panelPicked = true; drawPanel(); });
       tabs.append(b);
     };
     if (steps.length) tab("steps", L.steps, 0);
@@ -6542,7 +6543,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     wrap.addEventListener("pointerleave", () => wrap.classList.remove("open"));
     sub.setAttribute("role", "menu");
     sub.append(menuItem("reload", "redo", L.reloadArt, () => reloadScreen(id)));
-    sub.append(menuItem("brief", "page", L.brief, () => { select(id); openBrief("artboard"); }));
+    sub.append(menuItem("brief", "page", L.brief, () => { select(id); openBrief(); }));
     if (canDuplicate(a)) sub.append(menuItem("duplicate", "doc", L.duplicate, () => duplicateScreen(id), "Ctrl+D"));
     sub.append(menuItem("link", "link", L.copyLink, () => copy(`${location.origin}/c/${ID}?artboard=${encodeURIComponent(id)}`)));
     if (layer) sub.append(menuItem("selector", "clip", L.copySel, () => copy(layer.anchor.selector)));
@@ -6911,7 +6912,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const moreActions = (menu, id) => {
     const a = S.artboards.find((x) => x.id === id), archived = a && a.state === "archived";
     menu.append(menuItem("reload", "redo", L.reloadArt, () => reloadScreen(id)));
-    menu.append(menuItem("brief", "page", L.brief, () => { select(id); openBrief("artboard"); }));
+    menu.append(menuItem("brief", "page", L.brief, () => { select(id); openBrief(); }));
     menu.append(menuItem("archive", "eyeOff", archived ? L.unarchive : L.archive, () => archiveScreen(id)));
     menu.append(menuItem("delete", "del", L.delArt, () => deleteScreen(id), "", "bad"));
   };
@@ -8078,16 +8079,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     tick();
   };
 
-  let briefTab = "page", briefArt = null, briefData = null, briefSeq = 0;
+  let briefArt = null, briefData = null, briefSeq = 0, briefEdit = null;
 
   /**
-   * Return the API route of the brief shown on tab `tab`: the file of the canvas, the canvas (page) or the artboard
-   * `briefArt` of the canvas, or null for the artboard tab while no artboard is picked.
-   * @param {string} tab file, page or artboard
-   * @returns {string|null} route
+   * Return the levels the Brief tab shows, the closest first: the picked artboard, if any, its page and its file.
+   * @returns {{key: string, icon: string, kind: string, name: string, url: string}[]} level, its icon, what it is, its name and the API route of its brief
    */
-  const briefUrl = (tab) => tab === "file" ? `/api/files/${S.file_id}/brief` : tab === "page" ? `/api/canvas/${ID}/brief`
-    : briefArt ? `/api/canvas/${ID}/artboards/${encodeURIComponent(briefArt)}/brief` : null;
+  const briefLevels = () => {
+    const art = S.artboards.find((a) => a.id === briefArt);
+    return [art && { key: "artboard", icon: "frame", kind: L.bArtboard, name: art.label || art.id, url: `/api/canvas/${ID}/artboards/${encodeURIComponent(art.id)}/brief` },
+      { key: "page", icon: "page", kind: L.bPage, name: S.title || L.bPage, url: `/api/canvas/${ID}/brief` },
+      { key: "file", icon: "doc", kind: L.bFile, name: S.file_title || L.bFile, url: `/api/files/${S.file_id}/brief` }].filter(Boolean);
+  };
 
   /**
    * Return whether the Brief tab of the right panel is on screen.
@@ -8096,12 +8099,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const briefShown = () => !$("bp").hidden && panelTab === "brief";
 
   /**
-   * Open the right panel on the Brief tab, on level `tab` (file, page or artboard).
-   * @param {string} tab level to show
+   * Open the right panel on the Brief tab.
    * @returns {void}
    */
-  const openBrief = (tab) => {
-    briefTab = tab;
+  const openBrief = () => {
     panelOpen = panelForced = panelPicked = true;
     panelTab = "brief";
     drawPanel();
@@ -8109,82 +8110,147 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Fetch the brief of the tab on show and draw the panel; unless `asked`, it is left as it is while the person types in it or
-   * has an address in the row to add a link. The artboard tab falls back to the page when no artboard is picked or it is gone.
-   * @param {boolean} [asked] the person opened the panel or picked a tab or an artboard
+   * Fetch the briefs and links of the levels on show and draw the tab; unless `asked`, it is left as it is while the person types
+   * in it or has an address in the row to add a link. A text being edited is saved first; when that fails, it stays on screen.
+   * @param {boolean} [asked] the person opened the tab or picked an artboard
    * @returns {Promise<void>}
    */
   const loadBrief = async (asked) => {
     if (!S || !briefShown()) return;
-    if (briefArt && !S.artboards.some((a) => a.id === briefArt)) briefArt = null;
-    if (briefTab === "artboard" && !briefArt) briefTab = "page";
     const box = briefBox;
-    const busy = () => !asked && ((box.contains(document.activeElement) && document.activeElement.matches("textarea, input"))
+    const busy = () => !asked && (briefEdit || (box.contains(document.activeElement) && document.activeElement.matches("input"))
       || [...box.querySelectorAll(".add input")].some((i) => i.value.trim()));
     if (busy()) return;
+    if (briefEdit && !(await briefEdit(true))) return;
+    if (!S || !briefShown()) return;
     const mine = ++briefSeq;
+    if (briefArt && !S.artboards.some((a) => a.id === briefArt)) briefArt = null;
     let data = null;
-    try { const r = await fetch(briefUrl(briefTab)); if (r.ok) data = await r.json(); } catch (e) { data = null; }
-    if (mine !== briefSeq || !briefShown() || busy()) return;
+    try { const r = await fetch(briefLevels()[0].url); if (r.ok) data = await r.json(); } catch (e) { data = null; }
+    if (mine !== briefSeq || !S || !briefShown() || busy()) return;
     briefData = data;
     drawBrief();
   };
 
   /**
-   * POST `body` to the brief of the tab on show and redraw the panel with the answer; return the error text the server gave, or
-   * "" when it was saved.
-   * @param {object} body {brief}, {link: {url, label}} or {unlink}
+   * Put into `briefData` the briefs and links that the server answered for one level and those that hold it.
+   * @param {string} key artboard, page or file
+   * @param {Object} data answer of the brief route of that level
+   * @returns {void}
+   */
+  const mergeBrief = (key, data) => {
+    const all = ["artboard", "page", "file"], links = { ...((briefData || {}).links || {}) };
+    briefData = { ...briefData };
+    for (const k of all.slice(all.indexOf(key))) {
+      briefData[k] = data[k] || "";
+      links[k] = (data.links || {})[k] || [];
+    }
+    briefData.links = links;
+    briefSeq++;
+  };
+
+  /**
+   * POST a link change to the brief of level `lv` and draw the tab again; return the error text the server gave, or "" when it
+   * was saved.
+   * @param {Object} lv level, from `briefLevels`
+   * @param {Object} body {link: {url, label}} or {unlink}
    * @returns {Promise<string>} error text, "" when saved
    */
-  const saveBrief = async (body) => {
-    const st = briefBox.querySelector("#brief-st");
-    if (st) st.textContent = L.bSaving;
-    const r = await saveEdit(briefUrl(briefTab), body);
-    const data = r ? await r.json().catch(() => ({})) : {};
-    if (!r || !r.ok) { if (st) st.textContent = ""; return data.error || L.bBad; }
-    briefData = data;
-    briefSeq++;
-    drawBrief();
+  const saveLink = async (lv, body) => {
+    const r = await saveEdit(lv.url, body), data = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) return data.error || L.bBad;
+    mergeBrief(lv.key, data);
+    if (!briefEdit) drawBrief();
     return "";
   };
 
   /**
-   * Draw the Brief tab from `briefData`: the levels (the artboard one only while an artboard is picked), the name of the item, its
-   * text in a box as tall as it, with a character count and whether it is saved, the briefs of the items that hold it, each cut to
-   * two lines with a button for the rest, and its links (opened in a new tab, each with its site and a remove button), with a
-   * button that shows the row to add one. Every text the server gives is shown as text.
+   * Turn the text of level `lv` into a box in the same place, with its character count in place of the pencil. It saves while the
+   * person types and when they leave it, by a click elsewhere or Escape, which puts the text back; a text that could not be
+   * saved stays in the box. `briefEdit` closes it and tells whether it was saved.
+   * @param {Object} lv level, from `briefLevels`
+   * @param {HTMLElement} sec block of the level
+   * @returns {Promise<void>}
+   */
+  const editBrief = async (lv, sec) => {
+    if (briefEdit && !(await briefEdit(true))) return;
+    if (!sec.isConnected) return;
+    const ta = el("textarea"), st = el("span", "st"), old = sec.querySelector(".bt");
+    let saved = (briefData || {})[lv.key] || "", said = "", timer = 0, line = Promise.resolve(true);
+    const tell = (text) => { said = text ?? said; st.textContent = [L.bOf.replace("{n}", [...ta.value].length), said].filter(Boolean).join(" · "); };
+    const send = () => {
+      clearTimeout(timer);
+      const now = ta.value;
+      if (now === saved) return line;
+      saved = now;
+      tell(L.bSaving);
+      line = line.then(() => saveEdit(lv.url, { brief: now })).then(async (r) => {
+        const data = r && r.ok ? await r.json().catch(() => null) : null;
+        if (data) mergeBrief(lv.key, data);
+        else saved = null;
+        tell(data ? L.bSaved : L.bFail);
+        return Boolean(data);
+      });
+      return line;
+    };
+    const close = async (leave) => {
+      if (!(await send())) return false;
+      if (briefEdit !== close || (!leave && document.activeElement === ta)) return true;
+      briefEdit = null;
+      const next = briefBlock(lv, sec.classList.contains("first"));
+      sec.replaceWith(next);
+      foldTexts(next);
+      return true;
+    };
+    ta.rows = 1;
+    ta.value = saved;
+    ta.setAttribute("aria-label", `${lv.kind}: ${lv.name}`);
+    ta.addEventListener("input", () => { tell(""); clearTimeout(timer); timer = setTimeout(send, 700); });
+    ta.addEventListener("blur", () => close());
+    ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") ta.blur(); });
+    tell();
+    briefEdit = close;
+    if (old.nextElementSibling) old.nextElementSibling.remove();
+    old.replaceWith(ta);
+    sec.querySelector(".lv .q").replaceWith(st);
+    ta.focus({ preventScroll: true });
+  };
+
+  /**
+   * Build the block of level `lv`: what it is, with a pencil, its name and its brief, or an invitation to write one. A click on the
+   * text edits it (see `editBrief`). The first block shows its text whole and the others two lines of it, with a button for the rest.
+   * @param {Object} lv level, from `briefLevels`
+   * @param {boolean} first it is the closest level
+   * @returns {HTMLElement} the block
+   */
+  const briefBlock = (lv, first) => {
+    const sec = el("section", first ? "first" : ""), head = el("div", "lv"), text = (briefData || {})[lv.key] || "";
+    const p = el("p", "bt" + (text ? "" : " none"), text || L["bNone_" + lv.key]);
+    sec.dataset.level = lv.key;
+    head.innerHTML = UI.icon(lv.icon);
+    head.append(lv.kind, headButton("", "pen", L.bEdit, () => editBrief(lv, sec)));
+    if (!first && text) p.dataset.fold = `brief-${lv.key}`;
+    p.addEventListener("click", () => { if (!String(getSelection())) editBrief(lv, sec); });
+    sec.append(head, el("h3", "nm", lv.name), p);
+    return sec;
+  };
+
+  /**
+   * Draw the Brief tab from `briefData`: one block for each level (see `briefBlock`) and the links of all of them, the closest level
+   * first, opened in a new tab, each with its site, or the level it comes from when it is not the closest, and a remove button.
+   * "Add link" shows the row that adds one to the closest level. Every text the server gives is shown as text.
    * @returns {void}
    */
   const drawBrief = () => {
-    const box = briefBox, d = briefData || {}, links = d.links || {};
-    const art = S.artboards.find((a) => a.id === briefArt);
-    const tabs = el("div", "seg");
-    for (const [k, label] of [["file", L.bFile], ["page", L.bPage], ["artboard", L.bArtboard]]) {
-      const b = el("button", k === briefTab ? "on" : "", label);
-      b.type = "button";
-      b.dataset.tab = k;
-      b.hidden = k === "artboard" && !art;
-      b.addEventListener("click", () => { briefTab = k; loadBrief(true); });
-      tabs.append(b);
-    }
-    const body = el("div", "bbody");
-    const name = briefTab === "artboard" && art ? art.label || art.id : briefTab === "file" ? S.file_title || L.bFile : S.title || L.bPage;
-    const text = typeof d[briefTab] === "string" ? d[briefTab] : "";
-    const cnt = el("span", "cnt", L.bOf.replace("{n}", [...text].length));
-    const h = el("h3", "h", name);
-    const ta = el("textarea");
-    ta.value = text;
-    ta.addEventListener("input", () => { cnt.textContent = L.bOf.replace("{n}", [...ta.value].length); });
-    ta.addEventListener("change", () => saveBrief({ brief: ta.value }));
-    const list = el("div");
-    for (const l of links[briefTab] || []) {
+    const levels = briefLevels(), links = (briefData || {}).links || {}, body = el("div", "bbody"), list = el("div");
+    for (const lv of levels) for (const l of links[lv.key] || []) {
       const row = el("div", "lk"), a = el("a");
       if (/^https?:\/\//i.test(l.url)) { a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
       const bare = l.url.replace(/^https?:\/\//i, "");
       a.title = l.url;
       a.innerHTML = UI.icon("link");
-      a.append(el("b", "", l.label || bare), el("span", "", /^commit /.test(l.label || "") ? L.bAuto : bare.split("/")[0]));
-      row.append(a, headButton("", "no", L.bRemove, () => saveBrief({ unlink: l.url })));
+      a.append(el("b", "", l.label || bare), el("span", "", lv !== levels[0] ? lv.kind : /^commit /.test(l.label || "") ? L.bAuto : bare.split("/")[0]));
+      row.append(a, headButton("", "no", L.bRemove, () => saveLink(lv, { unlink: l.url })));
       list.append(row);
     }
     const add = el("div", "add"), msg = el("div", "msg");
@@ -8194,35 +8260,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     go.type = "button";
     const submit = async () => {
       if (!u.value.trim()) return;
-      const err = /^https?:\/\/[^\s\/]/i.test(u.value.trim()) ? await saveBrief({ link: { url: u.value.trim(), label: lab.value } }) : L.bBad;
+      const err = /^https?:\/\/[^\s\/]/i.test(u.value.trim()) ? await saveLink(levels[0], { link: { url: u.value.trim(), label: lab.value } }) : L.bBad;
       add.classList.toggle("bad", !!err);
       msg.textContent = err ? L.bBad : "";
     };
     go.addEventListener("click", submit);
     for (const i of [u, lab]) i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") submit(); });
-    ta.addEventListener("keydown", (e) => e.stopPropagation());
     add.append(u, lab, go);
-    const up = el("section", "up");
-    const above = briefTab === "artboard" ? [["page", L.bPage], ["file", L.bFile]] : briefTab === "page" ? [["file", L.bFile]] : [];
-    for (const [k, label] of above) if (d[k]) {
-      const p = el("p");
-      p.dataset.fold = `brief-${k}`;
-      p.append(el("b", "", label + ":"), " " + d[k]);
-      up.append(p);
-    }
-    const saved = el("div", "foot"), st = el("span", "", briefData ? L.bSaved : "");
-    st.id = "brief-st";
-    saved.append(st, cnt);
-    const head = el("h3", "h", L.bLinks), main = el("section"), more = el("section");
     add.hidden = true;
-    head.append(headButton("plus", "plus", L.bAdd, () => { add.hidden = !add.hidden; if (!add.hidden) u.focus(); }));
-    main.append(tabs, h, ta, saved);
-    more.append(head, list, add, msg);
-    body.append(main);
-    if (up.childNodes.length) { up.prepend(el("h3", "h", L.bInherited)); body.append(up); }
-    body.append(more);
-    box.replaceChildren(body);
-    foldTexts(box);
+    const head = el("h3", "h", L.bLinks), more = el("section");
+    head.append(actButton("s no", "plus", L.bAddLink, "", () => { add.hidden = !add.hidden; if (!add.hidden) u.focus(); }));
+    more.append(head, add, msg, list);
+    body.append(...levels.map((lv, i) => briefBlock(lv, !i)), more);
+    briefBox.replaceChildren(body);
+    foldTexts(briefBox);
   };
 
   Checks.mount({ state: () => S, shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
