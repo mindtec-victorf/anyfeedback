@@ -58,9 +58,10 @@ main.pad { padding: 24px 32px 60px; }
 .wl .pin.in { margin: 0; }
 .wl .dot { margin: 0 9px; }
 .wl a.b { text-decoration: none; }
+.wl .why { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); color: var(--t1); font: inherit; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.card, .cell { position: relative; display: block; min-width: 0; color: inherit; text-decoration: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; padding: 20px 24px; }
+.card, .cell { position: relative; display: block; min-width: 0; color: inherit; text-decoration: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .card:hover { background: var(--s1); }
 .card:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
 .bk { display: block; height: 158px; padding: 18px 18px 0; overflow: hidden; background: color-mix(in srgb, var(--c) 15%, var(--bg)); border-bottom: 1px solid var(--line); }
@@ -231,6 +232,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       renameFolder: "Rename folder", deleteFolder: "Delete folder", moved: (t, f) => `“${t}” moved to ${f}`,
       folderGone: (n) => `“${n}” deleted; its files went to Drafts`, emptyFolder: "No files here. Drag a file onto the folder, or use Move to… on it.",
       ago: (s) => s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`,
+      accept: "Accept", reject: "Reject", redoWhy: "What is wrong? Enter sends, Esc cancels", redoText: "Not accepted, do it again.", clearOne: "Clear", clearAll: "Clear all",
       space: "My space", local: "Only on this computer", forYou: "For you", recent: "Recent", settings: "Settings",
       waiting: "Waiting for you", editing: "Being edited", approved: "Approved", delivered: "Delivered", last72: "last 72 hours", older: (n) => `Older, ${n}`,
       nothing: "Nothing waits for you.", reply: "Reply", view: "View", compare: "Compare", differs: (n) => `${n} differs from the approved version on the live page`,
@@ -256,6 +258,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       renameFolder: "Renomear pasta", deleteFolder: "Excluir pasta", moved: (t, f) => `“${t}” movido para ${f}`,
       folderGone: (n) => `“${n}” excluída; os arquivos voltaram para Rascunhos`, emptyFolder: "Nenhum arquivo aqui. Arraste um arquivo até a pasta ou use Mover para… nele.",
       ago: (s) => s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 172800 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d`,
+      accept: "Aceitar", reject: "Recusar", redoWhy: "O que está errado? Enter envia, Esc cancela", redoText: "Não aceito, faça de novo.", clearOne: "Limpar", clearAll: "Limpar tudo",
       space: "Meu espaço", local: "Só neste computador", forYou: "Para você", recent: "Recentes", settings: "Ajustes",
       waiting: "Esperando você", editing: "Em edição", approved: "Aprovados", delivered: "Entregues", last72: "últimas 72 horas", older: (n) => `Antigos, ${n}`,
       nothing: "Nada espera por você.", reply: "Responder", view: "Ver", compare: "Comparar", differs: (n) => `${n} difere da versão aprovada na página real`,
@@ -760,7 +763,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 
   /**
    * Build the row of one thing waiting for the person: its pin or dot, what it says, where it is, how old it is and the button
-   * that opens it (Reply for a question, Compare for a failed check, View for a change ready for review).
+   * that opens it (Reply for a question, Compare for a failed check, View for a change ready for review). A change ready for review
+   * is also accepted or rejected here, Reject asking why in the row, and the × clears any of them (see `UI.clear`).
    * @param {Object} x item of `more.items`
    * @returns {HTMLElement} row
    */
@@ -775,8 +779,56 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     const [icon, label] = x.kind === "ask" ? ["com", L.reply] : x.kind === "verify" ? ["cmp", L.compare] : ["eye", L.view];
     const go = iconed("a", "b w1 s", PHONE ? "next" : icon, label);
     go.href = x.href;
-    r.append(mark, text, where, el("span", "grow"), el("span", "mono", ago(x.at)), go);
+    r.append(mark, text, where, el("span", "grow"), el("span", "mono", ago(x.at)));
+    if (x.kind === "review" && !PHONE) {
+      const send = (verb, body) => fetch(`/api/comments/${x.id}/${verb}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(() => load());
+      const yes = iconed("button", "b s", "ok", L.accept), no = iconed("button", "b s", "no", L.reject);
+      yes.addEventListener("click", () => send("resolve", {}));
+      no.addEventListener("click", () => {
+        const why = el("input", "why");
+        why.placeholder = L.redoWhy;
+        why.setAttribute("aria-label", L.redoWhy);
+        why.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") draw();
+          if (e.key === "Enter") send("answer", { text: why.value.trim() || L.redoText, author: L.you });
+        });
+        r.replaceChildren(mark, why);
+        why.focus();
+      });
+      r.append(yes, no);
+    }
+    r.append(go);
+    if (!PHONE) {
+      const off = iconed("button", "q s", "no", "");
+      off.title = L.clearOne;
+      off.setAttribute("aria-label", L.clearOne);
+      off.addEventListener("click", () => clearItems([x]));
+      r.append(off);
+    }
     return r;
+  };
+
+  /**
+   * Clear the things `list` from For you and draw the page without them.
+   * @param {Array<Object>} list items of `more.items`
+   * @returns {void}
+   */
+  const clearItems = (list) => {
+    UI.clear(list.map((x) => x.clear));
+    more.items = more.items.filter((x) => !list.includes(x));
+    draw();
+  };
+
+  /**
+   * Build the button that clears the things `list` from For you.
+   * @param {Array<Object>} list items of `more.items`
+   * @returns {?HTMLElement} the button, or null when there is nothing to clear or on a phone
+   */
+  const clearAll = (list) => {
+    if (!list.length || PHONE) return null;
+    const b = iconed("button", "b s no", "no", L.clearAll);
+    b.addEventListener("click", () => clearItems(list));
+    return b;
   };
 
   /**
@@ -849,7 +901,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       const older = hidden ? iconed("button", "b s no", "next", L.older(hidden)) : null;
       if (older) older.addEventListener("click", () => { showOlder = true; draw(); });
       const shown = !PHONE ? more.items : showOlder ? more.items : fresh;
-      out.push(band(L.forYou), ...shown.map(waitRow));
+      out.push(band(L.forYou, el("span", "grow"), clearAll(shown)), ...shown.map(waitRow));
       if (older) out.push(older);
       if (!shown.length) out.push(el("div", "empty", L.nothing));
       if (PHONE && files.length) out.push(band(L.recent), gridOf(files.slice(0, 4), L.none));
@@ -878,7 +930,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
         const older = more.items.length - fresh.length;
         const all = older ? iconed("button", "b s no", "next", L.older(older)) : null;
         if (all) all.addEventListener("click", () => choose("foryou"));
-        const b = band(L.forYou, el("small", "", L.last72), el("span", "grow"), all);
+        const b = band(L.forYou, el("small", "", L.last72), el("span", "grow"), clearAll(fresh), all);
         b.querySelector("h2").removeAttribute("id");
         out.push(b, ...fresh.map(waitRow));
       }
@@ -1296,15 +1348,17 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
         const label = (id) => (c.artboards.find((a) => a.id === id) || {}).label, page = c.chat_label || c.title;
         for (const m of c.comments) {
           if (m.state !== "asking" && m.state !== "review") continue;
-          const last = m.replies.filter((r) => r.author === "agent").pop();
+          const last = m.replies.filter((r) => r.author === "agent").pop(), stamp = (m.replies.slice(-1)[0] || m).id;
+          if (UI.cleared(m.id, stamp)) continue;
           items.push({ kind: m.state === "asking" ? "ask" : "review", file: f.id, number: m.number, text: (m.state === "review" && last ? last : m).text,
-            where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, href: `/c/${c.id}?comment=${m.id}` });
+            where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, id: m.id, clear: [m.id, stamp], href: `/c/${c.id}?comment=${m.id}` });
         }
         for (const a of c.artboards) {
           const r = (c.checks || {})[a.id], list = r && r.found ? r.found.list : [];
           if (!r || r.ok !== false || !["approved", "chosen", "developing"].includes(a.state) || (r.approved_version != null && String(r.approved_version) !== String(a.rev))) continue;
           if (list.length && list.every((d) => d.answer) && list.some((d) => d.answer === "fix")) continue;
-          items.push({ kind: "verify", file: f.id, text: L.differs(a.label), where: [f.title, page].join(", "), at: Date.parse(r.at) / 1000, href: compareHref(c.id, a.id, r) });
+          if (UI.cleared("v" + a.id, r.at)) continue;
+          items.push({ kind: "verify", clear: ["v" + a.id, r.at], file: f.id, text: L.differs(a.label), where: [f.title, page].join(", "), at: Date.parse(r.at) / 1000, href: compareHref(c.id, a.id, r) });
         }
       }));
     }));

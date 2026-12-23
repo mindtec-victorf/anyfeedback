@@ -211,5 +211,30 @@ window.UI = (() => {
   effects();
   addEventListener("storage", (e) => { if (e.key === "anyfeedback.effects") effects(); });
   for (const n of document.querySelectorAll("[data-icon]")) n.insertAdjacentHTML("afterbegin", icon(n.dataset.icon));
-  return { icon, width, follow, resizer, effects, state, alive };
+  /**
+   * Return what the person cleared from For you, kept in this browser: for each key, the moment of the notice when it was cleared.
+   * @returns {Object<string, (string|number)>} cleared notices, empty when none was kept or it is unreadable
+   */
+  const clearedMap = () => { try { return JSON.parse(localStorage.getItem("anyfeedback.cleared") || "{}") || {}; } catch (e) { return {}; } };
+
+  /**
+   * Tell whether the person cleared notice `key` as it stands; something new in it, a later `at`, brings it back.
+   * @param {(string|number)} key comment id, or "v" and the artboard id for a check
+   * @param {(string|number)} at id of the last message of the comment, or time of the check
+   * @returns {boolean} whether it stays out of For you
+   */
+  const cleared = (key, at) => clearedMap()[key] === at;
+
+  /**
+   * Take notices out of For you, here and on the other pages open.
+   * @param {Array<Array<(string|number)>>} list pairs of key and moment, as `cleared` takes them
+   * @returns {void}
+   */
+  const clear = (list) => {
+    const m = clearedMap();
+    for (const [key, at] of list) m[key] = at;
+    try { localStorage.setItem("anyfeedback.cleared", JSON.stringify(m)); } catch (e) { return; }
+  };
+
+  return { icon, width, follow, resizer, effects, state, alive, cleared, clear };
 })();
