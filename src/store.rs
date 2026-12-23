@@ -122,9 +122,10 @@ fn insert_comment(tx: &Connection, canvas_id: &str, artboard_id: Option<&str>, a
 
 /// Take out of the agent's queue the requests of the rejected artboard `artboard_id` of canvas `canvas_id`: each one held, sent, being
 /// worked on or asked by the agent becomes "resolved" with the state it had in `meta.rejected`, and keeps its replies. The comment
-/// `verdict` that rejects it stays, and so does a request that also names other artboards in `meta.targets`.
+/// `verdict` that rejects it stays, and so does a request that also names other artboards in `meta.targets`. An earlier verdict closes for
+/// good, without that mark.
 fn stop_requests(tx: &Connection, canvas_id: &str, artboard_id: &str, verdict: i64) -> Result<()> {
-    tx.execute("UPDATE comments SET meta=json_set(COALESCE(meta, '{}'), '$.rejected', state), state='resolved' WHERE canvas_id=?1 AND artboard_id=?2 AND id<>?3 AND parent_id IS NULL \
+    tx.execute("UPDATE comments SET meta=CASE WHEN json_extract(anchor, '$.kind')='verdict' THEN meta ELSE json_set(COALESCE(meta, '{}'), '$.rejected', state) END, state='resolved' WHERE canvas_id=?1 AND artboard_id=?2 AND id<>?3 AND parent_id IS NULL \
                 AND state IN ('held','open','claimed','doing','asking') \
                 AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(comments.meta, '{}'), '$.targets') t WHERE json_extract(t.value, '$.artboard_id') <> ?2)", params![canvas_id, artboard_id, verdict])?;
     Ok(())
@@ -2913,6 +2914,7 @@ mod tests {
         st.reply(busy, "On it", &[]).unwrap();
         let states = || [sent, kept, both, other, busy].map(|c| st.comment(c).unwrap()["state"].as_str().unwrap().to_string());
         let verdict = |v: &str| st.add_comment(&cid, Some(&one), &json!({"kind": "verdict", "verdict": v}), v, "p", false, &json!({"via": "verdict"})).unwrap();
+        let before = verdict("approved")["id"].as_i64().unwrap();
         assert_eq!(verdict("rejected")["state"], json!("open"));
         assert_eq!(states(), ["resolved", "resolved", "open", "open", "resolved"]);
         assert!(!st.queue_of("chat").unwrap().contains_key(&busy));
@@ -2920,6 +2922,7 @@ mod tests {
         verdict("active");
         assert_eq!(states(), ["open", "held", "open", "open", "open"]);
         assert!(st.comment(kept).unwrap()["meta"]["rejected"].is_null());
+        assert_eq!(st.comment(before).unwrap()["state"], json!("resolved"));
     }
 
     #[test]
