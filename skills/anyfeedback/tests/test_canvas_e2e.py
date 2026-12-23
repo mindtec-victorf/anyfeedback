@@ -201,17 +201,23 @@ def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its
     assert frame_h < 1800 and anchor["tag"] == "button"
 
 
-def test_composer_keeps_text_on_error(setup):
+def test_a_comment_the_server_refuses_shows_at_once_keeps_its_text_and_goes_out_once_when_asked_again(setup):
     page, base, c, a = setup
-    page.route("**/comments", lambda route: route.fulfill(status=500, body='{"error":"x"}'))
+    page.route("**/comments", lambda route: route.fulfill(status=400, body='{"error":"x"}'))
     page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     box = page.locator(".composer textarea")
     box.fill("keeps it")
     box.press("Control+Enter")
-    time.sleep(0.8)
-    expect(page.locator(".composer textarea")).to_have_value("keeps it")
-    expect(page.locator(".composer .err")).to_be_visible()
+    thread = page.locator(".thread:not(.out)")
+    expect(thread).to_contain_text("keeps it")
+    expect(thread.locator(".out.failed")).to_contain_text("Not sent. Your text is kept.")
+    assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []
+    page.unroute("**/comments")
+    thread.locator(".out.failed").get_by_role("button", name="Try again").click()
+    expect(thread.locator(".out")).to_have_count(0)
+    expect(thread).to_contain_text("keeps it")
+    assert [x["text"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]] == ["keeps it"]
 
 
 def _inbox(base, n=1, timeout=4):
@@ -903,6 +909,21 @@ def test_an_artboard_shows_only_its_name_until_the_mouse_is_on_it(setup):
     ab.locator(".frame").hover()
     for part in (".ab-lab .vd", ".ab-ft"):
         expect(ab.locator(part)).to_be_visible()
+
+
+def test_shift_pressed_inside_a_page_before_the_tool_is_on_still_groups(setup):
+    page, base, c, a = setup
+    inner = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    inner.locator('[data-testid="export"]').wait_for()
+    page.locator(f'iframe[data-artboard="{a}"]').focus()
+    page.keyboard.down("Shift")
+    page.locator("#t-com").click()
+    inner.locator('[data-testid="export"]').click()
+    expect(page.locator(".pick-mark")).to_have_count(1)
+    expect(page.locator(".composer")).to_have_count(0)
+    inner.locator(".filters").click()
+    page.keyboard.up("Shift")
+    expect(page.locator(".composer .spot")).to_have_text(["1", "2"])
 
 
 def test_shift_with_one_target_is_a_plain_comment(setup):
@@ -3178,7 +3199,7 @@ def test_an_image_pasted_in_the_side_panel_chat_reaches_the_agent_and_shows_in_t
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
 def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_so(setup):
     page, base, c, a = setup
-    page.route("**/comments", lambda route: route.abort() if route.request.method == "POST" else route.continue_())
+    page.route("**/comments", lambda route: route.fulfill(status=400, body='{"error":"x"}') if route.request.method == "POST" else route.continue_())
     page.locator("#t-q").click()
     page.locator('.bp-tabs button[data-tab="chat"]').click()
     box = page.locator('#bp textarea[data-id="chat"]')
@@ -3187,17 +3208,16 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     expect(page.locator(".bp-send .att img")).to_have_count(1)
     box.fill("lost in the network")
     box.press("Enter")
-    expect(page.locator(".bp-send .err")).to_be_visible(timeout=5000)
-    expect(box).to_have_value("lost in the network")
-    expect(page.locator(".bp-send .att img")).to_have_count(1)
-    box.press("End")
-    box.type("!")
-    expect(page.locator(".bp-send .err")).to_have_count(0)
-    page.unroute("**/comments")
-    box.press("Enter")
-    expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
-    expect(page.locator(".bp-send .err")).to_have_count(0)
+    lost = page.locator(".bp-chat .msg.me", has_text="lost in the network")
+    expect(lost.locator(".out.failed")).to_contain_text("Not sent. Your text is kept.", timeout=5000)
     expect(box).to_have_value("")
+    expect(page.locator(".bp-send .att img")).to_have_count(0)
+    page.unroute("**/comments")
+    lost.get_by_role("button", name="Try again").click()
+    expect(lost.locator(".out")).to_have_count(0)
+    expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
+    sent = [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "lost in the network"]
+    assert len(sent) == 1 and len(sent[0]["images"]) == 1
 
 
 def test_layer_list_uses_the_element_name_and_the_compare_key_starts_comparing(setup):

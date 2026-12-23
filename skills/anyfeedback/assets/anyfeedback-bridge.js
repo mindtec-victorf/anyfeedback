@@ -733,7 +733,7 @@
     if (edit && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finishEdit(true); return; }
     if (edit && e.key === "Escape") { e.preventDefault(); finishEdit(false); return; }
     const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    if (picking && e.key === "Shift") send("key", { key: "shift-down" });
+    if (e.key === "Shift") send("key", { key: "shift-down" });
     const ctrl = e.ctrlKey || e.metaKey;
     const cam = (ctrl && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) || (!typing && e.shiftKey && !ctrl && /^Digit[01]$/.test(e.code));
     if (cam) { e.preventDefault(); send("key", { key: "cam", code: e.code, ctrl, shift: e.shiftKey }); return; }
@@ -744,7 +744,7 @@
   }, true);
 
   addEventListener("keyup", (e) => {
-    if (picking && e.key === "Shift") send("key", { key: "shift-up" });
+    if (e.key === "Shift") send("key", { key: "shift-up" });
     if (e.code === "Space") send("key", { key: "space", on: false });
   }, true);
 
