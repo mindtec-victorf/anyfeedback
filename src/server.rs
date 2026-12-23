@@ -757,7 +757,7 @@ impl App {
             }
             "arrivals" => {
                 let r = st.announce(id, b)?;
-                if ["screens", "failed", "error", "done"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
+                if ["screens", "failed", "error", "done", "stop"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
                 (r, "artboard")
             }
             "arrange" => (st.arrange(id)?, "artboard"),
@@ -1237,6 +1237,26 @@ pub fn health(port: u16) -> Option<u64> {
     (v["version"] == VERSION).then(|| v["pid"].as_u64()).flatten()
 }
 
+/// Ask the system to end process `pid`, with `tree` also the ones it started: at once on Windows, with SIGTERM elsewhere, which
+/// AnySnap answers by closing its browser.
+pub(crate) fn end_process(pid: u64, tree: bool) {
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/F", "/PID", &pid.to_string()]).args(tree.then_some("/T")).creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let _ = tree;
+        let mut c = std::process::Command::new("kill");
+        c.arg(pid.to_string());
+        c
+    };
+    let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+}
+
 /// Stop the server recorded in server.json of the state directory `dir` when it still answers on its recorded port with its
 /// recorded pid and reports a version other than `VERSION` (or none): ends that process and waits up to 5 s for the port to
 /// stop answering. Nothing else is ever stopped: a server of this version, a server answering with another pid, and a server
@@ -1247,20 +1267,7 @@ pub fn retire(dir: &Path) -> Result<()> {
     let (Some(port), Some(pid)) = (r["port"].as_u64().map(|p| p as u16), r["pid"].as_u64()) else { return Ok(()) };
     let Some(v) = probe(port) else { return Ok(()) };
     if v["pid"].as_u64() != Some(pid) || v["version"] == VERSION { return Ok(()); }
-    #[cfg(windows)]
-    let mut cmd = {
-        use std::os::windows::process::CommandExt;
-        let mut c = std::process::Command::new("taskkill");
-        c.args(["/F", "/PID", &pid.to_string()]).creation_flags(0x0800_0000);
-        c
-    };
-    #[cfg(not(windows))]
-    let mut cmd = {
-        let mut c = std::process::Command::new("kill");
-        c.arg(pid.to_string());
-        c
-    };
-    let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    end_process(pid, false);
     let t0 = std::time::Instant::now();
     while t0.elapsed() < Duration::from_secs(5) {
         if probe(port).and_then(|v| v["pid"].as_u64()) != Some(pid) { return Ok(()); }

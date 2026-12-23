@@ -143,7 +143,7 @@ body.nav-open .rz.l, body:has(.bp:not([hidden]), .brief:not([hidden])) .rz.r { d
 @keyframes breathe-light { from { opacity: .45; } }
 
 .notice { position: fixed; left: 50%; bottom: 86px; z-index: 57; transform: translateX(-50%); display: flex; align-items: center; gap: var(--g3); height: 40px; padding: 0 6px 0 14px; border-radius: 9px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); white-space: nowrap; }
-.importing { position: absolute; left: 50%; top: 18px; z-index: 30; transform: translateX(-50%); display: flex; align-items: center; gap: var(--g3); height: 44px; padding: 0 14px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line2); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); white-space: nowrap; }
+.importing { position: absolute; left: 50%; top: 18px; z-index: 30; transform: translateX(-50%); display: flex; align-items: center; gap: var(--g3); height: 44px; padding: 0 8px 0 14px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line2); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); white-space: nowrap; }
 .importing b { font-weight: 600; }
 .importing .count { color: var(--t3); font: var(--fs-mono) var(--mono); }
 .importing .bar { width: 160px; height: 4px; border-radius: 2px; background: var(--s3); overflow: hidden; }

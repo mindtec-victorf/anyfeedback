@@ -11,7 +11,10 @@ use crate::flow::Import;
 use std::time::{Duration, Instant};
 
 static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-const BEAT: Duration = Duration::from_secs(5);
+const BEAT: Duration = Duration::from_secs(2);
+const STOPPED: &str = "the person stopped the import";
+static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SNAP: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
 const PINNED: &str = "github:mindtec-victorf/anysnap#v1.10.0";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
@@ -923,7 +926,8 @@ fn try_snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[St
 /// failed. `each` is called with the index of the job and its report as soon as AnySnap prints it, while the other pages are still
 /// being frozen: in the order the pages get ready with an AnySnap that knows `--as-ready`, whose reports carry the `index` of their
 /// job, and in the order of `jobs` with an older one, which refuses that option and is run without it. When AnySnap ends before reporting every page, the pages without a report failed with its message. Exit with
-/// that message when no page was frozen by then, as when no browser starts, or when AnySnap cannot be found.
+/// that message when no page was frozen by then, as when no browser starts, or when AnySnap cannot be found. An import the person stops
+/// (see `halt`) ends AnySnap, with `STOPPED` as the message.
 pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)) -> Vec<Value> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
     let kept: Vec<Value> = jobs.iter().cloned().map(|mut j| { j["data"] = json!("keep"); j }).collect();
@@ -936,11 +940,19 @@ pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)
         let mut args = snap_command();
         args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
         if ready { args.push("--as-ready".into()); }
-        let mut child = snap_process(&args).stdin(std::process::Stdio::null()).stdout(piped()).stderr(piped()).spawn()?;
+        let mut child = {
+            let mut snap = SNAP.lock().unwrap_or_else(|e| e.into_inner());
+            if halted() { return Ok((None, STOPPED.into())); }
+            let child = snap_process(&args).stdin(std::process::Stdio::null()).stdout(piped()).stderr(piped()).spawn()?;
+            *snap = Some(child.id());
+            child
+        };
         let err = child.stderr.take().map(|mut e| std::thread::spawn(move || { let mut b = Vec::new(); let _ = e.read_to_end(&mut b); b }));
         let mut next = 0;
         for line in child.stdout.take().into_iter().flat_map(|o| std::io::BufReader::new(o).split(b'\n')) {
-            let Some(r) = serde_json::from_slice::<Value>(&line?).ok().filter(Value::is_object) else { continue };
+            let line = line?;
+            if halted() { break; }
+            let Some(r) = serde_json::from_slice::<Value>(&line).ok().filter(Value::is_object) else { continue };
             let n = r["index"].as_u64().map_or(next, |n| n as usize);
             next += 1;
             last = r.clone();
@@ -948,6 +960,7 @@ pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)
             each(n, &r);
             *place = Some(r);
         }
+        SNAP.lock().unwrap_or_else(|e| e.into_inner()).take();
         let status = child.wait()?;
         Ok((status.code(), String::from_utf8_lossy(&err.and_then(|t| t.join().ok()).unwrap_or_default()).trim().to_string()))
     };
@@ -959,7 +972,7 @@ pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)
     let (code, err) = ran.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
     if reports.iter().any(Option::is_none) {
         let tail: String = err.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        let why = format!("anysnap failed ({}): {}", code.unwrap_or(-1), last["message"].as_str().map(str::to_string).unwrap_or(tail));
+        let why = if halted() { STOPPED.to_string() } else { format!("anysnap failed ({}): {}", code.unwrap_or(-1), last["message"].as_str().map(str::to_string).unwrap_or(tail)) };
         if reports.iter().flatten().all(|r| !r["error"].is_null()) { die(why); }
         for (n, (place, j)) in reports.iter_mut().zip(jobs).enumerate().filter(|(_, (p, _))| p.is_none()) {
             each(n, place.insert(json!({"error": "error", "message": why, "url": j["url"]})));
@@ -1031,7 +1044,8 @@ fn flow_import(at: &FlowAt, pages: &Value, before: &[String], state: Option<&str
 
 /// Tell canvas `canvas` which screens an import is about to bring, `pages` ({id, label, width?, height?}), so it shows each in its
 /// place, waiting, and keep telling it every BEAT that the import runs, until `with_live_flow` or `fail` ends it; an import that
-/// is killed goes silent and the canvas shows its screens as stopped. Does nothing when `pages` is not a list.
+/// is killed goes silent and the canvas shows its screens as stopped. Once the person stops the import on the canvas, AnySnap ends
+/// (see `halt`) and the pages without a report fail with `STOPPED`. Does nothing when `pages` is not a list.
 fn announce(canvas: &str, pages: &Value) {
     let Some(list) = pages.as_array() else { return };
     let url = format!("{}/api/canvas/{}/arrivals", ensure(), enc(canvas));
@@ -1046,9 +1060,22 @@ fn announce(canvas: &str, pages: &Value) {
 }
 
 /// Send `body` to the arrivals address `url` of a canvas (see `crate::store::Store::announce`), ignoring any failure: the canvas
-/// then shows the import with less detail, and the import goes on.
+/// then shows the import with less detail, and the import goes on. Stops the import when the answer says the person did (see `halt`).
 fn hear(url: &str, body: &Value) {
-    let _ = agent(5).post(url).set("Content-Type", "application/json").send_string(&body.to_string());
+    let said = agent(5).post(url).set("Content-Type", "application/json").send_string(&body.to_string()).ok().and_then(|r| r.into_string().ok());
+    if said.and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|v| v["stopped"] == true) { halt(); }
+}
+
+/// Stop the running import: no other AnySnap starts and the running one ends with its browser.
+fn halt() {
+    let mut snap = SNAP.lock().unwrap_or_else(|e| e.into_inner());
+    STOP.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(pid) = snap.take() { server::end_process(pid.into(), true); }
+}
+
+/// Return whether the person stopped the running import (see `halt`).
+fn halted() -> bool {
+    STOP.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Run `f` as `with_flow` does, giving it a function that sends to the canvas, before `f` ends, the pages at the paths it is

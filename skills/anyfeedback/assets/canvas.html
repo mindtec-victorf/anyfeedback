@@ -1015,7 +1015,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cancelAnimationFrame(boardFrame);
     drawBoard();
   }).observe(stage);
-  Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount }));
+  Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
   const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
@@ -1047,8 +1047,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { older: "Versões anteriores" });
   Object.assign(STR.en, { eFreeT: "The agent is free", eFree: "Comment on an artboard and it starts here." });
   Object.assign(STR["pt-BR"], { eFreeT: "O agente está livre", eFree: "Comente em uma prancheta e ele começa aqui." });
-  Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}" });
-  Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}" });
+  Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}", stopTheImport: "Stop the import" });
+  Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}", stopTheImport: "Parar a importação" });
 
   /**
    * Create an element with a class and optional text set through textContent.
@@ -1519,6 +1519,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {boolean} whether it is still awaited
    */
   const awaited = (a) => a.state === "generating" && !a.rev && !a.src && a.error == null;
+
+  /**
+   * Stop the running import: the screens still waiting leave the canvas at once and the ones that arrived stay.
+   * @returns {void}
+   */
+  function stopImport() {
+    S.artboards = S.artboards.filter((a) => !awaited(a));
+    render();
+    saveEdit("arrivals", { stop: true });
+  }
 
   /**
    * Change what frame `f` shows with a wave (see `Waves.change`), unless the agent is still working on it: then the change is

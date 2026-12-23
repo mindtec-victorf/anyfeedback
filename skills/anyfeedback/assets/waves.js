@@ -407,11 +407,11 @@ void main() {
   };
 
   const expected = new Set();
-  let bar = null;
+  let bar = null, halt = null;
 
   /**
    * Show at the top of the canvas how many pages of the running import have arrived, among the ones seen waiting since the page of
-   * the canvas opened. The bar leaves when none waits.
+   * the canvas opened, with the button that stops it. The bar leaves when none waits.
    * @param {string[]} waiting ids of the artboards whose page has not arrived
    * @returns {void}
    */
@@ -423,7 +423,13 @@ void main() {
     }
     for (const id of waiting) expected.add(id);
     if (!bar) {
-      bar = make("div", "importing", make("i", "orb"), make("b", ""), make("span", "count"), make("span", "bar", make("i", "")));
+      bar = make("div", "importing", make("i", "orb"), make("b", ""), make("span", "count"), make("span", "bar", make("i", "")), make("button", "b s"));
+      const stop = bar.lastChild;
+      stop.type = "button";
+      stop.innerHTML = UI.icon("stop");
+      stop.append(texts().stop);
+      stop.setAttribute("aria-label", texts().stopLabel);
+      stop.addEventListener("click", () => halt());
       bar.setAttribute("role", "status");
       stage.append(bar);
       bar.animate([{ opacity: 0, transform: "translateX(-50%) scale(.96)" }, { opacity: 1, transform: "translateX(-50%)" }], { duration: calm.matches ? 0 : 180, easing: "cubic-bezier(.2,.8,.2,1)" });
@@ -437,12 +443,14 @@ void main() {
   /**
    * Prepare the waves of a canvas. The program of the full wave compiles while the page is idle (see `compile`).
    * @param {HTMLElement} view element the artboards are seen through
-   * @param {function(): {slow: string, back: string, one: string, many: string, count: string}} words texts of the notice and of
-   *   the import bar, read when they show
+   * @param {function(): {slow: string, back: string, one: string, many: string, count: string, stop: string, stopLabel: string}} words texts of the
+   *   notice and of the import bar, read when they show
+   * @param {function(): void} stop stops the running import
    * @returns {Promise<void>} resolved when the full wave can run, or is known not to
    */
-  const mount = (view, words) => {
+  const mount = (view, words, stop) => {
     stage = view;
+    halt = stop;
     texts = words;
     return new Promise((ok) => (window.requestIdleCallback || setTimeout)(() => ok(UI.effects() === "full" && !calm.matches ? ready() : undefined)));
   };

@@ -71,6 +71,7 @@ pub struct Store {
 
 struct Arrivals {
     list: Vec<Value>,
+    stopped: bool,
     until: f64,
 }
 
@@ -384,10 +385,10 @@ impl Store {
         self.heard.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| now() - t <= LISTEN_TTL)
     }
 
-    /// Record what the import running on canvas `canvas_id` says in `b` and return {id, waiting}, the number of screens still
-    /// waiting: `screens` [{id, label, width, height}] announces the screens to come, replacing the ones announced before (at
+    /// Record what the import running on canvas `canvas_id` says in `b` and return {id, waiting, stopped}, the number of screens still
+    /// waiting and whether a person stopped the import, which then ends itself: `screens` [{id, label, width, height}] announces the screens to come, replacing the ones announced before (at
     /// most MAX_ARRIVALS; one with an invalid id is left out); `failed` [{id, error}] marks screens that will not come; `error` marks every screen still
-    /// waiting; `done` true ends the import, forgetting the ones without an error. Each call keeps the import alive ARRIVAL_TTL
+    /// waiting; `stop` true is the person stopping the import, which takes the screens still waiting off the canvas; `done` true ends the import, forgetting the ones without an error. Each call keeps the import alive ARRIVAL_TTL
     /// seconds more. The canvas shows the announced screens (see `with_arrivals`) until they arrive; they are kept in memory
     /// only, in order, each {id, label, width, height, error, in}: `error` is null while the screen waits, the reason once it
     /// failed and "" when the import went silent, and `in` is true once the screen was on the canvas or a person removed it, so
@@ -400,18 +401,19 @@ impl Store {
             let list = l.iter().filter(|x| x["id"].as_str().is_some_and(flow::is_id)).take(MAX_ARRIVALS).map(|x| json!({
                 "id": x["id"], "label": x["label"].as_str().unwrap_or("").chars().take(120).collect::<String>(),
                 "width": size(&x["width"], 1440), "height": size(&x["height"], 900), "error": null, "in": false})).collect();
-            all.insert(canvas_id.into(), Arrivals { list, until: 0.0 });
+            all.insert(canvas_id.into(), Arrivals { list, until: 0.0, stopped: false });
         }
-        let Some(a) = all.get_mut(canvas_id) else { return Ok(json!({"id": canvas_id, "waiting": 0})) };
-        a.until = now() + ARRIVAL_TTL;
+        let Some(a) = all.get_mut(canvas_id) else { return Ok(json!({"id": canvas_id, "waiting": 0, "stopped": false})) };
+        if b["stop"] == true { a.stopped = true; } else { a.until = now() + ARRIVAL_TTL; }
         for f in b["failed"].as_array().into_iter().flatten() {
             if let Some(x) = a.list.iter_mut().find(|x| x["id"] == f["id"]) { x["error"] = json!(f["error"].as_str().unwrap_or("")); }
         }
         if let Some(e) = b["error"].as_str() { for x in a.list.iter_mut().filter(|x| waits(x)) { x["error"] = json!(e); } }
-        if b["done"] == true { for x in a.list.iter_mut().filter(|x| waits(x)) { x["in"] = json!(true); } }
+        if b["done"] == true || a.stopped { for x in a.list.iter_mut().filter(|x| waits(x)) { x["in"] = json!(true); } }
         let waiting = a.list.iter().filter(|x| waits(x)).count();
-        if a.list.iter().all(|x| x["in"] == true) { all.remove(canvas_id); }
-        Ok(json!({"id": canvas_id, "waiting": waiting}))
+        let stopped = a.stopped;
+        if a.list.iter().all(|x| x["in"] == true) && (!stopped || b["done"] == true) { all.remove(canvas_id); }
+        Ok(json!({"id": canvas_id, "waiting": waiting, "stopped": stopped}))
     }
 
     /// Mark the waiting screens of every import that went silent (see `announce`) as failed with an empty error and return the
@@ -2976,6 +2978,12 @@ mod tests {
         assert!(st.forget_arrival(&cid, "d") && !st.forget_arrival(&cid, "d") && !st.forget_arrival(&cid, "a"));
         st.announce(&cid, &json!({"done": true})).unwrap();
         assert_eq!(seen().iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        st.announce(&cid, &json!({"screens": [{"id": "e", "label": "e"}, {"id": "f", "label": "f"}]})).unwrap();
+        assert_eq!(st.announce(&cid, &json!({"stop": true})).unwrap(), json!({"id": cid, "waiting": 0, "stopped": true}));
+        assert_eq!(seen().iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+        assert_eq!(st.announce(&cid, &json!({})).unwrap()["stopped"], true);
+        assert_eq!(st.announce(&cid, &json!({"done": true})).unwrap()["stopped"], true);
+        assert_eq!(st.announce(&cid, &json!({})).unwrap()["stopped"], false);
         assert!(st.announce("nope", &json!({})).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
