@@ -957,6 +957,29 @@
     }
    }
   },
+  "/api/canvas/{id}/twins": {
+   "get": {
+    "summary": "Return, by artboard id, where else in the file each artboard of a flow is, taken from the same address, width, steps and state: [{canvas_id, title, artboard_id}].",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     }
+    }
+   }
+  },
   "/api/canvas/{id}/arrivals": {
    "post": {
     "summary": "Tell the canvas which screens a running import will bring (`screens`), which failed (`failed`) or that all did (`error`), and when it ended (`done`); each call keeps it alive 20 s. The screens show as generating artboards until they arrive. `stop` is the person stopping the import, which ends once an answer has `stopped` true. `unfrozen` ({id, error}) are screens already there whose new capture failed and `settled` the ids whose failure no longer shows.",

@@ -377,6 +377,9 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-lab b[contenteditable="plaintext-only"] { outline: 0; box-shadow: 0 1.5px 0 var(--sel); cursor: text; }
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
+.ab-lab .vq { display: grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--t3); }
+.ab-lab .vq:hover { color: var(--t1); }
+.ab-lab .vq .i { width: 13px; height: 13px; }
 .ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; }
 .ab:not(:hover, :has(:focus-visible)) :is(.ab-ft, .ab-lab > :is(.vd, .ver, .rev, .tag:not(.wait))) { display: none; }
 .ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
@@ -1093,6 +1096,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { older: "Versões anteriores" });
   Object.assign(STR.en, { eFreeT: "The agent is free", eFree: "Comment on an artboard and it starts here." });
   Object.assign(STR["pt-BR"], { eFreeT: "O agente está livre", eFree: "Comente em uma prancheta e ele começa aqui." });
+  Object.assign(STR.en, { sameAs: "Same artboard as in {list}" });
+  Object.assign(STR["pt-BR"], { sameAs: "Mesma prancheta de {list}" });
   Object.assign(STR.en, { byWho: "Written by {name}", editIt: "Edit the text", settled: "Settled: {list}", picked: "Picked: {list}", noneSettled: "Nothing is settled now", shapeGone: "Taken off the canvas" });
   Object.assign(STR["pt-BR"], { byWho: "Escrito por {name}", editIt: "Editar o texto", settled: "Definido: {list}", picked: "Escolhido: {list}", noneSettled: "Nada está definido agora", shapeGone: "Tirado do canvas" });
   Object.assign(STR.en, { dragOrder: "drag to reorder", moveTask: "Reorder, with the arrow keys or by dragging" });
@@ -4815,6 +4820,43 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Render the whole canvas from the latest API state.
    * @returns {void}
    */
+  let twins = {}, twinsOf = "";
+
+  /**
+   * Read which artboards of this page are on other pages of the file too, when the artboards here are not the ones read last, and mark them.
+   * @returns {Promise<void>}
+   */
+  const loadTwins = async () => {
+    const key = S.flow ? S.artboards.filter((a) => a.captured).map((a) => a.id).join() : "";
+    if (key === twinsOf) return;
+    twinsOf = key;
+    const got = key ? await fetch(`/api/canvas/${ID}/twins`).then((r) => r.ok ? r.json() : {}).catch(() => ({})) : {};
+    if (key !== twinsOf) return;
+    twins = got;
+    drawSteps();
+  };
+
+  /**
+   * Mark in the label `lab` of artboard `id` that it is on other pages too, with a link to it on the first of them.
+   * @param {HTMLElement} lab label of the artboard
+   * @param {string} id artboard id
+   * @returns {void}
+   */
+  const drawTwin = (lab, id) => {
+    const list = twins[id];
+    let n = lab.querySelector(".vq");
+    if (!list) { if (n) n.remove(); return; }
+    if (!n) {
+      n = el("a", "vq");
+      n.innerHTML = UI.icon("link");
+      n.addEventListener("pointerdown", (e) => e.stopPropagation());
+      lab.querySelector(".rev").after(n);
+    }
+    put(n, "@href", `/c/${list[0].canvas_id}?artboard=${encodeURIComponent(list[0].artboard_id)}`);
+    put(n, "title", L.sameAs.replace("{list}", [...new Set(list.map((x) => x.title))].join(", ")));
+    put(n, "@aria-label", n.title);
+  };
+
   /**
    * Show the flow's reading on the screens: the step number of each screen (a variant shows its screen's, see AnyCanvas `path`)
    * before its name, its flow.json caption (`note`) under it, and the storyboard (no arrows on the main path) when this file
@@ -4828,6 +4870,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const a = S.artboards.find((x) => x.id === sec.dataset.id), lab = sec.querySelector(".ab-lab");
       if (!a || !lab) continue;
       const st = steps.get(a.id) || (a.group && steps.get(a.group)) || "";
+      drawTwin(lab, a.id);
       let i = lab.querySelector(".step");
       if (st && !i) { i = el("i", "step"); lab.prepend(i); }
       if (i) { if (st) i.textContent = st; else i.remove(); }
@@ -5398,6 +5441,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         if (mine < applied || saving || before !== edits) return;
         applied = mine;
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        loadTwins();
         loadBrief();
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }

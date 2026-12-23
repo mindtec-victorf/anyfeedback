@@ -597,6 +597,7 @@ impl App {
             if m[1] == "changes" { return Ok(js(200, &self.read_changes(m[0], &param(q, "artboard"))?)); }
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
+            if m[1] == "twins" { return Ok(js(200, &self.store.twins(m[0])?)); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
             if m[1] == "handover" {
                 let plan = |scope: &str| self.store.handover_plan(m[0], scope);

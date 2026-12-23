@@ -726,6 +726,25 @@ impl Store {
         Ok(self.all("SELECT id, flow_dir FROM canvases WHERE flow_dir IS NOT NULL", [])?.iter().map(|r| (s(r, "id"), self.at(&s(r, "id"), &s(r, "flow_dir")))).collect())
     }
 
+    /// Return, by artboard id, where else in its file each artboard of the flow canvas `canvas_id` is: the artboards of other pages outside the trash taken again
+    /// from the same address, width, steps and state (see `flow::source`), as [{canvas_id, title, artboard_id}], in page order. An artboard found nowhere
+    /// else is left out, as is a page that cannot be read.
+    pub fn twins(&self, canvas_id: &str) -> Result<Value> {
+        let rows = self.all("SELECT id, title, flow_dir FROM canvases WHERE flow_dir IS NOT NULL AND deleted_at IS NULL \
+                             AND (id=?1 OR file_id=(SELECT file_id FROM canvases WHERE id=?1)) ORDER BY COALESCE(pos, created_at), id", params![canvas_id])?;
+        let (mut mine, mut there) = (Vec::new(), HashMap::<String, Vec<Value>>::new());
+        for r in &rows {
+            let cid = s(r, "id");
+            let Some(data) = shelf::text(&PathBuf::from(self.at(&cid, &s(r, "flow_dir"))).join("flow.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+            for a in data["screens"].as_array().into_iter().flatten().flat_map(|x| std::iter::once(x).chain(x["variants"].as_array().into_iter().flatten())) {
+                let (Some(id), true) = (a["id"].as_str(), a["source"]["url"].is_string()) else { continue };
+                if cid == canvas_id { mine.push((id.to_string(), a["source"].to_string())); }
+                else { there.entry(a["source"].to_string()).or_default().push(json!({"canvas_id": cid, "title": r["title"], "artboard_id": id})); }
+            }
+        }
+        Ok(Value::Object(mine.into_iter().filter_map(|(id, k)| Some((id, json!(there.get(&k)?)))).collect()))
+    }
+
     /// Return (path, (screen id, viewport height), folder) for the file `rel` inside the folder of the flow canvas `canvas_id`: the
     /// screen or variant id and the height its `vh` lengths are shown with (see `flow::window_height`) when the file is one of its screens in the last valid flow, None for any other file (a shared stylesheet, an
     /// image), and the flow folder itself. The flow is read only for a file that can be a screen (see `flow::may_show`). Fail with `NotFound` when the canvas has no folder or `rel` is not a file inside it.
