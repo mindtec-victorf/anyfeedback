@@ -3003,6 +3003,8 @@ def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     expect(page.locator("#empty h1")).to_have_text("Nothing on this page yet", timeout=10000)
+    expect(page.locator("#t-release")).to_be_disabled()
+    expect(page.locator("#t-release-more")).to_be_disabled()
     page.locator("#empty button", has_text="Import pages").click()
     expect(page.locator("#bp textarea")).to_have_value("Import the pages of my running system.")
     page.route("**/api/config", lambda r: r.abort())

@@ -34,6 +34,7 @@ button { font: inherit; }
 .rel .cv { position: absolute; right: 2px; top: 2px; bottom: 2px; width: 34px; padding: 0; display: grid; place-items: center; border: 0; border-left: 1px solid #ffffff2e; border-radius: 0 7px 7px 0; background: transparent; color: #fff; cursor: pointer; z-index: 2; }
 .rel .cv:hover, .rel .cv[aria-expanded="true"] { background: #ffffff1f; }
 .rel .cv:active { scale: .97; }
+.rel .cv[disabled] { background: transparent; border-color: var(--line); color: var(--t4); scale: none; }
 .rel .cv svg { width: 15px; height: 15px; transition: transform var(--t-in) var(--ease); }
 .rel .cv[aria-expanded="true"] svg { transform: rotate(180deg); }
 .rel .bar { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 1px; background: #ffffff26; overflow: hidden; opacity: 0; z-index: 2; pointer-events: none; transition: opacity var(--t-in) var(--ease); }
@@ -4565,7 +4566,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Show the release button in the top bar while the canvas has screens: "Release for development" with the arrow that opens
+   * Show the release button in the top bar, disabled while the canvas has no screens: "Release for development" with the arrow that opens
    * the scopes, or, while a release is in development, how many of its artboards are delivered, with a progress bar and no
    * arrow. The label is also the button's accessible name and tooltip; screens up to 600 px wide show only the icon.
    * @returns {void}
@@ -4573,7 +4574,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const drawRelease = () => {
     const b = $("t-release"), more = $("t-release-more"), now = releaseNow();
     const label = now ? L.relBusy.replace("{done}", now.done).replace("{total}", now.total) : L.release;
-    $("rel").hidden = !S.artboards.length;
+    $("rel").hidden = false;
+    b.disabled = more.disabled = !S.artboards.length;
     $("rel").classList.toggle("dv", !!now);
     $("rel").querySelector(".bar i").style.transform = now ? `scaleX(${now.done / now.total})` : "";
     b.querySelector(".rel-l").textContent = label;
