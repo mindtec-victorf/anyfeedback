@@ -569,6 +569,11 @@ body:is(.nav-open, .picking, .sectioning) .nav-edge { display: none; }
 .nav .row .dots i + i { margin-left: -1px; }
 .nav .row:hover .dots i { box-shadow: 0 0 0 2px var(--s2); }
 .nav .row.on .dots i { box-shadow: 0 0 0 2px var(--s3); }
+.nav-tip { position: fixed; z-index: 60; display: grid; gap: 7px; padding: 10px 14px 10px 12px; border: 1px solid var(--line2); border-radius: 7px; background: var(--s2); color: var(--t2); font: 400 12px/1.45 var(--f); white-space: nowrap; pointer-events: none; }
+.nav-tip span { display: flex; align-items: center; gap: 8px; }
+.nav-tip b { min-width: 10px; color: var(--t1); font-weight: 600; text-align: right; }
+.nav-tip i { width: 8px; height: 8px; border-radius: 50%; background: var(--t3); }
+.nav-tip .ask { background: var(--ask); } .nav-tip .ok { background: var(--ok); } .nav-tip .sel { background: var(--sel); } .nav-tip .bad { background: var(--bad); }
 .nav .row .nn { display: flex; justify-content: flex-end; flex: none; width: 24px; }
 .nav .row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); flex: none; }
 .nav .row .dot.sel { background: var(--sel); }
@@ -7814,6 +7819,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const f = outbox.over(JSON.parse(loadNav.raw), "file:" + S.file_id, at), box = $("nav-pages"), sig = JSON.stringify(f);
     if ((sig === loadNav.sig && box.childElementCount) || box.querySelector(".ren")) return;
     loadNav.sig = sig;
+    tipPage(null);
     slide(() => box.replaceChildren(...f.canvases.map((c) => {
       const a = el("a", c.id === ID ? "row on" : "row");
       a.href = "/c/" + c.id;
@@ -7825,10 +7831,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       const dots = el("span", "dots"), count = el("span", "nn");
       if (c.live ?? c.working) dots.append(el("i", "orb"));
       a.append(dots, count);
-      pageDots(c.id, dots);
       const you = c.asking + (c.answered || 0) + c.review, agent = c.working + c.open;
       if (you) count.append(el("span", "n hot", String(you)));
-      a.title = [you && L.forYou.replace("{n}", you), agent && L.pendingN.replace("{n}", agent)].filter(Boolean).join(" · ");
+      const facts = [you && ["dot ask", L.forYou, you], agent && ["dot", L.pendingN, agent]].filter(Boolean);
+      const tell = (more) => { a.facts = [...facts, ...more]; a.setAttribute("aria-label", [c.title, ...a.facts.map(([, text, n]) => text.replace("{n}", n))].join(", ")); };
+      tell([]);
+      pageDots(c.id, dots).then(tell);
+      for (const e of ["pointerenter", "focus"]) a.addEventListener(e, () => tipPage(a));
+      for (const e of ["pointerleave", "blur", "pointerdown", "dragstart"]) a.addEventListener(e, () => tipPage(null));
       a.addEventListener("click", (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(c.id, true); });
       a.draggable = true;
       a.addEventListener("contextmenu", (e) => { e.preventDefault(); canvasMenu(a, c, f, e.clientX, e.clientY); });
@@ -7859,13 +7869,33 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Fill `box` with one colored dot for each state other than draft that the artboards of page `id` are in.
    * @param {string} id canvas id
    * @param {HTMLElement} box element of the page row that holds the dots
-   * @returns {Promise<void>}
+   * @returns {Promise<Array[]>} for each of those states, its dot class, its text with "{n}" and how many artboards are in it
    */
   const pageDots = async (id, box) => {
     let c;
-    try { c = await (await fetch("/api/canvas/" + id)).json(); } catch (e) { return; }
+    try { c = await (await fetch("/api/canvas/" + id)).json(); } catch (e) { return []; }
     const states = new Set(c.artboards.map((a) => a.state));
     box.replaceChildren(...box.querySelectorAll(".orb"), ...[...new Set(Object.keys(STATE_DOT).filter((k) => states.has(k)).map((k) => STATE_DOT[k]))].map((c) => el("i", "dot " + c)));
+    const words = [["ok", L.stDelivered, ["delivered"]], ["sel", L.stApproved, ["approved", "developing"]], ["bad", L.stRejected, ["rejected"]]];
+    return words.map(([dot, text, of]) => ["dot " + dot, "{n} " + text, c.artboards.filter((a) => of.includes(a.state)).length]).filter(([, , n]) => n);
+  };
+
+  let pageTip = null;
+
+  /**
+   * Show beside the page row `a` of the left menu how many things each of its dots and its number stand for, or hide it with null. A page with none shows nothing.
+   * @param {?HTMLElement} a row, with what to say in `facts`
+   * @returns {void}
+   */
+  const tipPage = (a) => {
+    if (pageTip) { pageTip.remove(); pageTip = null; }
+    if (!a || TOUCH || !a.facts.length) return;
+    const r = a.getBoundingClientRect(), n = pageTip = el("div", "nav-tip");
+    n.setAttribute("aria-hidden", "true");
+    for (const [dot, text, count] of a.facts) { const s = el("span"); s.append(el("i", dot), el("b", "", String(count)), text.replace("{n} ", "")); n.append(s); }
+    n.style.left = r.right + 12 + "px";
+    n.style.top = r.top - 6 + "px";
+    document.body.append(n);
   };
 
   const STATE_DOT = { rejected: "bad", developing: "sel", approved: "sel", delivered: "ok" };
