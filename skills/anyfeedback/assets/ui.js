@@ -218,17 +218,29 @@ window.UI = (() => {
 
   /**
    * Watch the server of this page by reading `/api/config` every 5 seconds, every second after a failure. After two reads in a
-   * row without an answer the stopped state covers the page; when the server answers again the state leaves and `back` runs.
-   * @param {{title: string, text: string, retry: string}} words the texts of the stopped state
+   * row without an answer the stopped state covers the page; when the server answers again the state leaves and `back` runs. In the
+   * window of the app its main button starts the server again; in a browser, which cannot, it reads once more. The other button
+   * shows when the server last answered, its address and why the last read failed.
+   * @param {{title: string, text: string, retry: string, start: string, why: string, last: string, late: string}} words the texts of the
+   *   stopped state; `last` has the time at {t}
    * @param {Function} [back] called when the server answers again
    * @returns {void}
    */
   const alive = (words, back) => {
-    let missed = 0, veil = null, timer = 0;
+    let missed = 0, veil = null, timer = 0, heard = new Date(), cause = "";
+    let host = null;
+    try { host = parent !== window && parent.chrome && parent.chrome.webview ? parent : null; } catch (e) { host = null; }
+    const start = () => { if (host) host.postMessage({ anyfeedback: "computer", op: "restart" }, location.origin); look(); };
+    const explain = () => {
+      const old = veil.querySelector("code"), code = document.createElement("code");
+      if (old) { old.remove(); return; }
+      code.textContent = [words.last.replace("{t}", heard.toLocaleTimeString()), location.origin, cause].filter(Boolean).join("\n");
+      veil.querySelector(".act").before(code);
+    };
     const look = async () => {
       clearTimeout(timer);
       let ok = true;
-      try { await fetch("/api/config", { cache: "no-store", signal: AbortSignal.timeout(8000) }); } catch (e) { ok = false; }
+      try { await fetch("/api/config", { cache: "no-store", signal: AbortSignal.timeout(8000) }); heard = new Date(); } catch (e) { ok = false; cause = e.name === "TimeoutError" ? words.late : String(e.message || e); }
       missed = ok ? 0 : missed + 1;
       if (ok && veil) {
         const gone = veil;
@@ -241,7 +253,7 @@ window.UI = (() => {
         veil = document.createElement("div");
         veil.className = "stopped-page";
         veil.setAttribute("role", "alert");
-        veil.append(state("warn", words.title, words.text, [{ label: words.retry, icon: "redo", act: look, go: true }]));
+        veil.append(state("warn", words.title, words.text, [{ label: host ? words.start : words.retry, icon: "redo", act: start, go: true }, { label: words.why, icon: "doc", act: explain }]));
         veil.insertAdjacentHTML("afterbegin", '<i class="mk"></i>');
         document.body.append(veil);
         veil.querySelector("button").focus();

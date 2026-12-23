@@ -145,8 +145,9 @@ fn capture(win: &tauri::WebviewWindow) {
     });
 }
 
-/// Runs operation `op` of the settings page on this computer: `autostart` turns starting with the system on or off (and
-/// keeps the check mark of the tray in step), `folder` opens the state directory, `update` looks for a newer release and
+/// Runs operation `op` of a page on this computer: `autostart` turns starting with the system on or off (and
+/// keeps the check mark of the tray in step), `folder` opens the state directory, `restart` starts the server again (see `restart`),
+/// `update` looks for a newer release and
 /// installs it (see `install`), answering `looking` and then `latest`, `downloading` or `error`. Every call then answers
 /// `{"auto": <starts with the system>, "size": <bytes of the database>}` (see `tell`).
 #[cfg(windows)]
@@ -160,6 +161,7 @@ fn computer(app: &AppHandle, op: &str) {
                 let _ = i.set_checked(l.is_enabled().unwrap_or(!on));
             }
         }
+        "restart" => restart(app),
         "folder" => open_browser(&anyfeedback::home().to_string_lossy()),
         "update" => {
             let app = app.clone();
@@ -183,6 +185,21 @@ fn computer(app: &AppHandle, op: &str) {
     let dir = anyfeedback::home();
     let size: u64 = ["anyfeedback.db", "anyfeedback.db-wal"].iter().filter_map(|f| std::fs::metadata(dir.join(f)).ok()).map(|m| m.len()).sum();
     tell(app, serde_json::json!({"auto": app.autolaunch().is_enabled().unwrap_or(false), "size": size}));
+}
+
+/// Starts the server again on a background thread when none answers (see `serve`) and, when it took another port, opens the same path of it
+/// in the window; on the same port the page finds it by itself.
+#[cfg(windows)]
+fn restart(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Ok(p) = serve() else { return };
+        if p == PORT.swap(p, Ordering::Relaxed) { return; }
+        let Some(w) = app.get_webview_window("main") else { return };
+        if let Ok(mut u) = w.url() {
+            if u.set_port(Some(p)).is_ok() { let _ = w.navigate(u); }
+        }
+    });
 }
 
 /// Posts `message`, marked `"anyfeedback": "computer"`, to the page shown inside the frame page of the window.

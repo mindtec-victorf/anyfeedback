@@ -157,6 +157,7 @@ body.nav-open .rz.l, body:has(.bp:not([hidden]), .brief:not([hidden])) .rz.r { d
 .em-ic .i { width: 26px; height: 26px; }
 .em h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; color: var(--t1); }
 .em p { margin: 8px 0 0; color: var(--t2); font-size: 14px; line-height: 1.5; }
+.em code { display: block; margin-top: 16px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 7px; background: var(--bg); color: var(--t1); font: 12px/1.5 var(--mono); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .em .act { display: flex; justify-content: center; gap: 6px; margin-top: 20px; }
 .stopped-page { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--bg); animation: enter var(--t-in) var(--ease); }
 .stopped-page .mk { position: absolute; left: 20px; top: 14px; }
