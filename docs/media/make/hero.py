@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from acme import screen
 
 ROOT = Path(__file__).resolve().parents[3]
-CLI = ROOT / "skills" / "anyfeedback" / "scripts" / "anyfeedback.py"
-OUT = ROOT / "docs" / "media" / "anyfeedback.gif"
+CLI = os.environ.get("ANYFEEDBACK", str(Path.home() / ".anyfeedback" / "bin" / "anyfeedback"))
+OUT = Path(os.environ.get("OUT", ROOT / "docs" / "media" / "anyfeedback.gif"))
 FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
 VIEW = {"width": 1280, "height": 720}
 CURSOR = """(() => {
@@ -27,7 +27,7 @@ CURSOR = """(() => {
   c.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;transform:translate(640px,360px);transition:none';
   const k = document.createElement('div');
   k.id = 'demo-keys';
-  k.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:rgba(30,30,30,.92);color:#fff;font:600 15px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s';
+  k.style.cssText = 'position:fixed;left:60px;bottom:28px;z-index:2147483647;pointer-events:none;background:rgba(30,30,30,.92);color:#fff;font:600 15px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s';
   document.body.append(c, k);
 })()"""
 
@@ -42,8 +42,8 @@ def free_port() -> int:
 
 
 def cli(env: dict, *args: str) -> dict | list:
-    """Run one AnyFeedback CLI verb with `env` and return its decoded JSON line."""
-    out = subprocess.run([sys.executable, str(CLI), *args], env=env, check=True, capture_output=True, text=True).stdout
+    """Run one verb of the AnyFeedback binary (the installed one, or the one ANYFEEDBACK names) with `env` and return its decoded JSON line."""
+    out = subprocess.run([CLI, *args], env=env, check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return json.loads(out)
 
 
@@ -82,14 +82,18 @@ class Cursor:
         self.page.evaluate(f"(() => {{ const k = document.getElementById('demo-keys'); k.textContent = {json.dumps(text)}; k.style.opacity = {1 if text else 0}; }})()")
 
 
-def agent(env: dict, work: Path, artboard: str) -> None:
-    """Play the agent with the real CLI: wait for the comment, start it, edit the screen, then finish it, which republishes and replies."""
-    item = cli(env, "wait", "--chat", "demo-chat", "--timeout", "120")[0]
-    time.sleep(1.2)
-    cli(env, "start", "--comment", str(item["id"]), "--chat", "demo-chat", "--text", "Turning the status column into colored badges")
+def agent(env: dict, work: Path, canvas: str, artboard: str) -> None:
+    """Play the agent with the real CLI: wait for the comment, answer it, start it, change the table on the artboard, then finish it."""
+    item = str(cli(env, "wait", "--chat", "demo-chat", "--timeout", "120")[0]["id"])
+    time.sleep(0.8)
+    cli(env, "reply", "--comment", item, "--text", "I will turn the status column into colored badges.")
+    time.sleep(0.8)
+    cli(env, "start", "--comment", item, "--chat", "demo-chat", "--text", "Editing the status column")
     time.sleep(3.2)
-    (work / "customers.html").write_text(screen(badges=True), encoding="utf-8")
-    cli(env, "finish", "--comment", str(item["id"]), "--text", "Status is now a green, amber or gray badge.", "--publish", f"{artboard}=" + str(work / "customers.html"))
+    page = screen(badges=True)
+    (work / "rows.html").write_text(page[page.index("<tbody>"):page.index("</table>")], encoding="utf-8")
+    cli(env, "patch", "--canvas", canvas, "--artboard", artboard, "--selector", "tbody", "--html-file", str(work / "rows.html"))
+    cli(env, "finish", "--comment", item, "--text", "Status is now a green, amber or gray badge.")
 
 
 class Screencast:
@@ -116,8 +120,8 @@ class Screencast:
         lines = []
         for i, (t, f) in enumerate(shots):
             nxt = shots[i + 1][0] if i + 1 < len(shots) else end
-            lines += [f"file '{f}'", f"duration {max(nxt - max(t, start), 0.001):.3f}"]
-        lines.append(f"file '{shots[-1][1]}'")
+            lines += [f"file '{f.as_posix()}'", f"duration {max(nxt - max(t, start), 0.001):.3f}"]
+        lines.append(f"file '{shots[-1][1].as_posix()}'")
         out = self.folder / "frames.txt"
         out.write_text("\n".join(lines) + "\n")
         return out
@@ -136,29 +140,29 @@ def to_gif(frames: Path, gif: Path) -> None:
 def main() -> None:
     """Record the hero GIF: a person groups two places in one comment and sends it, the agent works on it and the screen updates."""
     tmp = Path(tempfile.mkdtemp(prefix="anyfeedback-media-"))
-    env = dict(os.environ, ANYFEEDBACK_HOME=str(tmp / "home"), ANYFEEDBACK_PORT=str(free_port()))
+    env = dict({k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}, ANYFEEDBACK_HOME=str(tmp / "home"), ANYFEEDBACK_PORT=str(free_port()))
     work = tmp / "screens"
     work.mkdir()
     (work / "customers.html").write_text(screen(badges=False), encoding="utf-8")
     try:
-        canvas = cli(env, "create-canvas", "--title", "Acme CRM · Customers", "--chat", "demo-chat", "--label", "customers")
+        canvas = cli(env, "open", "--title", "Acme CRM · Customers", "--chat", "demo-chat", "--label", "customers")
         board = cli(env, "publish", "--canvas", canvas["id"], "--label", "Customers · list", "--file", str(work / "customers.html"), "--width", "1000", "--height", "520")
         with sync_playwright() as p:
             browser = p.chromium.launch()
             ctx = browser.new_context(viewport=VIEW, color_scheme="light")
             page = ctx.new_page()
+            threading.Thread(target=agent, args=(env, work, canvas["id"], board["id"]), daemon=True).start()
             page.goto(canvas["url"])
             frame = page.frame_locator(f'iframe[data-artboard="{board["id"]}"]')
             frame.locator("th.sh").wait_for()
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(2500)
             cur = Cursor(page)
             cast = Screencast(page, tmp / "frames")
             page.wait_for_timeout(300)
             begin = time.time()
-            threading.Thread(target=agent, args=(env, work, board["id"]), daemon=True).start()
             page.wait_for_timeout(600)
             cur.to(page.locator("#t-com"), 800)
-            cur.keys("Alt + Shift + C")
+            cur.keys("C")
             page.keyboard.press("KeyC")
             page.wait_for_timeout(900)
             cur.keys("Shift + click")
@@ -181,8 +185,8 @@ def main() -> None:
             page.wait_for_timeout(900)
             cur.keys("")
             cur.move(1180, 640, 900)
-            page.locator(".pin.ok").wait_for(timeout=30000)
-            page.wait_for_timeout(2600)
+            page.locator(".pin.ok").first.wait_for(state="attached", timeout=30000)
+            page.wait_for_timeout(5500)
             end = time.time()
             frames = cast.stop(begin, end)
             ctx.close()
