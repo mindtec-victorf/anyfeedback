@@ -269,7 +269,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("artv", r"^/a/([a-z0-9]+)/v/(\d{1,9})$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
-     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
+     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state|stop|order)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
      ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|check|delete)$"),
      ("dup", r"^/api/canvas/([a-z0-9]+)/duplicate$"),
      ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
@@ -753,6 +753,12 @@ impl App {
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
                 "resolve" => st.resolve(cid, b.get("answered").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0))?,
                 "delete" => st.delete(cid)?,
+                "stop" => st.stop(cid)?,
+                "order" => match (b["before"].as_i64(), b["after"].as_i64()) {
+                    (Some(o), _) => st.order(cid, o, false)?,
+                    (_, Some(o)) => st.order(cid, o, true)?,
+                    _ => return Err(Error::Bad("missing before or after".into())),
+                },
                 "reopen" => st.reopen_comment(cid, &text(b, "text"))?,
                 "state" => st.set_comment_state(cid, &text(b, "state"), &text(b, "text"))?,
                 _ => st.fail(cid, &text(b, "reason"))?,

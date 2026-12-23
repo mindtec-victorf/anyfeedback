@@ -3411,6 +3411,93 @@
     }
    }
   },
+  "/api/comments/{id}/stop": {
+   "post": {
+    "summary": "Stop the agent on a comment it claimed or marked doing: the comment goes to the ones the person keeps (held) and the agent hears of it in its inbox, with `stopped` true.",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {}
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the comment"
+     },
+     "409": {
+      "description": "no agent works on it, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/order": {
+   "post": {
+    "summary": "Put a waiting comment right `before` or right `after` another one in the queue of its chat.",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "before": {
+          "type": "integer"
+         },
+         "after": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the comment"
+     },
+     "400": {
+      "description": "no place given, or the other comment is not waiting in the same queue, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
   "/api/comments/{id}/reopen": {
    "post": {
     "summary": "Send a resolved, answered, failed, delivered or review top-level comment back to open in its chat's inbox, posting `text` as an agent reply first when given.",

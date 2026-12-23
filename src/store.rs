@@ -279,6 +279,7 @@ impl Store {
             db.execute("ALTER TABLE comments ADD COLUMN step TEXT DEFAULT ''", [])?;
             db.execute("ALTER TABLE comments ADD COLUMN step_at REAL", [])?;
         }
+        if !cols("comments")?.contains(&"rank".into()) { db.execute("ALTER TABLE comments ADD COLUMN rank REAL", [])?; }
         if !cols("files")?.contains(&"deleted_at".into()) { db.execute("ALTER TABLE files ADD COLUMN deleted_at REAL", [])?; }
         if !cols("files")?.contains(&"folder_id".into()) { db.execute("ALTER TABLE files ADD COLUMN folder_id TEXT", [])?; }
         if !cols("files")?.contains(&"archived_at".into()) { db.execute("ALTER TABLE files ADD COLUMN archived_at REAL", [])?; }
@@ -358,7 +359,7 @@ impl Store {
         };
         for (id, _) in &rows {
             let seq = next_seq(&tx)?;
-            tx.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, seq=? WHERE id=?", params![seq, id])?;
+            tx.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, meta=json_remove(COALESCE(meta, '{}'), '$.stopped'), seq=? WHERE id=?", params![seq, id])?;
         }
         tx.commit()?;
         let mut out: Vec<String> = Vec::new();
@@ -1568,18 +1569,20 @@ impl Store {
         Ok(self.comment_of(r))
     }
 
-    /// Return the open top-level comments whose inbox sequence is above `since` from every canvas bound to `chat_id`, in sequence
-    /// order, each with its artboard label, its `thread`, its `briefs` (see `briefs`: of its artboard, or of its page when it is
+    /// Return the open top-level comments whose inbox sequence is above `since` from every canvas bound to `chat_id`, in the order the
+    /// person left them (see `order`), with the ones the person stopped (see `stop`) until the agent hears of it once, `stopped` true, each with its artboard label, its `thread`, its `briefs` (see `briefs`: of its artboard, or of its page when it is
     /// on no stored artboard) and `redelivered`, true when it already reached the agent once (`delivered_at` set) and was not
     /// reopened since.
     pub fn inbox(&self, chat_id: &str, since: i64) -> Result<Vec<Value>> {
         self.expire_claims()?;
         let rows = self.all("SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id \
                              LEFT JOIN artboards a ON a.id=c.artboard_id \
-                             WHERE v.chat_id=? AND c.parent_id IS NULL AND c.state='open' AND c.seq>? ORDER BY c.seq", params![chat_id, since])?;
+                             WHERE v.chat_id=? AND c.parent_id IS NULL AND (c.state='open' OR (c.state='held' AND c.delivered_at IS NULL AND json_extract(COALESCE(c.meta, '{}'), '$.stopped')=1)) \
+                             AND c.seq>? ORDER BY COALESCE(c.rank, c.created_at), c.id", params![chat_id, since])?;
         rows.into_iter().map(|r| {
             let mut it = self.comment_of(r);
             it["redelivered"] = json!(!it["delivered_at"].is_null());
+            it["stopped"] = json!(it["state"] == "held");
             it["thread"] = self.thread(it["id"].as_i64().unwrap_or(0))?;
             let (cid, aid) = (it["canvas_id"].as_str().unwrap_or("").to_string(), it["artboard_id"].as_str().unwrap_or("").to_string());
             it["briefs"] = match self.briefs("artboard", &aid) {
@@ -1822,18 +1825,19 @@ impl Store {
     }
 
     /// Record `text`, what the agent is doing on comment `comment_id` now (planning, editing a screen), making it the comment
-    /// its chat works on now (see `queue_of`), and return the comment; fail with `NotFound` when it does not exist.
+    /// its chat works on now (see `queue_of`), and return the comment; fail with `NotFound` when it does not exist and `Conflict` when the
+    /// person stopped it (see `stop`).
     pub fn set_step(&self, comment_id: i64, text: &str) -> Result<Value> {
-        self.comment(comment_id)?;
+        Store::not_stopped(&self.comment(comment_id)?)?;
         self.write("UPDATE comments SET step=?, step_at=? WHERE id=?", params![text, now(), comment_id])?;
         self.comment(comment_id)
     }
 
     /// Return, by comment id, the place in the queue of chat `chat_id` of each of its top-level comments sent and not done
     /// (open or claimed): the claimed one with the latest claim or step is the one worked on now, `{now: true, step}`, and the
-    /// others are numbered in the order they were made, `{pos, of}`, `of` counting them all.
+    /// others are numbered in the order they were made or the person put them (see `order`), `{pos, of}`, `of` counting them all.
     fn queue_of(&self, chat_id: &str) -> Result<HashMap<i64, Value>> {
-        let rows = self.all("SELECT c.id, c.state, c.step, c.step_at FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.chat_id=?                              AND v.deleted_at IS NULL AND c.parent_id IS NULL AND c.state IN ('open','claimed') ORDER BY c.created_at, c.id", params![chat_id])?;
+        let rows = self.all("SELECT c.id, c.state, c.step, c.step_at FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.chat_id=?                              AND v.deleted_at IS NULL AND c.parent_id IS NULL AND c.state IN ('open','claimed') ORDER BY COALESCE(c.rank, c.created_at), c.id", params![chat_id])?;
         let at = |r: &Map<String, Value>| r.get("step_at").and_then(Value::as_f64).unwrap_or(0.0);
         let now_id = rows.iter().filter(|r| r["state"] == "claimed").max_by(|a, b| at(a).total_cmp(&at(b))).and_then(|r| r["id"].as_i64());
         let mut out = HashMap::new();
@@ -1844,6 +1848,53 @@ impl Store {
             out.insert(id, json!({"now": true, "step": s(r, "step")}));
         }
         Ok(out)
+    }
+
+    /// Put the top-level comment `comment_id` right before comment `other` in the queue of its chat, or right after it with `after`, and
+    /// return it. The others keep their order. Fail with `Bad` when the two are not different comments waiting in the same queue, and
+    /// `NotFound` when `comment_id` does not exist.
+    pub fn order(&self, comment_id: i64, other: i64, after: bool) -> Result<Value> {
+        let chat = self.comment(comment_id)?["chat_id"].clone();
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let queue: Vec<(i64, f64)> = {
+            let mut q = tx.prepare("SELECT c.id, COALESCE(c.rank, c.created_at) k FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.chat_id=? AND v.deleted_at IS NULL \
+                                    AND c.parent_id IS NULL AND c.state IN ('open','claimed') ORDER BY k, c.id")?;
+            let r = q.query_map(params![chat.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            r
+        };
+        let mut ids: Vec<i64> = queue.iter().map(|(id, _)| *id).filter(|id| *id != comment_id).collect();
+        let at = ids.iter().position(|id| *id == other).filter(|_| ids.len() + 1 == queue.len())
+            .ok_or_else(|| Error::Bad(format!("comments {comment_id} and {other} are not waiting in the same queue")))?;
+        ids.insert(if after { at + 1 } else { at }, comment_id);
+        for (id, (was, k)) in ids.iter().zip(&queue) {
+            if id != was { tx.execute("UPDATE comments SET rank=? WHERE id=?", params![k, id])?; }
+        }
+        tx.commit()?;
+        self.comment(comment_id)
+    }
+
+    /// Stop the agent on the top-level comment `comment_id`, claimed or marked doing: the comment goes back to the ones the person keeps
+    /// (held, see `release`), the live status of its canvas clears, the agent hears of it in its inbox and can no longer report a step on it. Return
+    /// the comment; fail with `Conflict` when no agent works on it and `NotFound` when it does not exist.
+    pub fn stop(&self, comment_id: i64) -> Result<Value> {
+        self.comment(comment_id)?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let seq = next_seq(&tx)?;
+        let n = tx.execute("UPDATE comments SET state='held', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, step='', seq=?, meta=json_set(COALESCE(meta, '{}'), '$.stopped', 1) \
+                            WHERE id=? AND parent_id IS NULL AND state IN ('claimed','doing')", params![seq, comment_id])?;
+        if n != 1 { return Err(Error::Conflict(format!("no agent works on comment {comment_id}"))); }
+        tx.commit()?;
+        let c = self.comment(comment_id)?;
+        self.set_status(c["canvas_id"].as_str().unwrap_or(""), "", &[], 0)?;
+        Ok(c)
+    }
+
+    /// Fail with `Conflict` when the person stopped the agent on comment `c` (see `stop`).
+    fn not_stopped(c: &Value) -> Result<()> {
+        if c["state"] != "held" || c["meta"]["stopped"] != 1 { return Ok(()); }
+        Err(Error::Conflict(format!("the person stopped comment {}: leave it and go on to the next one", c["id"])))
     }
 
     /// Claim the open top-level comment `comment_id` for `chat_id` and return it with its `thread`; fail with `Conflict` when it is
@@ -1882,12 +1933,13 @@ impl Store {
     /// empty: "doing" while the agent works on it, "delivered" once its artboard may be delivered (see `require_delivery`),
     /// "review" when it waits for the person to check it. Marking it doing is a sign of life, as `set_step` is. The state stays until it changes again, the agent reopens it or the
     /// person replies. Fail with `Bad` for another state, a reply, or "delivered" without proof (a comment with no artboard never
-    /// has one), and `NotFound` for an unknown comment.
+    /// has one), `Conflict` for "doing" on a comment the person stopped (see `stop`), and `NotFound` for an unknown comment.
     pub fn set_comment_state(&self, comment_id: i64, state: &str, text: &str) -> Result<Value> {
         let c = self.comment(comment_id)?;
         if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id}: state must be doing, delivered or review")));
         }
+        if state == "doing" { Store::not_stopped(&c)?; }
         if state == "delivered" {
             let art = c["artboard_id"].as_str().map(|a| self.ref_of(c["canvas_id"].as_str().unwrap_or(""), a)).transpose()?;
             self.require_delivery(art.as_deref(), &format!("comment {comment_id}"))?;
@@ -2936,6 +2988,24 @@ mod tests {
         assert_eq!(q(1), json!({"pos": 1, "of": 3}));
         assert_eq!(q(2), json!({"pos": 2, "of": 3}));
         assert_eq!(q(3), json!({"pos": 3, "of": 3}));
+        st.order(ids[3], ids[1], false).unwrap();
+        assert_eq!((q(3)["pos"].clone(), q(1)["pos"].clone(), q(2)["pos"].clone()), (json!(1), json!(2), json!(3)));
+        st.order(ids[3], ids[1], true).unwrap();
+        assert_eq!((q(1)["pos"].clone(), q(3)["pos"].clone(), q(2)["pos"].clone()), (json!(1), json!(2), json!(3)));
+        st.order(ids[3], ids[2], true).unwrap();
+        assert!(st.order(ids[3], ids[3], true).is_err());
+        let last = st.add_comment(&cid, None, &json!({"kind": "canvas"}), "last", "p", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        assert!(st.stop(last).is_err());
+        st.claim(last, "chat").unwrap();
+        assert_eq!(st.stop(last).unwrap()["state"], "held");
+        let heard = |id: i64| st.inbox("chat", 0).unwrap().into_iter().find(|i| i["id"] == id).map(|i| i["stopped"].clone());
+        assert_eq!(heard(last), Some(json!(true)));
+        assert!(st.set_step(last, "x").is_err() && st.set_comment_state(last, "doing", "").is_err());
+        st.deliver(&[last]).unwrap();
+        assert_eq!(heard(last), None);
+        st.release(&cid, None).unwrap();
+        assert_eq!(heard(last), Some(json!(false)));
+        st.delete(last).unwrap();
         st.resolve(ids[0], false).unwrap();
         assert_eq!(q(0), Value::Null);
         assert_eq!(q(2), json!({"now": true, "step": ""}));

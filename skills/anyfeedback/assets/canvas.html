@@ -773,6 +773,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-q .opts button kbd { margin-left: auto; }
 .bp-q .opts button small + kbd { margin-left: 0; }
 .bp-q.task { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 8px; padding: 10px 16px; }
+.bp-q.task.next { grid-template-columns: auto auto 1fr auto; padding-left: 8px; transition: translate var(--t-move) var(--ease); }
+.bp-q.task.moving { position: relative; z-index: 1; background: var(--s2); transition: none; }
+.bp-grip { display: grid; place-items: center; width: 20px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--t3); cursor: grab; touch-action: none; }
+.bp-grip:hover { color: var(--t1); }
+.moving .bp-grip { cursor: grabbing; }
+.bp-fd .mono { margin-left: auto; color: var(--t3); font-size: 11px; }
+.bp-now .b.stop { width: 100%; justify-content: center; margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { .bp-q.task.next { transition: none; } }
 .bp-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bp-t .bp-go { border: 0; background: none; color: inherit; font: 600 13px var(--f); text-align: left; padding: 0; cursor: pointer; }
 .bp-now { flex: none; padding: 8px 16px 16px; border-bottom: 1px solid var(--line); }
@@ -1048,6 +1056,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   Object.assign(STR["pt-BR"], { older: "Versões anteriores" });
   Object.assign(STR.en, { eFreeT: "The agent is free", eFree: "Comment on an artboard and it starts here." });
   Object.assign(STR["pt-BR"], { eFreeT: "O agente está livre", eFree: "Comente em uma prancheta e ele começa aqui." });
+  Object.assign(STR.en, { dragOrder: "drag to reorder", moveTask: "Reorder, with the arrow keys or by dragging" });
+  Object.assign(STR["pt-BR"], { dragOrder: "arraste para reordenar", moveTask: "Reordenar, com as setas ou arrastando" });
   Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}", stopTheImport: "Stop the import", nobodyAt: "Nothing answers at {url}. Start the system and try again.", lastVer: "Last version", againNow: "Capturing the page again", imgT: "Some images are missing", imgText: "{b} of {n} images did not load. The rest of the screen is fine.", asIs: "Keep as is" });
   Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}", stopTheImport: "Parar a importação", nobodyAt: "Nada responde em {url}. Ligue o sistema e tente de novo.", lastVer: "Última versão", againNow: "Capturando a página de novo", imgT: "Faltam imagens", imgText: "{b} de {n} imagens não carregaram. O resto da tela está certo.", asIs: "Deixar assim" });
 
@@ -4277,6 +4287,90 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return q;
   };
 
+  let ordering = false;
+
+  /**
+   * Put the comment at `from` of `list`, what is next in the queue of the agent, at `to`: on screen at once, and on the server.
+   * @param {Object[]} list comments in the order of the queue
+   * @param {number} from index of the comment
+   * @param {number} to its new index
+   * @returns {void}
+   */
+  const moveTask = (list, from, to) => {
+    const next = list.slice(), places = list.map((c) => (c.queue || {}).pos || 0), [c] = next.splice(from, 1);
+    next.splice(to, 0, c);
+    next.forEach((x, i) => { x.queue = { ...x.queue, pos: places[i] }; });
+    drawPanel();
+    const grip = $("bp").querySelector(`.bp-grip[data-id="${c.id}"]`);
+    if (grip) grip.focus({ preventScroll: true });
+    saveEdit(`/api/comments/${c.id}/order`, to < from ? { before: next[to + 1].id } : { after: next[to - 1].id });
+  };
+
+  /**
+   * Build the row of comment `c` in what is next for the agent: as `taskRow` does, with a grip that takes it to another place of the queue,
+   * dragged or with the arrow keys, when there is more than one. The panel is not redrawn during a drag.
+   * @param {Object} c comment
+   * @param {number} at its index in `list`
+   * @param {Object[]} list comments in the order of the queue
+   * @returns {HTMLElement} the row
+   */
+  const nextRow = (c, at, list) => {
+    const q = taskRow(c), grip = el("button", "bp-grip");
+    if (list.length < 2) return q;
+    q.classList.add("next");
+    grip.type = "button";
+    grip.dataset.id = c.id;
+    grip.innerHTML = UI.icon("drag");
+    grip.title = L.moveTask;
+    grip.setAttribute("aria-label", `${L.moveTask}: ${titleOf(c)}`);
+    grip.addEventListener("keydown", (e) => {
+      const to = at + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] || 0);
+      if (to === at) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (to >= 0 && to < list.length) moveTask(list, at, to);
+    });
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      const rows = [...q.parentNode.querySelectorAll(".bp-q.next")], mids = rows.map((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+      const high = q.offsetHeight, y = e.clientY;
+      let to = at;
+      ordering = true;
+      grip.setPointerCapture(e.pointerId);
+      q.classList.add("moving");
+      const move = (m) => {
+        const mid = mids[at] + m.clientY - y;
+        to = mids.filter((v, i) => i !== at && v < mid).length;
+        q.style.translate = `0 ${m.clientY - y}px`;
+        rows.forEach((r, i) => { if (i !== at) r.style.translate = `0 ${i > at && i <= to ? -high : i < at && i >= to ? high : 0}px`; });
+      };
+      const end = (m) => {
+        for (const ev of ["pointerup", "pointercancel"]) grip.removeEventListener(ev, end);
+        grip.removeEventListener("pointermove", move);
+        ordering = false;
+        if (m.type === "pointerup" && to !== at) moveTask(list, at, to);
+        else drawPanel();
+      };
+      grip.addEventListener("pointermove", move);
+      for (const ev of ["pointerup", "pointercancel"]) grip.addEventListener(ev, end);
+    });
+    q.prepend(grip);
+    return q;
+  };
+
+  /**
+   * Stop the agent on comment `c`, which goes to the comments the person keeps.
+   * @param {Object} c comment being worked on
+   * @returns {void}
+   */
+  const stopTask = (c) => {
+    Object.assign(c, { state: "held", queue: null });
+    S.status = { text: "", artboards: [] };
+    render();
+    saveEdit(`/api/comments/${c.id}/stop`, {});
+  };
+
   /**
    * Build the row that folds a part of For you, closed until the person opens it, and add it to `body` with the nodes of the part
    * when it is open. Nothing is added for an empty part.
@@ -4301,7 +4395,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fill the top of For you with the agent's side: what it works on now with its step, what was left with it, still and with the time
-   * of its last sign (see `isLeft`), and, folded, what is next in its queue and
+   * of its last sign (see `isLeft`), the button that stops it, and, folded, what is next in its queue, which the person can reorder, and
    * the comments the person saved, with the button that sends them all.
    * @param {HTMLElement} body tab body
    * @param {Object[]} queue comments waiting for the agent, see `queueOf`
@@ -4331,10 +4425,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       hd.append(el("i", "orb"), L.nowL, time, resolveButton(c));
       const editing = c.state === "doing" || (c.queue || {}).step;
       [[L.stepReceived, "done"], [L.stepEditing, editing ? "on" : ""], [L.stepPublishes, ""]].forEach(([s, cls]) => steps.append(el("span", cls, s)));
-      card.append(hd, line, el("p", "", whereOf(c) + (step ? ". " + step : "")), steps);
+      card.append(hd, line, el("p", "", whereOf(c) + (step ? ". " + step : "")), steps, actButton("stop", "stop", L.stop, "", () => stopTask(c)));
       body.append(card);
     }
-    foldRow(body, "next", L.upNext, next, taskRow);
+    if (foldRow(body, "next", L.upNext, next, nextRow) && next.length > 1) body.querySelector(".bp-next").append(el("span", "mono", L.dragOrder));
     if (foldRow(body, "held", L.savedByYou, held, taskRow)) {
       const send = el("button", "b bp-btn");
       send.type = "button";
@@ -4424,6 +4518,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const drawPanel = () => {
+    if (ordering) return;
     const p = $("bp"), tq = $("t-q");
     const { fresh, old } = forYou(), queue = queueOf(["open", "claimed", "held", "doing"]), checks = Checks.waiting(), waiting = fresh.length + checks.length;
     const steps = mode === "backend" && S.backend ? S.backend.steps : [];
