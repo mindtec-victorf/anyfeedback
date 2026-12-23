@@ -66,7 +66,8 @@ claude --plugin-dir ./anyfeedback
 
 Then run the installer from the plugin folder once. It installs the native binary to `~/.anyfeedback/bin`, after checking
 the download against the release's `SHA256SUMS`, and the hooks and the skills use it from then on. Without it the plugin
-falls back to a Python 3 version that has no flows, parts or `edit`. On Windows it also installs the AnyFeedback desktop app (checked the same
+falls back to a smaller Python 3 version, without `patch`, `edit`, shared parts or `release`. On Windows the installer also
+adds the AnyFeedback desktop app (checked the same
 way) and starts it in the tray, so agents open canvases in the app; add `-NoApp` to skip it.
 
 ```powershell
