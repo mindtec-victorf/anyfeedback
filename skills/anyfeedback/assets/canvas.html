@@ -843,10 +843,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .brief .add[hidden] { display: none; }
 .brief .h { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 600; color: var(--t1); }
 .brief .h .b { margin-left: auto; }
-.brief .lv { display: flex; align-items: center; gap: 6px; height: 24px; color: var(--t3); font-size: 11.5px; }
-.brief .lv .i { width: 14px; height: 14px; }
-.brief .lv .st { margin-left: auto; font: var(--fs-mono) var(--mono); }
-.brief .lv .q { min-width: 24px; height: 24px; margin: 0 -5px 0 auto; }
+.brief .bl { display: flex; align-items: center; gap: 6px; height: 24px; color: var(--t3); font-size: 11.5px; }
+.brief .bl .i { width: 14px; height: 14px; }
+.brief .bl .st { margin-left: auto; font: var(--fs-mono) var(--mono); }
+.brief .bl .q { min-width: 24px; height: 24px; margin: 0 -5px 0 auto; }
 .brief .nm { margin: 2px 0 0; font-weight: 600; color: var(--t2); overflow-wrap: anywhere; }
 .brief .first .nm { font-size: 15px; color: var(--t1); }
 .brief .bt, .brief textarea { display: block; width: 100%; margin: 5px 0 0; padding: 0; border: 0; background: none; color: var(--t3); font: var(--fs-ui)/1.6 var(--f); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -8627,7 +8627,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {HTMLElement} the block
    */
   const briefBlock = (lv, first) => {
-    const sec = el("section", first ? "first" : ""), head = el("div", "lv"), text = (briefData || {})[lv.key] || "";
+    const sec = el("section", first ? "first" : ""), head = el("div", "bl"), text = (briefData || {})[lv.key] || "";
     const p = el("p", "bt" + (text ? "" : " none"), text || L["bNone_" + lv.key]);
     sec.dataset.level = lv.key;
     sec.dataset.key = "brief" + lv.key;
