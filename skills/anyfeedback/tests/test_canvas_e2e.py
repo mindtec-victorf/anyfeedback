@@ -3092,3 +3092,20 @@ def test_home_counts_a_difference_until_the_person_answers_it(setup):
     expect(page.locator(".card").first).to_be_visible()
     page.wait_for_timeout(1000)
     expect(line).to_have_count(0)
+
+
+def test_home_says_what_to_do_when_a_search_or_the_trash_is_empty(setup):
+    page, base, c, a = setup
+    api(base, "POST", "/api/folders", {"name": "Store"})
+    page.goto(base + "/")
+    page.locator("#q").fill("invoice")
+    empty = page.locator("main .empty")
+    expect(empty.locator("b")).to_have_text("Nothing for “invoice”")
+    expect(empty.locator("button")).to_have_count(0)
+    page.locator("main .drp").first.click()
+    page.locator("#menu button", has_text="Store").click()
+    empty.locator("button", has_text="All folders").click()
+    expect(empty.locator("p")).to_have_text("Try another word.")
+    page.locator("#q").fill("")
+    page.locator('#side [data-view="trash"] .nm').first.click()
+    expect(empty.locator("b")).to_have_text("The trash is empty")

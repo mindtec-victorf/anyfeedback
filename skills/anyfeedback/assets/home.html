@@ -93,6 +93,10 @@ main.pad { padding: 24px 32px 60px; }
 .acts button, .acts a { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: var(--s1); color: var(--t1); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); }
 .acts .danger:hover { background: var(--bad); color: var(--on-bad); }
 .acts .i { width: 15px; height: 15px; }
+.empty :is(b, p) { display: block; margin: 0; }
+.empty > .i { margin: 0 auto; }
+.empty b { margin-top: 6px; color: var(--t1); font-weight: 600; }
+.empty .b { margin-top: 12px; }
 .empty { padding: 80px 20px; text-align: center; color: var(--t3); font-size: 14px; line-height: 1.6; }
 .menu { position: fixed; z-index: 11; min-width: 180px; max-width: 320px; max-height: 60vh; overflow: auto; background: var(--menu); color: var(--menu-text); border-radius: 8px; padding: 4px; box-shadow: var(--shadow); }
 .menu button { display: block; width: 100%; text-align: left; height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: inherit; font: var(--fs-help) var(--f); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -220,7 +224,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     en: { searchTab: "Search", filesTab: "Files", stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Start the app again and this screen comes back.", tryAgain: "Try again", search: "Search files, artboards and comments", import: "Import .anyc", drop: "Drop the .anyc file to import it", none: "No matches.", noScreen: "No artboards yet",
       pages: (n) => n === 1 ? "1 page" : `${n} pages`, download: "Download .anyc", rename: "Rename", trash: "Trash", toTrash: "Move to trash", restore: "Restore", purge: "Delete now",
       trashed: (t) => `“${t}” moved to the trash`, undo: "Undo", restored: (t) => `“${t}” restored`, purged: (t) => `“${t}” deleted for good`,
-      left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty. Files stay here 14 days, then they are deleted for good.",
+      left: (d) => d <= 1 ? "deleted for good tomorrow" : `deleted for good in ${d} days`, emptyTrash: "The trash is empty", trashText: "Deleted files stay here for 14 days.", nothingFor: (q) => `Nothing for “${q}”`, otherWord: "Try another word.", otherFolder: "Try another word, or look in every folder.", allFolders: "All folders",
       open: (n) => `${n} waiting for the agent`, imported: (t) => `Imported “${t}”`, failed: "Not an .anyc file",
       status: { "": "Draft", doing: "In progress", abandoned: "Abandoned", rejected: "Rejected", approved: "Approved", delivered: "Delivered" }, noStatus: "No status", setStatus: "Status",
       all: "All files", drafts: "Drafts", foldersH: "Folders", newFolder: "New folder", untitled: "Untitled folder", moveTo: "Move to…",
@@ -245,7 +249,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     "pt-BR": { searchTab: "Buscar", filesTab: "Arquivos", stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", search: "Buscar arquivos, pranchetas e comentários", import: "Importar .anyc", drop: "Solte o arquivo .anyc para importar", none: "Nada encontrado.", noScreen: "Sem pranchetas ainda",
       pages: (n) => n === 1 ? "1 página" : `${n} páginas`, download: "Baixar .anyc", rename: "Renomear", trash: "Lixeira", toTrash: "Mover para a lixeira", restore: "Restaurar", purge: "Excluir agora",
       trashed: (t) => `“${t}” foi para a lixeira`, undo: "Desfazer", restored: (t) => `“${t}” restaurado`, purged: (t) => `“${t}” excluído de vez`,
-      left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia. Os arquivos ficam aqui 14 dias e depois são excluídos de vez.",
+      left: (d) => d <= 1 ? "excluído de vez amanhã" : `excluído de vez em ${d} dias`, emptyTrash: "A lixeira está vazia", trashText: "Os arquivos excluídos ficam aqui por 14 dias.", nothingFor: (q) => `Nada para “${q}”`, otherWord: "Tente outra palavra.", otherFolder: "Tente outra palavra ou procure em todas as pastas.", allFolders: "Todas as pastas",
       open: (n) => `${n} esperando o agente`, imported: (t) => `“${t}” importado`, failed: "Não é um arquivo .anyc",
       status: { "": "Rascunho", doing: "Em andamento", abandoned: "Abandonado", rejected: "Recusado", approved: "Aprovado", delivered: "Entregue" }, noStatus: "Sem situação", setStatus: "Situação",
       all: "Todos os arquivos", drafts: "Rascunhos", foldersH: "Pastas", newFolder: "Nova pasta", untitled: "Pasta sem nome", moveTo: "Mover para…",
@@ -798,10 +802,24 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
+   * Build the notice of an empty place: an icon, what is missing and what to know about it.
+   * @param {string} icon icon name
+   * @param {string} title what is missing
+   * @param {string} text what to know or do
+   * @returns {HTMLElement} the block
+   */
+  const emptyState = (icon, title, text) => {
+    const box = el("div", "empty");
+    box.innerHTML = UI.icon(icon);
+    box.append(el("b", "", title), el("p", "", text));
+    return box;
+  };
+
+  /**
    * Build the grid of the files of `list`, after the chosen situation filter and order, or the sentence `none` when nothing is
    * left.
    * @param {Array<Object>} list files
-   * @param {string} none text of the empty list
+   * @param {(string|HTMLElement)} none text or block of the empty list
    * @returns {HTMLElement} grid or notice
    */
   const gridOf = (list, none) => {
@@ -814,7 +832,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     g.append(...list.map(card));
     if (list.length) return g;
     const wrap = el("div");
-    wrap.append(g, el("div", "empty", none));
+    wrap.append(g, typeof none === "string" ? el("div", "empty", none) : none);
     return wrap;
   };
 
@@ -837,7 +855,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       if (PHONE && files.length) out.push(band(L.recent), gridOf(files.slice(0, 4), L.none));
       return out;
     }
-    if (view === "trash") return [band(L.trash), gridOf(bin, L.emptyTrash)];
+    if (view === "trash") return [band(L.trash), gridOf(bin, emptyState("del", L.emptyTrash, L.trashText))];
     const list = view === "recent" || view === "all" ? files : files.filter((f) => (f.folder_id || "drafts") === view);
     if (view === "recent") {
       const sts = el("div", "sts");
@@ -1034,7 +1052,16 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     };
     searchPage.move = (d) => { pick(picked + d); if (rows[picked]) rows[picked][0].scrollIntoView({ block: "nearest" }); };
     searchPage.open = () => { if (rows[picked]) rows[picked][0].click(); };
-    if (!rows.length) left.append(el("div", "empty", L.none));
+    if (!rows.length) {
+      const none = emptyState("search", L.nothingFor(q), inFolder === null ? L.otherWord : L.otherFolder);
+      if (inFolder !== null) {
+        const every = iconed("button", "b", "folder", L.allFolders);
+        every.type = "button";
+        every.addEventListener("click", () => { inFolder = null; picked = 0; searchPage(q); });
+        none.append(every);
+      }
+      left.append(none);
+    }
     cols.append(left, box);
     main.className = "pad";
     main.replaceChildren(bar, cols);
