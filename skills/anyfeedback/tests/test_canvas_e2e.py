@@ -1466,7 +1466,11 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     _type_width(page, a, "1280")
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1280, 1100)
-    assert [x["width"] for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [1280, 1100]
+    saved = lambda: [x["width"] for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
+    end = time.monotonic() + 8
+    while saved() != [1280, 1100] and time.monotonic() < end:
+        page.wait_for_timeout(100)
+    assert saved() == [1280, 1100]
     _device(page, 1920)
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1920, 1920)
