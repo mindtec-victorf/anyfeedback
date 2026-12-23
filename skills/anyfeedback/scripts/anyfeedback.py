@@ -372,7 +372,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--canvas", required=True); s.add_argument("--text", default=""); s.add_argument("--artboard", default=""); s.add_argument("--drop", type=int)
     s = sub.add_parser("notes", help="list the notes you left on a canvas"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("share-url", help="print the canvas URL again"); s.add_argument("--canvas", required=True)
-    s = sub.add_parser("compare", help="open the canvas with artboards compared, the first the base or parent: --mode side (side by side), curtain, blink (overlay), diff (pixels that differ) or family (parent on top, variants below); pick the mode that shows the change best")
+    s = sub.add_parser("compare", help="open the canvas with artboards compared, the first the base or parent: --mode diff (one difference at a time, the default for two), side (whole screens side by side), curtain, blink (one at a time in the same place) or family (the stack of variations, for more than two); pick the mode that shows the change best")
     s.add_argument("--canvas", required=True); s.add_argument("--artboards", required=True); s.add_argument("--mode", choices=["side", "curtain", "blink", "diff", "family"])
     s = sub.add_parser("layout", help="show the versions of a screen of a flow canvas stacked, only the top one loaded until a click, or side by side: stack to choose one at a time, side to compare them at a glance")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the screen or any of its variants"); s.add_argument("--mode", required=True, choices=["stack", "side"])

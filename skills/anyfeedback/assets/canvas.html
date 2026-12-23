@@ -236,31 +236,6 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .imgs button { width: 72px; height: 72px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; padding: 0; cursor: zoom-in; background: var(--hover); }
 .comparing .ab iframe { pointer-events: none; }
 .comparing .ab { cursor: copy; }
-.cmp { position: fixed; inset: 0; z-index: 190; background: var(--bg); display: flex; flex-direction: column; }
-.cmp header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.cmp header .tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--line); }
-.cmp header .tabs button { border: 0; background: transparent; padding: 5px 10px; border-radius: 6px; font: inherit; color: var(--muted); cursor: pointer; }
-.cmp header .tabs button[aria-pressed="true"] { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px var(--sh1); }
-.cmp header .names { margin-left: auto; color: var(--muted); font-size: 12px; }
-.cmp header .x { border: 0; background: transparent; font-size: 20px; cursor: pointer; color: var(--muted); }
-.cmp .body { flex: 1; overflow: auto; padding: 18px; }
-.cmp img { display: block; width: 100%; height: auto; }
-.cmp .side { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 14px; }
-.cmp .side figure, .cmp .fam figure { margin: 0; }
-.cmp figcaption { font-size: 12px; color: var(--muted); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
-.cmp .stack { position: relative; max-width: 1400px; margin: 0 auto; }
-.cmp .stack .top { position: absolute; inset: 0; }
-.cmp .stack .handle { position: absolute; z-index: 2; top: 0; bottom: 0; width: 3px; margin-left: -1px; box-shadow: 0 0 0 1px var(--paper); background: var(--accent); pointer-events: none; }
-.cmp .ctl { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 0 0 12px; font-size: 13px; }
-.cmp .ctl input[type=range] { width: 320px; }
-.cmp canvas { display: block; max-width: 100%; margin: 0 auto; }
-.cmp .fam .parent { width: fit-content; max-width: 100%; margin: 0 auto 18px; }
-.cmp .fam .parent img { width: auto; max-width: 100%; max-height: 46vh; }
-.cmp .fam .row figure { width: fit-content; max-width: 100%; justify-self: center; }
-.cmp .fam .row img { width: auto; max-width: 100%; max-height: 36vh; }
-.cmp .fam .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: 14px; overflow-x: auto; }
-.cmp .fam .row button { margin-left: auto; font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
-.cmp .fam .row button[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
 .lightbox { position: fixed; inset: 0; z-index: 200; background: var(--sh4); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
 .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 10px; box-shadow: 0 30px 80px var(--sh3); }
 .presets { display: inline-flex; gap: 3px; margin-left: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 2px; opacity: 0; transform: translateY(3px); visibility: hidden; transition: opacity .2s, transform .2s, visibility 0s .2s; }
@@ -979,12 +954,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", canvas: "Canvas", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
-          since: "since {d}", nowTag: "now", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
+          since: "since {d}", nowTag: "now", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardStopped: "Stopped, artboard rejected", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Step by step", questions: "Agent's questions", walk: "Walk through", stop: "Stop",
           node: "Block", wire: "Wire", general: "General", suggested: "recommended", unseen: "Replies", goTo: "Open #{n} on the canvas →", tabChat: "Chat", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", chatPlaceholder: "Message the agent", agentName: "Agent", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External",
           release: "Release for development", relText: "Released for development: {list}",
-          approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Hide", unarchive: "Show", cmpTitle: "Compare", cmpClose: "Close", cmpWith: "Compare with…", cmpPick: "Click the artboard to compare with (Shift-click to add more)", cmp_side: "Side by side", cmp_curtain: "Curtain", cmp_blink: "Overlay", cmp_diff: "Difference", cmp_family: "Parent and variants", cmpCurtain: "Curtain position", cmpOpacity: "Opacity of the second", cmpBlink: "Blink", cmpWorking: "Comparing pixels…", cmpDiff: "{p}% of the pixels differ", cmpFail: "Could not take the pictures", delArt: "Delete", delNotice: "Artboard deleted", approved: "Approved", rejected: "Rejected", rejectWhy: "Why reject it? The agent gets it as a change request.", vdNotice: { approved: "Artboard approved", rejected: "Artboard rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", active: "Decision undone: {label}" }, archNotice: "Artboard hidden", unarchNotice: "Artboard back on the canvas" },
+          approve: "Approve", unapprove: "Undo approval", reject: "Reject", unreject: "Undo rejection", archive: "Hide", unarchive: "Show", cmpTitle: "Compare", cmpPick: "Click the artboard to compare with (Shift-click to add more)", delArt: "Delete", delNotice: "Artboard deleted", approved: "Approved", rejected: "Rejected", vdNotice: { approved: "Artboard approved", rejected: "Artboard rejected", active: "Decision undone" }, vdText: { approved: "Approved: {label}", rejected: "Rejected: {label}. Stop working on this artboard.", active: "Decision undone: {label}" }, archNotice: "Artboard hidden", unarchNotice: "Artboard back on the canvas" },
     "pt-BR": { emptyTitle: "Nada nesta página ainda", emptyText: "Diga ao agente o que você quer ver, ou traga páginas que já funcionam.", askAgent: "Pedir ao agente", importPages: "Importar páginas", importAsk: "Importe as páginas do meu sistema em execução.",
           notOpened: "A página não abriu", askAgain: "Pedir de novo", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Abra o app de novo e esta tela volta.", tryAgain: "Tentar de novo", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
@@ -997,12 +972,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", canvas: "Canvas", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
-          since: "desde {d}", nowTag: "agora", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
+          since: "desde {d}", nowTag: "agora", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardStopped: "Parado, prancheta recusada", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
           wireframes: "Wireframes", backend: "Back-end", steps: "Passo a passo", questions: "Dúvidas do agente", walk: "Percorrer", stop: "Parar",
           node: "Bloco", wire: "Ligação", general: "Geral", suggested: "recomendada", unseen: "Retornos", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", chatPlaceholder: "Mensagem ao agente (Enter envia)", agentName: "Agente", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo",
           release: "Liberar pra desenvolvimento", relText: "Liberado pra desenvolvimento: {list}",
-          approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpClose: "Fechar", cmpWith: "Comparar com…", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", cmp_side: "Lado a lado", cmp_curtain: "Cortina", cmp_blink: "Sobrepor", cmp_diff: "Diferença", cmp_family: "Pai e variações", cmpCurtain: "Posição da cortina", cmpOpacity: "Opacidade da segunda", cmpBlink: "Piscar", cmpWorking: "Comparando pixels…", cmpDiff: "{p}% dos pixels diferem", cmpFail: "Não foi possível tirar as imagens", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", rejectWhy: "Por que recusar? O agente recebe como pedido de mudança.", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
+          approve: "Aprovar", unapprove: "Desfazer aprovação", reject: "Recusar", unreject: "Desfazer recusa", archive: "Ocultar", unarchive: "Mostrar", cmpTitle: "Comparar", cmpPick: "Clique na prancheta para comparar (Shift-clique para somar mais)", delArt: "Excluir", delNotice: "Prancheta excluída", approved: "Aprovada", rejected: "Recusada", vdNotice: { approved: "Prancheta aprovada", rejected: "Prancheta recusada", active: "Decisão desfeita" }, vdText: { approved: "Aprovada: {label}", rejected: "Recusada: {label}. Pare de trabalhar nesta prancheta.", active: "Decisão desfeita: {label}" }, archNotice: "Prancheta oculta", unarchNotice: "Prancheta de volta ao canvas" },
   };
   Object.assign(STR.en, { duplicate: "Duplicate", recommended: "recommended", questionForYou: "Question for you", anotherAnswer: "Another answer" });
   Object.assign(STR["pt-BR"], { recommended: "recomendada", questionForYou: "Pergunta para você", anotherAnswer: "Outra resposta" });
@@ -2314,7 +2289,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const ids = new Set();
     for (const c of S.comments) {
       if (c.state === "resolved") continue;
-      if (c.artboard_id && !pos.has(c.id) && !storedPos(c) && !(c.anchor && c.anchor.kind === "verdict" && c.anchor.verdict !== "rejected")) ids.add(c.artboard_id);
+      if (c.artboard_id && !pos.has(c.id) && !storedPos(c) && !(c.anchor && c.anchor.kind === "verdict")) ids.add(c.artboard_id);
       ((c.meta && c.meta.targets) || []).forEach((g, n) => { if (n > 0 && g.anchor && !subPos.has(`t:${c.id}:${n}`)) ids.add(g.artboard_id); });
     }
     for (const e of S.edges || []) if (e.from_selector && ported.get(e.id) !== e.from_selector) ids.add(leadOf(e.from));
@@ -2535,7 +2510,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!f || !f.ready) return;
     post(f, { type: "edits", items: S.comments.filter((c) => c.artboard_id === id && c.meta && c.meta.edit && c.state !== "resolved")
       .map((c) => ({ id: c.id, anchor: c.anchor, before: c.meta.edit.before, after: c.meta.edit.after })) });
-    const items = S.comments.filter((c) => c.artboard_id === id && !(c.anchor && c.anchor.kind === "verdict" && c.anchor.verdict !== "rejected")).map((c) => ({ id: c.id, anchor: c.anchor }));
+    const items = S.comments.filter((c) => c.artboard_id === id && !(c.anchor && c.anchor.kind === "verdict")).map((c) => ({ id: c.id, anchor: c.anchor }));
     for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
     for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
     for (const e of S.edges || []) if (e.from_selector && leadOf(e.from) === id) items.push({ id: "e:" + e.id, anchor: { selector: e.from_selector, rel: { x: 1, y: 0.5 } } });
@@ -2913,6 +2888,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const isLive = (c) => (c.state === "claimed" || c.state === "doing") && !(c.live_until <= Date.now() / 1000);
 
   /**
+   * Tell whether comment `c` left the agent's queue because its artboard was rejected.
+   * @param {Object} c comment
+   * @returns {boolean} whether it was stopped
+   */
+  const isStopped = (c) => c.state === "resolved" && Boolean(c.meta && c.meta.rejected);
+
+  /**
    * Tell whether comment `c` was left with the agent: it holds it or marked it doing, with no recent sign (see `isLive`).
    * @param {Object} c comment
    * @returns {boolean} whether it stands still
@@ -2934,6 +2916,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const stateOf = (c) => {
     const q = c.queue || {};
+    if (isStopped(c)) return { cls: c.state, label: L.cardStopped, pin: "" };
     if (isLeft(c)) return { cls: "open", label: leftText(c).join(", "), pin: "" };
     if (q.now) return { cls: "claimed", label: q.step || L.claimed, pin: "busy" };
     if (q.pos) return { cls: "open", label: L.queued.replace("{n}", q.pos).replace("{of}", q.of), pin: c.state === "open" && !c.delivered_at ? "sending" : "recv" };
@@ -2955,6 +2938,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const cardTitle = (c) => {
     const q = c.queue || {};
+    if (isStopped(c)) return L.cardStopped;
     if (isLeft(c)) return leftText(c)[0];
     if (q.now) return L.cardNow;
     if (q.pos) return L.cardNext.replace("{n}", q.pos + L.ordinals.split(",")[["one", "two", "few", "other"].indexOf(new Intl.PluralRules("en", { type: "ordinal" }).select(q.pos))]);
@@ -5056,9 +5040,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Record a person's decision `verdict` ("approved" or "rejected") on screen `id`, or undo it ("active") when the screen already
-   * has it. Approving and undoing show at once, hold 5 s with Undo, then send the agent a comment anchored as a verdict, which
-   * sets the screen's state on the server. Rejecting opens the composer at the top right of the screen for the reason, sent as a
-   * verdict comment the agent treats as a change request.
+   * has it: shown at once, held 5 s with Undo, then sent to the agent as a comment anchored as a verdict, which sets the screen's
+   * state on the server. A rejection tells the agent to stop working on the screen and takes its open requests out of the queue;
+   * undoing it brings them back.
    * @param {string} id artboard id
    * @param {string} verdict "approved" or "rejected"
    * @returns {void}
@@ -5068,10 +5052,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (!a) return;
     const v = a.state === verdict ? "active" : verdict;
     const anchor = { kind: "verdict", verdict: v, selector: "body", tag: "body", text: "", rel: { x: 1, y: 0 }, rect: { x: 0, y: 0, w: a.width || 0, h: 0 } };
-    if (v === "rejected") {
-      openComposer(id, { kind: "verdict", anchor, x: Math.max(0, (a.width || 0) - 24), y: 24, label: L.reject, name: "", placeholder: L.rejectWhy, meta: { via: "verdict" } });
-      return;
-    }
     const text = L.vdText[v].replace("{label}", a.label);
     later(L.vdNotice[v], (d) => { const x = d.artboards.find((b) => b.id === id); if (x) x.state = v; },
       () => fetch(`/api/canvas/${ID}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
@@ -5208,7 +5188,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         loadBrief();
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
+        if (!prev) { pollAgent(); if (!still()) stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE }); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, EARLY.canvas ? 0 : 40);
   };
@@ -5886,7 +5866,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       : t.meta || { via: ["area", "canvas", "edge", "node", "wire"].includes(t.kind) ? t.kind : "click" };
     const ta = el("textarea"), fd = el("div", "fd"), ft = el("div", "act");
     ta.rows = 4;
-    ta.placeholder = many ? (many.length === 2 ? L.manyTwo : L.manyMore.replace("{n}", many.length)) : t.placeholder || L.placeholder;
+    ta.placeholder = many ? (many.length === 2 ? L.manyTwo : L.manyMore.replace("{n}", many.length)) : L.placeholder;
     ta.setAttribute("aria-label", L.comment);
     const save = actButton("save", "save", L.save, KEY.save, () => submit(false)), send = actButton("main send", "send", L.sendNow, KEY.send, () => submit(true));
     ft.append(save, send);
@@ -6572,132 +6552,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (n && kind === "text") n.querySelector(".tx").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   };
 
-  /**
-   * Open the comparison of artboards `ids` over the canvas until Escape or ×, in mode `mode`, each artboard drawn from its
-   * picture (`/api/shot`) at its own size: `side` shows them side by side in one scroll, `curtain` the second over the first
-   * cut at a draggable line, `blink` the second over the first with an opacity slider and a switch that alternates them, `diff`
-   * the first dimmed with the pixels that differ in the second painted red and their share in percent, and `family` the first
-   * (the parent) on top and the others in a row below, each with its Approve button. The mode tabs switch between them; with
-   * one artboard only `family` applies, and an unknown mode falls back to `family` for three or more artboards and `side` else.
-   * @param {string[]} ids artboard ids, the first one the base or parent
-   * @param {string} [mode] side, curtain, blink, diff or family
-   * @returns {void}
-   */
-  const compare = (ids, mode) => {
-    const arts = ids.map((i) => S.artboards.find((x) => x.id === i)).filter(Boolean);
-    if (!arts.length) return;
-    const two = arts.length === 2, modes = two ? ["side", "curtain", "blink", "diff", "family"] : arts.length > 2 ? ["side", "family"] : ["family"];
-    if (!modes.includes(mode)) mode = arts.length > 2 || !two ? "family" : "side";
-    const shot = (a) => `/api/shot?src=${encodeURIComponent(a.src || "/a/" + a.id)}&r=${a.rev}&w=${widthOf(a)}&h=${Math.round(heightOf(a))}&s=1`;
-    const img = (a) => { const i = el("img"); i.src = shot(a); i.alt = a.label; i.crossOrigin = "anonymous"; return i; };
-    const box = el("div", "cmp"), head = el("header"), tabs = el("div", "tabs"), body = el("div", "body"), x = el("button", "x", "×");
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", L.cmpTitle);
-    x.type = "button";
-    x.title = L.cmpClose;
-    x.setAttribute("aria-label", L.cmpClose);
-    let timer = 0;
-    const draw = () => {
-      clearInterval(timer);
-      body.replaceChildren();
-      for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.m === mode));
-      const [A, B] = arts;
-      if (mode === "side") {
-        const g = el("div", "side");
-        for (const a of arts) { const f = el("figure"); f.append(el("figcaption", "", a.label), img(a)); g.append(f); }
-        body.append(g);
-      } else if (mode === "curtain" || mode === "blink") {
-        const ctl = el("div", "ctl"), r = el("input"), st = el("div", "stack"), top = img(B);
-        r.type = "range";
-        r.min = "0";
-        r.max = "100";
-        r.value = "50";
-        r.setAttribute("aria-label", mode === "curtain" ? L.cmpCurtain : L.cmpOpacity);
-        top.className = "top";
-        st.append(img(A), top);
-        if (mode === "curtain") {
-          const h = el("div", "handle");
-          st.append(h);
-          const set = () => { top.style.clipPath = `inset(0 0 0 ${r.value}%)`; h.style.left = r.value + "%"; };
-          r.addEventListener("input", set);
-          st.addEventListener("pointermove", (e) => { if (e.buttons) { const b = st.getBoundingClientRect(); r.value = String(Math.round((e.clientX - b.left) / b.width * 100)); set(); } });
-          set();
-          ctl.append(el("span", "", A.label), r, el("span", "", B.label));
-        } else {
-          const sw = el("button", "", L.cmpBlink);
-          sw.type = "button";
-          sw.setAttribute("aria-pressed", "false");
-          const set = () => { top.style.opacity = String(r.value / 100); };
-          r.addEventListener("input", set);
-          sw.addEventListener("click", () => {
-            const on = sw.getAttribute("aria-pressed") !== "true";
-            sw.setAttribute("aria-pressed", String(on));
-            clearInterval(timer);
-            if (on) timer = setInterval(() => { r.value = r.value === "100" ? "0" : "100"; set(); }, 600);
-          });
-          set();
-          ctl.append(el("span", "", A.label), r, el("span", "", B.label), sw);
-        }
-        body.append(ctl, st);
-      } else if (mode === "diff") {
-        const ctl = el("div", "ctl", L.cmpWorking), cnv = el("canvas"), ia = img(A), ib = img(B);
-        body.append(ctl, cnv);
-        Promise.all([ia, ib].map((i) => i.decode())).then(() => {
-          const w = Math.max(ia.naturalWidth, ib.naturalWidth), h = Math.max(ia.naturalHeight, ib.naturalHeight);
-          const pa = el("canvas"), pb = el("canvas");
-          for (const [c, i] of [[pa, ia], [pb, ib]]) { c.width = w; c.height = h; c.getContext("2d").drawImage(i, 0, 0); }
-          const da = pa.getContext("2d").getImageData(0, 0, w, h), db = pb.getContext("2d").getImageData(0, 0, w, h).data, d = da.data;
-          let n = 0;
-          for (let k = 0; k < d.length; k += 4) {
-            const off = Math.abs(d[k] - db[k]) + Math.abs(d[k + 1] - db[k + 1]) + Math.abs(d[k + 2] - db[k + 2]) + Math.abs(d[k + 3] - db[k + 3]) > 48;
-            if (off) { n++; d[k] = 230; d[k + 1] = 40; d[k + 2] = 40; d[k + 3] = 255; }
-            else { const g = (d[k] + d[k + 1] + d[k + 2]) / 3; d[k] = d[k + 1] = d[k + 2] = 255 - (255 - g) * 0.25; }
-          }
-          cnv.width = w;
-          cnv.height = h;
-          cnv.getContext("2d").putImageData(da, 0, 0);
-          const pct = n / (w * h) * 100;
-          box.dataset.diff = pct.toFixed(2);
-          ctl.textContent = L.cmpDiff.replace("{p}", pct < 0.01 && n ? "<0.01" : pct.toFixed(2));
-        }, () => { ctl.textContent = L.cmpFail; });
-      } else {
-        const fam = el("div", "fam"), par = el("figure", "parent"), row = el("div", "row");
-        par.append(el("figcaption", "", arts[0].label), img(arts[0]));
-        for (const a of arts.slice(1)) {
-          const f = el("figure"), cap = el("figcaption", "", a.label), ok = el("button", "", L.approve);
-          ok.type = "button";
-          ok.setAttribute("aria-pressed", String(a.state === "approved"));
-          ok.addEventListener("click", () => { decide(a.id, "approved"); ok.setAttribute("aria-pressed", String(ok.getAttribute("aria-pressed") !== "true")); });
-          cap.append(ok);
-          f.append(cap, img(a));
-          row.append(f);
-        }
-        fam.append(par, row);
-        body.append(fam);
-      }
-    };
-    for (const m of modes) {
-      const b = el("button", "", L["cmp_" + m]);
-      b.type = "button";
-      b.dataset.m = m;
-      b.addEventListener("click", () => { mode = m; draw(); });
-      tabs.append(b);
-    }
-    const close = () => { clearInterval(timer); box.remove(); removeEventListener("keydown", key, true); };
-    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
-    x.addEventListener("click", close);
-    addEventListener("keydown", key, true);
-    head.append(el("strong", "", L.cmpTitle), tabs, el("span", "names", arts.map((a) => a.label).join(" · ")), x);
-    box.append(head, body);
-    document.body.append(box);
-    draw();
-  };
-
   let comparing = null, cmpHint = null;
 
   /**
    * Start picking what to compare with artboard `id`: the next click on another artboard opens the comparison of the two, and
-   * a Shift-click adds an artboard and waits for more, so the comparison opens with the parent and its variants. Escape or a
+   * a Shift-click adds an artboard and waits for more, so the comparison opens as a stack of variations (see `compare` in checks.js). Escape or a
    * click outside the artboards cancels.
    * @param {string} id artboard the comparison starts from
    * @returns {void}
@@ -6730,11 +6589,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     e.stopPropagation();
     if (!ab) { endPick(); return; }
     if (!comparing.includes(ab.dataset.id)) comparing.push(ab.dataset.id);
-    if (!e.shiftKey && comparing.length > 1) compare(endPick());
+    if (!e.shiftKey && comparing.length > 1) Checks.compare(endPick());
   }, true);
 
   addEventListener("keyup", (e) => {
-    if (comparing && e.key === "Shift" && comparing.length > 1) compare(endPick());
+    if (comparing && e.key === "Shift" && comparing.length > 1) Checks.compare(endPick());
     if (comparing && e.key === "Escape") endPick();
   }, true);
 
@@ -8020,7 +7879,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   Checks.mount({ state: () => S, shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
-    center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), live: (x) => isLive(x), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
+    center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), live: (x) => isLive(x), kept: (id) => { const g = verOf(id); return g ? g[1][Math.max(0, g[1].findIndex((x) => x.state === "chosen"))].id === id : S.artboards.some((x) => x.id === id && x.state === "approved"); },
+    keep: (id) => { if (verOf(id)) keepVersion(id); else decide(id, "approved"); }, keepText: (id) => (verOf(id) ? L.keepThis : L.approveVar), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
 
   (async () => {
     cv.look(savedCam());

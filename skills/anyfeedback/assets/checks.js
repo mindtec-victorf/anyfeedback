@@ -15,6 +15,7 @@ window.Checks = (() => {
       side: "Side by side", curtain: "Curtain", toggle: "Toggle", modes: "Mode", line: "Line between the two screens", show: "Show the other one", list: "Differences",
       nothing: "Nothing differs", nothingText: "The page has everything you approved.", looking: "Comparing the two screens…", noPicture: "There is no picture of the page", noPictureText: "The last check kept none. Ask the agent to check it again.",
       errorTitle: "The page did not open", check: "Check again", askedOne: "Asked the agent to check {name}", askText: "Check these artboards against the live page: {list}.",
+      next: "Next", pair: "{a} and {b}", noShot: "Could not take the pictures", noShotText: "Close and try again.", variations: "{n} variations", view: "View", single: "One", two: "Two", inUse: "in use",
       beforeAfter: "Before and after", before: "Before", after: "After", beforeGone: "The picture from before is gone", fixText: "Fix on the live page: {what}. It must be as approved.",
       difference: "Difference {i}", part: "This part", t_swap: "{a} and {b} swapped places", t_gone: "{who} is gone", t_new: "{who} is new", t_taller: "The rows are taller", t_shorter: "The rows are shorter", t_columns: "The columns changed",
       t_name: "“{a}” is now “{b}”", t_moved: "{who} moved", t_bigger: "{who} is bigger", t_smaller: "{who} is smaller", t_color: "{who} changed colour", t_font: "{who} has another text style", t_look: "{who} looks different",
@@ -35,6 +36,7 @@ window.Checks = (() => {
       side: "Lado a lado", curtain: "Cortina", toggle: "Alternar", modes: "Modo", line: "Linha entre as duas telas", show: "Mostrar a outra", list: "Diferenças",
       nothing: "Nada difere", nothingText: "A página tem tudo o que você aprovou.", looking: "Comparando as duas telas…", noPicture: "Não há imagem da página", noPictureText: "A última conferência não guardou nenhuma. Peça ao agente para conferir de novo.",
       errorTitle: "A página não abriu", check: "Conferir de novo", askedOne: "Pedido ao agente: conferir {name}", askText: "Confira estas pranchetas com a página real: {list}.",
+      next: "Próxima", pair: "{a} e {b}", noShot: "Não foi possível tirar as imagens", noShotText: "Feche e tente de novo.", variations: "{n} variações", view: "Ver", single: "Uma", two: "Duas", inUse: "em uso",
       beforeAfter: "Antes e depois", before: "Antes", after: "Depois", beforeGone: "A imagem de antes não existe mais", fixText: "Corrigir na página real: {what}. Tem que ficar como aprovado.",
       difference: "Diferença {i}", part: "Esta parte", t_swap: "{a} e {b} trocaram de lugar", t_gone: "{who} sumiu", t_new: "{who} é novidade", t_taller: "As linhas estão mais altas", t_shorter: "As linhas estão mais baixas", t_columns: "As colunas mudaram",
       t_name: "“{a}” agora é “{b}”", t_moved: "{who} mudou de lugar", t_bigger: "{who} ficou maior", t_smaller: "{who} ficou menor", t_color: "{who} mudou de cor", t_font: "{who} mudou o estilo do texto", t_look: "{who} está diferente",
@@ -233,27 +235,43 @@ window.Checks = (() => {
   const spot = (d, side) => (d.t === "rows" ? [d[side][0], d[side][1], Math.min(d[side][2], 480), Math.min(d[side][3], (side === "a" ? d.from : d.to) * 4)] : d[side]);
 
   /**
+   * Zoom the two pictures `eyes` in on difference `d`, at the same scale.
+   * @param {Object[]} eyes the two pictures, see `lens`
+   * @param {Object} d difference
+   * @returns {void}
+   */
+  const zoom = (eyes, d) => {
+    const boxes = [spot(d, "a"), spot(d, "b")], s = Math.min(...eyes.map((e, i) => {
+      const vw = e.box.clientWidth, vh = e.box.clientHeight;
+      return Math.max(vw / (e.size()[0] || vw), Math.min(1.6, vw * 0.72 / boxes[i][2], vh * 0.6 / boxes[i][3]));
+    }));
+    eyes.forEach((e, i) => e.look(boxes[i], s, d.off === (i ? "b" : "a")));
+  };
+
+  /**
    * Fill `body` with two whole screens, in the mode the person picks: side by side in one scroll, one over the other cut at a
    * line that moves, or one at a time. With `side`, a list beside them says each difference with what it was and is, its two answers and, at
    * the foot, what closes the delivery, open only when every one has an answer; a click on one, or on its mark, goes to its place on
-   * both screens, and a button hides the marks.
+   * both screens, and a button hides the marks. Two artboards compared with each other have no delivery (`side.free`), so the list only names the differences.
    * @param {HTMLElement} body where
    * @param {string[]} srcs addresses of the pictures
    * @param {string[]} names what each one is
    * @param {Object[]} list differences, numbered on both screens
-   * @param {{list: function(): Object[], say: function(number, string): void, finish: function(): void, delivered: boolean, start: number}} [side]
-   * the differences with their answers, what keeps an answer, what sends them all, whether the delivery is closed and the first one to show
+   * @param {{list: function(): Object[], say: function(number, string): void, finish: function(): void, delivered: boolean, free: boolean, start: number}} [side]
+   * the differences with their answers, what keeps an answer, what sends them all, whether the delivery is closed, whether there is none, and the first one to show
+   * @param {string} [first] mode it starts in: side, curtain or toggle
    * @returns {void}
    */
-  const wholes = (body, srcs, names, list, side) => {
+  const wholes = (body, srcs, names, list, side, first = "side") => {
     let on = -1;
     const items = el("ol"), left = el("span", "mono"), foot = el("footer"), aside = el("aside", "ck-list"), main = el("div", "ck-main");
     const paint = () => {
-      const now = side.list(), open = now.filter((d) => !d.answer).length, fixes = now.some((d) => d.answer === "fix");
+      const closed = side.delivered || side.free, now = side.list(), open = now.filter((d) => !d.answer).length, fixes = now.some((d) => d.answer === "fix");
       items.replaceChildren(...now.map((d, n) => {
         const li = el("li", (n === on ? "on" : "") + (d.answer ? " done" : "")), t = words(d, n), [was, is] = sides(d), go = button("ck-item", d.answer ? (d.answer === "fix" ? "redo" : "ok") : "cmp", "", () => seek(n)), dl = el("dl"), row = el("div", "ck-two");
         go.replaceChildren(el("b", "ck-n", String(n + 1)), el("b", "", t.title));
         go.setAttribute("aria-current", String(n === on));
+        if (side.free) { li.append(go); return li; }
         dl.append(el("dt", "", T.wasA), el("dd", "", was), el("dt", "", T.isB), el("dd", "", is));
         li.append(go, dl);
         if (!side.delivered) {
@@ -262,9 +280,9 @@ window.Checks = (() => {
         }
         return li;
       }));
-      left.textContent = open && !side.delivered ? fill(T.left, { n: open }) : "";
+      left.textContent = open && !closed ? fill(T.left, { n: open }) : "";
       for (const m of stage.querySelectorAll(".ck-num")) { m.classList.toggle("done", Boolean(now[m.dataset.n].answer)); m.classList.toggle("on", Number(m.dataset.n) === on); }
-      if (side.delivered) return;
+      if (closed) return;
       const go = button("b ck-close" + (open ? "" : " go"), fixes && !open ? "send" : "ok", fixes && !open ? T.send : T.accept, side.finish);
       go.disabled = open > 0;
       go.dataset.end = fixes ? "send" : "accept";
@@ -329,7 +347,7 @@ window.Checks = (() => {
     for (const [m, icon] of [["side", "cmp"], ["curtain", "curtain"], ["toggle", "diff"]]) { const b = button("", icon, T[m], () => draw(m)); b.dataset.m = m; seg.append(b); }
     bar.append(seg);
     main.append(bar, stage);
-    draw("side");
+    draw(first);
     if (!side || !list.length) { body.replaceChildren(main); return; }
     const marks = button("b s no ck-eye", "eye", T.marks, () => { const off = stage.parentNode.classList.toggle("bare"); marks.setAttribute("aria-pressed", String(!off)); }), head = el("header"), row = el("div", "ck-both");
     marks.setAttribute("aria-pressed", "true");
@@ -424,11 +442,7 @@ window.Checks = (() => {
     const aim = () => {
       const d = list()[at];
       if (!d) return;
-      const boxes = [spot(d, "a"), spot(d, "b")], s = Math.min(...eyes.map((e, i) => {
-        const vw = e.box.clientWidth, vh = e.box.clientHeight;
-        return Math.max(vw / (e.size()[0] || vw), Math.min(1.6, vw * 0.72 / boxes[i][2], vh * 0.6 / boxes[i][3]));
-      }));
-      eyes.forEach((e, i) => e.look(boxes[i], s, d.off === (i ? "b" : "a")));
+      zoom(eyes, d);
     };
 
     const finish = async () => {
@@ -511,6 +525,121 @@ window.Checks = (() => {
     };
     new ResizeObserver(() => { if (turn === "ask" && dialog === w) aim(); }).observe(w.body);
     if (delivered || whole) swap.click(); else draw();
+  };
+
+  /**
+   * Open the comparison of two artboards of the canvas on screen, each under its own name: one difference at a time, zoomed in on
+   * both, or the whole screens. There is no delivery to accept, so nothing asks for an answer. Without differences it shows the
+   * whole screens and says so.
+   * @param {Object[]} arts the two artboards
+   * @param {string} [whole] mode of the whole screens to start with: side, curtain or toggle
+   * @returns {Promise<void>}
+   */
+  const between = async (arts, whole) => {
+    const S = host.state(), srcs = arts.map((a) => host.shot(a)), names = arts.map((a) => a.label || a.id);
+    let at = 0, list = [], turn = "", draw = () => {};
+    const go = (d) => { if (turn !== "one" || !list[at + d]) return false; at += d; draw(); return true; };
+    const w = show([S.title, fill(T.pair, { a: names[0], b: names[1] })], "", (e) => (e.key === "ArrowLeft" ? go(-1) : e.key === "ArrowRight" && go(1)));
+    message(w.body, "cmp", T.looking, "");
+    const got = await Compare.find({ img: srcs[0] }, { img: srcs[1] }).catch(() => null);
+    if (dialog !== w) return;
+    if (!got) { message(w.body, "eye", T.noShot, T.noShotText); return; }
+    list = got.list;
+    if (!list.length) { w.note.textContent = T.nothing; wholes(w.body, srcs, names, [], undefined, whole); return; }
+    if (got.total > list.length) w.note.textContent = fill(T.more, { n: got.total - list.length });
+    const view = el("div", "ck-ask"), steps = el("div", "ck-steps"), head = el("div", "ck-q"), h = el("h1"), sub = el("p"), pair = el("div", "ck-pair"), nav = el("div", "ck-nav"), eyes = srcs.map((s, i) => lens(s, names[i]));
+    eyes.forEach((e, i) => {
+      const s = el("section"), cap = el("div", "ck-cap");
+      cap.append(el("i", "dot " + (i ? "ask" : "sel")), el("b", "", names[i]), el("span", "", S.flow || !arts[i].rev ? "" : fill(T.version, { v: arts[i].rev })));
+      s.append(cap, e.box);
+      pair.append(s);
+    });
+    const prev = button("b w2", "back", T.prev, () => go(-1)), next = button("b w2", "next", T.next, () => go(1));
+    steps.append(...list.map(() => el("i")));
+    head.append(h, sub);
+    nav.append(prev, el("span", "mono"), next);
+    view.append(steps, head, pair, nav);
+    const swap = button("b w4", "cmp", T.whole, () => {
+      if (turn === "whole") { draw(); return; }
+      turn = "whole";
+      swap.lastChild.textContent = T.one;
+      wholes(w.body, srcs, names, list, { list: () => list, say: () => {}, finish: () => {}, delivered: false, free: true, start: at }, whole);
+    });
+    w.tools.append(swap);
+    draw = () => {
+      const t = words(list[at], at);
+      turn = "one";
+      swap.lastChild.textContent = T.whole;
+      [...steps.children].forEach((n, i) => { n.className = i === at ? "now" : ""; });
+      h.textContent = t.title;
+      sub.textContent = t.sub;
+      prev.disabled = at === 0;
+      next.disabled = at === list.length - 1;
+      nav.children[1].textContent = fill(T.of, { a: at + 1, b: list.length });
+      if (view.parentNode !== w.body) w.body.replaceChildren(view);
+      Promise.all(eyes.map((e) => e.ready)).then(() => zoom(eyes, list[at]), () => { if (dialog === w) message(w.body, "eye", T.noShot, T.noShotText); });
+    };
+    new ResizeObserver(() => { if (turn === "one" && dialog === w) zoom(eyes, list[at]); }).observe(w.body);
+    if (whole) swap.click(); else draw();
+  };
+
+  /**
+   * Open artboards as a stack of variations over the whole window: one or two of them large, each with its letter and name, a strip
+   * of small pictures to pick from, also with the left and right arrows, and the button that keeps the one on show, or one under
+   * each of the two. Keeping one closes the window.
+   * @param {Object[]} arts two artboards or more, the first the parent
+   * @returns {void}
+   */
+  const stack = (arts) => {
+    const S = host.state(), n = arts.length, letter = (i) => String.fromCharCode(65 + (i % 26)), name = (i) => arts[i].label || arts[i].id;
+    let at = Math.max(0, arts.findIndex((a) => host.kept(a.id))), other = (at + n - 1) % n, two = false;
+    const step = (d) => { let i = (at + d + n) % n; if (two && i === other) i = (i + d + n) % n; at = i; draw(); return true; };
+    const w = show([S.title, name(0)], fill(T.variations, { n }), (e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && step(e.key === "ArrowLeft" ? -1 : 1));
+    const keep = (i) => { const b = button("b w4 go ck-keep", "ok", host.keepText(arts[i].id), () => { w.close(); host.keep(arts[i].id); }); b.disabled = host.kept(arts[i].id); return b; };
+    const picture = (i, scale) => { const img = el("img"); img.src = host.shot(arts[i], scale); img.alt = name(i); return img; };
+    const seg = el("div", "ck-seg"), end = el("span"), view = el("div", "ck-vars"), strip = el("nav", "ck-strip");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", T.view);
+    for (const [k, icon, text] of [[false, "frame", T.single], [true, "cmp", T.two]]) seg.append(button("", icon, text, () => { two = k; if (other === at) other = (at + n - 1) % n; draw(); }));
+    w.tools.append(seg, end);
+    strip.append(...arts.map((a, i) => {
+      const b = el("button", "ck-var"), text = el("span");
+      b.type = "button";
+      text.append(el("b", "", letter(i)), el("span", "", name(i)));
+      b.append(picture(i, 0.5), text);
+      b.addEventListener("click", () => { if (two && (i === at || i === other)) return; if (two) other = at; at = i; draw(); });
+      return b;
+    }));
+    const draw = () => {
+      const on = two ? [at, other].sort((x, y) => x - y) : [at];
+      [...seg.children].forEach((b, i) => b.setAttribute("aria-pressed", String(two === Boolean(i))));
+      [...strip.children].forEach((b, i) => b.setAttribute("aria-pressed", String(on.includes(i))));
+      view.className = "ck-vars" + (two ? " two" : "");
+      view.replaceChildren(...on.map((i) => {
+        const f = el("figure"), cap = el("figcaption", "ck-cap");
+        cap.append(el("i", "dot " + (host.kept(arts[i].id) ? "sel" : "")), el("b", "", letter(i)), el("span", "", name(i)), el("span", "", host.kept(arts[i].id) ? T.inUse : ""));
+        f.append(cap, picture(i), ...(two ? [keep(i)] : []));
+        return f;
+      }));
+      end.replaceChildren(...(two ? [] : [keep(at)]));
+      strip.children[at].scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    w.body.replaceChildren(view, strip);
+    draw();
+  };
+
+  /**
+   * Compare artboards of the canvas on screen with each other: two of them difference by difference (see `between`), more than
+   * two, or two in mode `family`, as a stack of variations (see `stack`).
+   * @param {string[]} ids artboard ids, the first the base or parent; unknown ones are left out
+   * @param {string} [mode] diff, side, curtain, blink or family; for two artboards the middle three start with the whole screens
+   * @returns {boolean} whether there were two or more to compare
+   */
+  const compare = (ids, mode) => {
+    const arts = ids.map((id) => host.state().artboards.find((a) => a.id === id)).filter(Boolean);
+    if (arts.length < 2) return false;
+    if (arts.length > 2 || mode === "family") stack(arts); else between(arts, { side: "side", curtain: "curtain", blink: "toggle" }[mode]);
+    return true;
   };
 
   /**
@@ -705,7 +834,8 @@ window.Checks = (() => {
   /**
    * Connect the checks to the canvas page.
    * @param {Object} h what the page gives: state() the canvas on screen, shot(artboard, scale) the address of a picture, say(text) sends a chat
-   * message, toast(text), refresh(), redraw() draws again without loading, author(), center(id), go(canvas id) and release() opens the release menu
+   * message, toast(text), refresh(), redraw() draws again without loading, author(), center(id), go(canvas id), kept(id) whether the artboard is the one in use or approved, keep(id) keeps it, keepText(id) the words
+   * of that button, and release() opens the release menu
    * @returns {void}
    */
   const mount = (h) => { host = h; document.getElementById("nav-checks").addEventListener("click", () => toggle(!page)); };
@@ -717,5 +847,5 @@ window.Checks = (() => {
    */
   const speak = (lang) => { T = TEXT[lang] || TEXT.en; };
 
-  return { mount, speak, open: tryOpen, waiting, card, foot, beforeButton, draw, load, close: () => toggle(false) };
+  return { mount, speak, open: tryOpen, compare, waiting, card, foot, beforeButton, draw, load, close: () => toggle(false) };
 })();

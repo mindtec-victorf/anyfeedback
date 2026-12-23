@@ -120,6 +120,33 @@ fn insert_comment(tx: &Connection, canvas_id: &str, artboard_id: Option<&str>, a
     Ok(tx.last_insert_rowid())
 }
 
+/// Take out of the agent's queue the requests of the rejected artboard `artboard_id` of canvas `canvas_id`: each one held, sent, being
+/// worked on or asked by the agent becomes "resolved" with the state it had in `meta.rejected`, and keeps its replies. The comment
+/// `verdict` that rejects it stays, and so does a request that also names other artboards in `meta.targets`.
+fn stop_requests(tx: &Connection, canvas_id: &str, artboard_id: &str, verdict: i64) -> Result<()> {
+    tx.execute("UPDATE comments SET meta=json_set(COALESCE(meta, '{}'), '$.rejected', state), state='resolved' WHERE canvas_id=?1 AND artboard_id=?2 AND id<>?3 AND parent_id IS NULL \
+                AND state IN ('held','open','claimed','doing','asking') \
+                AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(comments.meta, '{}'), '$.targets') t WHERE json_extract(t.value, '$.artboard_id') <> ?2)", params![canvas_id, artboard_id, verdict])?;
+    Ok(())
+}
+
+/// Bring back the requests that `stop_requests` took out of the queue with artboard `artboard_id` of canvas `canvas_id` and that are still
+/// closed: held and asked ones as they were, the others as open, sent again to the chat.
+fn resume_requests(tx: &Connection, canvas_id: &str, artboard_id: &str) -> Result<()> {
+    let rows: Vec<(i64, String)> = {
+        let mut q = tx.prepare("SELECT id, json_extract(meta, '$.rejected') FROM comments WHERE canvas_id=? AND artboard_id=? AND parent_id IS NULL AND state='resolved' \
+                                AND json_extract(meta, '$.rejected') IS NOT NULL ORDER BY id")?;
+        let r = q.query_map(params![canvas_id, artboard_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        r
+    };
+    for (id, was) in rows {
+        let state = if was == "held" || was == "asking" { was.as_str() } else { "open" };
+        let seq = next_seq(tx)?;
+        tx.execute("UPDATE comments SET state=?, meta=json_remove(meta, '$.rejected'), claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, seq=? WHERE id=?", params![state, seq, id])?;
+    }
+    Ok(())
+}
+
 /// Advance and return the global inbox sequence inside the caller's open transaction on `db`.
 fn next_seq(db: &Connection) -> Result<i64> {
     db.execute("INSERT OR IGNORE INTO meta VALUES ('seq', '0')", [])?;
@@ -1394,7 +1421,8 @@ impl Store {
     /// it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas. A comment
     /// whose anchor has kind "verdict" is a person's decision on artboard `artboard_id`: it also sets that artboard's state to the
     /// anchor's `verdict`, "approved", "rejected" or "active" (decision undone), and drops any approval kept from a development
-    /// round, so a "rejected" or "active" verdict no longer counts as approved. Fail with `NotFound` for an unknown canvas and
+    /// round, so a "rejected" or "active" verdict no longer counts as approved. A "rejected" one also takes the requests of that
+    /// artboard out of the agent's queue (see `stop_requests`), and another verdict brings them back (see `resume_requests`). Fail with `NotFound` for an unknown canvas and
     /// `Bad` for a verdict without an artboard or with another value. `imgs` (see `images`) are attached in the same transaction,
     /// so the comment never reaches the chat inbox without them.
     #[allow(clippy::too_many_arguments)]
@@ -1414,6 +1442,7 @@ impl Store {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
             let art = if root.is_some() { format!("{canvas_id}/{aid}") } else { aid.to_string() };
             tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?;
+            if v == "rejected" { stop_requests(&tx, canvas_id, aid, cid)?; } else { resume_requests(&tx, canvas_id, aid)?; }
         }
         self.attach_rows(&tx, cid, imgs)?;
         tx.commit()?;
@@ -2865,6 +2894,32 @@ mod tests {
         assert_eq!(q(0), Value::Null);
         assert_eq!(q(2), json!({"now": true, "step": ""}));
         assert_eq!(q(1), json!({"pos": 1, "of": 2}));
+    }
+
+    #[test]
+    fn rejecting_an_artboard_takes_its_requests_out_of_the_queue_and_undoing_it_brings_them_back() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-stop-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let art = |name: &str| st.publish(&cid, name, Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let (one, two) = (art("one"), art("two"));
+        let ask = |a: &str, held: bool, meta: Value| st.add_comment(&cid, Some(a), &json!({"selector": "p"}), "bigger", "p", held, &meta).unwrap()["id"].as_i64().unwrap();
+        let sent = ask(&one, false, json!({}));
+        let kept = ask(&one, true, json!({}));
+        let both = ask(&one, false, json!({"targets": [{"artboard_id": one}, {"artboard_id": two}]}));
+        let other = ask(&two, false, json!({}));
+        let busy = ask(&one, false, json!({}));
+        st.claim(busy, "chat").unwrap();
+        st.reply(busy, "On it", &[]).unwrap();
+        let states = || [sent, kept, both, other, busy].map(|c| st.comment(c).unwrap()["state"].as_str().unwrap().to_string());
+        let verdict = |v: &str| st.add_comment(&cid, Some(&one), &json!({"kind": "verdict", "verdict": v}), v, "p", false, &json!({"via": "verdict"})).unwrap();
+        assert_eq!(verdict("rejected")["state"], json!("open"));
+        assert_eq!(states(), ["resolved", "resolved", "open", "open", "resolved"]);
+        assert!(!st.queue_of("chat").unwrap().contains_key(&busy));
+        assert_eq!(st.thread(busy).unwrap()[0]["text"], json!("On it"));
+        verdict("active");
+        assert_eq!(states(), ["open", "held", "open", "open", "open"]);
+        assert!(st.comment(kept).unwrap()["meta"]["rejected"].is_null());
     }
 
     #[test]

@@ -574,20 +574,47 @@ def test_compare_opens_from_the_agent_link_in_its_mode_and_from_the_artboard_men
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "After", "html": page_of("#e02424"), "width": 400, "height": 300})["id"]
     page = browser.new_page(viewport={"width": 1400, "height": 900})
     page.goto(f"{base}/c/{c}?compare={a},{b}&mode=diff", wait_until="domcontentloaded")
-    expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Difference")
-    expect(page.locator(".cmp[data-diff]")).to_have_count(1, timeout=30000)
-    assert 15 < float(page.locator(".cmp").get_attribute("data-diff")) < 30
-    page.locator(".cmp .tabs button", has_text="Parent and variants").click()
-    expect(page.locator(".cmp .fam .row figure")).to_have_count(1)
+    win = page.locator(".ck")
+    expect(win.locator(".ck-lens")).to_have_count(2, timeout=30000)
+    expect(win.locator(".ck-pair .ck-cap b")).to_have_text(["Before", "After"])
+    expect(win.locator("[data-answer], [data-end]")).to_have_count(0)
     page.keyboard.press("Escape")
-    expect(page.locator(".cmp")).to_have_count(0)
+    expect(win).to_have_count(0)
     page.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
     page.locator(".ctx button", has_text="Compare").click()
     fb = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
     page.mouse.click(fb["x"] + fb["width"] / 2, fb["y"] + fb["height"] / 2)
-    expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Side by side")
-    expect(page.locator(".cmp .side figure")).to_have_count(2)
+    expect(win.locator(".ck-lens")).to_have_count(2, timeout=30000)
+    win.get_by_role("button", name="See whole screens").click()
+    expect(win.locator(".ck-seg button")).to_have_text(["Side by side", "Curtain", "Toggle"])
+    expect(win.locator(".ck-stage.side figure")).to_have_count(2)
+    page.goto(f"{base}/c/{c}?compare={a},{b}&mode=family", wait_until="domcontentloaded")
+    expect(win.locator(".ck-var")).to_have_count(2, timeout=15000)
+    win.locator(".ck-seg button", has_text="Two").click()
+    expect(win.locator(".ck-vars figure")).to_have_count(2)
+    win.locator(".ck-vars .ck-keep").nth(1).click()
+    expect(win).to_have_count(0)
+    page.locator(".undo").wait_for()
     page.close()
+
+
+def test_reject_is_one_click_with_undo_and_takes_the_open_requests_out_of_the_queue(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "bigger", "author": "V"})
+    ab = page.locator(f'.ab[data-id="{a}"]')
+    ab.locator(".frame").hover()
+    ab.locator(".vd .no").click()
+    expect(page.locator(".composer")).to_have_count(0)
+    expect(ab).to_have_class(re.compile("rejected-s"))
+    page.locator(".undo button").click()
+    expect(ab).not_to_have_class(re.compile("rejected-s"))
+    ab.locator(".frame").hover()
+    ab.locator(".vd .no").click()
+    expect(page.locator(".undo")).to_have_count(0, timeout=8000)
+    got = api(base, "GET", f"/api/canvas/{c}")["comments"]
+    if __import__("os").environ.get("ANYFEEDBACK_BIN"):
+        assert [m["state"] for m in got if m["text"] == "bigger"] == ["resolved"]
+    assert any(m["anchor"].get("verdict") == "rejected" for m in got)
 
 
 def test_size_chip_on_a_label_resizes_only_that_artboard_and_the_toolbar_resizes_all(setup):
