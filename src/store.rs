@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS comments (
   number INTEGER, anchor TEXT, text TEXT, author TEXT, files TEXT DEFAULT '[]',
   state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
 CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
+CREATE INDEX IF NOT EXISTS comments_state ON comments(canvas_id, state, parent_id, created_at);
+CREATE INDEX IF NOT EXISTS comments_claimed ON comments(claimed_at) WHERE state='claimed';
 CREATE INDEX IF NOT EXISTS artboards_updated ON artboards(canvas_id, updated_at);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT, created_at REAL);
@@ -270,7 +272,8 @@ impl Store {
             db.execute("UPDATE canvases SET file_id=? WHERE file_id IS NULL AND chat_id IS ?", params![fid, chat])?;
         }
         db.execute("CREATE INDEX IF NOT EXISTS canvases_file ON canvases(file_id)", [])?;
-        db.execute("CREATE INDEX IF NOT EXISTS artboards_cover ON artboards(canvas_id, pos, state, id, width, height, rev)", [])?;
+        db.execute("CREATE INDEX IF NOT EXISTS artboards_listed ON artboards(canvas_id, pos, state, id, width, height, rev, label, x, y, view_h, updated_at, brief, links)", [])?;
+        db.execute("DROP INDEX IF EXISTS artboards_cover", [])?;
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')", [])?;
         Ok(st)
     }
@@ -713,8 +716,13 @@ impl Store {
 
     /// Convert a comments row into its JSON form, with `anchor`, `files` and `meta` decoded from their JSON text and its
     /// `images` (see `images_of`).
-    fn comment_of(&self, mut m: Map<String, Value>) -> Value {
-        let images = m.get("id").and_then(Value::as_i64).map(|id| self.images_of(id).unwrap_or_else(|_| json!([]))).unwrap_or_else(|| json!([]));
+    fn comment_of(&self, m: Map<String, Value>) -> Value {
+        let images = m.get("id").and_then(Value::as_i64).and_then(|id| self.images_of(id).ok()).unwrap_or_else(|| json!([]));
+        Store::comment_with(m, images)
+    }
+
+    /// Return the comment row `m` with its JSON columns read and `images` as its images.
+    fn comment_with(mut m: Map<String, Value>, images: Value) -> Value {
         m.insert("images".into(), images);
         let anchor = decoded(&m, "anchor", json!({}));
         let files = decoded(&m, "files", json!([]));
@@ -790,13 +798,20 @@ impl Store {
             let e = links.entry(s(&r, "key")).or_insert_with(|| json!([]));
             e.as_array_mut().unwrap().push(json!({"artboard": r["artboard_id"], "selector": r["selector"]}));
         }
-        let rows: Vec<Value> = self.all("SELECT * FROM comments WHERE canvas_id=? ORDER BY id", params![canvas_id])?.into_iter().map(|r| self.comment_of(r)).collect();
-        let mut top: Vec<Value> = rows.iter().filter(|r| r["parent_id"].is_null()).cloned().collect();
+        let mut images: HashMap<String, Vec<Value>> = HashMap::new();
+        for r in self.all("SELECT r.artboard_id, r.sha, b.mime FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id IN (SELECT 'c:'||id FROM comments WHERE canvas_id=?) ORDER BY r.rowid", params![canvas_id])? {
+            images.entry(s(&r, "artboard_id")).or_default().push(self.image_of(&r));
+        }
+        let (mut top, mut replies): (Vec<Value>, HashMap<i64, Vec<Value>>) = (Vec::new(), HashMap::new());
+        for r in self.all("SELECT * FROM comments WHERE canvas_id=? ORDER BY id", params![canvas_id])? {
+            let own = images.remove(&format!("c:{}", r["id"])).unwrap_or_default();
+            let c = Store::comment_with(r, Value::Array(own));
+            match c["parent_id"].as_i64() { Some(p) => replies.entry(p).or_default().push(c), None => top.push(c) }
+        }
         let queue = self.queue_of(&s(&c, "chat_id"))?;
         for t in top.iter_mut() {
             t["queue"] = t["id"].as_i64().and_then(|id| queue.get(&id)).cloned().unwrap_or(Value::Null);
-            let replies: Vec<Value> = rows.iter().filter(|r| r["parent_id"] == t["id"]).cloned().collect();
-            t["replies"] = Value::Array(replies);
+            t["replies"] = Value::Array(t["id"].as_i64().and_then(|id| replies.remove(&id)).unwrap_or_default());
         }
         let until = c.get("status_until").and_then(Value::as_f64).unwrap_or(0.0);
         let active = !s(&c, "status_text").is_empty() && until > now();
@@ -941,12 +956,15 @@ impl Store {
     /// Return the images of comment or reply `comment_id` in the order they were attached, as [{sha, mime, url, path}]: `url`
     /// serves it from this server and `path` is its file in `attachments/` beside the database.
     fn images_of(&self, comment_id: i64) -> Result<Value> {
-        let dir = self.path.parent().map(|p| p.join("attachments")).unwrap_or_default();
         Ok(Value::Array(self.all("SELECT r.sha, b.mime FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id=? ORDER BY r.rowid", params![format!("c:{comment_id}")])?
-            .into_iter().map(|r| {
-                let (sha, mime) = (s(&r, "sha"), s(&r, "mime"));
-                json!({"sha": sha, "mime": mime, "url": format!("/b/{sha}"), "path": dir.join(format!("{sha}.{}", ext_of(&mime))).to_string_lossy()})
-            }).collect()))
+            .iter().map(|r| self.image_of(r)).collect()))
+    }
+
+    /// Return the image of row `r` {sha, mime} as `images_of` lists it.
+    fn image_of(&self, r: &Map<String, Value>) -> Value {
+        let (sha, mime) = (s(r, "sha"), s(r, "mime"));
+        let dir = self.path.parent().map(|p| p.join("attachments")).unwrap_or_default();
+        json!({"sha": sha, "mime": mime, "url": format!("/b/{sha}"), "path": dir.join(format!("{sha}.{}", ext_of(&mime))).to_string_lossy()})
     }
 
     /// Return (media type, bytes) of the stored blob `sha`; fail with `NotFound` when there is none.
@@ -971,7 +989,7 @@ impl Store {
         let db = self.db()?;
         let aid = artboard_id.unwrap_or("");
         let (ow, oh, on): (i64, i64, i64) = db
-            .query_row("SELECT width, height, length(CAST(html AS BLOB)) FROM artboards WHERE id=?", params![aid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .query_row("SELECT width, height, octet_length(html) FROM artboards WHERE id=?", params![aid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap_or((1100, 700, 0));
         let pos = |n: i64| n.max(0) as u64;
         let area = pos(width.unwrap_or(ow)).saturating_mul(pos(height.unwrap_or(oh)));
@@ -990,13 +1008,13 @@ impl Store {
             None => sizes("SELECT r.sha, length(b.data) FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id=?", &[aid])?,
         };
         let others = "SELECT r.sha, length(b.data) FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id!=?1 AND r.artboard_id IN (SELECT id FROM artboards WHERE ";
-        let (n, a, b): (i64, i64, i64) = db.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(width*height),0), COALESCE(SUM(length(CAST(html AS BLOB))),0) FROM artboards WHERE canvas_id=? AND id!=?",
-            params![canvas_id, aid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let (n, a): (i64, i64) = db.query_row("SELECT COUNT(*), COALESCE(SUM(width*height),0) FROM artboards INDEXED BY artboards_listed WHERE canvas_id=? AND id!=?",
+                                              params![canvas_id, aid], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let b: i64 = db.query_row("SELECT COALESCE(SUM(octet_length(html)),0) FROM artboards WHERE canvas_id=? AND id!=?", params![canvas_id, aid], |r| r.get(0))?;
         let page = sizes(&format!("{others}canvas_id=?2)"), &[aid, canvas_id])?;
         crate::check_page(pos(n) + 1, pos(a).saturating_add(area), Self::weight(pos(b) + bytes, page.into_iter().chain(own.iter().cloned())))?;
         let in_file = "canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?2))";
-        let file: i64 = db.query_row(&format!("SELECT COALESCE(SUM(length(CAST(html AS BLOB))),0) FROM artboards WHERE id!=?1 AND {in_file}"),
+        let file: i64 = db.query_row(&format!("SELECT COALESCE(SUM(octet_length(html)),0) FROM artboards WHERE id!=?1 AND {in_file}"),
                                      params![aid, canvas_id], |r| r.get(0))?;
         let total = Self::weight(pos(file) + bytes, sizes(&format!("{others}{in_file})"), &[aid, canvas_id])?.into_iter().chain(own.iter().cloned()));
         if total > crate::MAX_FILE_BYTES {
