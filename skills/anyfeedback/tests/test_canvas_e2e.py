@@ -761,6 +761,7 @@ def test_the_timeline_opens_from_the_right_click_and_hides_the_resolved_until_as
     page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
     page.locator('.ctx [data-act="timeline"]').click()
     expect(page.locator(".tl-mk")).to_have_count(1)
+    expect(page.locator(".tl-v")).to_have_count(1)
     expect(page.locator(".tl-res")).to_be_hidden()
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
     expect(page.locator(".tl-mk")).to_have_count(0, timeout=3000)
@@ -771,6 +772,48 @@ def test_the_timeline_opens_from_the_right_click_and_hides_the_resolved_until_as
     expect(page.locator(".thread")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(page.locator("#tl")).to_be_hidden()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="earlier versions are kept by the Rust engine")
+def test_the_playhead_shows_the_version_of_another_time_and_comes_back_to_now(setup):
+    page, base, c, a = setup
+    page.wait_for_timeout(8000)
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">Export CSV<")})
+    page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
+    page.locator('.ctx [data-act="timeline"]').click()
+    expect(page.locator(".tl-v")).to_have_count(2, timeout=5000)
+    head = page.get_by_role("slider", name="Time on the canvas")
+    head.press("ArrowLeft")
+    head.press("ArrowLeft")
+    expect(page.locator(".past")).to_be_visible()
+    old = page.frame_locator(f'.ab[data-id="{a}"] iframe.era.in').locator('[data-testid="export"]')
+    expect(old).to_have_text("Export", timeout=5000)
+    head.press("Shift+ArrowLeft")
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_have_class(re.compile("unborn"))
+    page.locator(".past button").click()
+    expect(page.locator(".past")).to_be_hidden()
+    expect(page.locator(f'.ab[data-id="{a}"]')).not_to_have_class(re.compile("unborn"))
+    expect(page.locator("iframe.era")).to_have_count(0)
+
+
+def test_a_finished_change_is_cleared_or_sent_back_from_the_panel(setup):
+    page, base, c, a = setup
+    for text in ("Bigger title", "Blue button"):
+        m = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": text, "author": "V"})["id"]
+        api(base, "POST", f"/api/comments/{m}/claim", {"chat_id": "chat-x"})
+        api(base, "POST", f"/api/comments/{m}/state", {"state": "review", "text": "Done"})
+    page.locator('.bp-tabs button[data-tab="you"]').click()
+    cards = page.locator("#bp .bp-q")
+    expect(cards).to_have_count(2, timeout=5000)
+    first = cards.first
+    first.get_by_role("button", name="Reject").click()
+    box = first.locator("textarea")
+    box.fill("Too big now")
+    box.press("Enter")
+    expect(cards).to_have_count(1, timeout=5000)
+    assert any(r["text"] == "Too big now" for m in api(base, "GET", f"/api/canvas/{c}")["comments"] for r in m["replies"])
+    cards.first.get_by_role("button", name="Clear").click()
+    expect(cards).to_have_count(0)
 
 
 def test_shift_with_one_target_is_a_plain_comment(setup):
@@ -1600,7 +1643,8 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
     item = page.locator(f'.nav a[href="/c/{other}"]')
     expect(item).to_contain_text("Checkout flow")
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
-    expect(page.locator("#in-file")).to_have_attribute("href", "/")
+    expect(page.locator("#t-home")).to_have_attribute("href", "/")
+    expect(page.locator("#title")).to_be_hidden()
     expect(page.locator("#in-file")).to_have_text("proto")
     page.evaluate("window.__same = 1")
     item.click()
@@ -2673,6 +2717,7 @@ def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for
 def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_window(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "x", "author": "V"})
+    page.locator(f'.ab[data-id="{a}"] .ab-lab b').hover()
     page.locator(f'.ab[data-id="{a}"] .vd .vmore').click()
     page.locator('.ctx [data-act="delete"]').click()
     expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
@@ -2987,7 +3032,7 @@ def test_the_app_keeps_the_canvas_loaded_behind_the_home_page(browser, base):
     page.goto(f"{base}/app#/c/{ids[0]}")
     expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
     page.evaluate("document.getElementById('page').contentWindow.kept = 1")
-    seen.locator("#in-file").click()
+    seen.locator("#t-home").click()
     page.wait_for_function(at, arg="/")
     expect(seen.locator(".card", has_text="Kept two").first).to_be_visible(timeout=10000)
     page.go_back()
