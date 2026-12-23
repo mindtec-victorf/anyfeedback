@@ -40,7 +40,12 @@ pub struct App {
     lan: Mutex<Option<Lan>>,
     views: Mutex<HashMap<String, usize>>,
     watchers: Mutex<HashMap<String, (u128, u32)>>,
+    kept: Mutex<std::collections::VecDeque<(String, String)>>,
 }
+
+/// How many pages left by the person the server holds for their pictures, and the most bytes each may have.
+const KEPT: usize = 16;
+const MAX_KEPT: usize = 8 << 20;
 
 struct ViewGuard {
     app: Arc<App>,
@@ -518,6 +523,10 @@ impl App {
         if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
         if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
         if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
+        if !param(q, "kept").is_empty() && (path.starts_with("/a/") || path.starts_with("/f/")) {
+            let html = self.left(&format!("{path}?kept={}", param(q, "kept")))?;
+            return Ok(send(200, html, "text/html; charset=utf-8", Some("sandbox allow-scripts")));
+        }
         if let Some(m) = route("art", path) {
             let (html, view_h) = self.store.artboard_html(m[0])?;
             return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
@@ -582,14 +591,20 @@ impl App {
         if path == "/api/shot" {
             let size = |k: &str, d: u32| param(q, k).parse().unwrap_or(d);
             let (src, rev, w, h, scale) = (param(q, "src"), param(q, "r"), size("w", 1280), size("h", 800), param(q, "s").parse().unwrap_or(1.0));
-            let p = if param(q, "only") == "1" {
+            let kept = src.contains("?kept=");
+            if kept { self.left(&src)?; }
+            let (p, old) = if param(q, "only") == "1" {
                 crate::shot::stored(&crate::home(), &src, &rev, w, h, scale)?.ok_or_else(|| Error::NotFound("no picture cached".into()))?
-            } else { crate::shot::cached(&crate::home(), self.port, &src, &rev, w, h, scale)? };
-            let img = std::fs::read(p)?;
+            } else { (crate::shot::cached(&crate::home(), self.port, &src, &rev, w, h, scale)?, false) };
+            let img = std::fs::read(&p)?;
+            if kept { let _ = std::fs::remove_file(&p); }
             let kind = if img.starts_with(b"\x89PNG") { "image/png" } else if img.starts_with(b"\xFF\xD8") { "image/jpeg" } else { "image/webp" };
-            return Ok(reusable(img, kind, None));
+            let mut r = reusable(img, kind, None);
+            if old { r.headers_mut().insert("x-old", HeaderValue::from_static("1")); }
+            return Ok(r);
         }
         if path == "/api/render" {
+            if param(q, "src").contains("?kept=") { self.left(&param(q, "src"))?; }
             let num = |k: &str| param(q, k).parse::<f64>().ok();
             let clip = match (num("x"), num("y"), num("cw"), num("ch")) { (Some(x), Some(y), Some(cw), Some(ch)) => Some((x, y, cw, ch)), _ => None };
             let jpeg = param(q, "fmt") == "jpeg";
@@ -620,9 +635,15 @@ impl App {
         Ok(js(404, &json!({"error": "not found"})))
     }
 
+    /// Return the page held under the address `at` that `/api/kept` answered; fails with NotFound once KEPT newer ones came.
+    fn left(&self, at: &str) -> Result<String> {
+        self.kept.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == at).map(|(_, h)| h.clone()).ok_or_else(|| Error::NotFound("this page is no longer kept".into()))
+    }
+
     /// Answer a POST that changes state at `path` with the JSON body `b`, emitting the matching live event after each write.
-    /// `/api/shot` caches `data`, a base64 picture of the page `src` taken by the desktop app, under the same `r`, `w`, `h` and
-    /// `s` a GET of `/api/shot` asks with (see `crate::shot::keep`), and answers {"ok": true}.
+    /// `/api/shot` caches `data`, a base64 picture of the page `src` as the person left it, under the same `r`, `w`, `h` and
+    /// `s` a GET of `/api/shot` asks with (see `crate::shot::keep`), and answers {"ok": true}. `/api/kept` holds `html`, the page `src` as the person left it (MAX_KEPT bytes at most),
+    /// in memory with the last KEPT ones, and answers {"src"}, the address `/api/shot` and `/api/render` take its pictures from.
     fn post(&self, path: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
         if let Some(m) = route("brief", path) {
@@ -662,6 +683,16 @@ impl App {
         }
         if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
         if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
+        if path == "/api/kept" {
+            let (src, html) = (need(b, "src")?, need(b, "html")?);
+            if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains('?') { return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into())); }
+            if html.len() > MAX_KEPT { return Err(Error::TooLarge); }
+            let at = format!("{src}?kept={:016x}", rand::random::<u64>());
+            let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+            kept.push_back((at.clone(), html));
+            if kept.len() > KEPT { kept.pop_front(); }
+            return Ok(json!({"src": at}));
+        }
         if path == "/api/shot" {
             let img = base64::engine::general_purpose::STANDARD.decode(need(b, "data")?.as_bytes()).map_err(|e| Error::Bad(format!("data is not base64: {e}")))?;
             let n = |k: &str, d: f64| b.get(k).and_then(Value::as_f64).unwrap_or(d);
@@ -1287,7 +1318,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

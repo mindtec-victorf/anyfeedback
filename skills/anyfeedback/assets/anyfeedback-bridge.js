@@ -602,6 +602,7 @@
     const m = e.data;
     if (!m || m.anyfeedback !== 1 || e.source !== window.parent) return;
     if (m.type === "pause") pauseAll(!!m.on);
+    else if (m.type === "leave") leave(!!m.again);
     else if (m.type === "pick") {
       picking = !!m.on;
       document.documentElement.classList.toggle("rf-pick", picking);
@@ -712,19 +713,133 @@
     touched();
     if (!scrollSent) { scrollSent = true; requestAnimationFrame(() => { scrollSent = false; }); send("scrolled"); }
   }, true);
-  let touchTimer = 0;
+  let touchTimer = 0, used = false;
 
   /**
-   * Tell the canvas, at most every 250 ms, that the person changed what this page shows (click, key, scroll, typing, resize), so
-   * the desktop app takes a new picture of it.
+   * Tell the canvas, at most every 250 ms, that the person is using this page (click, key, scroll, typing).
    * @returns {void}
    */
   const touched = () => { if (!touchTimer) touchTimer = setTimeout(() => { touchTimer = 0; send("touched"); }, 250); };
-  for (const t of ["pointerup", "keyup", "input", "change"]) addEventListener(t, touched, true);
+  for (const t of ["pointerup", "keyup", "input", "change"]) addEventListener(t, () => { used = true; touched(); }, true);
   let resizeTimer = null;
+
+  /**
+   * Return every element under `root`, those of open shadow trees included.
+   * @param {Document|Element|ShadowRoot} root where to look
+   * @returns {Element[]} elements in tree order
+   */
+  const everyIn = (root) => [...root.querySelectorAll("*")].flatMap((n) => (n.shadowRoot ? [n, ...everyIn(n.shadowRoot)] : [n]));
+
+  /**
+   * Return this page as it shows now, as the text of a page that shows the same without running its scripts: the document with
+   * the typed values, the open shadow trees, the scroll of each part, the rules scripts added to style sheets, the styles running animations give and the drawings
+   * in `pics`, put back by one script of ours, and without scripts, event attributes and what this bridge drew. A canvas of `pics` the page took
+   * down since goes back to its place. Throws when that cannot be told: a page with a frame or a video, or a canvas whose place is gone, that may not be
+   * read or whose drawing the browser already let go.
+   * @param {Map<HTMLCanvasElement, {parent: Node, next: ?Node, pic: ?ImageBitmap}>} pics drawing of each canvas and the place it had
+   * @returns {string} page text
+   */
+  const asShown = (pics) => {
+    for (const a of document.getAnimations()) if (a.constructor === Animation) try { a.commitStyles(); } catch (e) {}
+    const paper = document.implementation.createHTMLDocument(""), gone = [...pics].filter(([n]) => !n.isConnected);
+    if (gone.some(([, { parent }]) => !parent.isConnected)) throw new Error("canvas without its place");
+    const rulesOf = (sheets) => [...sheets].flatMap((s) => [...s.cssRules]).map((r) => r.cssText).join("\n");
+    const add = (to, tag, text) => { const n = paper.createElement(tag); n.setAttribute("data-af", ""); n.textContent = text; to.append(n); };
+    const drawn = (n) => {
+      const { pic } = pics.get(n), c = Object.assign(document.createElement("canvas"), { width: n.width, height: n.height }), none = c.toDataURL();
+      if (!pic) throw new Error("unread canvas");
+      c.getContext("2d").drawImage(pic, 0, 0);
+      const url = c.toDataURL();
+      if (url === none && !n.getContext("2d")) throw new Error("undrawn canvas");
+      return url;
+    };
+    const fill = (from, to) => {
+      const twins = new Map();
+      for (const n of from.childNodes) { const c = twin(n); if (c) { to.append(c); twins.set(n, c); } }
+      for (const [n, { parent, next }] of gone) if (parent === from) to.insertBefore(twin(n), twins.get(next) || null);
+      if (from.adoptedStyleSheets && from.adoptedStyleSheets.length) add(to, "style", rulesOf(from.adoptedStyleSheets));
+    };
+    const twin = (n) => {
+      const tag = n.localName;
+      if (n === host || n === cursorCss || tag === "script" || tag === "noscript" || (tag === "meta" && n.httpEquiv)) return null;
+      if (["iframe", "frame", "video", "object", "embed"].includes(tag)) throw new Error("page with " + tag);
+      if (n.nodeType !== 1 || tag === "template") return paper.importNode(n, true);
+      const c = paper.importNode(n, false);
+      for (const { name } of [...n.attributes]) if (name.startsWith("on")) c.removeAttribute(name);
+      if (n.scrollTop || n.scrollLeft) c.setAttribute("data-af-scroll", n.scrollLeft + "," + n.scrollTop);
+      if (n.hasAttribute("popover") && n.matches(":popover-open")) c.setAttribute("data-af-popover", "");
+      if (tag === "canvas") { if (pics.has(n)) c.setAttribute("data-af-pic", drawn(n)); }
+      else if (tag === "input") { if (n.type !== "file") c.setAttribute("value", n.value); c.toggleAttribute("checked", n.checked); }
+      else if (tag === "option") c.toggleAttribute("selected", n.selected);
+      else if (tag === "dialog" && n.open && n.matches(":modal")) { c.removeAttribute("open"); c.setAttribute("data-af-modal", ""); }
+      if (n.shadowRoot) {
+        const tree = paper.createElement("template");
+        tree.setAttribute("shadowrootmode", "open");
+        fill(n.shadowRoot, tree.content);
+        c.append(tree);
+      }
+      if (tag === "textarea") c.textContent = n.value;
+      else if (tag === "style" && n.sheet && !n.textContent.trim()) c.textContent = rulesOf([n.sheet]);
+      else fill(n, c);
+      return c;
+    };
+    const copy = twin(document.documentElement);
+    copy.classList.remove("rf-pick", "rf-text");
+    if (document.adoptedStyleSheets.length) add(copy, "style", rulesOf(document.adoptedStyleSheets));
+    add(copy, "script", `const all=(r)=>[...r.querySelectorAll("*")].flatMap((n)=>n.shadowRoot?[n,...all(n.shadowRoot)]:[n]),of=(a)=>all(document).filter((n)=>n.hasAttribute(a));`
+      + `for(const n of of("data-af-modal"))n.showModal();for(const n of of("data-af-popover"))n.showPopover();`
+      + `for(const n of of("data-af-pic")){const i=new Image;i.onload=()=>n.getContext("2d").drawImage(i,0,0);i.src=n.dataset.afPic}`
+      + `const back=()=>{for(const n of of("data-af-scroll")){const[x,y]=n.dataset.afScroll.split(",");n.scrollLeft=x;n.scrollTop=y}};back();addEventListener("load",back)`);
+    return (document.compatMode === "CSS1Compat" ? "<!doctype html>" : "") + copy.outerHTML;
+  };
+
+  const SEEN_MIN = 5000;
+  let pics = null, since = 0;
+
+  /**
+   * Take the drawing of each canvas of this page and the place it has. Nothing is taken of a page never in view, nor of one nobody used that runs no
+   * script of its own or was in view for less than SEEN_MIN, whose entrance may not have ended.
+   * @returns {?Map<HTMLCanvasElement, {parent: Node, next: ?Node, pic: ?ImageBitmap, taken: Promise<void>}>} drawings (`pic` is there once `taken` is done, null when it may not be read), or null
+   */
+  const draw = () => {
+    if (!since || (!used && (performance.now() - since < SEEN_MIN || ![...document.scripts].some((s) => s !== me && !s.hasAttribute("data-af"))))) return null;
+    return new Map(everyIn(document).filter((n) => n.localName === "canvas" && n.width && n.height).map((n) => {
+      const at = { parent: n.parentNode, next: n.nextSibling, pic: null };
+      at.taken = createImageBitmap(n).then((b) => { at.pic = b; }, () => {});
+      return [n, at];
+    }));
+  };
+
+  new IntersectionObserver((seen) => {
+    const shown = seen[seen.length - 1].isIntersecting;
+    if (shown) since = since || performance.now();
+    pics = shown ? null : draw();
+  }).observe(document.documentElement);
+
+  /**
+   * Answer the canvas, which is about to take this page away, with `left`: `html`, what it shows, or showed when it went out of view, before its own
+   * scripts took down what is not in view (see `draw` and `asShown`; null when nothing was taken or it cannot be told, or, with `again`, when nobody
+   * used it), and `used`, whether the person used it.
+   * @param {boolean} again whether the canvas already has the picture of this page left unused
+   * @returns {void}
+   */
+  const leave = (again) => {
+    const answer = (html) => send("left", { html, used });
+    if (again && !used) { answer(null); return; }
+    const tell = async () => {
+      const mine = pics || draw();
+      let html = null;
+      if (mine) try { await Promise.all([...mine.values()].map((at) => at.taken)); html = asShown(mine); } catch (e) {}
+      answer(html);
+    };
+    if (pics) { tell(); return; }
+    let told = false;
+    const once = () => { if (!told) { told = true; tell(); } };
+    requestAnimationFrame(once);
+    setTimeout(once, 100);
+  };
   addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    touched();
     resizeTimer = setTimeout(() => send("resized", { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) }), 60);
   });
 
