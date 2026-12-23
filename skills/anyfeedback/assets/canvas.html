@@ -343,7 +343,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .avs { position: fixed; left: var(--in-l, 0px); right: var(--in-r, 0px); top: var(--top); height: 44px; z-index: 7; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #2a1617; border-bottom: 1px solid #ff767040; white-space: nowrap; overflow: hidden; pointer-events: none; animation: enter var(--t-in) var(--ease); transition: left var(--t-move) var(--ease), right var(--t-move) var(--ease); }
 .avs[hidden] { display: none; }
 body:has(.avs:not([hidden])) .hint { top: calc(var(--top) + 56px); }
-body:has(.avs:not([hidden])) .importing { top: 62px; }
+body:has(.avs:not([hidden])) :is(.importing, #stage .past) { top: 62px; }
 .avs i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .avs b { font-weight: 600; }
 .avs span { color: var(--t2); overflow: hidden; text-overflow: ellipsis; }
@@ -357,7 +357,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
 .ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; }
-.ab:not(:hover, :has(:focus-visible)) > :is(.ab-ft, .ab-lab > :is(.vd, .ver, .rev, .bi, .tag:not(.wait))) { display: none; }
+.ab:not(:hover, :has(:focus-visible)) :is(.ab-ft, .ab-lab > :is(.vd, .ver, .rev, .bi, .tag:not(.wait))) { display: none; }
 .ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
 .ab-lab .vd .no[aria-pressed="true"] { color: var(--bad); }
 @container (max-width: 220px) { .ab-lab .vd, .ab-lab .tag, .ab-lab .ver, .ab-lab .bi { display: none; } }
@@ -744,6 +744,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .tl-head { position: absolute; top: 44px; bottom: 0; width: 21px; margin-left: -10px; z-index: 3; cursor: ew-resize; touch-action: none; outline: 0; }
 .tl-head::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 1.5px; background: var(--t1); }
 .tl-head span { position: absolute; left: 50%; top: 3px; transform: translateX(-50%); height: 20px; padding: 0 7px; border-radius: 5px; background: var(--t1); color: var(--on-t1); font: 600 11px/20px var(--mono); white-space: nowrap; }
+.tl-head:focus-visible { outline: 0; }
 .tl-head:focus-visible span { box-shadow: 0 0 0 3px var(--sel-soft); }
 .past { position: absolute; left: 50%; top: 18px; z-index: 31; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 5px 0 14px; border-radius: 9px; background: var(--s1); border: 1px solid var(--line2); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); white-space: nowrap; }
 .past[hidden] { display: none; }
@@ -780,7 +781,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-clear:hover { background: var(--s3); color: var(--t1); }
 .bp-q { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .bp-q.asking { border-color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
-.bp-q .w { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
+.bp-q .w { color: var(--muted); font-size: 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.bp-q .w time { margin-left: auto; }
 .bp-q .wr { display: inline-flex; align-items: center; gap: 4px; }
 .bp-q .tx { line-height: 1.45; white-space: pre-wrap; }
 .bp-q .got { color: var(--muted); }
@@ -798,7 +800,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-empty b { color: var(--text); }
 .bp-empty p { margin: 0; }
 .bp-body .bp-q { flex: none; }
-.bp-q .wr .bp-go { border: 0; background: none; padding: 0; color: var(--text); font: 600 11px var(--f); cursor: pointer; }
+.bp-q .wr .bp-go { align-self: auto; border: 0; background: none; padding: 0; color: var(--text); font: 600 11px var(--f); cursor: pointer; }
 .bp-pin { flex: none; width: 20px; height: 20px; border-radius: 50% 50% 50% 4px; display: grid; place-items: center; font: 700 10px var(--f); font-style: normal; border: 1px solid var(--line2); }
 .bp-pin.ask { background: var(--amber); color: var(--on-ask); border: 0; }
 .bp-pin.ok { background: var(--ok); color: var(--on-ask); border: 0; }

@@ -816,6 +816,18 @@ def test_a_finished_change_is_cleared_or_sent_back_from_the_panel(setup):
     expect(cards).to_have_count(0)
 
 
+def test_an_artboard_shows_only_its_name_until_the_mouse_is_on_it(setup):
+    page, base, c, a = setup
+    ab = page.locator(f'.ab[data-id="{a}"]')
+    page.mouse.move(5, 5)
+    for part in (".ab-lab .vd", ".ab-ft"):
+        expect(ab.locator(part)).to_be_hidden()
+    expect(ab.locator(".ab-lab b")).to_be_visible()
+    ab.locator(".frame").hover()
+    for part in (".ab-lab .vd", ".ab-ft"):
+        expect(ab.locator(part)).to_be_visible()
+
+
 def test_shift_with_one_target_is_a_plain_comment(setup):
     page, base, c, a = setup
     page.keyboard.press("KeyC")
