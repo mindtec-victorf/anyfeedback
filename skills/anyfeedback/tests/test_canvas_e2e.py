@@ -724,8 +724,10 @@ def test_a_question_is_answered_with_its_number(setup):
 
 def test_a_number_leaves_the_question_of_the_panel_alone_while_another_comment_is_open(setup):
     page, base, c, a = setup
-    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
     _comment_on_button(page, a, "Bigger")
+    expect(page.locator(".thread")).to_have_count(1)
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
+    expect(page.locator(".pin.ask")).to_have_count(1, timeout=5000)
     if page.locator("#bp").is_hidden():
         page.locator("#t-q").click()
     expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
