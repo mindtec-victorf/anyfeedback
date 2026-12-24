@@ -1,4 +1,4 @@
-"""Keep what the open pages showed when a test failed: a picture, the DOM and the last clicks, one folder per test under FAILURES_OUT."""
+"""Keep what the open pages showed when a test failed: a picture, the DOM and the last clicks of every frame, one folder per test under FAILURES_OUT."""
 import collections
 import json
 import os
@@ -13,16 +13,17 @@ CONTEXTS = collections.deque(maxlen=20)
 CLICKS = """(() => {
   const list = window.__clicks = [], name = (n) => n && n.tagName ? n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (typeof n.className === 'string' && n.className ? '.' + n.className.trim().split(/\\s+/).join('.') : '') : String(n);
   const note = (row) => { list.push(row); if (list.length > 200) list.shift(); };
+  addEventListener('animationstart', (e) => { if (e.target.matches && e.target.matches('.pin, .canvas-pin')) note({ at: Date.now(), shown: name(e.target) }); }, true);
   const cards = () => [...document.querySelectorAll('.thread')].map(name);
   for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click']) addEventListener(type, (e) => {
-    note({ at: Math.round(performance.now()), type, target: name(e.target), under: name(document.elementFromPoint(e.clientX, e.clientY)), x: e.clientX, y: e.clientY });
-    if (type === 'click') for (const ms of [0, 100, 1000]) setTimeout(() => note({ at: Math.round(performance.now()), after: ms, threads: cards() }), ms);
+    note({ at: Date.now(), type, target: name(e.target), under: name(document.elementFromPoint(e.clientX, e.clientY)), x: e.clientX, y: e.clientY });
+    if (type === 'click') for (const ms of [0, 100, 1000]) setTimeout(() => note({ at: Date.now(), after: ms, threads: cards() }), ms);
   }, true);
 })();"""
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Record the clicks of every page the tests open from here on, and remember its context."""
+    """Record the clicks of every page the tests open from here on, and when each pin first shows, in wall time, and remember its context."""
     from playwright.sync_api import Browser
     page, context = Browser.new_page, Browser.new_context
 
@@ -58,7 +59,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> Itera
         for page in pages:
             number += 1
             at.mkdir(parents=True, exist_ok=True)
-            for name, save in (("clicks.json", lambda f: f.write_text(json.dumps(page.evaluate("window.__clicks || []"), indent=1), encoding="utf-8")),
+            for name, save in (("clicks.json", lambda f: f.write_text(json.dumps([{"frame": x.url, "clicks": x.evaluate("window.__clicks || []")} for x in page.frames], indent=1), encoding="utf-8")),
                                ("dom.html", lambda f: f.write_text(page.content(), encoding="utf-8")),
                                ("screen.png", lambda f: page.screenshot(path=str(f), timeout=10000))):
                 try:
