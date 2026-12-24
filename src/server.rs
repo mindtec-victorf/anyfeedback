@@ -41,6 +41,7 @@ pub struct App {
     views: Mutex<HashMap<String, usize>>,
     watchers: Mutex<HashMap<String, (u128, u32)>>,
     kept: Mutex<std::collections::VecDeque<(String, String)>>,
+    quit: Notify,
 }
 
 /// How many pages left by the person the server holds for their pictures, and the most bytes each may have.
@@ -933,6 +934,11 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
             return match r { Ok(()) => js(200, &lan_info(&app, "/")), Err(e) => fail(e) };
         }
     }
+    if req.uri().path() == "/api/quit" && req.method() == Method::POST && nets.iter().any(|n| n == host) {
+        if let Some(no) = refused(req.headers(), &nets) { return no; }
+        app.quit.notify_waiters();
+        return js(200, &json!({"ok": true}));
+    }
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
     if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
     serve(app, req, &nets).await
@@ -1306,11 +1312,70 @@ pub fn answer(port: u16) -> Result<Option<Value>> {
     }
 }
 
-/// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port` with this program's `VERSION`, or None when
-/// none answers within 1 s or the one answering reports another version or none.
+/// Return whether release tag or version `tag` (`v2.1.14` or `2.1.14`) is above `current` (`2.1.13`), comparing the
+/// dot-separated numbers in order; a part that is not a number counts as 0.
+pub fn is_newer(tag: &str, current: &str) -> bool {
+    let parts = |v: &str| v.trim_start_matches('v').split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(tag) > parts(current)
+}
+
+/// Return whether the `/api/health` answer `v` comes from a server older than this program: it reports a lower version or none.
+fn older(v: &Value) -> bool {
+    v["version"].as_str().is_none_or(|x| is_newer(VERSION, x))
+}
+
+/// Return the pid reported by an AnyFeedback server answering on 127.0.0.1:`port` that is not older than this program, or None
+/// when none answers within 1 s or the one answering is older.
 pub fn health(port: u16) -> Option<u64> {
     let v = probe(port)?;
-    (v["version"] == VERSION).then(|| v["pid"].as_u64()).flatten()
+    (!older(&v)).then(|| v["pid"].as_u64()).flatten()
+}
+
+/// Ask the server on 127.0.0.1:`port` to stop: it takes no new connection, finishes the requests in progress for up to 10 s and
+/// stops serving. Return whether it accepted.
+pub fn quit(port: u16) -> bool {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(2)).try_proxy_from_env(false).build();
+    agent.post(&format!("http://127.0.0.1:{port}/api/quit")).set("Content-Type", "application/json").send_string("{}").is_ok()
+}
+
+/// Who serves a state directory, as `claim` found it: this caller, which holds the lock for as long as it keeps the file, or
+/// another server, on the given port.
+pub enum Claim {
+    Mine(std::fs::File),
+    Theirs(u16),
+}
+
+/// Make the caller the only server of the state directory `dir`, by an exclusive lock on `engine.lock` that the system releases
+/// when the holding process ends; the holder writes its pid to `engine.pid`. A holder that server.json records and that is not
+/// older than this program keeps the place. An older one is asked to stop (see `quit`) and waited for. A holder that is still
+/// there after `bound` (older and not stopping, or not answering) has its process ended. Fails with `Conflict` when the lock is
+/// still held 10 s after that.
+pub fn claim(dir: &Path, bound: Duration) -> Result<Claim> {
+    std::fs::create_dir_all(dir)?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("engine.lock"))?;
+    let t0 = std::time::Instant::now();
+    let (mut asked, mut ended) = (false, false);
+    loop {
+        if lock.try_lock().is_ok() {
+            std::fs::write(dir.join("engine.pid"), std::process::id().to_string())?;
+            return Ok(Claim::Mine(lock));
+        }
+        let pid = std::fs::read_to_string(dir.join("engine.pid")).ok().and_then(|t| t.trim().parse::<u64>().ok());
+        let r: Value = std::fs::read_to_string(dir.join("server.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        if let Some(port) = r["port"].as_u64().map(|p| p as u16).filter(|_| pid.is_some() && r["pid"].as_u64() == pid) {
+            if let Some(v) = probe(port).filter(|v| v["pid"].as_u64() == pid) {
+                if !older(&v) { return Ok(Claim::Theirs(port)); }
+                asked = asked || quit(port);
+            }
+        }
+        if t0.elapsed() > bound + Duration::from_secs(10) {
+            return Err(Error::Conflict(format!("another AnyFeedback server holds {} and did not stop; end its process and try again", dir.display())));
+        }
+        if !ended && t0.elapsed() > bound {
+            if let Some(pid) = pid { end_process(pid, false); ended = true; }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Return the program that runs the command line of AnyFeedback: this one, or, from the desktop app, the `anyfeedback` installed beside
@@ -1342,15 +1407,15 @@ pub(crate) fn end_process(pid: u64, tree: bool) {
 }
 
 /// Stop the server recorded in server.json of the state directory `dir` when it still answers on its recorded port with its
-/// recorded pid and reports a version other than `VERSION` (or none): ends that process and waits up to 5 s for the port to
-/// stop answering. Nothing else is ever stopped: a server of this version, a server answering with another pid, and a server
-/// that is not the recorded one are left running. Fails with `Conflict` naming the port and pid when the recorded server of
-/// another version still answers after 5 s; the caller then starts no server of its own on the same database.
+/// recorded pid and is older than this program (see `older`): ends that process and waits up to 5 s for the port to stop
+/// answering. Nothing else is ever stopped: a server of this version or a newer one, a server answering with another pid, and a
+/// server that is not the recorded one are left running. Fails with `Conflict` naming the port and pid when the recorded older
+/// server still answers after 5 s; the caller then starts no server of its own on the same database.
 pub fn retire(dir: &Path) -> Result<()> {
     let Some(r) = std::fs::read_to_string(dir.join("server.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return Ok(()) };
     let (Some(port), Some(pid)) = (r["port"].as_u64().map(|p| p as u16), r["pid"].as_u64()) else { return Ok(()) };
     let Some(v) = probe(port) else { return Ok(()) };
-    if v["pid"].as_u64() != Some(pid) || v["version"] == VERSION { return Ok(()); }
+    if v["pid"].as_u64() != Some(pid) || !older(&v) { return Ok(()); }
     end_process(pid, false);
     let t0 = std::time::Instant::now();
     while t0.elapsed() < Duration::from_secs(5) {
@@ -1361,27 +1426,32 @@ pub fn retire(dir: &Path) -> Result<()> {
 }
 
 /// Serve AnyFeedback on 127.0.0.1 until the process ends, on `port` (or ANYFEEDBACK_PORT, or 4780) or the first free port of the
-/// next 20, backed by the database in the state directory, and record {port, pid} in server.json; when an AnyFeedback server
-/// of this version already answers on the first port, record it and return its port without starting another. When server.json
-/// records the first port, the server there is waited for while busy (see `answer`), so a slow server is never doubled. The server
-/// recorded in server.json is stopped first when it is of another version (see `retire`), and this fails when it does not
-/// stop; a server of another version that is not the recorded one is neither reused nor stopped, so this one takes the next
-/// free port. `ready` is called with the port once the server listens.
+/// next 20, backed by the database in the state directory, and record {port, pid} in server.json. One server serves a state
+/// directory at a time (see `claim`): when another one keeps the place, return its port without starting. A server recorded in
+/// server.json that holds no lock is kept when server.json records the first port and it answers there, waited for while busy
+/// (see `answer`), and is not older than this program; an older one is stopped first (see `retire`), and this fails when it does
+/// not stop. Any other server on the port is left alone, so this one takes the next free port. `ready` is called with the port
+/// once the server listens. Returns when asked to stop (see `quit`).
 pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let start = port.or_else(|| std::env::var("ANYFEEDBACK_PORT").ok().and_then(|p| p.parse().ok())).unwrap_or(DEFAULT_PORT);
     let dir = home();
     let d = dir.clone();
+    let _engine = match tokio::task::spawn_blocking(move || claim(&d, Duration::from_secs(60))).await.map_err(|e| Error::Internal(e.to_string()))?? {
+        Claim::Theirs(port) => return Ok(port),
+        Claim::Mine(lock) => lock,
+    };
+    let d = dir.clone();
     tokio::task::spawn_blocking(move || retire(&d)).await.map_err(|e| Error::Internal(e.to_string()))??;
     let mine = std::fs::read_to_string(dir.join("server.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|r| r["port"] == start);
-    let found = tokio::task::spawn_blocking(move || if mine { answer(start) } else { Ok(probe(start)) }).await.map_err(|e| Error::Internal(e.to_string()))??;
-    if let Some(pid) = found.filter(|v| v["version"] == VERSION).and_then(|v| v["pid"].as_u64()) {
+    let found = tokio::task::spawn_blocking(move || if mine { answer(start) } else { Ok(None) }).await.map_err(|e| Error::Internal(e.to_string()))??;
+    if let Some(pid) = found.filter(|v| !older(v)).and_then(|v| v["pid"].as_u64()) {
         std::fs::write(dir.join("server.json"), json!({"port": start, "pid": pid}).to_string())?;
         return Ok(start);
     }
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default() });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -1389,9 +1459,46 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
         let _ = lan_start(&app, saved["key"].as_str().map(str::to_string)).await;
     }
     ready(real);
-    let router = Router::new().fallback(handle).with_state(app);
-    axum::serve(listener, router).await?;
+    let router = Router::new().fallback(handle).with_state(app.clone());
+    let (stopping, late) = (app.clone(), app);
+    tokio::select! {
+        r = axum::serve(listener, router).with_graceful_shutdown(async move { stopping.quit.notified().await }) => r?,
+        _ = async { late.quit.notified().await; tokio::time::sleep(Duration::from_secs(10)).await } => {}
+    }
     Ok(real)
+}
+
+#[cfg(test)]
+mod claim_tests {
+    use super::*;
+
+    /// Serve `/api/health` with `version` for a stand-in holder of `dir`, which gives its lock up when asked to stop.
+    fn holder(dir: &Path, version: &'static str) -> u16 {
+        let mut lock = Some(match claim(dir, Duration::from_secs(1)).unwrap() { Claim::Mine(f) => f, Claim::Theirs(_) => panic!("taken") });
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::fs::write(dir.join("server.json"), json!({"port": port, "pid": std::process::id()}).to_string()).unwrap();
+        std::thread::spawn(move || for s in server.incoming() {
+            let Ok(mut s) = s else { continue };
+            let mut got = [0u8; 1024];
+            let n = std::io::Read::read(&mut s, &mut got).unwrap_or(0);
+            if got[..n].starts_with(b"POST /api/quit") { lock.take(); }
+            let body = json!({"ok": true, "pid": std::process::id(), "version": version}).to_string();
+            let _ = std::io::Write::write_all(&mut s, format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        });
+        port
+    }
+
+    #[test]
+    fn a_state_directory_has_one_server_and_only_a_newer_one_takes_its_place() {
+        let at = |name: &str| std::env::temp_dir().join(format!("anyfeedback-claim-{name}-{}", rand::random::<u64>()));
+        let same = at("same");
+        let port = holder(&same, VERSION);
+        assert!(matches!(claim(&same, Duration::from_secs(5)).unwrap(), Claim::Theirs(p) if p == port));
+        let old = at("old");
+        holder(&old, "0.0.1");
+        assert!(matches!(claim(&old, Duration::from_secs(5)).unwrap(), Claim::Mine(_)));
+    }
 }
 
 #[cfg(test)]

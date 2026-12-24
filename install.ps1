@@ -48,6 +48,9 @@ try {
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     Get-ChildItem $dest -Filter "anyfeedback.exe.old-*" | Remove-Item -Force -ErrorAction SilentlyContinue
     $target = Join-Path $dest "anyfeedback.exe"
+    $marker = Join-Path $HOME ".anyfeedback\installing"
+    Set-Content -Path $marker -Value ""
+    if (Test-Path $target) { try { & $target stop 2>&1 | Out-Null } catch { } }
     if (Test-Path $target) { Rename-Item $target ("anyfeedback.exe.old-" + [DateTime]::UtcNow.Ticks) }
     Move-Item -Force $bin $target
     Write-Output "anyfeedback installed: $(Join-Path $dest 'anyfeedback.exe')"
@@ -63,5 +66,6 @@ try {
         Write-Output "AnyFeedback app installed: $app (running in the tray)"
     }
 } finally {
+    Remove-Item -Force (Join-Path $HOME ".anyfeedback\installing") -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
