@@ -277,6 +277,12 @@ def test_back_edge_goes_around_the_screens_between(page):
     assert not _crosses(_path(page, "ca"), b)
 
 
+def test_two_edges_going_back_run_on_lanes_of_their_own(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}, {id: 'cb', from: 'c', to: 'b'}, {id: 'ca', from: 'c', to: 'a'}]")
+    lows = [max(p["y"] for p in _path(page, e)) for e in ("cb", "ca")]
+    assert abs(lows[0] - lows[1]) == 40
+
+
 def test_drag_by_handle_moves_the_node_and_reports_it(page):
     page.evaluate(f"c.set({{nodes: {_n('a', 'b', w=1440, h=900)}, edges: [{{id: 'ab', from: 'a', to: 'b'}}]}}); c.fit()")
     page.wait_for_timeout(100)

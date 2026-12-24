@@ -500,12 +500,13 @@
     let lane = 0;
 
     /**
-     * Return the world boxes of every screen, each grown by `pad` on every side and taller by the label: the areas edges keep
-     * out of.
+     * Return the world boxes of every screen, each grown by `pad` on every side, by `below` under it, and taller by the label: the
+     * areas edges keep out of.
      * @param {number} pad world px added around each screen
+     * @param {number} [below] world px added under each screen, `pad` by default
      * @returns {Array<{l: number, t: number, r: number, b: number}>} obstacles
      */
-    const obstacles = (pad) => [...boxes.values()].map((x) => ({ l: x.x - pad, t: x.y - pad, r: x.x + x.w + pad, b: x.y + labelHeight + x.h + pad }));
+    const obstacles = (pad, below = pad) => [...boxes.values()].map((x) => ({ l: x.x - pad, t: x.y - pad, r: x.x + x.w + pad, b: x.y + labelHeight + x.h + below }));
 
     /**
      * Tell whether the horizontal or vertical segment from `p` to `q` passes through the inside of an obstacle (touching its
@@ -582,8 +583,9 @@
      * Return the corner points of edge `e`: its plain route (see `direct`) when it runs forward and crosses no screen other than
      * its two ends, else a route that leaves its own screen the same way, goes around every screen (see `avoid`) and enters the
      * target the same way; the plain route when no way around exists. Each edge routed around takes the next lane of the
-     * current drawing: the first keeps GAP away from the screens and each next one LANE further, never more than half the
-     * `gap` between screens less 8 px and never less than 4 px, so a lane always fits between two neighbours.
+     * current drawing: the first keeps GAP away from the screens and each next one LANE further. Beside and above the screens a lane
+     * is never more than half the `gap` between them less 8 px and never less than 4 px, so it always fits between two neighbours;
+     * under them it keeps its own distance, so no two lanes run over each other, unless there is no way through there.
      * @param {{id: string, from: string, to: string}} e edge
      * @returns {(Array<{x: number, y: number}>|null)} corner points from start to end, or null when an end is missing
      */
@@ -594,16 +596,18 @@
       const others = [...boxes.entries()].filter(([id]) => !ends.has(id)).map(([, x]) => ({ l: x.x - GAP, t: x.y - GAP, r: x.x + x.w + GAP, b: x.y + labelHeight + x.h + GAP }));
       const back = q[1].x === q[0].x && q[1].y > q[0].y;
       if (!back && !q.slice(1).some((p, i) => crosses(q[i], p, others))) return q;
-      const all = obstacles(Math.max(4, Math.min(GAP + LANE * lane++, gap / 2 - 8)));
-      const out = (p, toward) => {
-        const dx = Math.sign(toward.x - p.x), dy = Math.sign(toward.y - p.y);
-        const o = all.find((b) => p.x >= b.l && p.x <= b.r && p.y >= b.t && p.y <= b.b);
-        if (!o) return p;
-        if (dx) return { x: dx > 0 ? o.r : o.l, y: p.y };
-        return { x: p.x, y: dy > 0 ? o.b : o.t };
+      const far = GAP + LANE * lane++, near = Math.max(4, Math.min(far, gap / 2 - 8));
+      const around = (all) => {
+        const out = (p, toward) => {
+          const dx = Math.sign(toward.x - p.x), dy = Math.sign(toward.y - p.y);
+          const o = all.find((b) => p.x >= b.l && p.x <= b.r && p.y >= b.t && p.y <= b.b);
+          if (!o) return p;
+          if (dx) return { x: dx > 0 ? o.r : o.l, y: p.y };
+          return { x: p.x, y: dy > 0 ? o.b : o.t };
+        };
+        return avoid(out(q[0], q[1]), out(q[q.length - 1], q[q.length - 2]), all);
       };
-      const s = out(q[0], q[1]), z = out(q[q.length - 1], q[q.length - 2]);
-      const mid = avoid(s, z, all);
+      const mid = around(obstacles(near, far)) || around(obstacles(near));
       if (!mid) return q;
       const pts = [q[0], ...mid, q[q.length - 1]];
       return pts.filter((p, n) => n === 0 || p.x !== pts[n - 1].x || p.y !== pts[n - 1].y);
