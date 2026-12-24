@@ -2548,7 +2548,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN or the artboard was touched and is
    * readable at that zoom, loaded or not, by mouse and finger alike; and it is among the LAZY_KEEP
-   * artboards nearest the centre of the view that the person touched (see `touch`), that have no still to show once the server answered it has none, or that something on them waits for (see `unplaced`), whose
+   * artboards, the one touched last first and then the nearest the centre of the view, that the person touched (see `touch`), that have no still to show once the server answered it has none, or that something on them waits for (see `unplaced`), whose
    * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
    * artboard shows its still on the board. Readable is
    * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen or below LIVE_MIN) and may
@@ -2572,7 +2572,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
         const close = s >= LIVE_MIN;
         if ((close || touched.includes(a.id)) && rr - l >= (k === 2 && close && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
-          near.push([Math.hypot((l + rr - w) / 2, (t + bb - h) / 2), a.id]);
+          near.push([a.id === touched[0] ? -1 : Math.hypot((l + rr - w) / 2, (t + bb - h) / 2), a.id]);
         }
       }
       keepCache = { key, ids: new Set(near.sort((u, v) => u[0] - v[0]).slice(0, LAZY_KEEP).map((n) => n[1])) };

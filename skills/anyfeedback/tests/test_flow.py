@@ -862,6 +862,22 @@ def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_i
         assert page.locator('nav a[aria-current="page"]').all_text_contents() == [i.upper()]
     page.close()
 
+
+def test_the_artboard_under_the_mouse_opens_first_when_no_artboard_has_a_picture(browser, base, flow_dir):
+    ids = _menu_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    for path in ("shot", "render"):
+        page.route(f"**/api/{path}*", lambda r: r.fulfill(status=404))
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
+    opened = lambda: page.evaluate("[...document.querySelectorAll('.ab iframe')].map((n) => n.dataset.artboard).sort()")
+    assert until(opened, lambda x: x == ids[1:4]) == ids[1:4]
+    live(page, ids[0])
+    assert opened() == ids[:3]
+    page.close()
+
+
 FAKE_SHOTS = """
 window.__t = { asked: [], delay: {}, held: {}, fail: [], first: {}, seen: {} };
 const real = window.fetch, ctx = HTMLCanvasElement.prototype.getContext;
