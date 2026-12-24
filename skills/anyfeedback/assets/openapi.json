@@ -30,6 +30,42 @@
     }
    }
   },
+  "/api/app": {
+   "get": {
+    "summary": "Whether the desktop app is installed, from this computer only: {app}.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Open a canvas in the desktop app and bring its window forward, from this computer only: {canvas: id}. Answers {opened}.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "403": {
+      "description": "page of another origin, {error}"
+     }
+    }
+   }
+  },
   "/api/config": {
    "get": {
     "summary": "Interface language and loading style: {lang, dither}.",

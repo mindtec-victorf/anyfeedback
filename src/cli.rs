@@ -416,25 +416,37 @@ pub(crate) fn keep_std_handles() {
     }
 }
 
+/// Return the path of the AnyFeedback desktop app recorded in `app.json` of the state directory, or `None` when that file is
+/// missing or names no file.
+fn app_exe() -> Option<PathBuf> {
+    let r: Value = serde_json::from_str(&std::fs::read_to_string(crate::home().join("app.json")).ok()?).ok()?;
+    r["exe"].as_str().map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// Return whether the AnyFeedback desktop app is installed for this person, the Windows one inside WSL included.
+pub(crate) fn has_app() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if app_exe().is_none() { return windows_app().is_some(); }
+    app_exe().is_some()
+}
+
+/// Open `url` in the AnyFeedback desktop app and return whether it started; a running app goes to that address and comes
+/// forward. The program started is waited for on a thread of its own.
+pub(crate) fn in_app(url: &str) -> bool {
+    if let Some(mut c) = app_exe().and_then(|exe| std::process::Command::new(exe).arg(url).spawn().ok()) {
+        std::thread::spawn(move || c.wait());
+        return true;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some((exe, _)) = windows_app() { return start_windows(&exe, &[url]); }
+    false
+}
+
 /// Opens `url` for the person and returns where: `"app"` when the AnyFeedback desktop app recorded in `app.json` of the
 /// state directory exists and starts (a running app goes to that address and comes forward), else `"browser"` after asking
 /// the default browser of the system to open it.
 fn show(url: &str) -> &'static str {
-    let exe = std::fs::read_to_string(crate::home().join("app.json")).ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|r| r["exe"].as_str().map(std::path::PathBuf::from))
-        .filter(|p| p.is_file());
-    if let Some(exe) = exe {
-        if std::process::Command::new(exe).arg(url).spawn().is_ok() {
-            return "app";
-        }
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    if let Some((exe, _)) = windows_app() {
-        if start_windows(&exe, &[url]) {
-            return "app";
-        }
-    }
+    if in_app(url) { return "app"; }
     #[cfg(windows)]
     let _ = std::process::Command::new("explorer").arg(url).spawn();
     #[cfg(target_os = "macos")]

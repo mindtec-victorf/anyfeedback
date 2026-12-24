@@ -26,7 +26,7 @@ $RF flow-import --canvas <canvas> --pages pages.json
 $RF open-canvas --canvas <canvas>
 ```
 
-Give the user the app, not the `url`. From here comments, questions and choices follow the anyfeedback skill (watcher, answer the pin, `start`, `finish`): a change to a prototype shows at once, with no tests unless the person asks.
+Run it yourself the first time you show the canvas, then leave its `url` as a link in the chat: in a browser, that page has an **Open in the app** button. From here comments, questions and choices follow the anyfeedback skill (watcher, answer the pin, `start`, `finish`): a change to a prototype shows at once, with no tests unless the person asks.
 
 A flow folder made before (or received from someone) comes in with `$RF open --flow <folder> --chat <chat id>`: the canvas holds a copy, and the folder is not read again.
 
