@@ -488,6 +488,26 @@ def test_the_glow_of_an_artboard_runs_only_while_the_agent_works_on_it(setup):
     expect(page.locator(f'.ab[data-id="{b}"] .glow')).to_have_count(0)
 
 
+def test_the_artboard_in_the_centre_opens_without_a_placeholder_or_a_wave(setup, browser):
+    _, base, c, a = setup
+    again = browser.new_page(viewport={"width": 1600, "height": 900})
+    again.add_init_script("""window.__seen = []; new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes)
+        if (n.matches && n.matches('.ab .sk, .ab .wave')) window.__seen.push(n.className); }).observe(document, { childList: true, subtree: true });""")
+    again.route("**/api/shot?*only=1", lambda r: r.fulfill(status=404, body="{}"))
+    again.goto(f"{base}/c/{c}")
+    _live(again, a)
+    again.wait_for_timeout(1500)
+    assert again.evaluate("window.__seen") == []
+    again.close()
+
+
+def test_the_light_wave_covers_the_whole_artboard_with_the_old_picture(setup):
+    page, base, c, a = setup
+    share = page.evaluate("""() => { const f = document.querySelector('.ab .frame'), w = document.createElement('div'), p = document.createElement('div');
+        w.className = 'wave light'; p.className = 'past'; w.append(p); f.append(w); const s = p.offsetHeight / w.offsetHeight; w.remove(); return s; }""")
+    assert share == 1
+
+
 def test_republish_crossfades_without_blank(setup):
     page, base, c, a = setup
     page.evaluate("""window.__max = 0; setInterval(() => {
@@ -913,13 +933,13 @@ def test_the_playhead_shows_the_version_of_another_time_and_comes_back_to_now(se
     head = page.get_by_role("slider", name="Time on the canvas")
     head.press("ArrowLeft")
     head.press("ArrowLeft")
-    expect(page.locator(".past")).to_be_visible()
+    expect(page.locator(".past-bar")).to_be_visible()
     old = page.frame_locator(f'.ab[data-id="{a}"] iframe.era.in').locator('[data-testid="export"]')
     expect(old).to_have_text("Export", timeout=5000)
     head.press("Shift+ArrowLeft")
     expect(page.locator(f'.ab[data-id="{a}"]')).to_have_class(re.compile("unborn"))
-    page.locator(".past button").click()
-    expect(page.locator(".past")).to_be_hidden()
+    page.locator(".past-bar button").click()
+    expect(page.locator(".past-bar")).to_be_hidden()
     expect(page.locator(f'.ab[data-id="{a}"]')).not_to_have_class(re.compile("unborn"))
     expect(page.locator("iframe.era")).to_have_count(0)
 
