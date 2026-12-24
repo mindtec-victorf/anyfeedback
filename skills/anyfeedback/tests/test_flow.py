@@ -39,6 +39,29 @@ def write_flow(root, data=None, pages=None):
     return data
 
 
+def chosen_once(root: Path, expected: str, timeout: float = 10) -> str:
+    """Read the chosen version of the second screen from flow.json until it is the expected one.
+
+    A PermissionError raised by a read before the deadline is retried; one raised at or after the deadline propagates.
+
+    :param root: flow folder that holds flow.json.
+    :param expected: version that ends the wait.
+    :param timeout: seconds to keep reading.
+    :return: the expected version, or the one read after the deadline.
+    """
+    end = time.time() + timeout
+    while True:
+        late = time.time() >= end
+        try:
+            chosen = json.loads((root / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"]
+            if chosen == expected or late:
+                return chosen
+        except PermissionError:
+            if late:
+                raise
+        time.sleep(0.05)
+
+
 def test_load_reads_screens_variants_and_edges(tmp_path):
     write_flow(tmp_path)
     f = flow.load(tmp_path)
@@ -362,7 +385,7 @@ def test_choose_button_on_an_archived_version(browser, base, flow_dir):
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
     page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('can-pick')", timeout=10000)
-    assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
+    assert chosen_once(flow_dir, "new") == "new"
     page.close()
 
 
@@ -406,11 +429,7 @@ def test_keep_this_one_chooses_from_spread_versions_and_arrows_flip_a_stack(brow
     page.locator('.ab[data-id="new"] .ve').click()
     page.locator('.ab[data-id="new"] .ft-keep').dispatch_event("click")
     page.wait_for_function("document.querySelector('.ab[data-id=\\'new\\'] .ft-keep').hidden", timeout=10000)
-    chosen = lambda: json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"]
-    end = time.time() + 10
-    while chosen() != "new" and time.time() < end:
-        page.wait_for_timeout(50)
-    assert chosen() == "new"
+    assert chosen_once(flow_dir, "new") == "new"
     page.close()
 
 
