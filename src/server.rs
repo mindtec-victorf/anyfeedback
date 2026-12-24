@@ -1348,8 +1348,8 @@ pub enum Claim {
 /// Make the caller the only server of the state directory `dir`, by an exclusive lock on `engine.lock` that the system releases
 /// when the holding process ends; the holder writes its pid to `engine.pid`. A holder that server.json records and that is not
 /// older than this program keeps the place. An older one is asked to stop (see `quit`) and waited for. A holder that is still
-/// there after `bound` (older and not stopping, or not answering) has its process ended. Fails with `Conflict` when the lock is
-/// still held 10 s after that.
+/// there after `bound` (older and not stopping, or not answering) has its process ended when it is another process and an
+/// AnyFeedback one (see `is_anyfeedback`). Fails with `Conflict` when the lock is still held 10 s after `bound`.
 pub fn claim(dir: &Path, bound: Duration) -> Result<Claim> {
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("engine.lock"))?;
@@ -1372,7 +1372,7 @@ pub fn claim(dir: &Path, bound: Duration) -> Result<Claim> {
             return Err(Error::Conflict(format!("another AnyFeedback server holds {} and did not stop; end its process and try again", dir.display())));
         }
         if !ended && t0.elapsed() > bound {
-            if let Some(pid) = pid { end_process(pid, false); ended = true; }
+            if let Some(pid) = pid.filter(|p| *p != u64::from(std::process::id()) && is_anyfeedback(*p)) { end_process(pid, false); ended = true; }
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -1404,6 +1404,25 @@ pub(crate) fn end_process(pid: u64, tree: bool) {
         c
     };
     let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+}
+
+/// Return whether the running process `pid` is an AnyFeedback program, by its name; false when there is no such process or its
+/// name cannot be read.
+fn is_anyfeedback(pid: u64) -> bool {
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("tasklist");
+        c.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("ps");
+        c.args(["-p", &pid.to_string(), "-o", "comm="]);
+        c
+    };
+    cmd.output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("anyfeedback"))
 }
 
 /// Stop the server recorded in server.json of the state directory `dir` when it still answers on its recorded port with its

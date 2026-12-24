@@ -48,6 +48,7 @@ fn main() {
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
                 .zoom_hotkeys_enabled(true)
+                .background_color(tauri::window::Color(11, 11, 15, 255))
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=viewportEnabled=true,viewportMetaEnabled=true")
                 .initialization_script_for_all_frames(
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
@@ -85,12 +86,21 @@ fn main() {
         .expect("anyfeedback app");
 }
 
-/// Shows that AnyFeedback is starting in the window `win` while no server can be reached or started, trying again every 2 s
-/// (see `serve`), then opens `path` of the server there.
+/// Shows that AnyFeedback is starting in the window `win` while no server can be reached or started, writing it again every
+/// 500 ms and trying again 2 s after a failure (see `serve`), then opens `path` of the server there.
 fn open_when_served(win: tauri::WebviewWindow, path: String) {
     std::thread::spawn(move || loop {
-        let _ = win.eval("document.documentElement.style.cssText = 'background:#0b0b0f;color:#c9c9d1;font:15px system-ui'; document.body.textContent = 'Starting AnyFeedback…'");
-        match serve() {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || drop(tx.send(serve())));
+        let served = loop {
+            match rx.recv_timeout(Duration::from_millis(500)) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let _ = win.eval("document.documentElement.style.cssText = 'background:#0b0b0f;color:#c9c9d1;font:15px system-ui'; if (document.body) document.body.textContent = 'Starting AnyFeedback…'");
+                }
+                got => break got.unwrap_or_else(|e| Err(e.to_string())),
+            }
+        };
+        match served {
             Ok(p) => {
                 PORT.store(p, Ordering::Relaxed);
                 if let Ok(u) = format!("http://127.0.0.1:{p}/app#{path}").parse() {
