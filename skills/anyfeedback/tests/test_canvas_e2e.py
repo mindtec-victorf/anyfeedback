@@ -3574,3 +3574,25 @@ def test_no_artboard_waits_in_white_and_the_ones_past_the_first_come_in_behind_p
         got = _board_pixels(page, [(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)], world=True)[0]
         assert max(got[:3]) < 60, f"an artboard without a picture shows {got}"
     page.close()
+
+
+def test_the_keyboard_comes_back_to_the_canvas_when_the_person_leaves_an_artboard(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Typing", "chat_id": "chat-typing", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Form", "html": "<!doctype html><body><input style='margin:60px;font-size:30px'></body>"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    _live(page, a)
+    field = page.frame_locator(f'iframe[data-artboard="{a}"]').locator("input")
+    for n, leave in enumerate((lambda: page.mouse.click(1500, 850), lambda: (page.mouse.move(1500, 850), page.mouse.wheel(0, 40)))):
+        page.keyboard.press("KeyV")
+        page.evaluate("(i) => document.querySelector(`iframe[data-artboard='${i}']`).focus()", a)
+        field.evaluate("(e) => { e.value = ''; e.focus(); }")
+        page.keyboard.type("cc")
+        assert field.input_value() == "cc"
+        leave()
+        page.wait_for_function("document.activeElement.tagName !== 'IFRAME'")
+        page.keyboard.press("KeyC")
+        assert field.input_value() == "cc", n
+        expect(page.locator("body.picking")).to_have_count(1)
+    page.close()

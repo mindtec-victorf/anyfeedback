@@ -7605,14 +7605,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
   }, { passive: false });
 
+  /**
+   * Give the keyboard back to the canvas when it is in the live page of an artboard, for the moment the person leaves that page: a press
+   * outside it, or the wheel that moves or zooms the canvas. Any other focus stays where it is.
+   * @returns {void}
+   */
+  const leavePage = () => {
+    const at = document.activeElement;
+    if (!at || at.tagName !== "IFRAME" || !stage.contains(at)) return;
+    at.blur();
+    window.focus();
+  };
+  addEventListener("pointerdown", leavePage, true);
+
   let wheelTimer = 0;
 
   /**
    * Let the wheel reach the canvas instead of the screens for 300 ms after each wheel step, so a zoom or pan gesture keeps going
-   * over screens that reload or are still loading under the pointer.
+   * over screens that reload or are still loading under the pointer, and take the keyboard back from an artboard (see `leavePage`).
    * @returns {void}
    */
   const wheeling = () => {
+    leavePage();
     stage.classList.add("wheeling");
     clearTimeout(wheelTimer);
     wheelTimer = setTimeout(() => stage.classList.remove("wheeling"), 300);
