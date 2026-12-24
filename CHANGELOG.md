@@ -14,6 +14,7 @@
 - **Canvas grid:** follows the zoom and shows the pixels from 400%.
 - **An animated artboard reloads** from the clicked frame straight to the new page.
 - **The Editing glow** stays with light effects.
+- **Texts and sections go in the `.anyc`:** exporting a file no longer leaves them out.
 
 ## 2.9.2
 
