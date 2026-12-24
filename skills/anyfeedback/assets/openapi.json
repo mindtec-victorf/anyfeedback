@@ -2935,7 +2935,7 @@
   },
   "/api/canvas/{id}/shapes": {
    "post": {
-    "summary": "Put a shape on the canvas (`shape` {id, kind text|section, x, y, w, h, text}: replaced in place when its id exists, added otherwise) or remove shape `drop`; returns {shapes}.",
+    "summary": "Write on the canvas, all or nothing: add or change `shapes` (a list; `shape` for one) and remove the ones in `drop` (an id or a list), with the arrows that end on them; returns {shapes}. An id that exists changes only the fields sent. kind is section {color}, text {size}, list {items}, check {items: [{id, text, done}]}, question {options, suggest}, note {detail} or arrow {from, to, label}, each end {shape} or {artboard, selector}. `by` agent or person; ticks by a person reach the agent's inbox signed `author`.",
     "tags": [
      "canvas"
     ],

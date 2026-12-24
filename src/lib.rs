@@ -12,6 +12,7 @@ pub mod migrate;
 pub mod node;
 pub mod parts;
 pub mod server;
+pub mod shapes;
 pub mod shelf;
 pub mod shot;
 pub mod store;

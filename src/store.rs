@@ -1,6 +1,7 @@
 use crate::anyc::{self, row_map, Rows};
 use crate::blob::{self, Blob};
 use crate::flow::{self, Flow};
+use crate::shapes::{self, MAX_SHAPES};
 use crate::shelf;
 use crate::{Error, Result};
 use rand::Rng;
@@ -107,21 +108,6 @@ fn named(list: &Value) -> Vec<(String, String)> {
 /// Return whether a release whose comment is in `state` ended: the agent finished it or gave it up. An answer alone does not end it.
 fn ended(state: &str) -> bool {
     ["resolved", "delivered", "failed"].contains(&state)
-}
-
-const MAX_SHAPES: usize = 500;
-
-/// Return the shape described by `v` as {id, kind, x, y, w, h, text} with id `id`, its numbers rounded and its text trimmed; fail
-/// with `Bad` when `kind` is not "text" or "section", x or y is not a number, w or h is not a number from 1 to 100000 or the
-/// text is longer than 4000 characters.
-fn shape_of(v: &Value, id: String) -> Result<Value> {
-    let kind = v["kind"].as_str().filter(|k| *k == "text" || *k == "section").ok_or_else(|| Error::Bad("kind must be text or section".into()))?;
-    let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite()).ok_or_else(|| Error::Bad(format!("{k} must be a number")));
-    let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
-    if !(1.0..=100000.0).contains(&w) || !(1.0..=100000.0).contains(&h) { return Err(Error::Bad("w and h go from 1 to 100000".into())); }
-    let text = v["text"].as_str().unwrap_or("").trim();
-    if text.chars().count() > 4000 { return Err(Error::Bad("text holds at most 4000 characters".into())); }
-    Ok(json!({"id": id, "kind": kind, "x": x.round(), "y": y.round(), "w": w.round(), "h": h.round(), "text": text}))
 }
 
 /// Add a top-level comment (see `Store::add_comment_with`) inside the open transaction `tx` and return its id; fail with
@@ -854,7 +840,7 @@ impl Store {
     /// An artboard of a flow has `captured`, whether it was taken from a running page, and `history`, the edited pages kept from before each new capture (see `flow::history`);
     /// one whose last new capture failed has `trouble`, why (see `recaptured`).
     /// `releases` lists the releases for development of its file (see `releases`).
-    /// `flow` tells whether the canvas shows a flow. `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
+    /// `flow` tells whether the canvas shows a flow. `shapes` lists what is written on the canvas (see `shapes`).
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
@@ -2094,35 +2080,89 @@ impl Store {
         Ok(Value::Array(out))
     }
 
-    /// Return the shapes drawn on canvas `canvas_id`, in drawing order, as [{id, kind, x, y, w, h, text}]: a "text" is a free
-    /// text on the canvas, a "section" a titled frame that groups the screens inside it; fail with `NotFound` for an unknown
-    /// canvas.
+    /// Return the shapes drawn on canvas `canvas_id`, in drawing order: the sections, texts, lists, checks, questions, notes and arrows
+    /// written on the page, each as `shapes::shape_of` describes it; fail with `NotFound` for an unknown canvas.
     pub fn shapes(&self, canvas_id: &str) -> Result<Value> {
         self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let v = self.all("SELECT v FROM meta WHERE k=?", params![format!("shapes:{canvas_id}")])?.first().map(|r| s(r, "v"));
         Ok(v.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| json!([])))
     }
 
-    /// Put `shape` {id, kind, x, y, w, h, text} on canvas `canvas_id`, replacing the shape with its id in place or adding it at
-    /// the end with a new id when it has none or an unknown one, or remove shape `drop` when given; return the shapes as `shapes`
-    /// does. `kind` is "text" or "section", x and y are numbers, w and h numbers from 1 to 100000, and `text` (trimmed) holds at
-    /// most 4000 characters; a canvas holds at most 500 shapes. Fail with `NotFound` for an unknown canvas and `Bad` for a shape
-    /// outside these bounds.
-    pub fn shape(&self, canvas_id: &str, shape: &Value, drop: Option<&str>) -> Result<Value> {
-        let mut out: Vec<Value> = self.shapes(canvas_id)?.as_array().cloned().unwrap_or_default();
-        match drop {
-            Some(d) => out.retain(|x| x["id"].as_str() != Some(d)),
-            None => {
-                let id = shape["id"].as_str().filter(|i| out.iter().any(|x| x["id"].as_str() == Some(i))).map(str::to_string);
-                let item = shape_of(shape, id.clone().unwrap_or_else(new_id))?;
-                match id.and_then(|i| out.iter().position(|x| x["id"].as_str() == Some(&i))) {
-                    Some(p) => out[p] = item,
-                    None if out.len() >= MAX_SHAPES => return Err(Error::Bad(format!("a canvas holds at most {MAX_SHAPES} shapes"))),
-                    None => out.push(item),
+    /// Write the shapes `put` on canvas `canvas_id` and remove the ones whose id is in `drop`, all or nothing, and return the shapes as
+    /// `shapes` does. A shape whose id is there changes only in the fields sent (see `shapes::merged`); any other is added at the end, with
+    /// the id sent or a new one, as written by `by` ("agent" or "person"). A canvas holds at most 500 shapes.
+    ///
+    /// A new question posts its text as a comment of the agent in state "asking", with its `options` and `suggest` (see
+    /// `shapes::options`), so the person can answer it from the page or from the panel; while it waits, a new text or new options change that
+    /// comment, and removing the question resolves it. When a person (`author`) ticks a check, its state (see `shapes::ticks`) goes to the
+    /// agent's inbox as a comment on the shape; until the agent receives it, the next ticks change that same comment. Removing a shape
+    /// removes the arrows that end on it.
+    ///
+    /// Fail with `NotFound` for an unknown canvas, or an arrow that ends on a shape or artboard that does not exist, and `Bad` for a
+    /// shape outside the bounds of `shapes::shape_of`.
+    pub fn draw(&self, canvas_id: &str, put: &[Value], drop: &[String], by: &str, author: &str) -> Result<Value> {
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let arts = if put.iter().any(|v| !v["from"]["artboard"].is_null() || !v["to"]["artboard"].is_null()) { self.get_canvas(canvas_id)?["artboards"].take() } else { Value::Null };
+        let key = format!("shapes:{canvas_id}");
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let was: Option<String> = tx.query_row("SELECT v FROM meta WHERE k=?", params![key], |r| r.get(0)).optional()?;
+        let mut out: Vec<Value> = was.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        for x in out.iter().filter(|x| drop.iter().any(|d| x["id"] == d.as_str())) {
+            tx.execute("UPDATE comments SET state='resolved' WHERE id=? AND canvas_id=? AND state='asking'", params![x["ask"].as_i64(), canvas_id])?;
+        }
+        out.retain(|x| !drop.iter().any(|d| x["id"] == d.as_str()));
+        let mut arrows = Vec::new();
+        for v in put {
+            let at = v["id"].as_str().and_then(|i| out.iter().position(|x| x["id"] == i));
+            let mut item = match at {
+                Some(p) => shapes::merged(&out[p], v)?,
+                None if out.len() >= MAX_SHAPES => return Err(Error::Bad(format!("a canvas holds at most {MAX_SHAPES} shapes"))),
+                None => {
+                    let mut x = shapes::shape_of(v, shapes::id_of(v, new_id)?)?;
+                    x["by"] = json!(by);
+                    if let Some(o) = x.as_object_mut() { o.remove("ask"); }
+                    x
+                }
+            };
+            let anchor = json!({"kind": "shape", "shape": item["id"]});
+            if item["kind"] == "arrow" { arrows.push(item.clone()); }
+            if item["kind"] == "question" {
+                let text = item["text"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| Error::Bad("a question needs a text".into()))?;
+                match item["ask"].as_i64() {
+                    Some(q) => {
+                        tx.execute("UPDATE comments SET text=? WHERE id=? AND canvas_id=? AND state='asking'", params![text, q, canvas_id])?;
+                        if !v["options"].is_null() {
+                            tx.execute("UPDATE comments SET meta=json_patch(COALESCE(meta, '{}'), ?) WHERE id=? AND canvas_id=? AND state='asking'", params![Value::Object(shapes::options(v)?).to_string(), q, canvas_id])?;
+                        }
+                    }
+                    None => {
+                        let mut meta = shapes::options(v)?;
+                        meta.insert("via".into(), json!("agent"));
+                        let q = insert_comment(&tx, canvas_id, None, &anchor, text, "agent", false, &Value::Object(meta), None)?;
+                        tx.execute("UPDATE comments SET state='asking' WHERE id=?", params![q])?;
+                        item["ask"] = json!(q);
+                    }
                 }
             }
+            if let (Some(p), "person", "check") = (at, by, item["kind"].as_str().unwrap_or("")) {
+                let done = |x: &Value| x["items"].as_array().into_iter().flatten().map(|i| i["done"].clone()).collect::<Vec<_>>();
+                if done(&out[p]) != done(&item) {
+                    let text = shapes::ticks(&item);
+                    let n = tx.execute("UPDATE comments SET text=? WHERE canvas_id=? AND state='open' AND delivered_at IS NULL AND json_extract(meta, '$.via')='ticks' AND json_extract(anchor, '$.shape')=?",
+                                       params![text, canvas_id, item["id"].as_str()])?;
+                    if n == 0 { insert_comment(&tx, canvas_id, None, &anchor, &text, author, false, &json!({"via": "ticks"}), None)?; }
+                }
+            }
+            match at { Some(p) => out[p] = item, None => out.push(item) }
         }
-        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("shapes:{canvas_id}"), Value::Array(out.clone()).to_string()])?;
+        for (a, k) in arrows.iter().flat_map(|a| [(a, "from"), (a, "to")]) {
+            let (list, id) = if a[k]["shape"].is_null() { (arts.as_array().cloned().unwrap_or_default(), &a[k]["artboard"]) } else { (out.iter().filter(|x| x["kind"] != "arrow").cloned().collect(), &a[k]["shape"]) };
+            if !list.iter().any(|x| x["id"] == *id) { return Err(Error::NotFound(format!("{k} of arrow {}: {id}", a["id"]))); }
+        }
+        shapes::prune(&mut out);
+        tx.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, Value::Array(out.clone()).to_string()])?;
+        tx.commit()?;
         Ok(Value::Array(out))
     }
 
@@ -2390,6 +2430,7 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
+        tx.execute("DELETE FROM meta WHERE k='shapes:'||?1", params![canvas_id])?;
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
@@ -2441,6 +2482,7 @@ impl Store {
         for t in ["comments", "links", "artboards"] {
             tx.execute(&format!("DELETE FROM {t} WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1)"), params![file_id])?;
         }
+        tx.execute("DELETE FROM meta WHERE k IN (SELECT 'shapes:'||id FROM canvases WHERE file_id=?1)", params![file_id])?;
         tx.execute("DELETE FROM canvases WHERE file_id=?1", params![file_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.execute("DELETE FROM files WHERE id=?1", params![file_id])?;
@@ -2718,7 +2760,7 @@ impl Store {
     /// {canvas} for those canvases. Any other canvas has no folder: the folder path a version 1 or 2 file was saved
     /// with is ignored, and `warnings` names each canvas that came without its flow folder that way. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
     /// their SHA-256 are stored too, each artboard's `refs` are the blobs its HTML names, and each comment gets back the images
-    /// the file lists for it under the meta key `comment_images`. The texts and sections of each canvas come back too, `warnings` telling
+    /// the file lists for it under the meta key `comment_images`. The shapes of each canvas come back too, `warnings` telling
     /// how many were refused (see `restore_shapes`). Fail with `Bad` when `data` is not
     /// a valid .anyc file or one of its flow files has a path refused by [`flow::check_rel`], appears twice in its canvas, belongs
     /// to no canvas of the file or has no matching asset, or the file holds more than [`MAX_FLOW_FILES`] flow files, writing
@@ -2790,20 +2832,28 @@ impl Store {
         let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; tree.contains_key(cid).then(|| json!({"canvas": cid})) }).collect();
         let mut warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
             .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {} --flow <folder>", cmap[&s(c, "id")], cmap[&s(c, "id")])).collect();
-        warnings.extend(self.restore_shapes(&d, &cmap)?);
+        warnings.extend(self.restore_shapes(&d, &cmap, &amap, &mmap)?);
         Ok(json!({"id": fid, "title": title, "canvases": cmap.len(), "flows": flows, "warnings": warnings}))
     }
 
-    /// Write the texts and sections of the unpacked .anyc `d`, kept under its meta key `shapes` as {canvas id: [shape]}, onto the
-    /// imported canvases (old to new ids in `cmap`), each with a new id. The ones `shape_of` refuses and those past MAX_SHAPES of
-    /// a canvas are left out, and so are canvases the file does not hold; return one warning per canvas that lost any.
-    fn restore_shapes(&self, d: &anyc::Unpacked, cmap: &HashMap<String, String>) -> Result<Vec<String>> {
+    /// Write the shapes of the unpacked .anyc `d`, kept under its meta key `shapes` as {canvas id: [shape]}, onto the imported canvases
+    /// (old to new ids in `cmap`), with the same ids: arrows end on the new ids of the artboards (`amap`) and questions name the new id of their
+    /// comment (`mmap`). The ones `shapes::shape_of` refuses, those with the id of another and those past MAX_SHAPES of a canvas are left out, and so are
+    /// arrows that lost an end and canvases the file does not hold; return one warning per canvas that lost any.
+    fn restore_shapes(&self, d: &anyc::Unpacked, cmap: &HashMap<String, String>, amap: &HashMap<String, String>, mmap: &HashMap<i64, i64>) -> Result<Vec<String>> {
         let shapes: Map<String, Value> = d.meta.get("shapes").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         let mut warnings = Vec::new();
         for (old, list) in &shapes {
             let (Some(cid), Some(list)) = (cmap.get(old), list.as_array()) else { continue };
-            let kept: Vec<Value> = list.iter().filter_map(|v| shape_of(v, new_id()).ok()).take(MAX_SHAPES).collect();
-            if kept.len() < list.len() { warnings.push(format!("canvas {cid}: {} texts or sections of the file are not valid and were left out", list.len() - kept.len())); }
+            let mut ids = HashSet::new();
+            let mut kept: Vec<Value> = list.iter().filter_map(|v| {
+                let mut x = shapes::shape_of(v, shapes::id_of(v, new_id).ok()?).ok()?;
+                for k in ["from", "to"] { if let Some(a) = x[k]["artboard"].as_str().and_then(|a| amap.get(a)) { x[k]["artboard"] = json!(a); } }
+                if x["kind"] == "question" { x["ask"] = json!(mmap.get(&x["ask"].as_i64()?)?); }
+                ids.insert(s(x.as_object()?, "id")).then_some(x)
+            }).take(MAX_SHAPES).collect();
+            shapes::prune(&mut kept);
+            if kept.len() < list.len() { warnings.push(format!("canvas {cid}: {} shapes of the file are not valid and were left out", list.len() - kept.len())); }
             if !kept.is_empty() { self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("shapes:{cid}"), Value::Array(kept).to_string()])?; }
         }
         Ok(warnings)
@@ -3226,18 +3276,78 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anyfeedback-shapes-{}", rand::random::<u64>()));
         let st = Store::open(&dir.join("a.db")).unwrap();
         let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
-        let out = st.shape(&cid, &json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "  Login flow "}), None).unwrap();
+        let out = st.draw(&cid, &[json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "  Login flow "})], &[], "person", "").unwrap();
         let id = out[0]["id"].as_str().unwrap().to_string();
         assert_eq!(out[0]["text"], json!("Login flow"));
-        st.shape(&cid, &json!({"id": id, "kind": "text", "x": 30, "y": 0, "w": 200, "h": 40, "text": "Sign in"}), None).unwrap();
-        st.shape(&cid, &json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"}), None).unwrap();
+        st.draw(&cid, &[json!({"id": id, "kind": "text", "x": 30, "y": 0, "w": 200, "h": 40, "text": "Sign in"})], &[], "person", "").unwrap();
+        st.draw(&cid, &[json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"})], &[], "person", "").unwrap();
         let all = st.get_canvas(&cid).unwrap()["shapes"].clone();
         assert_eq!(all.as_array().unwrap().len(), 2);
         assert_eq!(all[0]["text"], json!("Sign in"));
-        assert!(st.shape(&cid, &json!({"kind": "circle", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
-        assert!(st.shape(&cid, &json!({"kind": "text", "x": 0, "y": 0, "w": 0, "h": 1, "text": "x"}), None).is_err());
-        assert_eq!(st.shape(&cid, &json!({}), Some(&id)).unwrap().as_array().unwrap().len(), 1);
-        assert!(st.shape("nope", &json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
+        assert!(st.draw(&cid, &[json!({"kind": "circle", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"})], &[], "person", "").is_err());
+        assert!(st.draw(&cid, &[json!({"kind": "text", "x": 0, "y": 0, "w": 0, "h": 1, "text": "x"})], &[], "person", "").is_err());
+        assert_eq!(st.draw(&cid, &[], &[id.clone()], "person", "").unwrap().as_array().unwrap().len(), 1);
+        assert!(st.draw("nope", &[json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"})], &[], "person", "").is_err());
+    }
+
+    #[test]
+    fn the_agent_writes_on_the_page_and_hears_ticks_and_answers() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-write-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("t", "chat", "", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        let aid = st.publish(&cid, "one", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let page = [
+            json!({"id": "s", "kind": "section", "x": 0, "y": 0, "w": 900, "h": 700, "text": "Your call", "color": "amber"}),
+            json!({"id": "n", "kind": "note", "x": 10, "y": 60, "w": 300, "text": "No way in"}),
+            json!({"id": "c", "kind": "check", "x": 10, "y": 120, "w": 300, "items": ["Keep the blocks", "Late in red"]}),
+            json!({"id": "q", "kind": "question", "x": 10, "y": 300, "w": 300, "text": "Where?", "options": ["Right", "Top"]}),
+            json!({"id": "a", "kind": "arrow", "from": {"shape": "n"}, "to": {"artboard": aid, "selector": "p"}}),
+        ];
+        let write = |put: &[Value], by: &str| st.draw(&cid, put, &[], by, "Ana");
+        let get = |id: &str| st.shapes(&cid).unwrap().as_array().unwrap().iter().find(|x| x["id"] == id).cloned();
+        write(&page, "agent").unwrap();
+        write(&[json!({"id": "n", "x": 500})], "person").unwrap();
+        write(&[json!({"id": "n", "text": "Only a number"})], "agent").unwrap();
+        let n = get("n").unwrap();
+        assert_eq!((&n["x"], &n["text"], &n["by"]), (&json!(500.0), &json!("Only a number"), &json!("agent")));
+        for bad in [json!({"kind": "arrow", "from": {"shape": "zz"}, "to": {"shape": "n"}}), json!({"kind": "arrow", "from": {"shape": "a"}, "to": {"shape": "n"}}),
+                    json!({"kind": "question", "x": 0, "y": 0, "w": 9, "text": "?"}), json!({"id": "n", "kind": "text"}), json!({"id": "a b", "kind": "text", "x": 0, "y": 0, "w": 9})] {
+            assert!(write(&[json!({"id": "n", "text": "lost"}), bad.clone()], "agent").is_err(), "{bad}");
+        }
+        assert_eq!(get("n").unwrap()["text"], json!("Only a number"));
+
+        let tick = |a: bool, b: bool| write(&[json!({"id": "c", "items": [{"id": "i1", "text": "Keep the blocks", "done": a}, {"id": "i2", "text": "Late in red", "done": b}]})], "person").unwrap();
+        tick(true, false);
+        tick(true, true);
+        let inbox = st.inbox("chat", 0).unwrap();
+        assert_eq!((inbox.len(), &inbox[0]["text"]), (1, &json!("☑ Keep the blocks · ☑ Late in red")));
+        st.deliver(&[inbox[0]["id"].as_i64().unwrap()]).unwrap();
+        tick(false, true);
+        assert_eq!(st.inbox("chat", 0).unwrap().len(), 2);
+
+        write(&page, "agent").unwrap();
+        assert_eq!(st.shapes(&cid).unwrap().as_array().unwrap().len(), 5);
+        assert_eq!(get("c").unwrap()["items"][1]["done"], json!(true));
+        let ask = get("q").unwrap()["ask"].as_i64().unwrap();
+        assert_eq!((st.comment(ask).unwrap()["state"].clone(), st.comment(ask).unwrap()["meta"]["options"].clone()), (json!("asking"), json!(["Right", "Top"])));
+
+        let new = st.import_file(&st.export_file(&fid).unwrap().1, "", "").unwrap();
+        assert_eq!(new["warnings"], json!([]));
+        let nid = s(&st.all("SELECT id FROM canvases WHERE file_id=?", params![new["id"].as_str()]).unwrap()[0], "id");
+        let copy = st.get_canvas(&nid).unwrap();
+        let of = |id: &str| copy["shapes"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap().clone();
+        assert_eq!(of("a")["to"]["artboard"], copy["artboards"][0]["id"]);
+        assert_eq!(st.comment(of("q")["ask"].as_i64().unwrap()).unwrap()["canvas_id"], json!(nid));
+
+        st.answer(ask, "Right", "Ana", false).unwrap();
+        assert_eq!(st.comment(ask).unwrap()["state"], json!("open"));
+        st.draw(&cid, &[], &["n".into()], "person", "").unwrap();
+        assert!(get("a").is_none());
+        st.trash_canvas(&nid).unwrap();
+        st.purge_canvas(&nid).unwrap();
+        assert!(st.all("SELECT k FROM meta WHERE k=?", params![format!("shapes:{nid}")]).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3540,8 +3650,8 @@ mod tests {
         let c = st.create_canvas("t", "chat", "", "", false).unwrap();
         let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
         let bare = st.export_file(&fid).unwrap().1;
-        st.shape(&cid, &json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "Login"}), None).unwrap();
-        st.shape(&cid, &json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"}), None).unwrap();
+        st.draw(&cid, &[json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "Login"})], &[], "person", "").unwrap();
+        st.draw(&cid, &[json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"})], &[], "person", "").unwrap();
         let packed = st.export_file(&fid).unwrap().1;
         let import = |data: &[u8]| -> (Vec<Value>, usize) {
             let r = st.import_file(data, "", "").unwrap();

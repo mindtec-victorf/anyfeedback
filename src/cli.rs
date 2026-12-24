@@ -169,6 +169,8 @@ pub enum Verb {
     },
     #[command(about = "Place an artboard at a world position (written into flow.json for a flow canvas).")]
     Move { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] x: f64, #[arg(long, allow_hyphen_values = true)] y: f64 },
+    #[command(about = "Write on the page, or take away what is written there; prints the shapes of the page. --from is a JSON list of shapes, all written or none. A shape has an id you choose, so the same id later changes only the fields you send, and a kind: section {color: blue, violet, amber or green; its h is needed}, text {size: title or body}, list {items: [text]}, check {items: [text], the person ticks them and you hear of it}, question {options: 2 to 6, suggest: number; the answer comes back like a comment}, note {detail} or arrow {from, to, label; each end is {shape: id} or {artboard: id, selector}}. Every kind but arrow has x, y, w and text, in canvas pixels, where an artboard is as wide as its page. Letters are large so they read beside a whole artboard: a title line is 100 px high, a line of body, list or check 80, a note 130 and a section title 180.")]
+    Write { #[arg(long)] canvas: String, #[arg(long, help = "JSON file with the shapes")] from: Option<PathBuf>, #[arg(long, help = "id of a shape to remove (repeatable); its arrows go with it")] drop: Vec<String> },
     #[command(about = "Post a question for the people on the canvas: on an element of an artboard, an arrow, a back-end node or wire, or the canvas as a whole; their answer comes back like a comment.")]
     Ask {
         #[arg(long)] canvas: String, #[arg(long)] text: String, #[arg(long)] artboard: Option<String>, #[arg(long)] selector: Option<String>,
@@ -686,7 +688,7 @@ pub fn line(item: &Value) -> String {
     let mut extra = format!(" kind={kind}");
     let s = |v: &Value| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
     if kind == "edge" || kind == "wire" { extra += &format!(" {kind}={}→{}", s(&item["anchor"]["from"]), s(&item["anchor"]["to"])); }
-    if kind == "node" { extra += &format!(" node={}", s(&item["anchor"]["node"])); }
+    if kind == "node" || kind == "shape" { extra += &format!(" {kind}={}", s(&item["anchor"][kind])); }
     if let Some(v) = meta["via"].as_str().filter(|v| !v.is_empty()) { extra += &format!(" via={v}"); }
     if let Some(t) = meta["targets"].as_array() { extra += &format!(" targets={}", t.len()); }
     if let Some(l) = meta["layer"].as_str().filter(|v| !v.is_empty()) { extra += &format!(" layer={l}"); }
@@ -2010,6 +2012,10 @@ pub fn run(cli: Cli) {
             std::process::exit(if out.as_array().is_some_and(|a| a.iter().any(|x| x.get("error").is_some())) { 1 } else { 0 });
         }
         Verb::Move { canvas, artboard, x, y } => call("POST", &format!("/api/canvas/{canvas}/positions"), Some(json!({"artboard_id": artboard, "x": x, "y": y})), 15),
+        Verb::Write { canvas, from, drop } => {
+            let put = from.map(|p| crate::shapes::read(&read(&p)).unwrap_or_else(|e| die(e.to_string()))).unwrap_or_default();
+            call("POST", &format!("/api/canvas/{canvas}/shapes"), Some(json!({"shapes": put, "drop": drop, "by": "agent"})), 15)
+        }
         Verb::Ask { canvas, text, artboard, selector, edge, t, node, wire, option, suggest } => call("POST", &format!("/api/canvas/{canvas}/ask"),
             Some(json!({"text": text, "artboard_id": artboard, "selector": selector, "edge": edge, "t": t, "node": node, "wire": wire, "options": option, "suggest": suggest})), 15),
         Verb::Link { canvas, key, pair } => {

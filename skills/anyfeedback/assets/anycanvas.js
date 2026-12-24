@@ -895,8 +895,8 @@
      */
     const fit = () => {
       if (glide) { cancelAnimationFrame(glide.raf); glide = null; }
-      if (!nodes.length) return;
       const all = nodes.map((n) => boxes.get(n.id)).concat(opts.extra ? opts.extra() : []);
+      if (!all.length) return;
       const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
       const w = Math.max(...all.map((b) => b.x + b.w)) - x0, h = Math.max(...all.map((b) => b.y + b.h + labelHeight)) - y0;
       const W = stage.clientWidth, H = stage.clientHeight;

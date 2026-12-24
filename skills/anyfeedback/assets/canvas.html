@@ -293,6 +293,44 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .shape .grip { position: absolute; right: -8px; bottom: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); cursor: nwse-resize; opacity: 0; transition: opacity var(--t-tint); }
 .shape.section:hover .grip { opacity: 1; }
 .shape [contenteditable="plaintext-only"] { outline: 2px solid var(--accent); outline-offset: 2px; cursor: text; background: var(--panel); }
+.shape.section[data-color] { --u: 3.846px; border: var(--u) solid var(--line2); border-radius: calc(12 * var(--u)); background: var(--hl0, #ffffff05); }
+.shape.section[data-color] > .tx { bottom: auto; top: 0; margin: 0; padding: calc(11 * var(--u)) calc(16 * var(--u)); border-radius: calc(12 * var(--u)) calc(12 * var(--u)) 0 0; font-size: calc(13 * var(--u)); line-height: 1.45; color: var(--c); cursor: grab; }
+.shape.section[data-color] > .tx:hover { outline: 0; }
+.shape[data-color="blue"] { --c: #8fc1ff; } .shape[data-color="violet"] { --c: #c9b6ff; } .shape[data-color="amber"] { --c: #ffc56b; } .shape[data-color="green"] { --c: #7fe0b4; }
+.shape.wr { --u: 3.846px; z-index: 1; border-radius: calc(6 * var(--u)); font: 400 calc(13.5 * var(--u))/1.5 var(--f); color: var(--t1); overflow-wrap: anywhere; cursor: grab; outline: 0; touch-action: none; }
+.shape.wr .tx { padding: calc(6 * var(--u)) calc(8 * var(--u)); white-space: pre-wrap; }
+.shape.wr .tx:empty:not([contenteditable="plaintext-only"]) { display: none; }
+.shape.wr.body, .shape.question .tx { color: var(--t2); }
+.shape.wr.title { font-size: calc(20 * var(--u)); font-weight: 600; line-height: 1.3; }
+.shape.wr:hover { box-shadow: 0 0 0 calc(1px * var(--inv, 1)) var(--t4); }
+.shape.wr:focus-visible, .shape.wr.sl { box-shadow: 0 0 0 calc(1.5px * var(--inv, 1)) var(--sel); }
+.shape.wr [contenteditable="plaintext-only"], .shape.section[data-color] [contenteditable="plaintext-only"] { outline: 0; background: none; }
+.shape.wr ul { margin: 0; padding: calc(6 * var(--u)) calc(8 * var(--u)) calc(6 * var(--u)) calc(26 * var(--u)); }
+.shape.wr li { padding: calc(3 * var(--u)) 0; }
+.shape.wr li::marker { color: var(--t3); }
+.shape.check { padding: calc(4 * var(--u)) 0; }
+.shape.check label { display: flex; gap: calc(11 * var(--u)); align-items: center; padding: calc(7 * var(--u)) calc(8 * var(--u)); border-radius: calc(6 * var(--u)); line-height: 1.45; cursor: pointer; }
+.shape.check label:hover { background: var(--s2); }
+.shape.check input { appearance: none; width: calc(18 * var(--u)); height: calc(18 * var(--u)); margin: 0; border: calc(1.5 * var(--u)) solid var(--t4); border-radius: calc(5 * var(--u)); display: grid; place-items: center; flex: none; cursor: pointer; }
+.shape.check input:focus-visible { outline: calc(2px * var(--inv, 1)) solid var(--sel); outline-offset: calc(2px * var(--inv, 1)); }
+.shape.check input:checked { background: var(--ok); border-color: var(--ok); }
+.shape.check input:checked::after { content: ""; width: calc(9 * var(--u)); height: calc(5 * var(--u)); border: solid #06281a; border-width: 0 0 calc(2 * var(--u)) calc(2 * var(--u)); transform: rotate(-45deg) translate(var(--u), calc(-1 * var(--u))); }
+.shape.check input:checked + span { color: var(--t3); text-decoration: line-through; }
+.shape.question .op { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); padding: calc(10 * var(--u)) calc(4 * var(--u)) 0 calc(8 * var(--u)); }
+.shape.question .op button { flex: 1; min-height: calc(32 * var(--u)); padding: 0 calc(12 * var(--u)); border: var(--u) solid var(--line2); border-radius: calc(6 * var(--u)); background: var(--s2); color: var(--t1); font: 550 calc(13 * var(--u))/1.45 var(--f); cursor: pointer; }
+.shape.question .op button:hover { background: var(--s3); border-color: var(--line3); }
+.shape.question .op button.on { border-color: var(--ok); color: var(--ok); }
+.shape.note { border: var(--u) solid var(--line2); background: var(--s2); }
+.shape.note .tx { padding: calc(6 * var(--u)) calc(10 * var(--u)); font-size: calc(12.5 * var(--u)); font-weight: 550; line-height: 1.45; }
+.shape.note.box { padding: calc(11 * var(--u)) calc(13 * var(--u)); border-radius: calc(9 * var(--u)); background: var(--s1); }
+.shape.note.box .tx { padding: 0; font-size: calc(13 * var(--u)); font-weight: 600; }
+.shape.note small { display: block; color: var(--t3); font-size: calc(12 * var(--u)); line-height: 1.45; }
+.shape.vai, .sh-wires .vai { opacity: 0; }
+.sh-wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 3; }
+.sh-wires path { fill: none; stroke: var(--sel); stroke-width: max(4px, calc(2px * var(--inv, 1))); }
+.sh-wires text { fill: var(--t1); stroke: var(--bg); stroke-width: 12px; paint-order: stroke; font: 550 46px var(--f); text-anchor: middle; dominant-baseline: central; }
+.be .sh-wires, .hide-arrows .sh-wires { display: none; }
+.sh-bar { position: absolute; left: 0; top: 0; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 9px; background: var(--s1); box-shadow: 0 8px 24px var(--sh3); pointer-events: auto; }
 .agents { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 20; pointer-events: none; }
 .agent-cursor { position: absolute; left: 0; top: 0; transition: left var(--t-agent) var(--ease-agent), top var(--t-agent) var(--ease-agent), opacity var(--t-soft); }
 .agent-cursor .wob { transform-origin: 0 0; transform: scale(var(--inv, 1)); }
@@ -1049,7 +1087,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", busy: () => !!ctx, extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span, .sh-wires, .shape.sl", busy: () => !!ctx, extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })).concat(mode === "backend" ? [] : [...shapeEls.values()].map((n) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight - 40 }))), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
@@ -1057,7 +1095,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     cv.panBy(-x, -y);
   });
   cv.on("camera", () => onCamera());
-  cv.on("node-drag", (m) => { kick(); kickBoard(); if (frames.has(m.id)) askPositions(m.id); });
+  cv.on("node-drag", (m) => { kick(); kickBoard(); drawWires(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
     const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
     if (a) Object.assign(a, { x: m.x, y: m.y });
@@ -1076,6 +1114,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   let S = null, prev = null, picking = false, texting = false, sectioning = false, composer = null, ctx = null, openId = null, camFrame = 0;
   Object.assign(STR.en, { askVar: "Ask for a variation", varOf: "Variation of {name}", varPlace: "What should change? Optional", varHint: "The agent makes a new version and stacks it on {name}.", varText: "Make a variation of “{name}”.", varSent: "The agent has your request for a variation of {name}" });
   Object.assign(STR["pt-BR"], { askVar: "Pedir uma variação", varOf: "Variação de {name}", varPlace: "O que deve mudar? Opcional", varHint: "O agente faz uma versão nova e a empilha em {name}.", varText: "Faça uma variação de “{name}”.", varSent: "O agente recebeu o pedido de variação de {name}" });
+  Object.assign(STR.en, { shBar: "Element", editTx: "Edit the text", writtenBy: "Written by {name}" });
+  Object.assign(STR["pt-BR"], { shBar: "Elemento", editTx: "Editar o texto", writtenBy: "Escrito por {name}" });
   Object.assign(STR.en, { older: "Older versions" });
   Object.assign(STR["pt-BR"], { older: "Versões anteriores" });
   Object.assign(STR.en, { eFreeT: "The agent is free", eFree: "Comment on an artboard and it starts here." });
@@ -2541,6 +2581,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       ((c.meta && c.meta.targets) || []).forEach((g, n) => { if (n > 0 && g.anchor && !subPos.has(`t:${c.id}:${n}`)) ids.add(g.artboard_id); });
     }
     for (const e of S.edges || []) if (e.from_selector && ported.get(e.id) !== e.from_selector) ids.add(leadOf(e.from));
+    for (const e of wireEnds()) { const a = S.artboards.find((x) => x.id === e.artboard), at = spots.get(e.artboard + "|" + e.selector); if (a && (!at || at.rev !== a.rev)) ids.add(a.id); }
     for (const p of agents.values()) if (p.data.selector) ids.add(p.data.artboard);
     return ids;
   };
@@ -2776,6 +2817,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const c of S.comments) ((c.meta && c.meta.targets) || []).forEach((g, i) => { if (i > 0 && g.artboard_id === id && g.anchor) items.push({ id: `t:${c.id}:${i}`, anchor: g.anchor }); });
     for (const [name, p] of agents) if (p.data.artboard === id && p.data.selector) items.push({ id: "p:" + name, anchor: { selector: p.data.selector, rel: { x: 0.5, y: 0.5 } } });
     for (const e of S.edges || []) if (e.from_selector && leadOf(e.from) === id) items.push({ id: "e:" + e.id, anchor: { selector: e.from_selector, rel: { x: 1, y: 0.5 } } });
+    for (const e of wireEnds()) if (e.artboard === id) items.push({ id: "a:" + e.selector, anchor: { selector: e.selector, rel: { x: 0.5, y: 0.5 } } });
     post(f, { type: "anchors", items });
     for (const [name, p] of agents) if (p.data.artboard === id && !p.data.selector) placeAgent(name, null);
   };
@@ -3148,7 +3190,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
     for (const c of S.comments) {
       const k = c.anchor && c.anchor.kind;
-      if (c.artboard_id || !["canvas", "edge", "node", "wire"].includes(k)) continue;
+      if (c.artboard_id || !["canvas", "edge", "node", "wire", "shape"].includes(k) || (k === "shape" && c.anchor.x == null)) continue;
       let pin = canvasPins.get(c.id);
       if (!pin) {
         pin = el("button", "pin canvas-pin");
@@ -3164,6 +3206,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       let at = null;
       if (here && k === "node") { const b = cv.box("b:" + c.anchor.node); at = b && { x: b.x + b.w - 6, y: b.y + 6 }; }
       else if (here && k === "wire") at = cv.edgePoint("w:" + c.anchor.wire, c.anchor.t);
+      else if (here && k === "shape") { const b = shapeBox(c.anchor.shape); at = b ? { x: b.x + b.w - 46, y: b.y + 15 } : c.anchor; }
       else if (here) at = (k === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
       pin.style.display = at ? "" : "none";
       if (at) Object.assign(pin.style, { left: at.x + "px", top: at.y + "px" });
@@ -3629,6 +3672,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const follow = () => {
+    placeBar();
     if (composer && composer.at && (composer.id == null || frames.get(composer.id))) placeComposer(composer);
     const th = ov.querySelector(".thread:not(.out)");
     if (th && S) {
@@ -4050,6 +4094,14 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const goTo = (c) => {
     if (moment != null && c.created_at > moment) setMoment(null);
     const k = c.anchor && c.anchor.kind;
+    if (k === "shape" && !canvasPins.has(c.id) && shapeBox(c.anchor.shape)) {
+      const b = shapeBox(c.anchor.shape), r = $("stage").getBoundingClientRect(), s = Math.min(1, (r.width * 0.6) / b.w, (r.height * 0.6) / b.h);
+      if (mode === "backend") setMode("wire");
+      markSeen([c]);
+      pickShape(c.anchor.shape);
+      flyCam({ x: r.width / 2 - (b.x + b.w / 2) * s, y: r.height / 2 - (b.y + b.h / 2) * s, s });
+      return;
+    }
     if (!c.artboard_id && !canvasPins.has(c.id)) { markSeen([c]); openChat(); return; }
     const back = k === "node" || k === "wire" || (k === "canvas" && c.anchor.mode === "backend");
     if (k !== "question" && back !== (mode === "backend")) setMode(back ? "backend" : "wire");
@@ -4221,6 +4273,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (a.kind === "wire") return `${L.wire} · ${nodeName(a.from)} → ${nodeName(a.to)}`;
     if (a.kind === "edge") return `${L.edge} · ${arrowName(a.from, a.to)}`;
     if (a.kind === "question") return L.general;
+    if (a.kind === "shape") return (c.author !== "agent" && shapeName(a.shape)) || L.canvas;
     const art = S.artboards.find((x) => x.id === c.artboard_id);
     return art ? art.label : L.canvas;
   };
@@ -5360,7 +5413,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     ta.dataset.tip = hideArchived ? L.showArch : L.hideArch;
     if (hideArrows === null) hideArrows = getPref("anyfeedback.hideArrows." + S.file_id, "0") === "1";
     const tw = $("t-arrows");
-    tw.hidden = TOUCH || !(mode === "backend" ? S.backend.wires.length : edges.length);
+    tw.hidden = TOUCH || !(mode === "backend" ? S.backend.wires.length : edges.length || wireEls.size);
     document.body.classList.toggle("hide-arrows", hideArrows);
     tw.setAttribute("aria-pressed", String(hideArrows));
     tw.dataset.tip = hideArrows ? L.showArrows : L.hideArrows;
@@ -5371,7 +5424,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     tp.dataset.tip = hidePins ? L.showPins : L.hidePins;
     tp.setAttribute("aria-label", tp.dataset.tip);
     tp.setAttribute("aria-pressed", String(hidePins));
-    $("empty").hidden = S.artboards.length > 0 || mode === "backend";
+    $("empty").hidden = S.artboards.length > 0 || (S.shapes || []).length > 0 || mode === "backend";
     for (const id of frames.keys()) { askPositions(id); sendLinks(id); }
     for (const b of document.querySelectorAll("[data-dev]")) b.classList.toggle("on", S.artboards.length > 0 && S.artboards.every((a) => widthOf(a) === Number(b.dataset.dev)));
     const held = Math.max(heldCount(null), S.file_held || 0);
@@ -6498,7 +6551,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * Remove the open comment composer, if any.
    * @returns {void}
    */
-  const closeComposer = () => { if (composer) { leave(composer.node); composer = null; } forceLive.clear(); for (const id of seeking.keys()) forceLive.add(id); clearGroup(); };
+  const closeComposer = () => { if (composer) { leave(composer.node); composer = null; placeBar(); } forceLive.clear(); for (const id of seeking.keys()) forceLive.add(id); clearGroup(); };
 
   /**
    * Start a comment at viewport point (`cx`, `cy`) on the screen artboard `id` while its page is not live (a still, or a page
@@ -6578,6 +6631,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
     if (group.length) return closeComposer();
     if (openId != null) { openId = null; drawThread(); return; }
+    if (shapeSel) return pickShape(null);
     if (!$("tl").hidden) setTimeline(false);
   };
 
@@ -6705,12 +6759,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         return;
       }
       const what = t.name || t.label;
-      tgt.textContent = ["edge", "node", "wire"].includes(t.kind) ? `${L[t.kind]}, ${t.label}` : !f ? L.canvas : [f.name.textContent, t.kind === "area" ? L.area : "", what].filter(Boolean).join(", ");
+      tgt.textContent = ["edge", "node", "wire"].includes(t.kind) ? `${L[t.kind]}, ${t.label}` : t.kind === "shape" ? t.label : !f ? L.canvas : [f.name.textContent, t.kind === "area" ? L.area : "", what].filter(Boolean).join(", ");
       tgt.title = tgt.textContent;
     };
     name();
     const meta = many ? { via: "group", targets: many.map((g) => ({ artboard_id: g.id, artboard_label: frames.get(g.id).name.textContent, kind: g.t.kind, anchor: g.t.anchor, label: g.t.label, name: g.t.name })) }
-      : t.meta || { via: ["area", "canvas", "edge", "node", "wire"].includes(t.kind) ? t.kind : "click" };
+      : t.meta || { via: ["area", "canvas", "edge", "node", "wire", "shape"].includes(t.kind) ? t.kind : "click" };
     const ta = el("textarea"), fd = el("div", "fd"), ft = el("div", "act");
     ta.rows = 4;
     ta.placeholder = t.ask ? L.varPlace : many ? (many.length === 2 ? L.manyTwo : L.manyMore.replace("{n}", many.length)) : L.placeholder;
@@ -6722,7 +6776,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     else if (t.ask) hd.append(el("b", "", L.varOf.replace("{name}", t.ask)), close);
     else hd.append(el("span", "num", String(Math.max(0, ...S.comments.map((c) => c.number || 0)) + 1)), el("b", "", L.newComment), tgt, close);
     fd.append(ta, att.clip);
-    node.append(hd, fd, att.strip, ...(t.ask ? [el("p", "why", L.varHint.replace("{name}", t.ask))] : []), ft);
+    node.append(hd, ...(t.by ? [el("p", "why", L.writtenBy.replace("{name}", t.by))] : []), fd, att.strip, ...(t.ask ? [el("p", "why", L.varHint.replace("{name}", t.ask))] : []), ft);
     ov.append(node);
     composer = { node, id, at: { x: t.x, y: t.y }, many };
     placeComposer(composer);
@@ -7278,12 +7332,18 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     change("art", "name:" + id, `/api/canvas/${ID}/label`, { artboard_id: id, label }, { id, set: { label } });
   };
 
-  const shapeLayer = el("div", "shapes"), shapeEls = new Map();
+  const shapeLayer = el("div", "shapes"), shapeEls = new Map(), wireEls = new Map(), spots = new Map();
+  const wireLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg"), writing = [];
+  wireLayer.setAttribute("class", "sh-wires");
+  wireLayer.innerHTML = '<defs><marker id="sh-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1l6 3-6 3" style="stroke-width:1.5"/></marker></defs>';
+  world.append(wireLayer);
+  let shapeSel = null, shapeBar = null, shapesOf = null, writer = null;
   let editingAtDown = false;
   stage.addEventListener("pointerdown", (e) => {
     const ed = document.querySelector('[contenteditable="plaintext-only"]');
     editingAtDown = !!ed;
     if (ed && !ed.contains(e.target)) ed.blur();
+    if (shapeSel && !e.target.closest(".shape.sl")) pickShape(null);
   }, true);
   world.prepend(shapeLayer);
   addEventListener("pointerdown", (e) => {
@@ -7305,21 +7365,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       setSec(false);
       const r = box(ev);
       if (r.w * cv.cam.s < 24 && r.h * cv.cam.s < 24) addShape("section", a.x, a.y);
-      else saveShape({ kind: "section", x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)), text: L.section });
+      else saveShapes([{ kind: "section", x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)), text: L.section }]);
     };
     addEventListener("pointermove", move, true);
     addEventListener("pointerup", up, true);
   }, true);
 
   /**
-   * Save shape `sh` (see the store's `shape`), or remove the shape with id `drop`, and draw the shapes the server returns.
-   * @param {(Object|null)} sh shape {id, kind, x, y, w, h, text}, a new one without id
-   * @param {string} [drop] id of the shape to remove
+   * Send a change of the shapes to the server (see the store's `draw`) and draw the shapes it returns.
+   * @param {Object[]} put shapes to add, whole and without id, or to change, with their id and only the fields that change
+   * @param {string[]} [drop] ids of the shapes to remove
    * @returns {Promise<(Object[]|null)>} the shapes, or null when the server refused
    */
-  const saveShape = async (sh, drop) => {
+  const saveShapes = async (put, drop = []) => {
     try {
-      const r = await saveEdit("shapes", drop ? { drop } : { shape: sh });
+      const r = await saveEdit("shapes", { shapes: put, drop, author: author() });
       if (!r || !r.ok) return null;
       S.shapes = (await r.json()).shapes;
       drawShapes();
@@ -7328,8 +7388,185 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Return the shape with id `id`, or undefined.
+   * @param {string} id shape id
+   * @returns {(Object|undefined)} the shape
+   */
+  const shapeOf = (id) => ((S && S.shapes) || []).find((x) => x.id === id);
+
+  /**
+   * Return the box of shape `id` as it is drawn now, in world px.
+   * @param {string} id shape id
+   * @returns {({x: number, y: number, w: number, h: number}|null)} the box, or null when it is not drawn
+   */
+  const shapeBox = (id) => { const n = shapeEls.get(id); return n ? { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight } : null; };
+
+  /**
+   * Return the first line of what shape `id` says, up to 38 characters, to name it.
+   * @param {string} id shape id
+   * @returns {string} the name, "" for an unknown or empty shape
+   */
+  const shapeName = (id) => { const s = shapeOf(id); return s ? (s.text || (s.items ? s.items[0].text : "")).split("\n")[0].slice(0, 38) : ""; };
+
+  /**
+   * Return the ends of the arrows of the page that point at a part of an artboard.
+   * @returns {Array<{artboard: string, selector: string}>} the ends
+   */
+  const wireEnds = () => ((S && S.shapes) || []).filter((s) => s.kind === "arrow").flatMap((s) => [s.from, s.to]).filter((e) => e.selector);
+
+  /**
+   * Return the box an end of an arrow touches, in world px: a shape, the frame of an artboard, or the part of it the selector names,
+   * where its page last reported it; the whole frame until then and when the page has no such part.
+   * @param {{shape: (string|undefined), artboard: (string|undefined), selector: (string|undefined)}} end arrow end
+   * @returns {({x: number, y: number, w: number, h: number, part: (boolean|undefined)}|null)} the box, or null when it is not on the page
+   */
+  const endBox = (end) => {
+    if (end.shape) return shapeBox(end.shape);
+    const f = frames.get(end.artboard);
+    if (!f) return null;
+    const x = f.sec.offsetLeft + f.fr.offsetLeft, y = f.sec.offsetTop + f.fr.offsetTop, at = end.selector && spots.get(end.artboard + "|" + end.selector);
+    return at && at.box ? { x: x + at.box.x, y: y + at.box.y, w: at.box.w, h: at.box.h, part: true } : { x, y, w: f.fr.offsetWidth, h: f.fr.offsetHeight };
+  };
+
+  /**
+   * Return the curve of an arrow from box `f` to box `t`: from side to side when they stand apart, else from the bottom or the top,
+   * and always from the bottom or the top into a part of an artboard.
+   * @param {{x: number, y: number, w: number, h: number}} f start box
+   * @param {{x: number, y: number, w: number, h: number, part: (boolean|undefined)}} t end box
+   * @returns {string} path data
+   */
+  const wirePath = (f, t) => {
+    const fx = f.x + f.w / 2, fy = f.y + f.h / 2, tx = t.x + t.w / 2, ty = t.y + t.h / 2, dx = tx - fx, dy = ty - fy, U = 3.846;
+    if (!t.part && Math.abs(dx) > f.w / 2 + t.w / 2) {
+      const s = Math.sign(dx), x1 = fx + s * (f.w / 2 + 5 * U), x2 = tx - s * (t.w / 2 + 6 * U), m = (x2 - x1) / 2;
+      return `M${x1} ${fy}C${x1 + m} ${fy} ${x2 - m} ${ty} ${x2} ${ty}`;
+    }
+    const s = Math.sign(dy) || 1, x1 = t.part ? Math.max(f.x + 14 * U, Math.min(f.x + f.w - 14 * U, tx)) : fx, y1 = fy + s * (f.h / 2 + 4 * U);
+    const x2 = Math.max(t.x + 6 * U, Math.min(t.x + t.w - 6 * U, x1)), y2 = ty - s * (t.h / 2 + 5 * U), m = (y2 - y1) / 2;
+    return `M${x1} ${y1}C${x1} ${y1 + m} ${x2} ${y2 - m} ${x2} ${y2}`;
+  };
+
+  /**
+   * Draw the arrows of the page over the screens, each between the boxes of its ends as they are now; an arrow with an end that is not
+   * on the page is hidden.
+   * @returns {void}
+   */
+  const drawWires = () => {
+    const list = ((S && S.shapes) || []).filter((s) => s.kind === "arrow"), ids = new Set(list.map((s) => s.id));
+    for (const [k, g] of wireEls) if (!ids.has(k)) { g.remove(); wireEls.delete(k); }
+    for (const s of list) {
+      let g = wireEls.get(s.id);
+      if (!g) {
+        g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.innerHTML = '<path marker-end="url(#sh-tip)"/><text></text>';
+        wireLayer.append(g);
+        wireEls.set(s.id, g);
+      }
+      const f = endBox(s.from), t = endBox(s.to), line = g.firstChild, tx = g.lastChild;
+      g.style.display = f && t ? "" : "none";
+      if (!f || !t) continue;
+      line.setAttribute("d", wirePath(f, t));
+      tx.textContent = s.label || "";
+      if (!s.label) continue;
+      const p = line.getPointAtLength(line.getTotalLength() / 2);
+      tx.setAttribute("x", p.x);
+      tx.setAttribute("y", p.y);
+    }
+  };
+
+  /**
+   * Select shape `id`, showing its buttons over it, or none with null.
+   * @param {?string} id shape id
+   * @returns {void}
+   */
+  const pickShape = (id) => {
+    const n = shapeEls.get(id);
+    shapeSel = n ? id : null;
+    for (const [k, x] of shapeEls) x.classList.toggle("sl", k === shapeSel);
+    if (shapeBar) { shapeBar.remove(); shapeBar = null; }
+    if (!n) return;
+    n.style.setProperty("--inv", String(1 / cv.cam.s));
+    if (openId != null) { openId = null; drawThread(); }
+    shapeBar = el("div", "sh-bar");
+    shapeBar.setAttribute("role", "toolbar");
+    shapeBar.setAttribute("aria-label", L.shBar);
+    shapeBar.append(headButton("", "com", L.comment, () => commentShape(id)));
+    if (n.querySelector("[data-f]")) shapeBar.append(headButton("", "text", L.editTx, () => editShape(id)));
+    shapeBar.append(headButton("", "del", L.delShape, () => dropShape(id)));
+    ov.append(shapeBar);
+    placeBar();
+  };
+
+  /**
+   * Put the buttons of the selected shape over its top left corner, inside the stage; they hide while its text is edited or a comment on it is written.
+   * @returns {void}
+   */
+  const placeBar = () => {
+    const n = shapeBar && shapeEls.get(shapeSel);
+    if (!n) return;
+    const r = n.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    shapeBar.hidden = !!composer || !!n.querySelector('[contenteditable="plaintext-only"]') || mode === "backend";
+    shapeBar.style.translate = `${Math.max(s.left + 8, r.left)}px ${Math.max(s.top + 6, r.top - 7 - shapeBar.offsetHeight)}px`;
+  };
+
+  /**
+   * Remove shape `id`, with the arrows that end on it.
+   * @param {string} id shape id
+   * @returns {void}
+   */
+  const dropShape = (id) => {
+    if (shapeSel === id) pickShape(null);
+    saveShapes([], [id]);
+  };
+
+  /**
+   * Write a comment on shape `id`; its pin stays on the corner of the shape as it moves.
+   * @param {string} id shape id
+   * @returns {void}
+   */
+  const commentShape = (id) => {
+    const s = shapeOf(id), b = shapeBox(id);
+    if (!b) return;
+    const x = Math.round(b.x + b.w), y = Math.round(b.y);
+    openComposer(null, { kind: "shape", anchor: { kind: "shape", shape: id, x, y, text: shapeName(id) }, x, y, label: shapeName(id), by: s.by === "agent" ? agentName() : "" });
+    placeBar();
+  };
+
+  /**
+   * Edit in place a text of shape `id`: the one at `at`, else its first. An emptied item leaves its list; an emptied text, or the last item, removes the
+   * shape, and the emptied title of a section becomes "Section".
+   * @param {string} id shape id
+   * @param {?Element} [at] element under the pointer
+   * @returns {void}
+   */
+  const editShape = (id, at) => {
+    const n = shapeEls.get(id), hit = at && at.closest("[data-f]"), tx = hit && n.contains(hit) ? hit : n.querySelector("[data-f]:not(:empty)") || n.querySelector("[data-f]");
+    if (!tx) return;
+    editInPlace(tx, (v) => {
+      const s = shapeOf(id), f = tx.dataset.f;
+      if (!s) return;
+      if (f === "text" || f === "detail") {
+        if (!v && f === "text" && s.kind !== "section") dropShape(id);
+        else saveShapes([{ id, [f]: v || (f === "text" ? L.section : "") }]);
+        return;
+      }
+      const items = s.items.map((i) => (i.id === f ? { ...i, text: v } : i)).filter((i) => i.text);
+      if (items.length) saveShapes([{ id, items }]); else dropShape(id);
+    });
+    tx.addEventListener("blur", () => { drawShapes(); placeBar(); }, { once: true });
+    placeBar();
+  };
+
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Delete" || !shapeSel || composer || ctx || e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    e.preventDefault();
+    dropShape(shapeSel);
+  });
+
+  /**
    * Follow a drag that started with pointer event `e` on `node`: `step(dx, dy)` runs with the distance in world px each time the
    * pointer moves more than 3 px in all, and `done(dx, dy)` once after such a move, on release or when the browser takes the pointer away.
+   * A press on a tick or a button of the element still clicks it when the pointer does not move.
    * @param {PointerEvent} e pointerdown event
    * @param {HTMLElement} node element that captures the pointer
    * @param {function(number, number): void} step called while moving
@@ -7340,11 +7577,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (e.button !== 0 || e.target.isContentEditable) return;
     e.stopPropagation();
     e.preventDefault();
-    node.setPointerCapture(e.pointerId);
-    const x0 = e.clientX, y0 = e.clientY;
+    const x0 = e.clientX, y0 = e.clientY, late = e.target.closest("label, button");
+    if (!late) node.setPointerCapture(e.pointerId);
     let moving = false, d = [0, 0];
     const move = (m) => {
       if (!moving && Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) <= 3) return;
+      if (!moving && late) node.setPointerCapture(e.pointerId);
       moving = true;
       d = [(m.clientX - x0) / cv.cam.s, (m.clientY - y0) / cv.cam.s];
       step(d[0], d[1]);
@@ -7363,82 +7601,200 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Build the element of shape `sh`: a text, moved by dragging it, or a section, moved by dragging its title together with the
-   * screens whose box lies inside it when the drag starts, the others making room (see `grab` in anycanvas.js), and resized by its corner grip. A double click edits the text or the
-   * title (an emptied text is deleted, an emptied title becomes "Section"); right-click offers Delete.
+   * Build the element of shape `sh`, which `fillShape` then fills. It moves by dragging it, or, for a section, by dragging its title together with
+   * the shapes and the screens inside it when the drag starts, the other screens making room (see `grab` in anycanvas.js); arrows follow. A section
+   * is resized by its corner grip. A click selects any other shape, or comments on it in comment mode; a double click edits the text under the
+   * pointer (see `editShape`); right-click offers Comment, Edit the text and Delete.
    * @param {Object} sh shape
    * @returns {HTMLElement} the element
    */
   const makeShape = (sh) => {
-    const n = el("div", "shape " + sh.kind), tx = el("div", "tx");
-    n.dataset.id = sh.id;
+    const n = el("div"), tx = el("div", "tx"), id = sh.id, sec = sh.kind === "section";
+    n.dataset.id = id;
+    tx.dataset.f = "text";
     n.append(tx);
-    const cur = () => (S.shapes || []).find((x) => x.id === n.dataset.id);
-    const handle = sh.kind === "text" ? n : tx;
+    const handle = sec ? tx : n;
     handle.addEventListener("dblclick", (e) => {
       e.stopPropagation();
-      editInPlace(tx, (v) => {
-        const c = cur();
-        if (!c) return;
-        if (!v && c.kind === "text") saveShape(null, c.id);
-        else saveShape(Object.assign({}, c, { text: v || L.section, h: c.kind === "text" ? Math.max(1, Math.round(n.offsetHeight)) : c.h }));
-      });
+      if (!sec) pickShape(id);
+      editShape(id, document.elementFromPoint(e.clientX, e.clientY));
     });
     handle.addEventListener("pointerdown", (e) => {
-      const c = cur();
-      if (!c) return;
-      const inside = c.kind !== "section" ? [] : S.artboards.map((a) => [a.id, cv.box(a.id)])
-        .filter(([, b]) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h).map(([id]) => id);
-      const drag = inside.length && cv.grab(inside);
+      const c = shapeOf(id);
+      if (!c || picking) return;
+      const holds = (b) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h;
+      const inside = sec ? S.artboards.map((a) => a.id).filter((a) => holds(cv.box(a))) : [], drag = inside.length && cv.grab(inside);
+      const moved = [[id, c.x, c.y]];
+      if (sec) for (const [k, m] of shapeEls) {
+        const b = shapeBox(k);
+        if (k !== id && holds(m.classList.contains("section") ? b : { x: b.x + b.w / 2, y: b.y + b.h / 2, w: 0, h: 0 })) moved.push([k, b.x, b.y]);
+      }
       dragWorld(e, handle, (dx, dy) => {
-        n.style.left = c.x + dx + "px";
-        n.style.top = c.y + dy + "px";
-        if (!drag) return;
-        drag.move(dx, dy);
+        for (const [k, x, y] of moved) { const m = shapeEls.get(k); if (m) Object.assign(m.style, { left: x + dx + "px", top: y + dy + "px" }); }
+        if (drag) { drag.move(dx, dy); kickBoard(); moveClusters(); }
         kick();
-        kickBoard();
-        moveClusters();
+        drawWires();
+        drawPins();
       }, (dx, dy) => {
-        saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
+        saveShapes(moved.map(([k, x, y]) => ({ id: k, x: x + dx, y: y + dy })));
         if (drag) drag.drop();
       });
     });
-    if (sh.kind === "section") {
+    if (sec) {
       const grip = el("div", "grip");
       grip.addEventListener("pointerdown", (e) => {
-        const c = cur();
+        const c = shapeOf(id);
         if (!c) return;
         dragWorld(e, grip, (dx, dy) => { n.style.width = Math.max(200, c.w + dx) + "px"; n.style.height = Math.max(120, c.h + dy) + "px"; },
-          (dx, dy) => saveShape(Object.assign({}, c, { w: Math.max(200, c.w + dx), h: Math.max(120, c.h + dy) })));
+          (dx, dy) => saveShapes([{ id, w: Math.max(200, c.w + dx), h: Math.max(120, c.h + dy) }]));
       });
       n.append(grip);
+    } else {
+      n.tabIndex = 0;
+      n.addEventListener("click", (e) => {
+        if (e.target.closest("input, .op button") || e.target.isContentEditable) return;
+        e.stopPropagation();
+        closeCtx();
+        if (picking) { e.preventDefault(); if (!composer) commentShape(id); } else if (!e.target.closest("label")) pickShape(id);
+      });
+      n.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === n) { e.preventDefault(); pickShape(id); shapeBar.firstChild.focus(); } });
     }
     n.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
       closeCtx();
       const menu = el("div", "ctx");
-      menu.append(menuItem("delete-shape", "del", L.delShape, () => saveShape(null, n.dataset.id), "", "bad"));
+      menu.append(menuItem("comment", "com", L.comment, () => commentShape(id), KEY.com));
+      if (n.querySelector("[data-f]")) menu.append(menuItem("edit-shape", "text", L.editTx, () => editShape(id)));
+      menu.append(el("hr"), menuItem("delete-shape", "del", L.delShape, () => dropShape(id), "Del", "bad"));
       showMenu(menu, e.clientX, e.clientY);
     });
     return n;
   };
 
   /**
-   * Draw the texts and sections of the canvas (`S.shapes`) under the screens, leaving alone the one being edited.
+   * Fill the element `n` with what shape `sh` says now: its text and, by kind, its items, ticks, answers or second line. A tick is sent at
+   * once and reaches the agent; an answer replies to the question's comment, and the one given last shows as chosen.
+   * @param {HTMLElement} n element of the shape
+   * @param {Object} sh shape
+   * @returns {void}
+   */
+  const fillShape = (n, sh) => {
+    const own = sh.kind === "section" || (sh.kind === "text" && !sh.size);
+    n.className = ["shape", sh.kind, own ? "" : "wr", sh.size || "", sh.detail ? "box" : "", n.classList.contains("sl") ? "sl" : "", n.classList.contains("vai") ? "vai" : ""].filter(Boolean).join(" ");
+    if (sh.color) n.dataset.color = sh.color; else delete n.dataset.color;
+    const tx = n.querySelector(".tx"), ask = sh.kind === "question" && S.comments.find((c) => c.id === sh.ask);
+    tx.textContent = sh.text;
+    if (sh.kind === "check") delete tx.dataset.f;
+    const said = ask && (ask.replies || []).filter((r) => r.author !== "agent").map((r) => r.text).reverse().find((x) => ask.meta.options.includes(x));
+    const key = JSON.stringify([sh.items, sh.detail, ask && ask.meta.options, said]);
+    if (n.dataset.key === key) return;
+    n.dataset.key = key;
+    for (const x of [...n.children]) if (x !== tx && !x.classList.contains("grip")) x.remove();
+    if (sh.kind === "list") {
+      const ul = el("ul");
+      for (const i of sh.items) { const li = el("li", "", i.text); li.dataset.f = i.id; ul.append(li); }
+      n.append(ul);
+    } else if (sh.kind === "check") {
+      for (const i of sh.items) {
+        const lab = el("label"), box = el("input");
+        box.type = "checkbox";
+        box.checked = i.done;
+        box.addEventListener("change", () => {
+          const s = shapeOf(sh.id);
+          if (!s) return;
+          s.items = s.items.map((x) => (x.id === i.id ? { ...x, done: box.checked } : x));
+          saveShapes([{ id: s.id, items: s.items }]);
+        });
+        lab.append(box, el("span", "", i.text));
+        n.append(lab);
+      }
+    } else if (ask) {
+      const op = el("div", "op");
+      ask.meta.options.forEach((o, i) => {
+        const b = el("button", o === said ? "on" : "", o);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(o === said));
+        if (ask.meta.suggest === i + 1) b.title = L.suggested;
+        b.addEventListener("click", (e) => { e.stopPropagation(); if (o !== said) answerWith(ask, o); });
+        op.append(b);
+      });
+      n.append(op);
+    } else if (sh.detail) {
+      const d = el("small", "", sh.detail);
+      d.dataset.f = "detail";
+      n.append(d);
+    }
+  };
+
+  /**
+   * Draw what is written on the canvas (`S.shapes`) under the screens and its arrows over them, leaving alone the text being edited. Shapes the
+   * agent adds while the page is open are written one by one (see `writeOut`).
    * @returns {void}
    */
   const drawShapes = () => {
-    const list = (S && S.shapes) || [], ids = new Set(list.map((x) => x.id));
-    for (const [k, n] of shapeEls) if (!ids.has(k)) { n.remove(); shapeEls.delete(k); }
+    const list = (S && S.shapes) || [], ids = new Set(list.map((x) => x.id)), first = shapesOf !== ID;
+    shapesOf = ID;
+    for (const [k, n] of shapeEls) if (!ids.has(k)) { n.remove(); shapeEls.delete(k); if (shapeSel === k) pickShape(null); }
+    const fresh = first || still() || document.hidden ? [] : list.filter((x) => x.by === "agent" && !shapeEls.has(x.id) && !wireEls.has(x.id));
     for (const sh of list) {
+      if (sh.kind === "arrow") continue;
       let n = shapeEls.get(sh.id);
       if (!n) { n = makeShape(sh); shapeEls.set(sh.id, n); shapeLayer.append(n); }
-      const tx = n.querySelector(".tx");
-      if (tx.isContentEditable) continue;
-      Object.assign(n.style, { left: sh.x + "px", top: sh.y + "px", width: sh.w + "px", height: sh.kind === "text" ? "" : sh.h + "px" });
-      tx.textContent = sh.text;
+      if (n.querySelector('[contenteditable="plaintext-only"]')) continue;
+      fillShape(n, sh);
+      Object.assign(n.style, { left: sh.x + "px", top: sh.y + "px", width: sh.w + "px", height: sh.kind === "section" ? sh.h + "px" : "" });
     }
+    drawWires();
+    if (first && list.length && !S.artboards.length && !cv.userCam) cv.fit();
+    if (fresh.length) writeOut(fresh);
+  };
+
+  /**
+   * Show the shapes `list`, just added by the agent, one after the other as its cursor writes them, in at most 8 s in all: a section grows from
+   * its corner, a text appears from left to right and an arrow runs from end to end. Shapes that arrive meanwhile wait their turn.
+   * @param {Object[]} list shapes, already drawn
+   * @returns {Promise<void>} resolves when the last one is written
+   */
+  const writeOut = async (list) => {
+    const nodeOf = (s) => (s.kind === "arrow" ? wireEls : shapeEls).get(s.id);
+    for (const s of list) nodeOf(s).classList.add("vai");
+    writing.push(...list);
+    if (writer) return;
+    writer = el("div", "agent-cursor");
+    const who = [...agents.values()][0], wob = el("div", "wob"), inner = el("div");
+    writer.style.color = who ? who.data.color : "var(--sel)";
+    writer.style.setProperty("--c", writer.style.color);
+    writer.style.transition = "none";
+    inner.innerHTML = ARROW;
+    inner.append(el("span", "tagname", agentName()));
+    wob.append(inner);
+    writer.append(wob);
+    agentLayer.append(writer);
+    wob.style.setProperty("--inv", String(1 / cv.cam.s));
+    let at = null;
+    const go = (x, y, ms) => {
+      const from = at || { x, y };
+      at = { x, y };
+      return writer.animate([{ left: from.x + "px", top: from.y + "px" }, { left: x + "px", top: y + "px" }], { duration: ms, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }).finished;
+    };
+    while (writing.length) {
+      const k = Math.min(1, 8000 / (writing.length * 450)), s = writing.shift(), n = nodeOf(s);
+      if (!n) continue;
+      if (s.kind === "arrow") {
+        const line = n.firstChild, len = line.getTotalLength(), end = len && line.getPointAtLength(len);
+        n.classList.remove("vai");
+        if (end) await Promise.all([line.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }], { duration: 240 * k, easing: "ease-out" }).finished, go(end.x, end.y, 240 * k)]);
+        continue;
+      }
+      const b = shapeBox(s.id), sec = s.kind === "section", ms = (sec ? 260 : Math.min(420, 120 + (b.h / 3.846) * 3)) * k;
+      await go(b.x, b.y, 130 * k);
+      n.classList.remove("vai");
+      const grow = sec ? [{ width: "80px", height: "80px" }, { width: b.w + "px", height: b.h + "px" }] : [{ clipPath: "inset(-24px 100% -24px -24px)" }, { clipPath: "inset(-24px -24px -24px -24px)" }];
+      await Promise.all([n.animate(grow, { duration: ms, easing: sec ? "cubic-bezier(.3,.1,.2,1)" : "linear" }).finished, go(b.x + b.w, b.y + (sec ? b.h : b.h / 2), ms)]);
+    }
+    writer.remove();
+    writer = null;
   };
 
   /**
@@ -7450,9 +7806,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const addShape = async (kind, x, y) => {
     const sh = kind === "text" ? { kind, x, y: y - 20, w: 480, h: 44, text: "" } : { kind, x, y, w: 1600, h: 1000, text: L.section };
-    const list = await saveShape(sh);
+    const list = await saveShapes([sh]);
     const n = list && shapeEls.get(list[list.length - 1].id);
-    if (n && kind === "text") n.querySelector(".tx").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    if (n && kind === "text") editShape(n.dataset.id);
   };
 
   let comparing = null, cmpHint = null;
@@ -7709,8 +8065,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
           if (e) ported.set(e.id, e.from_selector);
           cv.setPort(it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y });
         }
+        else if (typeof it.id === "string" && it.id.startsWith("a:")) {
+          const a = S.artboards.find((x) => x.id === id);
+          spots.set(id + "|" + it.id.slice(2), { rev: a && a.rev, box: it.found === "none" || !it.w ? null : { x: it.bx, y: it.by, w: it.w, h: it.h } });
+        }
         else pos.set(it.id, it);
       }
+      drawWires();
       drawPins();
       if (unplaced().size !== before) { keepCache.key = ""; lazyCheck(); }
     } else if (m.type === "hover-link") {

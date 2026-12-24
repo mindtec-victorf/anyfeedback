@@ -841,7 +841,13 @@ impl App {
             "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
             "layout" => (st.layout(id, &need(b, "artboard_id")?, &need(b, "layout")?)?, "artboard"),
             "label" => (st.relabel(id, &need(b, "artboard_id")?, &need(b, "label")?)?, "artboard"),
-            "shapes" => (json!({"shapes": st.shape(id, b.get("shape").unwrap_or(&Value::Null), b.get("drop").and_then(Value::as_str))?}), "artboard"),
+            "shapes" => {
+                let mut put: Vec<Value> = b.get("shapes").and_then(Value::as_array).cloned().unwrap_or_default();
+                put.extend(b.get("shape").filter(|s| !s.is_null()).cloned());
+                let drop: Vec<String> = match b.get("drop") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(str::to_string).collect(), Some(Value::String(d)) => vec![d.clone()], _ => Vec::new() };
+                let by = if text(b, "by") == "agent" { "agent" } else { "person" };
+                (json!({"shapes": st.draw(id, &put, &drop, by, &cut(&text(b, "author"), 80))?}), "artboard")
+            }
             "links" => {
                 let pairs: Vec<(String, String)> = b.get("pairs").and_then(Value::as_array).ok_or_else(|| Error::Bad("missing pairs".into()))?
                     .iter().map(|x| (text(x, "artboard"), text(x, "selector"))).collect();

@@ -52,3 +52,26 @@ When several artboards are independent (a first version of many artboards, or a 
 - Keep the file's situation current on its home card: `$RF file-status --canvas <canvas> --status doing|approved|delivered|rejected|abandoned` (the person can change it too).
 - `$RF share-url --canvas <canvas>` prints the canvas URL again; `$RF open-canvas --canvas <canvas>` opens it again in the app.
 - Keep what the next round must know on the canvas, not in your head: `$RF note --canvas <canvas> --text "<what and why>" [--artboard <id>]` leaves a note the person never sees (decisions, which version is the base, files that build each artboard); `--drop <n>` removes note n. When you come back to a canvas, run `$RF notes --canvas <canvas>` first.
+
+## Write on the page
+
+When a few words beside the artboards settle more than the chat does (what you understood, options, what comes next), write them there; the artboards stay the subject.
+
+```
+$RF write --canvas <canvas> --from page.json      # add, or change by id; all or none
+$RF write --canvas <canvas> --drop n1 --drop q1   # remove, with their arrows
+```
+
+```json
+[{"id": "s1", "kind": "section", "text": "Your call", "color": "amber", "x": 0, "y": 0, "w": 1500, "h": 1200},
+ {"id": "t1", "kind": "text", "size": "title", "text": "Late orders are hard to find", "x": 40, "y": 150, "w": 1400},
+ {"id": "l1", "kind": "list", "items": ["2 orders passed 24 h", "1 awaits payment"], "x": 40, "y": 280, "w": 1400},
+ {"id": "c1", "kind": "check", "items": ["Keep the four blocks", "Remove Export"], "x": 40, "y": 500, "w": 1400},
+ {"id": "q1", "kind": "question", "text": "Where does the block go?", "options": ["On the right", "On top"], "x": 40, "y": 800, "w": 1400},
+ {"id": "n1", "kind": "note", "text": "Only a number", "x": 1700, "y": 1000, "w": 750},
+ {"id": "a1", "kind": "arrow", "from": {"shape": "n1"}, "to": {"artboard": "<id>", "selector": ".late"}}]
+```
+
+- To change one, send its id and only the fields that change: the person may have moved it. `write` prints what is on the page.
+- Ticks arrive as a comment `kind=shape via=ticks` with the whole list; an answer arrives as a reply to the question.
+- Heights are automatic, except a section's. Open the page and look: nothing may cover an artboard or its name.

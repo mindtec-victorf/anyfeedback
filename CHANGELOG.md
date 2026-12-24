@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.0
+
+- **The agent writes on the page:** sections, texts, lists, items to tick, questions, notes and arrows that point at a part of an
+  artboard, all with one command, `write`. You move, edit, comment on and delete each one; a tick or an answer reaches the agent.
+
 ## 2.9.3
 
 - **Updating while the app is in use:** one server runs per data folder, a newer version takes over after the requests in
