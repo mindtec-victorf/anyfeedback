@@ -175,7 +175,7 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     cx, cy = page.evaluate("[+document.querySelector('.ac-edge-dot').getAttribute('cx'), +document.querySelector('.ac-edge-dot').getAttribute('cy')]")
     assert 150 <= cx <= 170 and 40 + 40 <= cy <= 40 + 80
     assert page.locator('.ab[data-id="new"]').count() == 0
-    assert page.locator('.ab[data-id="new-b"] .vn').text_content() == "2/2"
+    assert page.locator('.ab[data-id="new-b"] .ft-nav span').text_content() == "2 of 2"
     assert page.locator('.ab[data-id="list"] .rev').text_content() == ""
     live(page, "list")
     (flow_dir / "screens" / "list.html").write_text(PAGE + '<p id="v2">second version</p>', encoding="utf-8")
@@ -301,6 +301,7 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     open_canvas(page, f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"] .frame').hover()
     page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
     pictures = bool(shot.browser())
@@ -355,12 +356,61 @@ def test_choose_button_on_an_archived_version(browser, base, flow_dir):
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"]').hover()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
-    page.locator('.ab[data-id="new-b"] .vp').click()
+    page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
+    live(page, "new")
     page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for()
     page.hover('.ab[data-id="new"] .ab-lab b')
     page.click('.ab[data-id="new"] .pick')
     page.wait_for_function("!document.querySelector('.ab[data-id=\"new\"]').classList.contains('can-pick')", timeout=10000)
     assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"] == "new"
+    page.close()
+
+
+def test_layout_is_written_to_the_screen_and_asks_for_versions(base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/layout", {"artboard_id": "new-b", "layout": "side"})
+    assert json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["layout"] == "side"
+    arts = {a["id"]: a for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]}
+    assert arts["new"]["layout"] == "side" and "layout" not in arts["new-b"] and "layout" not in arts["list"]
+    with pytest.raises(Exception, match="400"):
+        api(base, "POST", f"/api/canvas/{c}/layout", {"artboard_id": "new", "layout": "grid"})
+    with pytest.raises(Exception, match="404"):
+        api(base, "POST", f"/api/canvas/{c}/layout", {"artboard_id": "list", "layout": "stack"})
+
+
+def test_a_stacked_screen_asks_only_for_the_page_of_its_top_version(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    open_canvas(page, f"{base}/c/{c}")
+    live(page, "new-b")
+    page.frame_locator('iframe[data-artboard="new-b"]').locator("a.go").wait_for(timeout=8000)
+    assert not any(u.split("?")[0].endswith("/screens/new.html") for u in asked)
+    page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
+    live(page, "new")
+    page.frame_locator('iframe[data-artboard="new"]').locator("a.go").wait_for(timeout=8000)
+    page.close()
+
+
+def test_keep_this_one_chooses_from_spread_versions_and_arrows_flip_a_stack(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{c}")
+    page.locator('.ab[data-id="new-b"] .ab-lab b').click()
+    page.keyboard.press("ArrowRight")
+    page.locator('.ab[data-id="new"]').wait_for()
+    page.locator('.ab[data-id="new"] .ve').click()
+    page.locator('.ab[data-id="new"] .ft-keep').dispatch_event("click")
+    page.wait_for_function("document.querySelector('.ab[data-id=\\'new\\'] .ft-keep').hidden", timeout=10000)
+    chosen = lambda: json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][1]["chosen"]
+    end = time.time() + 10
+    while chosen() != "new" and time.time() < end:
+        page.wait_for_timeout(50)
+    assert chosen() == "new"
     page.close()
 
 
@@ -509,16 +559,17 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, fl
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 2 and page.locator(".ac-group").count() == 0
-    page.locator('.ab[data-id="new-b"] .vx').click()
+    page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
     page.locator('.ab[data-id="new"]').wait_for()
     assert page.locator('.ab[data-id="new-b"]').count() == 0
-    assert page.locator('.ab[data-id="new"] .vn').text_content() == "1/2"
+    assert page.locator('.ab[data-id="new"] .ab-pile [data-id="new-b"]').count() == 1
     assert not page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
     page.wait_for_function("document.querySelectorAll('.ac-edge').length === 1")
+    page.locator('.ab[data-id="new"] .frame').hover()
     page.locator('.ab[data-id="new"] .ve').click()
     page.locator('.ab[data-id="new-b"]').wait_for()
     assert page.locator(".ab").count() == 3
-    assert page.locator('.ab[data-id="new"] .vp').is_hidden()
+    assert page.locator(".ab-pile button").count() == 0
     assert page.locator(".ac-group").count() == 1
     page.reload()
     page.locator('.ab[data-id="new-b"]').wait_for()
@@ -816,7 +867,7 @@ window.__watch = () => {
 
 
 def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path, **context: object) -> tuple["playwright.sync_api.Page", list[str], list[str]]:
-    """Open a flow of 18 screens in 3 rows that share a header, with red fake stills that turn blue once edited, and touch screen s8.
+    """Open a flow of 18 screens in 3 rows that share a header, with the waves off and red fake stills that turn blue once edited, and touch screen s8.
 
     Args:
         browser: Playwright browser.
@@ -833,6 +884,7 @@ def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: P
         api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": i, "x": n % 6 * 460 + [0, 37, 111][n // 6], "y": n // 6 * 420})
     page = browser.new_page(viewport={"width": 1600, "height": 900}, **context)
     page.add_init_script(FAKE_SHOTS)
+    page.add_init_script("localStorage.setItem('anyfeedback.effects', 'off')")
     open_canvas(page, f"{base}/c/{c}")
     if not page.locator(".board-gl").count():
         page.close()
@@ -929,11 +981,11 @@ def test_the_screens_out_of_view_wait_for_the_ones_in_view_and_skip_the_revision
 
 
 @NEEDS_BIN
-def test_with_reduced_motion_the_pictures_of_a_part_edit_change_without_a_fade(browser, base, flow_dir):
+def test_with_reduced_motion_the_pictures_of_a_part_edit_only_fade(browser, base, flow_dir):
     page, near, out = _open_cascade(browser, base, flow_dir, reduced_motion="reduce")
     seen = _edit_header(page, flow_dir, near)
     _never_blank(seen)
-    assert not [p for i in near if i in seen for p in seen[i] if 8 < p[3] < 195]
+    assert [p for i in near if i in seen for p in seen[i] if 8 < p[3] < 195] and not page.locator(".wave").count()
     page.close()
 
 
@@ -944,25 +996,40 @@ def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, b
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
     page.locator('.ab[data-id="list"]').wait_for()
-    assert page.locator('.ab[data-id="list"] .bi').is_hidden()
-    page.locator("#t-brief").click()
+    page.locator("#t-q").click()
+    page.locator('#bp [data-tab="brief"]').click()
     panel = page.locator("#brief")
-    panel.locator("textarea").fill("<b>Fluxo de importação</b>")
-    panel.locator(".h").first.click()
-    expect(panel.locator("#brief-st")).to_have_text("Saved")
+    first = panel.locator("section.first")
+    expect(panel.locator("section[data-level]")).to_have_count(2)
+    links_at = panel.locator("section .h").bounding_box()["y"]
+    first.locator(".bt.none").click()
+    expect(first.locator(".st")).to_have_text("0 of 800")
+    assert panel.locator("section .h").bounding_box()["y"] == links_at
+    first.locator("textarea").fill("<b>Fluxo de importação</b>")
+    expect(first.locator(".st")).to_have_text("26 of 800 · Saved")
+    first.locator("textarea").press("Escape")
+    expect(first.locator(".bt")).to_have_text("<b>Fluxo de importação</b>")
+    expect(first.locator(".st")).to_have_count(0)
     assert api(base, "GET", f"/api/canvas/{c}/brief")["page"] == "<b>Fluxo de importação</b>"
+    api(base, "POST", f"/api/canvas/{c}/brief", {"link": {"url": "https://example.com/page", "label": "Da página"}})
+    expect(panel.locator(".lk")).to_have_count(1)
+    api(base, "POST", f"/api/canvas/{c}/brief", {"unlink": "https://example.com/page"})
+    expect(panel.locator(".lk")).to_have_count(0)
+    panel.get_by_role("button", name="Add link").click()
     panel.locator(".add input.u").fill("javascript:alert(1)")
     panel.locator(".add button").click()
     expect(panel.locator(".add")).to_have_class("add bad")
     assert "links" not in api(base, "GET", f"/api/canvas/{c}/brief")
     api(base, "POST", f"/api/canvas/{c}/artboards/list/brief", {"brief": "Lista do agente", "link": {"url": "https://github.com/acme/app/blob/main/List.tsx", "label": "<img src=x onerror=alert(1)>"}})
-    page.locator('.ab[data-id="list"] .bi').wait_for()
-    page.locator('.ab[data-id="list"] .bi').click()
-    expect(panel.locator("textarea")).to_have_value("Lista do agente")
+    page.locator('.ab[data-id="list"] .frame').hover()
+    page.locator('.ab[data-id="list"] .vmore').click()
+    page.locator('.ctx [data-act="brief"]').click()
+    expect(first.locator(".bt")).to_have_text("Lista do agente")
     link = panel.locator(".lk a")
     expect(link.locator("b")).to_have_text("<img src=x onerror=alert(1)>")
     assert link.get_attribute("href") == "https://github.com/acme/app/blob/main/List.tsx" and panel.locator("img").count() == 0
-    assert "Herdado" in panel.locator(".up").text_content() or "From the Page" in panel.locator(".up").text_content()
+    expect(panel.locator('[data-level="page"] .bt')).to_have_text("<b>Fluxo de importação</b>")
+    panel.get_by_role("button", name="Add link").click()
     panel.locator(".add input.u").fill("https://trello.com/c/abc")
     panel.locator(".add input.l").fill("Cartão")
     panel.locator(".add button").click()

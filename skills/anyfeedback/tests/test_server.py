@@ -270,6 +270,29 @@ def test_static_files_come_back_as_304_when_unchanged(base):
     assert urllib.request.urlopen(req, timeout=5).status == 200
 
 
+@pytest.mark.parametrize("path, ctype", [("/style.css", "text/css; charset=utf-8"), ("/ui.js", "text/javascript; charset=utf-8"), ("/motion.js", "text/javascript; charset=utf-8")])
+def test_home_and_canvas_share_the_style_sheet_and_the_icons(base, path, ctype):
+    with urllib.request.urlopen(base + path, timeout=5) as r:
+        assert r.headers["Content-Type"] == ctype and r.headers["ETag"] and len(r.read()) > 1000
+    assert f'"{path}"' in _get(base, "/") and f'"{path}"' in _get(base, f"/c/{_canvas(base)}")
+
+
+@pytest.mark.parametrize("path", ["/compare.js", "/checks.js"])
+def test_the_canvas_loads_the_comparison(base, path):
+    with urllib.request.urlopen(base + path, timeout=5) as r:
+        assert r.headers["Content-Type"] == "text/javascript; charset=utf-8"
+    assert f'"{path}"' in _get(base, f"/c/{_canvas(base)}")
+
+
+def test_the_canvas_lists_the_latest_check_of_each_artboard(base):
+    from conftest import api
+    cid = _canvas(base)
+    aid = api(base, "POST", f"/api/canvas/{cid}/artboards", {"label": "List", "html": "<p>x</p>"})["id"]
+    assert api(base, "GET", f"/api/canvas/{cid}")["checks"] == {}
+    api(base, "POST", f"/api/artboards/{aid}/verify", {"ok": False, "at": "2026-01-02T10:12:00+00:00"})
+    assert api(base, "GET", f"/api/canvas/{cid}")["checks"][aid]["ok"] is False
+
+
 def test_agents_list_one_entry_per_chat_with_questions_first(base):
     from conftest import api
     a = api(base, "POST", "/api/canvas", {"title": "Login", "chat_id": "chat-a", "chat_label": "Builder"})["id"]
@@ -322,15 +345,48 @@ def test_screens_show_vh_as_pixels_of_a_window_sized_viewport(base):
     assert "height:844px" in _get(base, f"/a/{phone}")
 
 
+def test_the_chosen_language_is_kept_and_only_pages_of_this_computer_change_it(base):
+    from conftest import api
+    assert _post(base, "/api/config", {"lang": "pt-BR"}) == {"lang": "pt-BR"}
+    assert api(base, "GET", "/api/config")["lang"] == "pt-BR"
+    for body, origin, status in (({"lang": "fr"}, None, 400), ({"lang": "en"}, "https://example.com", 403)):
+        headers = {"Content-Type": "application/json", **({"Origin": origin} if origin else {})}
+        req = urllib.request.Request(base + "/api/config", data=json.dumps(body).encode(), method="POST", headers=headers)
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=10)
+        assert e.value.code == status
+    assert api(base, "GET", "/api/config")["lang"] == "pt-BR"
+
+
+def test_a_release_is_refused_when_the_artboards_changed_since_the_plan(base):
+    c = _canvas(base)
+    a = _post(base, f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>x</p>"})["id"]
+    plan = json.loads(_get(base, f"/api/canvas/{c}/handover"))
+    assert {k: v["total"] for k, v in plan.items()} == {"approved": 0, "page": 1, "file": 1}
+    assert plan["approved"]["pages"][0]["skipped"] == [{"id": a, "label": "A", "why": "unapproved"}]
+    b = _post(base, f"/api/canvas/{c}/artboards", {"label": "B", "html": "<p>x</p>"})["id"]
+    body = {"scope": "page", "pages": plan["page"]["pages"], "text": "go", "author": "Ana"}
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _post(base, f"/api/canvas/{c}/handover", body)
+    assert e.value.code == 409
+    assert json.loads(_get(base, "/api/inbox?chat=chat-x&wait=0")) == []
+    m = _post(base, f"/api/canvas/{c}/handover", {**body, "pages": [{"canvas_id": c, "artboards": [b, a]}]})
+    assert m["anchor"]["artboards"] == [a, b] and m["meta"]["via"] == "release"
+    st = json.loads(_get(base, f"/api/canvas/{c}"))
+    assert [x["state"] for x in st["artboards"]] == ["approved", "approved"]
+    assert (st["releases"][-1]["total"], st["releases"][-1]["done"]) == (2, 0)
+
+
 def test_openapi_describes_the_routes_the_server_answers(base):
     doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
     assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40
+    paths = {re.sub(r"\{\w+\}", "{id}", p) for p in doc["paths"]}
     src = (Path(__file__).resolve().parents[1] / "scripts" / "server.py").read_text(encoding="utf-8")
     for raw in re.findall(r'"(/api/[^"]+)"', src):
         route = re.sub(r"\(?\[a-z0-9\]\+\)?|\(?\\d\+\)?", "{id}", raw)
         m = re.search(r"\(([a-z|]+)\)", route)
         for one in [route[:m.start()] + v + route[m.end():] for v in m[1].split("|")] if m else [route]:
-            assert one in doc["paths"], one
+            assert one in paths, one
 
 
 def test_step_label_and_archive_routes(base):
@@ -365,3 +421,17 @@ def test_mcp_over_http_answers_on_the_local_address_only(base, env):
     with pytest.raises(urllib.error.HTTPError) as e:
         rpc({"jsonrpc": "2.0", "id": 4, "method": "tools/list"}, origin="http://evil.test")
     assert e.value.code == 403
+
+
+def test_a_duplicate_is_a_draft_without_comments_or_approval(base):
+    from conftest import api
+    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "chat-dup", "chat_label": "l", "new_file": True})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "List", "html": "<p>x</p>", "width": 800, "height": 600})["id"]
+    api(base, "POST", f"/api/artboards/{a}/brief", {"brief": "orders"})
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "c", "author": "Ana", "anchor": {"css": "p"}})
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    d = api(base, "POST", f"/api/canvas/{c}/duplicate", {"artboard_id": a, "x": 900, "y": 0})
+    assert (d["label"], d["state"], d["width"], d["height"], d["x"], d["y"]) == ("List copy", "active", 800, 600, 900, 0)
+    data = api(base, "GET", f"/api/canvas/{c}")
+    assert [m["artboard_id"] for m in data["comments"]] == [a]
+    assert api(base, "GET", f"/api/artboards/{d['id']}/brief")["artboard"] == "orders"

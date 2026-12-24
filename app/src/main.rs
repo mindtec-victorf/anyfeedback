@@ -64,7 +64,7 @@ fn main() {
                 )
                 .on_navigation(move |u| {
                     let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
-                    if !local {
+                    if !local && matches!(u.scheme(), "http" | "https" | "mailto" | "claude") {
                         open_browser(u.as_str());
                     }
                     local
@@ -94,13 +94,14 @@ fn main() {
 /// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
 /// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
 /// fails), taken through the DevTools protocol of the webview without a debugging port; a web message holding
-/// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol. Other web messages are
-/// left to Tauri.
+/// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol; a web message holding
+/// `{"anyfeedback": "computer", "op": <operation>}` runs `computer`. Other web messages are left to Tauri.
 #[cfg(windows)]
 fn capture(win: &tauri::WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
     use windows::core::{HSTRING, PWSTR};
-    let _ = win.with_webview(|wv| unsafe {
+    let app = win.app_handle().clone();
+    let _ = win.with_webview(move |wv| unsafe {
         let Ok(core) = wv.controller().CoreWebView2() else { return };
         let me = core.clone();
         let mut token = 0;
@@ -118,6 +119,10 @@ fn capture(win: &tauri::WebviewWindow) {
                         &HSTRING::from(r#"{"pageScaleFactor":1}"#),
                         &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
                     );
+                }
+                if msg["anyfeedback"] == "computer" {
+                    computer(&app, msg["op"].as_str().unwrap_or(""));
+                    return Ok(());
                 }
                 if msg["anyfeedback"] != "capture" {
                     return Ok(());
@@ -138,6 +143,72 @@ fn capture(win: &tauri::WebviewWindow) {
             &mut token,
         );
     });
+}
+
+/// Runs operation `op` of a page on this computer: `autostart` turns starting with the system on or off (and
+/// keeps the check mark of the tray in step), `folder` opens the state directory, `restart` starts the server again (see `restart`),
+/// `update` looks for a newer release and
+/// installs it (see `install`), answering `looking` and then `latest`, `downloading` or `error`. Every call then answers
+/// `{"auto": <starts with the system>, "size": <bytes of the database>}` (see `tell`).
+#[cfg(windows)]
+fn computer(app: &AppHandle, op: &str) {
+    match op {
+        "autostart" => {
+            let l = app.autolaunch();
+            let on = l.is_enabled().unwrap_or(false);
+            let _ = if on { l.disable() } else { l.enable() };
+            if let Some(i) = app.try_state::<CheckMenuItem<tauri::Wry>>() {
+                let _ = i.set_checked(l.is_enabled().unwrap_or(!on));
+            }
+        }
+        "restart" => restart(app),
+        "folder" => open_browser(&anyfeedback::home().to_string_lossy()),
+        "update" => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let say = |s: &str| tell(&app, serde_json::json!({"update": s}));
+                say("looking");
+                match newer_release() {
+                    Ok(None) => say("latest"),
+                    Ok(Some(tag)) => {
+                        say("downloading");
+                        if install(&app, &tag).is_err() {
+                            say("error");
+                        }
+                    }
+                    Err(_) => say("error"),
+                }
+            });
+        }
+        _ => {}
+    }
+    let dir = anyfeedback::home();
+    let size: u64 = ["anyfeedback.db", "anyfeedback.db-wal"].iter().filter_map(|f| std::fs::metadata(dir.join(f)).ok()).map(|m| m.len()).sum();
+    tell(app, serde_json::json!({"auto": app.autolaunch().is_enabled().unwrap_or(false), "size": size}));
+}
+
+/// Starts the server again on a background thread when none answers (see `serve`) and, when it took another port, opens the same path of it
+/// in the window; on the same port the page finds it by itself.
+#[cfg(windows)]
+fn restart(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Ok(p) = serve() else { return };
+        if p == PORT.swap(p, Ordering::Relaxed) { return; }
+        let Some(w) = app.get_webview_window("main") else { return };
+        if let Ok(mut u) = w.url() {
+            if u.set_port(Some(p)).is_ok() { let _ = w.navigate(u); }
+        }
+    });
+}
+
+/// Posts `message`, marked `"anyfeedback": "computer"`, to the page shown inside the frame page of the window.
+#[cfg(windows)]
+fn tell(app: &AppHandle, mut message: serde_json::Value) {
+    message["anyfeedback"] = "computer".into();
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval(format!("document.getElementById('page')?.contentWindow.postMessage({message}, location.origin)"));
+    }
 }
 
 /// Brings the window `win` back to the AnyFeedback server when a page of it fails to load (the server stopped, or moved to
@@ -258,10 +329,15 @@ fn serve() -> Result<u16, String> {
     rx.recv_timeout(Duration::from_secs(15)).map_err(|e| e.to_string())?
 }
 
-/// Opens `url` in the default browser of the system, ignoring a failure to start it.
+/// Opens `url`, a web address, an address of another app (such as `claude://`) or a folder, in the program the system has for
+/// it, ignoring a failure to start it.
 fn open_browser(url: &str) {
     #[cfg(windows)]
-    let cmd = std::process::Command::new("explorer").arg(url).spawn();
+    let cmd = unsafe {
+        use windows::core::{HSTRING, PCWSTR};
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        ShellExecuteW(None, &HSTRING::from("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+    };
     #[cfg(target_os = "macos")]
     let cmd = std::process::Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -472,6 +548,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let auto = CheckMenuItem::with_id(app, "autostart", auto_l, true, at_login, None::<&str>)?;
     let upd = MenuItem::with_id(app, "update", update_l, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit_l, true, None::<&str>)?;
+    app.manage(auto.clone());
     let menu = Menu::with_items(app, &[&open, &auto, &upd, &PredefinedMenuItem::separator(app)?, &quit])?;
     TrayIconBuilder::with_id("main")
         .tooltip("AnyFeedback")

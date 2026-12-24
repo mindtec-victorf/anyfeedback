@@ -5,7 +5,7 @@ description: Use when the user wants to map, prototype or review a user flow as 
 
 # The flow of a canvas
 
-Uses the `$RF` CLI set up in the anyfeedback skill (section 1). Every canvas is a flow kept in the app: `flow.json`, one HTML file per screen in `screens/`, the shared pieces in `parts/` and the stylesheets, fonts and images in `shared/`. Each verb takes `--canvas <canvas>` and prints one JSON line; on failure `{"error": "..."}` and exit status 1. Ids are lowercase letters, digits and hyphens.
+Uses the `$RF` CLI set up in the anyfeedback skill. Every canvas is a flow kept in the app: `flow.json`, one HTML file per screen in `screens/`, the shared pieces in `parts/` and the stylesheets, fonts and images in `shared/`. Each verb takes `--canvas <canvas>` and prints one JSON line; on failure `{"error": "..."}` and exit status 1. Ids are lowercase letters, digits and hyphens.
 
 ## 1. Import the screens (the only step that needs Chrome)
 
@@ -26,7 +26,7 @@ $RF flow-import --canvas <canvas> --pages pages.json
 $RF open-canvas --canvas <canvas>
 ```
 
-Give the user the app, not the `url`. From here comments, questions and choices follow the anyfeedback skill (watcher, `start`, `finish`).
+Give the user the app, not the `url`. From here comments, questions and choices follow the anyfeedback skill (watcher, answer the pin, `start`, `finish`): a change to a prototype shows at once, with no tests unless the person asks.
 
 A flow folder made before (or received from someone) comes in with `$RF open --flow <folder> --chat <chat id>`: the canvas holds a copy, and the folder is not read again.
 
@@ -34,7 +34,7 @@ A flow folder made before (or received from someone) comes in with `$RF open --f
 
 1. Change one element with `$RF patch --canvas <canvas> --artboard <id> --selector <sel>` and `--html`, `--text` or `--attr`; `outline` gives the selectors. When the element is in a part, the part changes, and with it every screen that shows it.
 2. Change the CSS of all screens at once: `$RF flow-file --canvas <canvas>` lists the files, `--path shared/<name>.css --out app.css` saves one and `--from app.css` writes it back. The same verb reads and writes a whole screen, a part or `flow.json`; it refuses a change that leaves the flow invalid.
-3. The canvas updates by itself. Do not publish or freeze again. Reply on the comment with `finish` and no `--publish`.
+3. The canvas updates by itself, with nothing to publish or freeze. Close the comment with `finish`, without `--publish`, before you take the next one.
 
 A person who prefers their own editor runs `$RF edit --canvas <canvas> --artboard <id>`: each save goes back to the canvas.
 

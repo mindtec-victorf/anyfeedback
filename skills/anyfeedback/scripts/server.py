@@ -102,13 +102,18 @@ def fixed_vh(css: str, view_h: float = VIEW_H) -> str:
 OVERSCROLL_AUTO = "<script>document.documentElement.style.setProperty('overscroll-behavior','auto','important')</script>"
 
 
+def at_height(html: str, view_h: float = VIEW_H) -> str:
+    """Return the page `html` as a viewport `view_h` px tall shows it: fixed_vh applied to the content of its <style> elements and
+    to its style attributes."""
+    return re.sub(r"""(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')""",
+                  lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + m[5][0] + fixed_vh(m[5][1:-1], view_h) + m[5][0], html)
+
+
 def _inject(html: str, artboard_id: str, view_h: float = VIEW_H) -> str:
-    """Return `html` with fixed_vh at viewport height `view_h` applied to the content of its <style> elements and its style
-    attributes, OVERSCROLL_AUTO placed right after its leading doctype, <html> and <head> tags (at the start when it has none), so
+    """Return `html` with `at_height` at viewport height `view_h` applied, OVERSCROLL_AUTO placed right after its leading doctype, <html> and <head> tags (at the start when it has none), so
     the root has `overscroll-behavior: auto` before the first paint (in Chromium any other value can send the renderer into an
     endless loop before the bridge arrives), and the bridge script tag for `artboard_id` placed before the last </body>, or appended."""
-    html = re.sub(r"""(?is)(<style\b[^>]*>)(.*?)(</style>)|(\sstyle\s*=\s*)("[^"]*"|'[^']*')""",
-                  lambda m: m[1] + fixed_vh(m[2], view_h) + m[3] if m[1] else m[4] + m[5][0] + fixed_vh(m[5][1:-1], view_h) + m[5][0], html)
+    html = at_height(html, view_h)
     at = re.match(r"(?is)(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?(\s*<head\b[^>]*>)?", html).end()
     html = html[:at] + OVERSCROLL_AUTO + html[at:]
     tag = f'<script src="/bridge.js" data-artboard="{artboard_id}"></script>'
@@ -132,6 +137,13 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
     plock = threading.Lock()
     heard: dict[str, float] = {}
     watchers: dict[str, tuple[int, int]] = {}
+
+    def emit_release(canvas_id: str) -> None:
+        """Send an "artboard" event to every other canvas in the latest release for development that covers `canvas_id`, or was made on it, whose pages show how much of that release is delivered."""
+        for r in store.releases(canvas_id)[-1:]:
+            on = {r["canvas_id"], *(p["canvas_id"] for p in r["pages"])}
+            for c in on - {canvas_id} if canvas_id in on else ():
+                hub.emit(c, "artboard")
 
     def current_watch(chat: str, watcher: tuple[int, int]) -> bool:
         """Return False when a watch of `chat` newer than `watcher` (start time in nanoseconds, process id) has polled the inbox; otherwise record `watcher` as the newest watch of `chat`, waking every inbox long-poll when it replaces an older one, and return True."""
@@ -287,7 +299,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     hub.chat.wait(min(left, 1.0))
 
         def do_GET(self) -> None:
-            """Route GET requests: home page of files, canvas page, bridge and canvas scripts, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
+            """Route GET requests: home page of files, canvas page, bridge, canvas and interface scripts, style sheet, artboard HTML, files of a flow folder (screens get the bridge), canvas JSON, the list of canvases, SSE, inbox, health, config."""
             if not self._guard(write=False):
                 return
             u = urlparse(self.path)
@@ -329,8 +341,20 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._file(ASSETS / "anyfeedback-bridge.js", "text/javascript; charset=utf-8")
                 if p == "/anycanvas.js":
                     return self._file(ASSETS / "anycanvas.js", "text/javascript; charset=utf-8")
-                if p == "/rail.js":
-                    return self._file(ASSETS / "rail.js", "text/javascript; charset=utf-8")
+                if p == "/ui.js":
+                    return self._file(ASSETS / "ui.js", "text/javascript; charset=utf-8")
+                if p == "/send.js":
+                    return self._file(ASSETS / "send.js", "text/javascript; charset=utf-8")
+                if p == "/motion.js":
+                    return self._file(ASSETS / "motion.js", "text/javascript; charset=utf-8")
+                if p == "/compare.js":
+                    return self._file(ASSETS / "compare.js", "text/javascript; charset=utf-8")
+                if p == "/checks.js":
+                    return self._file(ASSETS / "checks.js", "text/javascript; charset=utf-8")
+                if p == "/waves.js":
+                    return self._file(ASSETS / "waves.js", "text/javascript; charset=utf-8")
+                if p == "/style.css":
+                    return self._file(ASSETS / "style.css", "text/css; charset=utf-8")
                 if m := re.fullmatch(r"/a/([a-z0-9]+)", p):
                     return self._send(200, _inject(store.artboard_html(m[1]), m[1], store.view_height(m[1])).encode(), "text/html; charset=utf-8",
                                       csp="sandbox allow-scripts", keep=bool(qs.get("r", [""])[0]))
@@ -348,6 +372,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     return self._json(200, {**c, "listening": listening(c["chat_id"])})
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/notes", p):
                     return self._json(200, store.notes(m[1]))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/handover", p):
+                    return self._json(200, {s: store.handover_plan(m[1], s) for s in ("approved", "page", "file")})
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
                     return self._json(200, live_presence(m[1]))
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/events", p):
@@ -370,7 +396,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/api/openapi.json":
                     return self._file(ASSETS / "openapi.json", "application/json")
                 if p == "/api/config":
-                    return self._json(200, {"lang": os.environ.get("ANYFEEDBACK_LANG", "en"), "dither": os.environ.get("ANYFEEDBACK_DITHER", "scan")})
+                    return self._json(200, {"lang": store.lang() or os.environ.get("ANYFEEDBACK_LANG", "en"), "dither": os.environ.get("ANYFEEDBACK_DITHER", "scan")})
                 self._json(404, {"error": "not found"})
             except KeyError as e:
                 self._json(404, {"error": f"not found: {e}"})
@@ -386,11 +412,20 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 b = self._body(MAX_IMPORT if p == "/api/files/import" else MAX_BODY)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/source", p):
                     return self._json(200, store.set_source(m[1], b))
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/artboards/([a-z0-9]+)/check", p):
+                    r = store.record_check(m[2], b)
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/verify", p):
                     store.approved(m[1])
                     return self._json(200, store.record_verify(m[1], b))
                 if m := re.fullmatch(r"/api/(files|canvas|artboards)/([a-z0-9]+)/brief", p):
                     return self._json(200, store.set_brief({"files": "file", "canvas": "page", "artboards": "artboard"}[m[1]], m[2], str(b.get("brief") or "")))
+                if p == "/api/config":
+                    if b.get("lang") not in ("en", "pt-BR"):
+                        raise ValueError("lang must be en or pt-BR")
+                    store.set_lang(b["lang"])
+                    return self._json(200, {"lang": b["lang"]})
                 if p == "/mcp":
                     import anyfeedback
                     reply = anyfeedback.mcp_answer(anyfeedback.parser()[1], b)
@@ -464,9 +499,18 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     r = store.choose(m[1], str(b["artboard_id"]))
                     hub.emit(m[1], "artboard")
                     return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/layout", p):
+                    r = store.layout(m[1], str(b["artboard_id"]), str(b["layout"]))
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/duplicate", p):
+                    r = store.duplicate_artboard(m[1], str(b["artboard_id"]), b.get("x"), b.get("y"))
+                    hub.emit(m[1], "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/artboards/([a-z0-9]+)/state", p):
                     r = store.set_artboard_state(m[1], b["state"])
                     hub.emit(r["canvas_id"], "artboard")
+                    emit_release(r["canvas_id"])
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/links", p):
                     r = store.link(m[1], b["key"], [(x["artboard"], x["selector"]) for x in b["pairs"]])
@@ -486,7 +530,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/comments", p):
                     meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
                     r = store.add_comment(m[1], b.get("artboard_id"), b.get("anchor") or {}, str(b["text"]), str(b.get("author") or "")[:80],
-                                          held=bool(b.get("held")), meta=meta)
+                                          held=bool(b.get("held")), meta=meta, key=b.get("key") or None)
                     hub.emit(m[1], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/presence", p):
@@ -508,8 +552,13 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     for c in store.siblings(m[1]):
                         hub.emit(c, "comment")
                     return self._json(200, {"released": n})
+                if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/handover", p):
+                    r = store.hand_over(m[1], str(b["scope"]), b.get("pages") or [], str(b["text"]), str(b.get("author") or "")[:80])
+                    for c in store.siblings(m[1]):
+                        hub.emit(c, "comment" if c == m[1] else "artboard")
+                    return self._json(200, r)
                 if m := re.fullmatch(r"/api/comments/(\d+)/answer", p):
-                    r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80])
+                    r = store.answer(int(m[1]), str(b["text"]), str(b.get("author") or "")[:80], b.get("key") or None)
                     hub.emit(r["canvas_id"], "comment")
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/comments/(\d+)/state", p):
@@ -533,6 +582,8 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                     else:
                         r = store.fail(cid, str(b.get("reason", "")))
                     hub.emit(r["canvas_id"], "comment")
+                    if isinstance(r.get("anchor"), dict) and r["anchor"].get("kind") == "release":
+                        emit_release(r["canvas_id"])
                     return self._json(200, r)
                 if m := re.fullmatch(r"/api/canvas/([a-z0-9]+)/status", p):
                     store.get_canvas(m[1])

@@ -130,11 +130,11 @@
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, look, setLook, focus, story, path, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void, invUsers?: string}} opts
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void, invUsers?: string, extra?: function(): Array<{x: number, y: number, w: number, h: number}>}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer; CSS selector of
    *   the elements under the stage that size themselves by `--inv`, besides the edges (see `setInv`)
    * @returns {Object} canvas handle
@@ -797,7 +797,7 @@
     const fit = () => {
       if (glide) { cancelAnimationFrame(glide.raf); glide = null; }
       if (!nodes.length) return;
-      const all = nodes.map((n) => boxes.get(n.id));
+      const all = nodes.map((n) => boxes.get(n.id)).concat(opts.extra ? opts.extra() : []);
       const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
       const w = Math.max(...all.map((b) => b.x + b.w)) - x0, h = Math.max(...all.map((b) => b.y + b.h + labelHeight)) - y0;
       const W = stage.clientWidth, H = stage.clientHeight;
@@ -829,11 +829,12 @@
     };
 
     /**
-     * Put the camera at `cam` without animating, dropping what a mouse wheel glide still owed, and mark it as moved by the person, so layout changes stop refitting.
+     * Put the camera at `cam`, animating the move only with `anim`, dropping what a mouse wheel glide still owed, and mark it as moved by the person, so layout changes stop refitting.
      * @param {{x: number, y: number, s: number}} cam screen offset of the world origin and scale, the scale kept between 0.02 and 8
+     * @param {boolean} [anim] whether the move animates, as in `fit`
      * @returns {void}
      */
-    const look = (cam) => { if (glide) { cancelAnimationFrame(glide.raf); glide = null; } c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(false); };
+    const look = (cam, anim = false) => { if (glide) { cancelAnimationFrame(glide.raf); glide = null; } c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(anim); };
 
     /**
      * Move the camera by a screen delta and mark it as moved by the person, so layout changes stop refitting.
@@ -842,6 +843,14 @@
      * @returns {void}
      */
     const panBy = (dx, dy) => { c.userCam = true; c.cam.x += dx; c.cam.y += dy; apply(false); };
+
+    /**
+     * Move the camera by a screen delta to make up for a stage that moved in the window; unlike `panBy`, it does not count as a move of the person.
+     * @param {number} dx horizontal pixels
+     * @param {number} dy vertical pixels
+     * @returns {void}
+     */
+    const shift = (dx, dy) => { c.cam.x += dx; c.cam.y += dy; apply(false); };
 
     /**
      * Zoom by `factor` keeping the viewport point (cx, cy) fixed, with the scale held between 0.02 and 8.
@@ -1089,7 +1098,7 @@
      */
     const path = () => ({ steps: new Map(edges.length ? steps : []), main: edges.length ? main.slice() : [] });
 
-    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };

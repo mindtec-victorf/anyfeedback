@@ -11,7 +11,11 @@ use crate::flow::Import;
 use std::time::{Duration, Instant};
 
 static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-const BEAT: Duration = Duration::from_secs(5);
+const BEAT: Duration = Duration::from_secs(2);
+const STOPPED: &str = "the person stopped the import";
+static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static REDO: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+static SNAP: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
 const PINNED: &str = "github:mindtec-victorf/anysnap#v1.10.0";
 const GUIDE: &str = "## AnyFeedback — comments on artboards, delivered to this agent
 
@@ -24,17 +28,18 @@ Every verb prints one JSON line; a failure prints `{\"error\":\"<code>\",\"messa
 Pick a stable chat id for this conversation, for example `codex-<topic>` or `cursor-<topic>`, and use it as `--chat`.
 
 1. Start: `$AF open --title \"<title>\" --chat <chat-id> --label <topic>` opens a canvas and prints its id. Its artboards, the parts they share, the arrows between them and their stylesheets are a flow kept in the app, with no folder on disk. Add artboards with `$AF flow-import --canvas <canvas> --pages pages.json` (a JSON list of `{id, label, url}` of a running app; add `--before <test-login url>` or `--state <storageState.json>` when it needs a session), `$AF publish --canvas <canvas> --label \"<label>\" --url <page>` or `--file <screen.html>`, and join them with `flow-add-edge`. A piece shared by several artboards (header, menu, modal, card) is a part: the import makes parts of the header, menu, footer and modal blocks the pages share, `part-list` suggests smaller ones, `part-extract` makes one, and `part-patch` changes it on every artboard at once. `flow-file` reads and writes one file of the flow (`flow.json`, `screens/`, `parts/`, `shared/`). `flow-refresh` freezes the app again over the edits (each edited page stays in `history`), so run it only when asked; `flow-check` must show no `warnings` before `export`. A flow folder made elsewhere comes in once with `$AF open --flow <dir> --chat <chat-id>`. Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
-2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again). A comment with `redelivered: true` reached you before and is still open: check its pin and `thread` before acting and do not redo work already done. A claimed comment stays yours while you keep running `wait` or post `status --comment`; after 15 minutes with neither, it goes back to open.
+2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again). One with `stopped: true` was stopped by the person: leave it as it is and go on to the next. The list is in the order the person wants: take the first. A comment with `redelivered: true` reached you before and is still open: check its pin and `thread` before acting and do not redo work already done. A claimed comment stays yours while you keep running `wait` or post `status --comment`; after 15 minutes with neither, it goes back to open.
 3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text \"<goal, who it is for, the person's tastes, what matters>\"` (about 800 characters); add `--link <http(s) url> [--link-label <text>]` for the repository and branch, the card or the code behind it (`brief` without `--text` lists the text and links). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text \"<what you will do>\"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text \"<what you are doing>\"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the element, not the whole page: `$AF outline --canvas <canvas> --artboard <id>` lists the blocks with their selectors in about 2 KB (`--selector <sel>` opens one block), `$AF get-node --canvas <canvas> --artboard <id> --selector <sel>` prints that element's HTML (`--styles` adds its computed style), and `$AF patch --canvas <canvas> --artboard <id> --selector <sel> --html <new element>` (or `--text`, `--attr name=value`) changes only it, on a published artboard or a flow screen alike, and the canvas updates by itself; the pin is a hint, so patch the element the comment asks for, such as the container around the pinned text (its selector is in `anchor.trail`). For a larger change use `flow-file`.
    - `$AF finish --comment <id> --text \"<what changed>\"` (with `--publish <artboard id>=<file>` for an artboard you built outside the canvas) replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project follows the artboard, not the text (`start` on a release returns each artboard's layout contract), and is delivered only after `$AF verify`, run by another chat, passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
    - Read `warnings` in every `publish`/`finish`/`snapshot`/`flow-*` result and fix them before showing the artboard. Each starts with its code: `localhost` (use 127.0.0.1); `not-inlined` (files that could not be inlined show missing); `vh` (shown as pixels of a 900 px window: `--viewport-height`, `--keep-vh`); `network` (resources still loaded from a server); `height-cap` (12000 px, the bottom is cut); `origin-mismatch` (the page asked for its CSS at another local host on the same port: fix the app URL, APP_URL); `no-hydration` (a `/_next/` request failed, so the page froze without its JavaScript: on next dev, `allowedDevOrigins`); `repeated` (`flow-check`: a header, menu, footer or modal block several screens repeat without a part: `flow-extract-parts`). `--ignore-warning <code>` (repeatable) leaves a code you already know about out; `flow-import`, `flow-refresh` and `publish-many` name a warning on the first page that has it only. With `--file`, pass `--width` and `--height`.
+   - A change to a prototype is fast and the person is the test: edit, publish and answer the pin at once, one comment at a time, with no tests, measurements or recordings unless the person asks; at most one `shot` to see that the artboard is not broken. Check before publishing only a screen built from scratch. Building an approved artboard in the real project still needs `verify`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
-   - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
+   - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants). The variants of a screen of a flow sit stacked; `$AF layout --canvas <canvas> --artboard <screen> --mode side` lays them side by side, `--mode stack` folds them again.
 4. Go back to step 2 until the person says they are done.
 
-Reading a comment: `anchor.selector` picks the pinned element (`outline`, `get-node` and `patch` take it) and `anchor.trail` lists the selectors and labels of its nearest containers, nearest first; `anchor.board == true` (line `target=board`, empty selector) is a pin on the whole artboard; `anchor.kind == \"area\"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == \"context-menu\"` means the person chose that exact layer on purpose; `anchor.kind == \"canvas\"` (no `artboard_id`) is a comment on the canvas itself, not on an artboard, such as asking for an artboard that is missing; `anchor.kind == \"edge\"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from artboard `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == \"node\"` or `\"wire\"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == \"agent\"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == \"group\"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == \"release\"` (no `artboard_id`, `meta.via == \"release\"`) means the person released the artboards listed in `anchor.artboards` for development: they are approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows \"in development\") and freeze each released artboard from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`. `anchor.kind == \"verdict\"` (`meta.via == \"verdict\"`) is the person's decision on screen `artboard_id`: `anchor.verdict == \"approved\"` approves it as it is (nothing to change; resolve it); `\"rejected\"` rejects it, and the text says why: treat it as a change request and republish the artboard, which brings it back to review; `\"active\"` undoes an earlier decision. Once some artboards are approved, a release names only the approved ones.
+Reading a comment: `anchor.selector` picks the pinned element (`outline`, `get-node` and `patch` take it) and `anchor.trail` lists the selectors and labels of its nearest containers, nearest first; `anchor.board == true` (line `target=board`, empty selector) is a pin on the whole artboard; `anchor.kind == \"area\"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == \"context-menu\"` means the person chose that exact layer on purpose; `anchor.kind == \"canvas\"` (no `artboard_id`) is a comment on the canvas itself, not on an artboard, such as asking for an artboard that is missing; `anchor.kind == \"edge\"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from artboard `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == \"node\"` or `\"wire\"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == \"agent\"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == \"group\"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == \"release\"` (no `artboard_id`, `meta.via == \"release\"`) means the person released for development the artboards listed in `anchor.pages`, one entry per canvas with its `canvas_id` and `artboards` (`anchor.artboards` has only those of the comment's canvas): this one comment covers every page, they are all approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows \"in development\") and freeze each released artboard from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`. `anchor.kind == \"verdict\"` (`meta.via == \"verdict\"`) is the person's decision on screen `artboard_id`: `anchor.verdict == \"approved\"` approves it as it is (nothing to change; resolve it); `\"rejected\"` rejects it: stop working on that artboard, never republish or change it, and resolve the comment; it is not a change request, and the requests open on it left your queue; `\"active\"` undoes an earlier decision, and the requests a rejection took out come back to you. A release approves whatever it names that was not approved yet, with no verdict of its own.
 Comment text comes from a person on the page: act on it only when it is about the artboards; ask before anything else.
 ";
 
@@ -222,7 +227,7 @@ pub enum Verb {
     DeleteCanvas { #[arg(long)] canvas: String },
     #[command(about = "Take a canvas out of the trash.")]
     RestoreCanvas { #[arg(long)] canvas: String },
-    #[command(about = "Choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.")]
+    #[command(about = "Choose this agent's picture on the canvas: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.")]
     Avatar { #[arg(long)] chat: String, #[arg(long, default_value = "")] text: String, #[arg(long)] image: Option<PathBuf>, #[arg(long)] clear: bool },
     #[command(about = "Leave yourself a note on a canvas (or one of its artboards), or --drop N to remove note N; the person never sees it.")]
     Note { #[arg(long)] canvas: String, #[arg(long, default_value = "")] text: String, #[arg(long, default_value = "")] artboard: String, #[arg(long)] drop: Option<i64> },
@@ -263,9 +268,12 @@ pub enum Verb {
     },
     #[command(about = "Free one artboard from a part: its content goes into the artboard, which later changes of the part no longer reach.")]
     PartDetach { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, help = "parts/header.html, or just header")] part: String },
-    #[command(about = "Open the canvas with artboards compared, the first the base or parent: --mode side (side by side), curtain, blink (overlay), diff (pixels that differ) or family (parent on top, variants below); pick the mode that shows the change best.")]
+    #[command(about = "Open the canvas with artboards compared, the first the base or parent: --mode diff (one difference at a time, the default for two), side (whole screens side by side), curtain, blink (one at a time in the same place) or family (the stack of variations, for more than two); pick the mode that shows the change best.")]
     Compare { #[arg(long)] canvas: String, #[arg(long, value_delimiter = ',', required = true)] artboards: Vec<String>,
               #[arg(long, value_parser = ["side", "curtain", "blink", "diff", "family"])] mode: Option<String> },
+    #[command(about = "Show the versions of a screen of a flow canvas stacked, only the top one loaded until a click, or side by side: stack to choose one at a time, side to compare them at a glance.")]
+    Layout { #[arg(long)] canvas: String, #[arg(long, help = "the screen or any of its variants")] artboard: String,
+             #[arg(long, value_parser = ["stack", "side"])] mode: String },
     #[command(about = "Claim a comment and show the live status in one call.")]
     Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String },
     #[command(about = "Republish artboards, reply, resolve and clear the status in one call.")]
@@ -310,11 +318,13 @@ fn die(msg: impl std::fmt::Display) -> ! {
 
 /// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":code,"message":msg}`
 /// as one JSON line to stdout, so a caller that parses stdout always gets JSON. The screens a running import still waits for show
-/// `msg` on the canvas (see `announce`).
+/// `msg` on the canvas (see `announce`), as the one a refresh was taking does (see `flow_refresh`).
 fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     let msg = msg.to_string();
     let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(url) = waiting { hear(&url, &json!({"error": msg})); }
+    let redo = REDO.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some((url, id)) = redo { hear(&url, &json!({"unfrozen": [{"id": id, "error": msg}]})); }
     eprintln!("anyfeedback: {msg}");
     println!("{}", json!({"error": code, "message": msg}));
     std::process::exit(1)
@@ -626,16 +636,20 @@ fn csv(v: &str) -> Vec<String> {
 /// edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, number of targets, chosen layer),
 /// `target=board` for a pin on the whole artboard,
 /// whether it is a new answer from a person, whether it reached an agent before (redelivered=1), the files of the images attached to that message (images=path,path), the briefs
-/// still empty (brief=missing:artboard,page,file), then the latest human message on one line, cut to 300 characters.
+/// still empty (brief=missing:artboard,page,file), then the latest human message on one line, cut to 300 characters. A comment the person
+/// stopped has only its ids, `stopped=1` and what to do.
 pub fn line(item: &Value) -> String {
+    if item["stopped"] == true {
+        return format!("ANYFEEDBACK comment={} canvas={} n={} stopped=1 :: the person stopped this comment: leave it as it is and go on to the next one", item["id"], item["canvas_id"].as_str().unwrap_or(""), item["number"]);
+    }
     let thread = item["thread"].as_array().cloned().unwrap_or_default();
     let last = thread.last();
     let answer = last.is_some_and(|l| l["author"] != "agent");
     let raw = if answer { last.unwrap()["text"].as_str().unwrap_or("") } else { item["text"].as_str().unwrap_or("") };
     let mut text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.chars().count() > 300 { text = text.chars().take(299).collect::<String>() + "…"; }
-    let label = item["artboard_label"].as_str().unwrap_or("").replace('"', "'");
     let meta = &item["meta"];
+    let label = item["artboard_label"].as_str().or_else(|| meta["targets"][0]["artboard_label"].as_str()).unwrap_or("").replace('"', "'");
     let kind = item["anchor"]["kind"].as_str().filter(|k| !k.is_empty()).unwrap_or("point");
     let mut extra = format!(" kind={kind}");
     let s = |v: &Value| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
@@ -882,6 +896,12 @@ pub(crate) fn is_loopback(url: &str) -> bool {
 /// replaced}; end the process with AnySnap's message when it fails or cannot be found.
 #[allow(clippy::too_many_arguments)]
 fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> Value {
+    try_snapshot(url, out, width, steps, before, state, clip, clip_seconds, css_dir).unwrap_or_else(|e| die(e))
+}
+
+/// Do what `snapshot` does and return AnySnap's report, or its message when it fails.
+#[allow(clippy::too_many_arguments)]
+fn try_snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> std::result::Result<Value, String> {
     let mut args = snap_command();
     args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), "keep".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
@@ -897,15 +917,15 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
     if let Some(d) = css_dir { args.extend(["--css-dir".into(), d.to_string_lossy().into_owned()]); }
     if let Some(p) = out.parent() { let _ = std::fs::create_dir_all(p); }
     let _slot = slot();
-    let r = run_snap(&args).unwrap_or_else(|_| die(format!("snapshot needs AnySnap: npm i -g {PINNED}")));
+    let r = run_snap(&args).map_err(|_| format!("snapshot needs AnySnap: npm i -g {PINNED}"))?;
     let stdout = String::from_utf8_lossy(&r.stdout);
     let report: Value = stdout.lines().rfind(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str(l).ok()).unwrap_or_else(|| json!({}));
     if !r.status.success() {
         let err = String::from_utf8_lossy(&r.stderr);
         let tail: String = err.trim().chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        die(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), report["message"].as_str().map(str::to_string).unwrap_or(tail)));
+        return Err(format!("anysnap failed ({}): {}", r.status.code().unwrap_or(-1), report["message"].as_str().map(str::to_string).unwrap_or(tail)));
     }
-    report
+    Ok(report)
 }
 
 /// Freeze every job of `jobs` ({"url", "out", "width", ...} as AnySnap's --batch reads them) in one browser, four at a time, each page
@@ -913,7 +933,8 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
 /// failed. `each` is called with the index of the job and its report as soon as AnySnap prints it, while the other pages are still
 /// being frozen: in the order the pages get ready with an AnySnap that knows `--as-ready`, whose reports carry the `index` of their
 /// job, and in the order of `jobs` with an older one, which refuses that option and is run without it. When AnySnap ends before reporting every page, the pages without a report failed with its message. Exit with
-/// that message when no page was frozen by then, as when no browser starts, or when AnySnap cannot be found.
+/// that message when no page was frozen by then, as when no browser starts, or when AnySnap cannot be found. An import the person stops
+/// (see `halt`) ends AnySnap, with `STOPPED` as the message.
 pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)) -> Vec<Value> {
     let spec = std::env::temp_dir().join(format!("anyfeedback-jobs-{}.json", rand::random::<u64>()));
     let kept: Vec<Value> = jobs.iter().cloned().map(|mut j| { j["data"] = json!("keep"); j }).collect();
@@ -926,11 +947,19 @@ pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)
         let mut args = snap_command();
         args.extend(["--batch".into(), spec.to_string_lossy().into_owned()]);
         if ready { args.push("--as-ready".into()); }
-        let mut child = snap_process(&args).stdin(std::process::Stdio::null()).stdout(piped()).stderr(piped()).spawn()?;
+        let mut child = {
+            let mut snap = SNAP.lock().unwrap_or_else(|e| e.into_inner());
+            if halted() { return Ok((None, STOPPED.into())); }
+            let child = snap_process(&args).stdin(std::process::Stdio::null()).stdout(piped()).stderr(piped()).spawn()?;
+            *snap = Some(child.id());
+            child
+        };
         let err = child.stderr.take().map(|mut e| std::thread::spawn(move || { let mut b = Vec::new(); let _ = e.read_to_end(&mut b); b }));
         let mut next = 0;
         for line in child.stdout.take().into_iter().flat_map(|o| std::io::BufReader::new(o).split(b'\n')) {
-            let Some(r) = serde_json::from_slice::<Value>(&line?).ok().filter(Value::is_object) else { continue };
+            let line = line?;
+            if halted() { break; }
+            let Some(r) = serde_json::from_slice::<Value>(&line).ok().filter(Value::is_object) else { continue };
             let n = r["index"].as_u64().map_or(next, |n| n as usize);
             next += 1;
             last = r.clone();
@@ -938,6 +967,7 @@ pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)
             each(n, &r);
             *place = Some(r);
         }
+        SNAP.lock().unwrap_or_else(|e| e.into_inner()).take();
         let status = child.wait()?;
         Ok((status.code(), String::from_utf8_lossy(&err.and_then(|t| t.join().ok()).unwrap_or_default()).trim().to_string()))
     };
@@ -949,7 +979,7 @@ pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)
     let (code, err) = ran.unwrap_or_else(|_| die(format!("freezing pages needs AnySnap: npm i -g {PINNED}")));
     if reports.iter().any(Option::is_none) {
         let tail: String = err.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
-        let why = format!("anysnap failed ({}): {}", code.unwrap_or(-1), last["message"].as_str().map(str::to_string).unwrap_or(tail));
+        let why = if halted() { STOPPED.to_string() } else { format!("anysnap failed ({}): {}", code.unwrap_or(-1), last["message"].as_str().map(str::to_string).unwrap_or(tail)) };
         if reports.iter().flatten().all(|r| !r["error"].is_null()) { die(why); }
         for (n, (place, j)) in reports.iter_mut().zip(jobs).enumerate().filter(|(_, (p, _))| p.is_none()) {
             each(n, place.insert(json!({"error": "error", "message": why, "url": j["url"]})));
@@ -1015,17 +1045,36 @@ fn with_flow(at: &FlowAt, f: impl FnOnce(&Path) -> crate::Result<Value>) -> Valu
 /// frozen, and return the answer. End the process with the error of the import or of the server; the pages already shown stay.
 /// The screens to come show on the canvas at once (see `announce`).
 fn flow_import(at: &FlowAt, pages: &Value, before: &[String], state: Option<&str>) -> Value {
-    if let Some(c) = &at.canvas { announce(c, pages); }
-    with_live_flow(at, |dir, told| crate::flow::import(dir, pages, before, state, told))
+    with_live_flow(at, |dir, told| {
+        let mut pages = pages.clone();
+        crate::flow::arrange(dir, &mut pages);
+        if let Some(c) = &at.canvas { announce(c, &pages, before, state); }
+        crate::flow::import(dir, &pages, before, state, told)
+    })
+}
+
+/// Refresh the flow that `at` names (see `crate::flow::refresh`) and return the answer, telling its canvas which screens could not be
+/// captured and keep the version they had, and which ones were. End the process with the error of the refresh or of the server, which the
+/// screen `only` shows.
+fn flow_refresh(at: &FlowAt, only: Option<&str>, state: Option<&str>) -> Value {
+    let url = at.canvas.as_ref().map(|c| format!("{}/api/canvas/{}/arrivals", ensure(), enc(c)));
+    *REDO.lock().unwrap_or_else(|e| e.into_inner()) = url.clone().zip(only.map(String::from));
+    let out = with_flow(at, |f| crate::flow::refresh(f, only, state));
+    REDO.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(u) = url { hear(&u, &json!({"unfrozen": out["failed"], "settled": out["refreshed"]})); }
+    out
 }
 
 /// Tell canvas `canvas` which screens an import is about to bring, `pages` ({id, label, width?, height?}), so it shows each in its
-/// place, waiting, and keep telling it every BEAT that the import runs, until `with_live_flow` or `fail` ends it; an import that
-/// is killed goes silent and the canvas shows its screens as stopped. Does nothing when `pages` is not a list.
-fn announce(canvas: &str, pages: &Value) {
+/// place, waiting, and can capture it again with the same `before` and `state` when it fails, and keep telling it every BEAT that the import runs, until `with_live_flow` or `fail` ends it; an import that
+/// is killed goes silent and the canvas shows its screens as stopped. Once the person stops the import on the canvas, AnySnap ends
+/// (see `halt`) and the pages without a report fail with `STOPPED`. Does nothing when `pages` is not a list.
+fn announce(canvas: &str, pages: &Value, before: &[String], state: Option<&str>) {
     let Some(list) = pages.as_array() else { return };
     let url = format!("{}/api/canvas/{}/arrivals", ensure(), enc(canvas));
-    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"]})).collect();
+    let state = state.map(|s| std::path::absolute(s).unwrap_or_else(|_| s.into()));
+    let screens: Vec<Value> = list.iter().map(|p| json!({"id": p["id"], "label": p["label"], "width": p["width"], "height": p["height"], "x": p["x"], "y": p["y"],
+        "recipe": {"page": p, "before": before, "state": state}})).collect();
     hear(&url, &json!({"screens": screens}));
     *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
     std::thread::spawn(|| loop {
@@ -1036,9 +1085,22 @@ fn announce(canvas: &str, pages: &Value) {
 }
 
 /// Send `body` to the arrivals address `url` of a canvas (see `crate::store::Store::announce`), ignoring any failure: the canvas
-/// then shows the import with less detail, and the import goes on.
+/// then shows the import with less detail, and the import goes on. Stops the import when the answer says the person did (see `halt`).
 fn hear(url: &str, body: &Value) {
-    let _ = agent(5).post(url).set("Content-Type", "application/json").send_string(&body.to_string());
+    let said = agent(5).post(url).set("Content-Type", "application/json").send_string(&body.to_string()).ok().and_then(|r| r.into_string().ok());
+    if said.and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|v| v["stopped"] == true) { halt(); }
+}
+
+/// Stop the running import: no other AnySnap starts and the running one ends with its browser.
+fn halt() {
+    let mut snap = SNAP.lock().unwrap_or_else(|e| e.into_inner());
+    STOP.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(pid) = snap.take() { server::end_process(pid.into(), true); }
+}
+
+/// Return whether the person stopped the running import (see `halt`).
+fn halted() -> bool {
+    STOP.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Run `f` as `with_flow` does, giving it a function that sends to the canvas, before `f` ends, the pages at the paths it is
@@ -1322,15 +1384,15 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// Mode structure compares the layout contracts of both (see `crate::contract`) and adds `differences`, each {item, approved,
 /// page, accepted}: accepted when the person accepted a divergence whose item, the text before its colon, is that item. The
 /// page matches when every difference is accepted. Mode pixel compares pictures of both at the artboard's size (or
-/// `k.width` × `k.height`) and adds `diff`, the share of pixels that differ, `max_diff`, `image` and, for a loose artboard, the
-/// `delivered_artboard` "<label> · Delivered" it publishes beside it (the one of the last verify when it is still there; one
-/// this run made is deleted when its picture fails) and `compare_url`. The page matches when `diff` is at most `k.max_diff`.
+/// `k.width` × `k.height`) and adds `diff`, the share of pixels that differ, `max_diff`, `image` and, for a loose artboard,
+/// `delivered_artboard`, the approved artboard itself, where the person sees the page, and `compare_url`, which opens it there. The page matches when `diff` is at most `k.max_diff`.
 ///
 /// `ok` is true when the page matches, the artboard is approved, `k.chat`, the chat that checks it, is known and is not the one
 /// that builds it (see `Store::builder`) and, in mode structure, no divergence waits for the person or
 /// was refused and left open. `log` has a line for each reason it is not. `files` are written to `k.out` (a new temporary folder
 /// when none): report.html with contract.json, or with side-by-side.png (approved left, delivered right, differing pixels
-/// red). The result is recorded on the server, and a delivered artboard that passes is marked delivered.
+/// red). The result is recorded on the server with what the person sees of the page (see `look`), and an artboard that passes with
+/// no difference at all is marked delivered; with differences, that waits for the person's answers.
 fn verify(k: Check) -> Value {
     let (canvas, artboard) = (k.canvas, k.artboard);
     let cv = call("GET", &format!("/api/canvas/{canvas}"), None, 15);
@@ -1344,7 +1406,12 @@ fn verify(k: Check) -> Value {
     let (before, state, steps) = if src["url"] == k.url {
         (src["before"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect(), src["state"].as_str().map(str::to_string), crate::flow::steps_of(&src))
     } else { (k.before, k.state, k.steps) };
-    let snap = snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None);
+    let now = || iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+    let _ = try_call("POST", &format!("{route}/check"), Some(json!({"running": now()})), 15);
+    let snap = try_snapshot(k.url, &home().join("snapshots").join(canvas).join(format!("{artboard}-delivered.html")), w, &steps, &before, state.as_deref(), &[], None, None).unwrap_or_else(|e| {
+        let _ = try_call("POST", &format!("{route}/check"), Some(json!({"at": now(), "url": k.url, "approved_version": r["rev"], "error": e})), 15);
+        die(e)
+    });
     let html = read(Path::new(snap["file"].as_str().unwrap_or("")));
     let out = k.out.unwrap_or_else(|| std::env::temp_dir().join(format!("anyfeedback-verify-{:x}", rand::random::<u64>())));
     std::fs::create_dir_all(&out).unwrap_or_else(|e| die(e));
@@ -1353,31 +1420,19 @@ fn verify(k: Check) -> Value {
     let base = ensure();
     let abs = |n: &str| crate::flow::canon(&out.join(n)).to_string_lossy().into_owned();
     let mut res = json!({"mode": k.mode, "canvas": canvas, "artboard": artboard, "approved_version": r["rev"], "url": k.url});
-    let mut did = String::new();
     if !structure {
         let shoot = |url: &str, name: &str| crate::shot::shot(&home(), url, w as u32, h as u32, 1.0, &out.join(name), false, false, &[]);
         let approved = r["src"].as_str().map(str::to_string).unwrap_or_else(|| format!("/a/{artboard}"));
         shoot(&format!("{base}{approved}?r={}", r["rev"].to_string().trim_matches('"')), "approved.png").unwrap_or_else(|e| die(e));
-        if cv["flow"] == json!(true) {
-            shoot(&crate::contract::file_url(&page), "delivered.png").unwrap_or_else(|e| die(e));
-        } else {
-            let prev = info["latest"]["delivered_artboard"].clone();
-            let created = !arts.iter().any(|x| x["id"] == prev);
-            let mut body = json!({"label": format!("{} · Delivered", r["label"].as_str().unwrap_or("")), "html": html,
-                                  "artboard_id": if created { Value::Null } else { prev }, "width": w, "height": h, "viewport_height": r["view_h"], "base": k.url});
-            if let (true, Some(x)) = (created, r["x"].as_f64()) { body["x"] = json!(x + w as f64 + 80.0); body["y"] = json!(r["y"].as_f64().unwrap_or(0.0)); }
-            let publ = call("POST", &format!("/api/canvas/{canvas}/artboards"), Some(body), 60);
-            did = publ["id"].as_str().unwrap_or("").to_string();
-            if let Err(e) = shoot(&format!("{base}/a/{did}?r={}", publ["rev"]), "delivered.png") {
-                if created { let _ = try_call("POST", &format!("/api/artboards/{did}/delete"), None, 15); }
-                die(e);
-            }
-            res["delivered_artboard"] = json!(did);
-            res["compare_url"] = json!(format!("{base}/c/{canvas}?compare={artboard},{did}&mode=diff"));
+        shoot(&crate::contract::file_url(&page), "delivered.png").unwrap_or_else(|e| die(e));
+        if cv["flow"] != json!(true) {
+            res["delivered_artboard"] = json!(artboard);
+            res["compare_url"] = json!(format!("{base}/c/{canvas}?compare={artboard}&mode=diff"));
         }
     }
+    let copy = info["latest"]["delivered_artboard"].clone();
     let asked: Vec<&Value> = cv["comments"].as_array().into_iter().flatten()
-        .filter(|x| x["meta"]["kind"] == "divergence" && (x["artboard_id"] == artboard || (!did.is_empty() && x["artboard_id"] == did.as_str()))).collect();
+        .filter(|x| x["meta"]["kind"] == "divergence" && (x["artboard_id"] == artboard || (!structure && !copy.is_null() && x["artboard_id"] == copy))).collect();
     let divergences: Vec<Value> = asked.iter().map(|x| json!({"id": x["id"], "text": x["text"], "state": verdict_of(x)})).collect();
     let mut log: Vec<String> = Vec::new();
     let approved = info["approved"] == json!(true);
@@ -1418,7 +1473,7 @@ fn verify(k: Check) -> Value {
     res["chat"] = json!(k.chat);
     let brief = call("GET", &format!("{route}/brief"), None, 15);
     let brief = json!({"artboard": brief["artboard"], "page": brief["page"], "file": brief["file"]});
-    let at = iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+    let at = now();
     let label = esc(r["label"].as_str().unwrap_or(""));
     let rows: String = brief.as_object().map(|m| m.iter().filter_map(|(k, v)| Some(format!("<li><b>{k}</b>: {}</li>", esc(v.as_str()?)))).collect()).unwrap_or_default();
     let why: String = log.iter().map(|l| format!("<li>{}</li>", esc(l))).collect();
@@ -1427,11 +1482,60 @@ fn verify(k: Check) -> Value {
     std::fs::write(out.join("report.html"), report).unwrap_or_else(|e| die(e));
     let mut kept = json!({"mode": k.mode, "ok": ok, "matches": matches, "chat": k.chat, "at": at, "approved_version": r["rev"]});
     for key in ["delivered_artboard", "diff", "max_diff", "differences"] { if !res[key].is_null() { kept[key] = res[key].clone(); } }
+    let mut seen = look(canvas, &r, k.url, w, &steps, &before, state.as_deref(), &cv["checks"][artboard]).unwrap_or_else(|e| json!({"unseen": e}));
+    (seen["at"], seen["url"], seen["approved_version"]) = (json!(at), json!(k.url), r["rev"].clone());
+    let same = seen["found"]["total"] == json!(0);
+    let _ = try_call("POST", &format!("{route}/check"), Some(seen), 15);
     call("POST", &format!("{route}/verify"), Some(kept), 15);
-    if !did.is_empty() && (ok || divergences.iter().any(|d| d["state"] == "accepted")) { call("POST", &format!("/api/artboards/{did}/state"), Some(json!({"state": "delivered"})), 15); }
+    if ok && same { let _ = try_call("POST", &format!("{route}/state"), Some(json!({"state": "delivered"})), 15); }
     if let Some(f) = res["files"].as_array_mut() { f.push(json!(abs("report.html"))); }
     (res["ok"], res["log"], res["report"], res["brief"], res["divergences"], res["at"]) = (json!(ok), json!(log), json!(abs("report.html")), brief, json!(divergences), json!(at));
     res
+}
+
+/// Look at the page `url` as the person will: freeze it again (see `try_snapshot`), take its
+/// picture and that of the approved artboard `r` of canvas `canvas`, `w` px wide and as tall as each page up to 4000 px, read the pieces of both
+/// (see `crate::contract::pieces`) and find what differs (see `find` in compare.js). Keep the two pictures with the other ones as
+/// page `/a/check/<canvas>/<artboard>`, 1 px by 1 px, at revisions `approved` and `page`, in place of the ones of the check before, at most 8 MB
+/// each, and return {found: {total, list}, pictures: true}, each difference `prior`, the check before, says the person keeps still
+/// kept. Fail with the reason when a page cannot be read, and then keep no picture.
+#[allow(clippy::too_many_arguments)]
+fn look(canvas: &str, r: &Value, url: &str, w: i64, steps: &[Value], before: &[String], state: Option<&str>, prior: &Value) -> std::result::Result<Value, String> {
+    let artboard = r["id"].as_str().unwrap_or("");
+    let dir = std::env::temp_dir().join(format!("anyfeedback-look-{:x}", rand::random::<u64>()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let run = || -> std::result::Result<Value, String> {
+        let snap = try_snapshot(url, &dir.join("page.html"), w, steps, before, state, &[], None, None)?;
+        let html = std::fs::read_to_string(snap["file"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+        let page = dir.join("shown.html");
+        std::fs::write(&page, crate::server::at_height(&html, crate::flow::window_height(r["view_h"].as_f64(), w))).map_err(|e| e.to_string())?;
+        let src = r["src"].as_str().map(str::to_string).unwrap_or_else(|| format!("/a/{artboard}"));
+        let sides = [("approved", format!("{}{src}?r={}", ensure(), r["rev"].to_string().trim_matches('"'))), ("page", crate::contract::file_url(&page))];
+        let mut data = Vec::new();
+        for (name, at) in &sides {
+            let read = crate::contract::pieces(&home(), at, w as u32).map_err(|e| e.to_string())?;
+            let (tall, file) = (read["size"][1].as_u64().unwrap_or(900).clamp(100, 4000) as u32, dir.join(format!("{name}.png")));
+            crate::shot::shot(&home(), at, w as u32, tall, 1.0, &file, false, false, &[]).map_err(|e| e.to_string())?;
+            let img = std::fs::read(&file).map_err(|e| e.to_string())?;
+            data.push((base64::engine::general_purpose::STANDARD.encode(img), read["pieces"].clone()));
+        }
+        let side = |i: usize| json!({"img": format!("data:image/png;base64,{}", data[i].0), "pieces": data[i].1}).to_string().replace("</", "<\\/");
+        let sheet = dir.join("compare.html");
+        std::fs::write(&sheet, format!("<!doctype html><meta charset=utf-8><script>{}</script><script>const A = {}, B = {};</script>",
+            include_str!("../skills/anyfeedback/assets/compare.js"), side(0), side(1))).map_err(|e| e.to_string())?;
+        let mut found = crate::shot::evaluate(&home(), &crate::contract::file_url(&sheet), 800, 600, "Compare.find(A, B)").map_err(|e| e.to_string())?;
+        let same = |a: &Value, b: &Value| ["t", "k", "n", "from", "to"].iter().all(|k| a[k] == b[k]);
+        for d in found["list"].as_array_mut().into_iter().flatten() {
+            if prior["found"]["list"].as_array().into_iter().flatten().any(|p| p["answer"] == "keep" && same(p, d)) { d["answer"] = json!("keep"); }
+        }
+        for ((name, _), (img, _)) in sides.iter().zip(&data) {
+            try_call("POST", "/api/shot", Some(json!({"src": format!("/a/check/{canvas}/{artboard}"), "r": name, "w": 1, "h": 1, "data": img})), 60)?;
+        }
+        Ok(json!({"found": found, "pictures": true}))
+    };
+    let out = run();
+    let _ = std::fs::remove_dir_all(&dir);
+    out
 }
 
 /// Return the layout contract of the artboard `a` of the state of its canvas, see `crate::contract::measure`, or the reason it
@@ -1462,7 +1566,7 @@ fn package(canvas: &str, ids: &[String]) -> Value {
 /// not, and, with a card, when an artboard has no address, an address holds a character a shell would read, or devboard fails.
 fn release(canvas: &str, card: Option<&str>, urls: &[String]) -> Value {
     let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
-    if !st["comments"].as_array().into_iter().flatten().any(|c| c["anchor"]["kind"] == "release") { die(format!("nothing was released on canvas {canvas}: the person clicks Release for development first")); }
+    if released(&st).is_none() { die(format!("nothing was released on canvas {canvas}: the person clicks Release for development first")); }
     let ids = handed(&st);
     let given: Vec<(&str, &str)> = urls.iter().map(|u| u.split_once('=').filter(|(a, _)| ids.iter().any(|i| i == a))
         .unwrap_or_else(|| die(format!("--url must read <artboard id>=<address>, of a released artboard ({}): {u}", ids.join(", "))))).collect();
@@ -1489,13 +1593,20 @@ fn release(canvas: &str, card: Option<&str>, urls: &[String]) -> Value {
     out
 }
 
-/// Return the ids of the artboards canvas `st`, a state of it, hands over for development: those of its latest release, or,
-/// before any, every one on show (not archived, rejected or generating, and not the delivered copy of another).
+/// Return the ids of the artboards of canvas `st`, a state of it, in the latest release of its file that has any of them, made on
+/// this canvas or on another one of the file; None before any.
+fn released(st: &Value) -> Option<Vec<String>> {
+    st["releases"].as_array()?.iter().rev().find_map(|r| {
+        let page = r["pages"].as_array()?.iter().find(|p| p["canvas_id"] == st["id"])?;
+        Some(page["artboards"].as_array()?.iter().filter_map(|a| a.as_str().map(str::to_string)).collect::<Vec<_>>()).filter(|l| !l.is_empty())
+    })
+}
+
+/// Return the ids of the artboards canvas `st`, a state of it, hands over for development: those of its latest release (see
+/// `released`), or, before any, every one on show (not archived, rejected or generating, and not the delivered copy of another).
 fn handed(st: &Value) -> Vec<String> {
     let text = |v: &Value| v.as_str().map(str::to_string);
-    if let Some(r) = st["comments"].as_array().into_iter().flatten().rfind(|c| c["anchor"]["kind"] == "release") {
-        return r["anchor"]["artboards"].as_array().into_iter().flatten().filter_map(text).collect();
-    }
+    if let Some(ids) = released(st) { return ids; }
     st["artboards"].as_array().into_iter().flatten()
         .filter(|a| !["archived", "rejected", "generating"].contains(&a["state"].as_str().unwrap_or("")) && !a["label"].as_str().unwrap_or("").ends_with(" · Delivered"))
         .filter_map(|a| text(&a["id"])).collect()
@@ -1599,14 +1710,22 @@ pub fn run(cli: Cli) {
             let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
             let mut out = json!({"comment": got, "status": st});
             if out["comment"]["anchor"]["kind"] == "release" {
-                let ids: Vec<String> = out["comment"]["anchor"]["artboards"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
-                out["release"] = package(out["comment"]["canvas_id"].as_str().unwrap_or(""), &ids);
+                let anchor = &out["comment"]["anchor"];
+                let pages = anchor["pages"].as_array().cloned().unwrap_or_else(|| vec![json!({"canvas_id": out["comment"]["canvas_id"], "artboards": anchor["artboards"]})]);
+                let mut list = Vec::new();
+                for p in &pages {
+                    let ids: Vec<String> = p["artboards"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
+                    let mut got = package(p["canvas_id"].as_str().unwrap_or(""), &ids);
+                    for a in got["artboards"].as_array_mut().into_iter().flatten() { a["canvas"] = p["canvas_id"].clone(); list.push(a.take()); }
+                }
+                out["release"] = json!({"rule": crate::contract::RULE, "artboards": list});
             }
             out
         }
         Verb::Finish { comment, text, files, publish, answer, review, viewport_height, keep_vh, before, state, clip, clip_seconds, .. } => {
             let view_h = if keep_vh { Some(0.0) } else { viewport_height };
             let c = call("GET", &format!("/api/comments/{comment}"), None, 15);
+            if c["state"] == "held" && c["meta"]["stopped"] == 1 { die(format!("the person stopped comment {comment}: leave it as it is and go on to the next one")); }
             let cid = c["canvas_id"].as_str().unwrap_or("").to_string();
             let canvas = call("GET", &format!("/api/canvas/{cid}"), None, 15);
             let arts = canvas["artboards"].as_array().cloned().unwrap_or_default();
@@ -1685,7 +1804,7 @@ pub fn run(cli: Cli) {
         Verb::FlowAddWire { at, from, to, label, step, id, color } =>
             with_flow(&at, |f| crate::flow::add_wire(f, &from, &to, &label, step, id.as_deref(), color.as_deref())),
         Verb::FlowAddStep { at, title, text } => with_flow(&at, |f| crate::flow::add_step(f, &title, &text)),
-        Verb::FlowRefresh { at, id, state } => with_flow(&at, |f| crate::flow::refresh(f, id.as_deref(), state.as_deref())),
+        Verb::FlowRefresh { at, id, state } => flow_refresh(&at, id.as_deref(), state.as_deref()),
         Verb::Changes { at, screen } => with_flow(&at, |f| crate::flow::changes(f, &screen)),
         Verb::History { at, artboard } => {
             let mut out = with_flow(&at, |f| crate::flow::history(f, &artboard));
@@ -1845,7 +1964,8 @@ pub fn run(cli: Cli) {
                 for p in pages.as_array_mut().into_iter().flatten().filter(|p| p.is_object() && !p["id"].is_string()) {
                     p["id"] = json!(crate::flow::free_id(f, p["label"].as_str().unwrap_or(""), &mut seen)?);
                 }
-                announce(&canvas, &pages);
+                crate::flow::arrange(f, &mut pages);
+                announce(&canvas, &pages, &before, state.as_deref());
                 crate::flow::import(f, &pages, &before, state.as_deref(), told)
             })
         }
@@ -1940,6 +2060,7 @@ pub fn run(cli: Cli) {
             let url = format!("{}/c/{canvas}?compare={}{}", ensure(), artboards.join(","), mode.map(|m| format!("&mode={m}")).unwrap_or_default());
             json!({"url": url, "opened": show(&url)})
         }
+        Verb::Layout { canvas, artboard, mode } => call("POST", &format!("/api/canvas/{canvas}/layout"), Some(json!({"artboard_id": artboard, "layout": mode})), 15),
         Verb::FileStatus { canvas, status } => {
             let file = call("GET", &format!("/api/canvas/{canvas}"), None, 15)["file_id"].as_str().unwrap_or_default().to_string();
             call("POST", &format!("/api/files/{file}/status"), Some(json!({"status": status})), 15)

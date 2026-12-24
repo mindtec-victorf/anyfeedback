@@ -1,5 +1,49 @@
 # Changelog
 
+## 2.9.0
+
+- **A new look, dark only:** the home, the canvas, its menus and its panels share one set of colors, icons and controls. The light
+  theme is gone; a browser that kept it opens dark. **Effects: Light** in the settings uses less of the graphics card.
+- **What you do shows at once:** a comment, a reply, a resolve, an approval, a new name or a file sent to the trash is on the screen
+  before the server answers. When the server refuses a change, it is taken back and the screen says so. A text is never lost: it
+  stays with "Not sent. Your text is kept." and **Try again**, and one still on its way when the page closes goes out when it opens.
+- **For you:** the side panel and the home gather what waits for you: questions of the agent, finished work to accept or send back,
+  and answers to read. You answer right there, five at a time, and what is older than 72 hours folds away.
+- **Side panel with For you, Chat and Brief:** For you also shows what the agent is doing, with **Stop** and the comments up next,
+  which you can put in another order. The brief of the artboard, the page and the file is edited in place.
+- **One comment for many places:** hold Shift, click each place, on one or more artboards, and release Shift to write.
+- **Release for development in three sizes:** every approved artboard, the page or the whole file, with a preview of what goes
+  and why the others stay. Undo takes the whole release back.
+- **Variations in a stack:** the variations of a screen sit on top of each other, one at a time; press S or run `layout --mode side`
+  to spread them, and keep the one you approve.
+- **Reject in one click:** rejecting an artboard no longer asks for a reason, and **Ask for a change** is an answer of its own.
+- **Earlier versions:** the last 20 versions of each artboard are kept. Open them from the More menu, or go back in time on the timeline.
+- **One difference at a time:** after `verify`, the canvas shows what the live page has different from the approved artboard, one
+  difference at a time, zoomed in on both sides, with two answers: Fix it, which reaches the agent as a comment on the spot, and
+  Keep the new one. The strip under the artboard says how many there are, and For you and the new Checks page of the file list
+  them. `verify` answers as before; it now freezes the page a second time, to keep its picture.
+- **A delivery waits for every answer:** an artboard, or a comment on it, is not marked delivered while a difference of its latest
+  `verify` has no answer from the person or waits for a fix they asked for; the refusal says how many. With no difference, a
+  passing `verify` marks the artboard delivered by itself.
+- **No loose copy of the page:** `verify --mode pixel` no longer adds "<artboard> · Delivered" beside the approved artboard: the page
+  is seen inside it. `delivered_artboard` is now the approved artboard and `compare_url` opens the comparison there. The copies
+  already made stay.
+- **Before and after:** work the agent finished shows the artboard as it was when you commented beside how it is now.
+- **Stop an import, and try a page again:** **Stop** ends a running import and keeps the pages that arrived. A page that failed is
+  captured again from the canvas, and one with missing images says so.
+- **Duplicate:** Ctrl+D or the right-click menu copies an artboard.
+- **Home:** search files and folders with Ctrl+K, and press Enter to look inside artboards, comments and briefs. Folders have a page of
+  their own, Settings has the shortcuts and the language, and the first run shows the two steps to connect an agent.
+- **On the phone:** the home and the canvas fit 390 px, with the comment button, the pages in a sheet and the questions one by one.
+- **When AnyFeedback stops:** the page says your files are safe, **See what happened** tells when the last answer came, and **Start
+  again** in the app starts it without closing the window.
+- **Faster to open and to move:** a canvas opens from the pictures already kept and going between the home and a canvas no longer
+  freezes the window. Publishing no longer reads the HTML of every artboard.
+- **For agents:** a comment that comes with `stopped: true` was stopped by the person: leave it and take the next one. `compare` opens
+  one difference at a time by default for two artboards; `--mode side` shows the whole screens.
+- **A shorter skill:** the agent answers the pin first, works on one request at a time and shows large work part by part; a release
+  now has a clear end. The rest is in `references/`, read only when the task needs it.
+
 ## 2.8.0
 
 - **Imported screens hold their place:** `flow-import` shows every screen at once, in its final place and size, waiting. Each

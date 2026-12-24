@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/logo.svg" width="112" alt="AnyFeedback logo">
+  <img src="docs/media/logo.png" width="112" alt="AnyFeedback logo">
 </p>
 
 <h1 align="center">AnyFeedback</h1>
@@ -21,26 +21,30 @@
   <img src="https://img.shields.io/badge/any_agent-JSON_CLI-555555" alt="Any agent">
 </p>
 
-![A person groups two places of an artboard in one comment and sends it; the agent picks it up, the artboard shows a scan while it works, then crossfades to the new version and the reply appears in the thread](docs/media/anyfeedback.gif)
+![A person groups two places of an artboard in one comment and sends it; the agent answers on the pin, a light runs around the artboard while it works, then the new version appears and the comment is resolved](docs/media/anyfeedback.gif)
 
 Your agent publishes the artboards it builds to a local canvas. You point at what is wrong and write
-what you want. The comment lands in that agent's chat, the agent claims it, edits, republishes, and
-the artboard updates in front of you with the reply in the thread. No screenshots pasted into the
+what you want. The comment lands in that agent's chat, the agent answers on the pin, edits, and
+the artboard updates in front of you. No screenshots pasted into the
 chat, no "the second button from the left".
 
 - **Point, don't describe.** Click an element, drag an area, right-click for the exact layer, or
   hold Shift to put several places in one comment. The agent gets the selector, the text and the
   artboard, not a guess.
-- **Live, both ways.** You see when the agent receives, takes and finishes each comment: the pin
-  pulses, a scan runs over the artboards being worked on, and the new version crossfades in.
-- **Versions side by side.** Variants sit next to each other on an infinite canvas, with shared
-  parts linked across them and desktop, tablet and phone presets for every artboard at once.
+- **Live, both ways.** What you do shows at once, before the server answers. You see when the agent
+  receives, starts and finishes each comment, and you can stop it or reorder what comes next.
+- **For you.** One panel gathers what waits for you: the agent's questions, finished work to accept
+  or send back, and answers to read.
+- **Compare.** Put versions side by side, under a curtain, blinking in place, or one difference at a
+  time, zoomed in on both. Variations of a screen sit in a stack until you keep one.
+- **From approved to built.** Release the approved artboards for development. The agent builds them
+  in your project, and `verify` compares the running page with the artboard you approved.
 - **Real artboards too.** `publish --url` freezes a page of a running app into one self-contained
   file with [AnySnap](https://github.com/mindtec-victorf/anysnap), with the data the
   page shows, personal data included.
-- **Any agent.** A small CLI that answers in JSON. Claude Code gets a plugin with a skill and a
-  SessionStart hook; Codex, Cursor or anything with a shell uses the same commands.
-- **Local.** One Python process on `127.0.0.1`, standard library only. Nothing leaves your machine.
+- **Any agent.** A small CLI that answers in JSON. Claude Code gets a plugin with skills and hooks; Codex, Cursor or anything with a shell uses the same commands.
+- **Local.** One small server on `127.0.0.1`, with no account. Your artboards and comments stay on
+  your machine.
 - **On your phone.** The phone button shows a QR code: a phone on the same Wi-Fi opens the canvas with
   a secret link, pans and pinches with the fingers and pins comments with a tap.
 
@@ -60,9 +64,10 @@ git clone https://github.com/mindtec-victorf/anyfeedback
 claude --plugin-dir ./anyfeedback
 ```
 
-The plugin runs on Python 3 as it is. For the native binary (faster start, no Python), run the installer from the
-plugin folder once; it checks the download against the release's `SHA256SUMS` and installs to `~/.anyfeedback/bin`.
-The hook and the skill use it from then on. On Windows it also installs the AnyFeedback desktop app (checked the same
+Then run the installer from the plugin folder once. It installs the native binary to `~/.anyfeedback/bin`, after checking
+the download against the release's `SHA256SUMS`, and the hooks and the skills use it from then on. Without it the plugin
+falls back to a smaller Python 3 version, without `patch`, `edit`, shared parts or `release`. On Windows the installer also
+adds the AnyFeedback desktop app (checked the same
 way) and starts it in the tray, so agents open canvases in the app; add `-NoApp` to skip it.
 
 ```powershell
@@ -76,20 +81,20 @@ sh install.sh
 With Claude Code in WSL, run only `install.ps1` on Windows: the hook and the skill in WSL use the binary installed
 there, so WSL and the desktop app share one server and one database. `install.sh` in WSL is not needed.
 
-For `publish --url`, also install AnySnap:
-`npm i -g playwright && npx playwright install chromium && npm i -g github:mindtec-victorf/anysnap`.
+To freeze pages of a running app (`publish --url`), you also need Node.js and a Chromium:
+`npm i -g playwright && npx playwright install chromium`. AnySnap itself installs on the first freeze.
 
 ## Use
 
 Ask the agent for an artboard with comments, for example *"prototype the customers list and open it
 in AnyFeedback"*. The agent:
 
-1. writes each artboard as one self-contained HTML file, creates a canvas and publishes the artboards;
-2. gives you the canvas link and watches its inbox (`watch`);
-3. for each comment, runs `start` (claims it and shows its live status), edits the files, and runs
-   `finish` (republishes, replies on the pin, resolves).
+1. opens a canvas and publishes the artboards, from HTML it wrote or from pages of a running app;
+2. opens the canvas for you, in the desktop app or the browser, and watches its inbox (`watch`);
+3. for each comment, replies with what it will do, runs `start` (its live status shows on the pin),
+   changes the element with `patch`, and runs `finish` (replies and resolves).
 
-You open the link and comment:
+You comment on the canvas:
 
 | Action | How |
 | --- | --- |
@@ -106,25 +111,26 @@ You open the link and comment:
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
 | Close the open comment | **Esc**, or the × on the comment (comment mode stays on) |
 | Leave comment mode | **V**, or the arrow in the toolbar (right-click the button to change the key) |
+| Compare two artboards | **D**, or Compare in the toolbar |
 | Arrange every artboard again | the grid button in the toolbar |
 
-The toolbar also switches every artboard between desktop, tablet (768) and phone (390), and
-between the light and dark theme. Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
+The toolbar also switches every artboard between 1920, 1440, 768 and 390 px wide.
+Set `ANYFEEDBACK_LANG=pt-BR` for the canvas in Portuguese.
 
 Only pages served by AnyFeedback itself may write to its API. To let a tool of your own write too (a browser
 extension, for example), list its exact origins in `ANYFEEDBACK_ORIGINS`, separated by commas:
 `ANYFEEDBACK_ORIGINS=chrome-extension://<id>,moz-extension://<uuid>`. Anything listed can create canvases and comments.
 
-The home page of the server (`http://127.0.0.1:4780/`) lists the files: each chat keeps its canvases in one file, with a
-live preview, its open comments and the agent's questions, a search over files, artboards and comments, and a button to
-download it as `.anyc`. Import a `.anyc` with the button or by dropping it on the page.
+The home page (`http://127.0.0.1:4780/`) shows what waits for you and your files, one per topic, in folders. **Ctrl+K**
+searches files, artboards, comments and briefs. Download a file as `.anyc`, or import one with the button or by dropping
+it on the page.
 
 A flow can also explain its back end: the **Back-end** switch shows requests, servers, queues, workers and databases
 as cards joined by numbered wires, with a step-by-step panel that walks through them. The agent posts its doubts on
 the canvas, on an artboard, a node, a wire or the canvas as a whole, usually with options to answer in one click.
 
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
-When the session resumes, the SessionStart hook tells the chat its id and any comments still
+When the session resumes, a hook tells the chat its id and any comments still
 pending, so nothing is lost across `/clear` or a restart.
 
 ## Flows
@@ -141,15 +147,15 @@ The engine is the CLI; nothing in it is specific to Claude Code. Add the portabl
 instructions file your agent reads:
 
 ```bash
-python3 skills/anyfeedback/scripts/anyfeedback.py agent-guide >> AGENTS.md
+~/.anyfeedback/bin/anyfeedback agent-guide >> AGENTS.md
 ```
 
 The agent picks a chat id (for example `codex-customers`) and loops on
-`anyfeedback.py wait --chat <id>`, a blocking call that returns as soon as comments arrive. It
+`anyfeedback wait --chat <id>`, a blocking call that returns as soon as comments arrive. It
 needs no background watcher and no hook.
 
 Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the same verbs as tools:
-`anyfeedback mcp` serves them over stdio, one tool per verb (`create_canvas`, `publish`, `wait`,
+`anyfeedback mcp` serves them over stdio, one tool per verb (`open`, `publish`, `wait`,
 `start`, `finish`...), with the guide as the server's instructions.
 
 ```json
@@ -163,8 +169,7 @@ Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the sam
 | Codex | `~/.codex/config.toml`: `[mcp_servers.anyfeedback]`, `command = "anyfeedback"`, `args = ["mcp"]` |
 | Claude Code | `claude mcp add anyfeedback -- anyfeedback mcp`, or the plugin, which needs no MCP |
 
-Use the full path of the binary (`~/.anyfeedback/bin/anyfeedback`), or
-`python3 skills/anyfeedback/scripts/anyfeedback.py mcp` without it.
+Use the full path of the binary (`~/.anyfeedback/bin/anyfeedback`).
 
 AnyFeedback has no AI inside and no account. The agent you already use does the work, on your own AI plan;
 AnyFeedback only carries the artboards and the comments between it and the people.
@@ -182,15 +187,16 @@ frame it; the files page cannot be framed.
 ## Works on
 
 Linux, Windows, macOS and WSL. CI tests Linux and Windows.
-Requires Python 3.10 or newer, standard library only. Node.js and AnySnap are needed only for
-`publish --url`; Playwright for Python only to run the tests.
+The native binary needs nothing else; the Python fallback needs Python 3.10 or newer. Node.js and a
+Chromium are needed only to freeze running pages; Playwright for Python only to run the tests.
 
 ## Learn more
 
-- [SKILL.md](skills/anyfeedback/SKILL.md): the full agent reference — every verb, the watcher
-  line, comment anchors, versions, real artboards, rules.
-- `python3 skills/anyfeedback/scripts/anyfeedback.py agent-guide`: the short guide for any agent.
-- [skills/flow/SKILL.md](skills/flow/SKILL.md): flows of artboards and arrows kept in Git.
+- [SKILL.md](skills/anyfeedback/SKILL.md): how the agent works, with the details in
+  [references/](skills/anyfeedback/references).
+- `anyfeedback agent-guide`: the short guide for any agent.
+- [skills/flow/SKILL.md](skills/flow/SKILL.md): flows of artboards and arrows.
+- [CHANGELOG.md](CHANGELOG.md): what is new in each version.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to help.
 
 ## License

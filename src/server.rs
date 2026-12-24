@@ -40,7 +40,12 @@ pub struct App {
     lan: Mutex<Option<Lan>>,
     views: Mutex<HashMap<String, usize>>,
     watchers: Mutex<HashMap<String, (u128, u32)>>,
+    kept: Mutex<std::collections::VecDeque<(String, String)>>,
 }
+
+/// How many pages left by the person the server holds for their pictures, and the most bytes each may have.
+const KEPT: usize = 16;
+const MAX_KEPT: usize = 8 << 20;
 
 struct ViewGuard {
     app: Arc<App>,
@@ -267,10 +272,11 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
      ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge|archive|unarchive)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"), ("fstatus", r"^/api/files/([a-z0-9]+)/status$"),
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
-     ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
+     ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("artv", r"^/a/([a-z0-9]+)/v/(\d{1,9})$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
-     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
-     ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|delete)$"),
+     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state|stop|order)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
+     ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|check|delete)$"),
+     ("dup", r"^/api/canvas/([a-z0-9]+)/duplicate$"),
      ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
@@ -418,10 +424,56 @@ impl App {
         Ok(json!({"artboard": aid, "file": file, "matches": n, "bytes_before": old.len(), "bytes_after": new.len()}))
     }
 
+    /// Capture artboard `aid` of canvas `canvas_id` again in the background with the command line of AnyFeedback (see `command_line`) and
+    /// return {id}: a screen its import could not bring is imported again, with what that import was given (see `Store::retry`), and one already there
+    /// is refreshed, its last failure forgotten; how it ends reaches the canvas as any import does. Fail with `Bad` when this
+    /// program has no command line beside it.
+    fn capture(&self, canvas_id: &str, aid: &str) -> Result<Value> {
+        let mut cmd = std::process::Command::new(command_line().ok_or_else(|| Error::Bad("the command line of AnyFeedback is not installed with this app".into()))?);
+        let mut spec = None;
+        if let Some(r) = self.store.retry(canvas_id, aid) {
+            let file = std::env::temp_dir().join(format!("anyfeedback-retry-{:016x}.json", rand::random::<u64>()));
+            std::fs::write(&file, json!([r["page"]]).to_string())?;
+            cmd.args(["flow-import", "--canvas", canvas_id, "--pages"]).arg(&file);
+            for u in r["before"].as_array().into_iter().flatten().filter_map(Value::as_str) { cmd.args(["--before", u]); }
+            if let Some(s) = r["state"].as_str() { cmd.args(["--state", s]); }
+            spec = Some(file);
+        } else {
+            self.store.recaptured(canvas_id, &json!({"settled": [aid]}))?;
+            cmd.args(["flow-refresh", "--canvas", canvas_id, "--id", aid]);
+        }
+        let null = std::process::Stdio::null;
+        cmd.current_dir(crate::home()).stdin(null()).stdout(null()).stderr(null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let mut child = cmd.spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            if let Some(f) = spec { let _ = std::fs::remove_file(f); }
+        });
+        Ok(json!({"id": aid}))
+    }
+
     /// Send `event` to every live page of canvas `canvas_id` and wake every inbox long-poll.
     pub fn emit(&self, canvas_id: &str, event: &str) {
         let _ = self.events.send((canvas_id.to_string(), event.to_string()));
         self.chat.notify_waiters();
+    }
+
+    /// Send an "artboard" event to every other canvas of each release for development that covers canvas `canvas_id`, or was made on
+    /// it, whose pages show how much of what was released there is delivered.
+    fn emit_release(&self, canvas_id: &str) -> Result<()> {
+        let list = self.store.releases(canvas_id)?;
+        let mut told = vec![canvas_id];
+        for r in list.as_array().into_iter().flatten() {
+            let on: Vec<&str> = r["pages"].as_array().into_iter().flatten().map(|p| &p["canvas_id"]).chain([&r["canvas_id"]]).filter_map(Value::as_str).collect();
+            if !on.contains(&canvas_id) { continue; }
+            for c in on { if !told.contains(&c) { told.push(c); self.emit(c, "artboard"); } }
+        }
+        Ok(())
     }
 
     /// Return the agent cursors of canvas `canvas_id` reported in the last PRESENCE_TTL seconds, oldest first.
@@ -454,7 +506,7 @@ impl App {
 
     /// Answer a GET for `path` with query `q` (everything but the live event stream and the inbox long-poll): the home page of
     /// files (framable by this server's own pages), the desktop app's frame page (`/app`, which shows in a full-window frame the
-    /// local path held in its address fragment), the canvas page, the bridge, canvas and agent rail scripts, the script of this machine (`/local.js`, the file
+    /// local path held in its address fragment), the canvas page, the bridge, canvas and interface scripts, the style sheet of the home and canvas pages (`/style.css`), the script of this machine (`/local.js`, the file
     /// `local.js` of the state directory, empty when there is none, which the home and canvas pages run last), artboard HTML, files of a flow folder (screens get the bridge; fonts are readable from the sandboxed screens, as blobs are),
     /// embedded blobs (`/b/<sha>`, kept by the browser for good and readable from sandboxed screens), canvas, file and comment JSON, the agents (`/api/agents`, each with its cursor `color`), presence, health, config, `/api/shot` (a picture of a page of this server taken with the installed Chrome or Edge, scaled by `s` when given, PNG, WebP or JPEG as its content type says, see `crate::shot::cached`; with `only=1` only a picture already cached, 404 when none is) and
     /// `/api/render` (the page `src` as Chrome draws it now in a `w`×`h` viewport, the part `x`, `y`, `cw`, `ch` at `scale` when
@@ -500,11 +552,25 @@ impl App {
         if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", Some(EMBED))); }
         if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
         if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/rail.js" { return Ok(asset("rail.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/send.js" { return Ok(asset("send.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
         if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
         if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
+        if !param(q, "kept").is_empty() && (path.starts_with("/a/") || path.starts_with("/f/")) {
+            let html = self.left(&format!("{path}?kept={}", param(q, "kept")))?;
+            return Ok(send(200, html, "text/html; charset=utf-8", Some("sandbox allow-scripts")));
+        }
         if let Some(m) = route("art", path) {
             let (html, view_h) = self.store.artboard_html(m[0])?;
+            return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
+        }
+        if let Some(m) = route("artv", path) {
+            let (html, view_h) = self.store.version_html(m[0], m[1].parse().map_err(|_| Error::NotFound(m[1].into()))?)?;
             return Ok(by_revision(send(200, inject(&html, m[0], view_h), "text/html; charset=utf-8", Some("sandbox allow-scripts")), q));
         }
         if let Some(m) = route("blob", path) {
@@ -543,6 +609,10 @@ impl App {
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
+            if m[1] == "handover" {
+                let plan = |scope: &str| self.store.handover_plan(m[0], scope);
+                return Ok(js(200, &json!({"approved": plan("approved")?, "page": plan("page")?, "file": plan("file")?})));
+            }
             if m[1] == "parts" {
                 let (root, file) = (self.root_of(m[0])?, param(q, "file"));
                 return Ok(js(200, &if file.is_empty() { crate::parts::list(&root)? } else { crate::parts::get(&root, &file)? }));
@@ -559,14 +629,20 @@ impl App {
         if path == "/api/shot" {
             let size = |k: &str, d: u32| param(q, k).parse().unwrap_or(d);
             let (src, rev, w, h, scale) = (param(q, "src"), param(q, "r"), size("w", 1280), size("h", 800), param(q, "s").parse().unwrap_or(1.0));
-            let p = if param(q, "only") == "1" {
+            let kept = src.contains("?kept=");
+            if kept { self.left(&src)?; }
+            let (p, old) = if param(q, "only") == "1" {
                 crate::shot::stored(&crate::home(), &src, &rev, w, h, scale)?.ok_or_else(|| Error::NotFound("no picture cached".into()))?
-            } else { crate::shot::cached(&crate::home(), self.port, &src, &rev, w, h, scale)? };
-            let img = std::fs::read(p)?;
+            } else { (crate::shot::cached(&crate::home(), self.port, &src, &rev, w, h, scale)?, false) };
+            let img = std::fs::read(&p)?;
+            if kept { let _ = std::fs::remove_file(&p); }
             let kind = if img.starts_with(b"\x89PNG") { "image/png" } else if img.starts_with(b"\xFF\xD8") { "image/jpeg" } else { "image/webp" };
-            return Ok(reusable(img, kind, None));
+            let mut r = reusable(img, kind, None);
+            if old { r.headers_mut().insert("x-old", HeaderValue::from_static("1")); }
+            return Ok(r);
         }
         if path == "/api/render" {
+            if param(q, "src").contains("?kept=") { self.left(&param(q, "src"))?; }
             let num = |k: &str| param(q, k).parse::<f64>().ok();
             let clip = match (num("x"), num("y"), num("cw"), num("ch")) { (Some(x), Some(y), Some(cw), Some(ch)) => Some((x, y, cw, ch)), _ => None };
             let jpeg = param(q, "fmt") == "jpeg";
@@ -591,14 +667,21 @@ impl App {
         if path == "/api/health" { return Ok(js(200, &json!({"ok": true, "pid": std::process::id(), "version": VERSION}))); }
         if path == "/api/config" {
             let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
-            return Ok(js(200, &json!({"lang": env("ANYFEEDBACK_LANG", "en"), "dither": env("ANYFEEDBACK_DITHER", "scan")})));
+            let lang = self.store.lang().unwrap_or_else(|| env("ANYFEEDBACK_LANG", "en"));
+            return Ok(js(200, &json!({"lang": lang, "dither": env("ANYFEEDBACK_DITHER", "scan")})));
         }
         Ok(js(404, &json!({"error": "not found"})))
     }
 
+    /// Return the page held under the address `at` that `/api/kept` answered; fails with NotFound once KEPT newer ones came.
+    fn left(&self, at: &str) -> Result<String> {
+        self.kept.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == at).map(|(_, h)| h.clone()).ok_or_else(|| Error::NotFound("this page is no longer kept".into()))
+    }
+
     /// Answer a POST that changes state at `path` with the JSON body `b`, emitting the matching live event after each write.
-    /// `/api/shot` caches `data`, a base64 picture of the page `src` taken by the desktop app, under the same `r`, `w`, `h` and
-    /// `s` a GET of `/api/shot` asks with (see `crate::shot::keep`), and answers {"ok": true}.
+    /// `/api/shot` caches `data`, a base64 picture of the page `src` as the person left it, under the same `r`, `w`, `h` and
+    /// `s` a GET of `/api/shot` asks with (see `crate::shot::keep`), and answers {"ok": true}. `/api/kept` holds `html`, the page `src` as the person left it (MAX_KEPT bytes at most),
+    /// in memory with the last KEPT ones, and answers {"src"}, the address `/api/shot` and `/api/render` take its pictures from.
     fn post(&self, path: &str, b: &Value) -> Result<Value> {
         let st = &self.store;
         if let Some(m) = route("brief", path) {
@@ -611,6 +694,11 @@ impl App {
             self.emit(m[0], "artboard");
             return Ok(out);
         }
+        if let Some(m) = route("dup", path) {
+            let out = st.duplicate_artboard(m[0], &need(b, "artboard_id")?, b.get("x").and_then(Value::as_f64), b.get("y").and_then(Value::as_f64))?;
+            self.emit(m[0], "artboard");
+            return Ok(out);
+        }
         if let Some(m) = route("cart", path).filter(|m| m[2] == "delete" && st.forget_arrival(m[0], m[1])) {
             self.emit(m[0], "artboard");
             return Ok(json!({"id": m[1], "canvas_id": m[0]}));
@@ -619,6 +707,7 @@ impl App {
             let art = st.ref_of(m[0], m[1])?;
             let out = match m[2] {
                 "verify" => st.record_verify(&art, b)?,
+                "check" => st.record_check(&art, b)?,
                 "delete" => st.drop_artboard(m[0], m[1])?,
                 _ => {
                     let a = st.set_artboard_state(&art, &need(b, "state")?)?;
@@ -627,10 +716,21 @@ impl App {
                 }
             };
             self.emit(m[0], "artboard");
+            if m[2] == "state" { self.emit_release(m[0])?; }
             return Ok(out);
         }
         if let Some(m) = route("verify", path) { st.approved(m[0])?; return st.record_verify(m[0], b); }
         if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
+        if path == "/api/kept" {
+            let (src, html) = (need(b, "src")?, need(b, "html")?);
+            if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains('?') { return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into())); }
+            if html.len() > MAX_KEPT { return Err(Error::TooLarge); }
+            let at = format!("{src}?kept={:016x}", rand::random::<u64>());
+            let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+            kept.push_back((at.clone(), html));
+            if kept.len() > KEPT { kept.pop_front(); }
+            return Ok(json!({"src": at}));
+        }
         if path == "/api/shot" {
             let img = base64::engine::general_purpose::STANDARD.decode(need(b, "data")?.as_bytes()).map_err(|e| Error::Bad(format!("data is not base64: {e}")))?;
             let n = |k: &str, d: f64| b.get(k).and_then(Value::as_f64).unwrap_or(d);
@@ -673,18 +773,25 @@ impl App {
                 a
             };
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "artboard");
+            if m[1] == "state" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
             return Ok(r);
         }
         if let Some(m) = route("cverb", path) {
             let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
             let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
             let mut r = match m[1] {
-                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs)?,
+                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs, some(b, "key").as_deref())?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
                 "step" => st.set_step(cid, &text(b, "text"))?,
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
                 "resolve" => st.resolve(cid, b.get("answered").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0))?,
                 "delete" => st.delete(cid)?,
+                "stop" => st.stop(cid)?,
+                "order" => match (b["before"].as_i64(), b["after"].as_i64()) {
+                    (Some(o), _) => st.order(cid, o, false)?,
+                    (_, Some(o)) => st.order(cid, o, true)?,
+                    _ => return Err(Error::Bad("missing before or after".into())),
+                },
                 "reopen" => st.reopen_comment(cid, &text(b, "text"))?,
                 "state" => st.set_comment_state(cid, &text(b, "state"), &text(b, "text"))?,
                 _ => st.fail(cid, &text(b, "reason"))?,
@@ -695,6 +802,7 @@ impl App {
                 r = st.comment(rid)?;
             }
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "comment");
+            if r["anchor"]["kind"] == "release" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
             return Ok(r);
         }
         let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
@@ -720,14 +828,17 @@ impl App {
                 (st.move_to(id, &need(b, "artboard_id")?, &b["x"], &b["y"])?, "artboard")
             }
             "arrivals" => {
+                st.recaptured(id, b)?;
                 let r = st.announce(id, b)?;
-                if ["screens", "failed", "error", "done"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
+                if ["screens", "failed", "error", "done", "stop", "unfrozen", "settled"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
                 (r, "artboard")
             }
+            "capture" => (self.capture(id, &need(b, "artboard_id")?)?, "artboard"),
             "arrange" => (st.arrange(id)?, "artboard"),
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
             "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
+            "layout" => (st.layout(id, &need(b, "artboard_id")?, &need(b, "layout")?)?, "artboard"),
             "label" => (st.relabel(id, &need(b, "artboard_id")?, &need(b, "label")?)?, "artboard"),
             "shapes" => (json!({"shapes": st.shape(id, b.get("shape").unwrap_or(&Value::Null), b.get("drop").and_then(Value::as_str))?}), "artboard"),
             "links" => {
@@ -747,7 +858,7 @@ impl App {
                 let anchor = b.get("anchor").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
                 let held = b.get("held").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0);
                 let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
-                let c = st.add_comment_with(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta, &imgs)?;
+                let c = st.add_comment_with(id, some(b, "artboard_id").as_deref(), &anchor, &need(b, "text")?, &cut(&text(b, "author"), 80), held, &meta, &imgs, some(b, "key").as_deref())?;
                 (c, "comment")
             }
             "presence" => {
@@ -771,6 +882,11 @@ impl App {
             "release" => {
                 let r = json!({"released": st.release(id, some(b, "artboard_id").as_deref())?});
                 for c in st.siblings(id)? { if c != id { self.emit(&c, "comment"); } }
+                (r, "comment")
+            }
+            "handover" => {
+                let r = st.hand_over(id, &need(b, "scope")?, &b["pages"], &need(b, "text")?, &cut(&text(b, "author"), 80))?;
+                for c in st.siblings(id)? { if c != id { self.emit(&c, "artboard"); } }
                 (r, "comment")
             }
             "status" => {
@@ -816,6 +932,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
         }
     }
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
+    if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
     serve(app, req, &nets).await
 }
 
@@ -824,13 +941,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
 /// addresses in `nets` reach it, never the phone's network link.
 async fn mcp(req: Request, nets: &[String]) -> Resp {
     let (parts, body) = req.into_parts();
-    if let Some(o) = parts.headers.get(header::ORIGIN) {
-        let o = o.to_str().unwrap_or("");
-        if !nets.iter().any(|n| o.split_once("://").is_some_and(|(_, r)| r.split('/').next() == Some(n.as_str()))) { return js(403, &json!({"error": "bad origin"})); }
-    }
-    if !parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
-        return js(415, &json!({"error": "application/json required"}));
-    }
+    if let Some(no) = refused(&parts.headers, nets) { return no; }
     let Ok(raw) = to_bytes(body, MAX_BODY).await else { return fail(Error::TooLarge) };
     let v: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return js(200, &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})) };
     match tokio::task::spawn_blocking(move || crate::mcp::answer(&v)).await {
@@ -838,6 +949,30 @@ async fn mcp(req: Request, nets: &[String]) -> Resp {
         Ok(None) => js(202, &json!({})),
         Err(e) => fail(Error::Internal(e.to_string())),
     }
+}
+
+/// Return the refusal of a write meant only for this computer: 403 when `headers` carry an Origin whose host is not one of
+/// `nets`, 415 when the body is not JSON, or None when it may go on.
+fn refused(headers: &axum::http::HeaderMap, nets: &[String]) -> Option<Resp> {
+    if let Some(o) = headers.get(header::ORIGIN) {
+        let o = o.to_str().unwrap_or("");
+        if !nets.iter().any(|n| o.split_once("://").is_some_and(|(_, r)| r.split('/').next() == Some(n.as_str()))) { return Some(js(403, &json!({"error": "bad origin"}))); }
+    }
+    if !headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
+        return Some(js(415, &json!({"error": "application/json required"})));
+    }
+    None
+}
+
+/// Answer `POST /api/config` `{"lang": "en" or "pt-BR"}` from this computer (see `refused`): keep the language and answer
+/// {lang}; 400 for any other value.
+async fn set_config(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
+    let (parts, body) = req.into_parts();
+    if let Some(no) = refused(&parts.headers, nets) { return no; }
+    let Ok(raw) = to_bytes(body, 1024).await else { return fail(Error::TooLarge) };
+    let v: Value = serde_json::from_slice(&raw).unwrap_or_default();
+    let Some(lang) = v["lang"].as_str().filter(|l| ["en", "pt-BR"].contains(l)) else { return fail(Error::Bad("lang must be en or pt-BR".into())) };
+    match app.store.set_lang(lang) { Ok(()) => js(200, &json!({"lang": lang})), Err(e) => fail(e) }
 }
 
 /// Return whether a write from page origin `o` (the Origin header) may reach the API: its host is one of `nets`, or `o` is
@@ -1176,6 +1311,34 @@ pub fn health(port: u16) -> Option<u64> {
     (v["version"] == VERSION).then(|| v["pid"].as_u64()).flatten()
 }
 
+/// Return the program that runs the command line of AnyFeedback: this one, or, from the desktop app, the `anyfeedback` installed beside
+/// it; None when there is none.
+fn command_line() -> Option<std::path::PathBuf> {
+    let me = std::env::current_exe().ok()?;
+    if me.file_stem()? == "anyfeedback" { return Some(me); }
+    Some(me.with_file_name(format!("anyfeedback{}", std::env::consts::EXE_SUFFIX))).filter(|p| p.is_file())
+}
+
+/// Ask the system to end process `pid`, with `tree` also the ones it started: at once on Windows, with SIGTERM elsewhere, which
+/// AnySnap answers by closing its browser.
+pub(crate) fn end_process(pid: u64, tree: bool) {
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/F", "/PID", &pid.to_string()]).args(tree.then_some("/T")).creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let _ = tree;
+        let mut c = std::process::Command::new("kill");
+        c.arg(pid.to_string());
+        c
+    };
+    let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+}
+
 /// Stop the server recorded in server.json of the state directory `dir` when it still answers on its recorded port with its
 /// recorded pid and reports a version other than `VERSION` (or none): ends that process and waits up to 5 s for the port to
 /// stop answering. Nothing else is ever stopped: a server of this version, a server answering with another pid, and a server
@@ -1186,20 +1349,7 @@ pub fn retire(dir: &Path) -> Result<()> {
     let (Some(port), Some(pid)) = (r["port"].as_u64().map(|p| p as u16), r["pid"].as_u64()) else { return Ok(()) };
     let Some(v) = probe(port) else { return Ok(()) };
     if v["pid"].as_u64() != Some(pid) || v["version"] == VERSION { return Ok(()); }
-    #[cfg(windows)]
-    let mut cmd = {
-        use std::os::windows::process::CommandExt;
-        let mut c = std::process::Command::new("taskkill");
-        c.args(["/F", "/PID", &pid.to_string()]).creation_flags(0x0800_0000);
-        c
-    };
-    #[cfg(not(windows))]
-    let mut cmd = {
-        let mut c = std::process::Command::new("kill");
-        c.arg(pid.to_string());
-        c
-    };
-    let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    end_process(pid, false);
     let t0 = std::time::Instant::now();
     while t0.elapsed() < Duration::from_secs(5) {
         if probe(port).and_then(|v| v["pid"].as_u64()) != Some(pid) { return Ok(()); }
@@ -1229,7 +1379,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone());
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

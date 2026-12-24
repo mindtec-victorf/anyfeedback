@@ -693,7 +693,7 @@ def test_mark_developing_hands_the_work_over_and_delivered_waits_for_a_passing_v
     assert "warning" in cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "x" * 801)
 
 
-def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_difference(env, anyfeedback_home, tmp_path):
+def test_verify_compares_the_page_inside_the_approved_artboard_and_closes_the_delivery_when_nothing_differs(env, anyfeedback_home, tmp_path):
     c = cli(env, "create-canvas", "--title", "Ver", "--chat", "chat-ver")["id"]
     page = tmp_path / "home.html"
     page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#1a5fff'>Hi</h1></body>", encoding="utf-8")
@@ -711,10 +711,10 @@ def test_verify_freezes_the_page_beside_the_approved_artboard_and_reports_the_di
     assert code == 0 and v["ok"] is True and v["diff"] <= v["max_diff"] == 0.02, v
     assert v["artboard"] == a and v["brief"] == {"artboard": "blue header", "page": "", "file": ""} and v["divergences"] == []
     assert Path(v["image"]).is_file() and "blue header" in Path(v["report"]).read_text(encoding="utf-8")
-    assert v["compare_url"].endswith(f"/c/{c}?compare={a},{v['delivered_artboard']}&mode=diff")
+    assert v["compare_url"].endswith(f"/c/{c}?compare={a}&mode=diff") and v["delivered_artboard"] == a
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     arts = {x["id"]: x for x in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/canvas/{c}", timeout=10).read())["artboards"]}
-    assert (arts[v["delivered_artboard"]]["label"], arts[v["delivered_artboard"]]["state"]) == ("Home · Delivered", "delivered")
+    assert [(x["label"], x["state"]) for x in arts.values()] == [("Home", "delivered")]
     page.write_text("<body style='margin:0;background:#fff'><h1 style='margin:0;height:300px;background:#e11'>Hi</h1></body>", encoding="utf-8")
     code, w = verify()
     assert code == 1 and w["ok"] is False and w["diff"] > 0.5 and w["delivered_artboard"] == v["delivered_artboard"]
@@ -853,7 +853,7 @@ def test_publish_many_reports_a_failed_publish_per_page_without_aborting(env, an
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine freezes before publishing the delivered artboard")
-def test_verify_leaves_no_delivered_artboard_when_the_page_cannot_be_frozen(env, anyfeedback_home, tmp_path):
+def test_verify_leaves_the_canvas_as_it_was_when_the_page_cannot_be_frozen(env, anyfeedback_home, tmp_path):
     c = cli(env, "create-canvas", "--title", "VErr", "--chat", "chat-verr")["id"]
     page = tmp_path / "ref.html"
     page.write_text("<body style='margin:0'><h1>ref</h1></body>", encoding="utf-8")
@@ -1203,7 +1203,7 @@ def test_snapshot_publish_and_verify_keep_the_data_of_the_page(env, tmp_path, ur
     r = subprocess.run([*CMD, "verify", "--canvas", c, "--artboard", a, "--url", url, "--mode", "pixel", "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=120)
     assert json.loads(r.stdout.strip().splitlines()[-1])["diff"] == 0, r.stderr
     runs = [json.loads(x) for x in Path(f"{fake}.args").read_text().splitlines()]
-    assert [r[r.index("--data") + 1] for r in runs] == ["keep"] * 3
+    assert len(runs) >= 3 and {r[r.index("--data") + 1] for r in runs} == {"keep"}
 
 
 @rust_only
@@ -1601,7 +1601,7 @@ def test_into_app_turns_loose_artboards_into_a_flow_with_their_ids_comments_and_
 
 def test_skills_teach_one_kind_of_canvas():
     skills = CLI.parents[2]
-    text = "".join((skills / s / "SKILL.md").read_text(encoding="utf-8") for s in ("anyfeedback", "flow"))
+    text = "".join(p.read_text(encoding="utf-8") for s in ("anyfeedback", "flow") for p in sorted((skills / s).glob("**/*.md")))
     for old in ("create-canvas", "publish-many", "flow-init", "--generating", "flows/import"):
         assert old not in text, old
     for verb in ("open --title", "part-patch", "part-extract", "flow-file", "edit --canvas", "history --canvas", "verify --canvas", "coverage --canvas", "release --canvas"):
@@ -1652,6 +1652,20 @@ def test_a_release_hands_over_the_layout_contract_of_each_artboard_and_the_rule_
     assert {"kind": "button", "name": "Save"} in one["contract"]["actions"]
     _, dev = run_json(env, "mark", "--canvas", c, "--artboard", ids[0], "--state", "developing")
     assert dev["contract"]["container"]["kind"] == "modal" and dev["rule"] == out["release"]["rule"]
+
+
+@rust_only
+def test_start_on_a_release_of_the_whole_file_hands_over_the_artboards_of_every_page(env, anyfeedback_home, tmp_path):
+    page = tmp_path / "approved.html"
+    page.write_text(settings(), encoding="utf-8")
+    want = []
+    for t in ("1 Orders", "2 Stock"):
+        c = cli(env, "open", "--title", t, "--chat", "designer", "--label", "rel", "--file", "Release")["id"]
+        want.append((c, cli(env, "publish", "--canvas", c, "--label", "Main", "--file", str(page))["id"]))
+    plan = _api(anyfeedback_home, "GET", f"/api/canvas/{want[0][0]}/handover", None)["file"]
+    m = _api(anyfeedback_home, "POST", f"/api/canvas/{want[0][0]}/handover", {"scope": "file", "pages": plan["pages"], "text": "go", "author": "Ana"})
+    code, out = run_json(env, "start", "--comment", str(m["id"]), "--chat", "designer", "--text", "Building")
+    assert code == 0 and [(a["canvas"], a["id"]) for a in out["release"]["artboards"]] == want
 
 
 @rust_only

@@ -446,6 +446,10 @@ pub fn load(folder: &Path) -> Result<Flow> {
         if !versions.iter().any(|(id, _, _)| *id == chosen) {
             return Err(Error::Bad(format!("chosen {chosen:?} is not a version of screen {sid}")));
         }
+        let layout = &s["layout"];
+        if !layout.is_null() && !matches!(layout.as_str(), Some("stack" | "side")) {
+            return Err(Error::Bad(format!("layout of screen {sid} must be stack or side")));
+        }
         for (vid, v, group) in versions {
             let f = screen_file(&root, v.get("file"))?;
             let rel = f.strip_prefix(&root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
@@ -456,8 +460,11 @@ pub fn load(folder: &Path) -> Result<Flow> {
             let note = text(v.get("note").or_else(|| if group.is_null() { None } else { s.get("note") }), 200);
             screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "note": note, "path": rel, "width": vw,
                                 "height": size(v.get("height"), height)?, "view_h": view_h, "x": coord(v.get("x"))?, "y": coord(v.get("y"))?, "group": group,
-                                "state": state, "rev": rev,
+                                "state": state, "rev": rev, "captured": v["source"].is_object(), "history": items(v, "history").iter().filter(|h| h["page"].as_str().is_some_and(|p| p.starts_with("base/"))).cloned().collect::<Vec<_>>(),
                                 "noted": v["brief"].as_str().is_some_and(|b| !b.is_empty()) || v["links"].as_array().is_some_and(|l| !l.is_empty())}));
+            if !layout.is_null() && !variants.is_empty() && vid == sid {
+                if let Some(head) = screens.last_mut() { head["layout"] = layout.clone(); }
+            }
             files.insert(vid, f);
         }
     }
@@ -883,6 +890,21 @@ pub fn choose(folder: &Path, version_id: &str) -> Result<()> {
     })
 }
 
+/// Show the versions of the screen holding `version_id` in the flow at `folder` stacked ("stack") or side by side ("side"), kept
+/// as the screen's `layout` in flow.json. Fail with `Bad` for another layout and `NotFound` when the flow has no such version or
+/// its screen has no variants.
+pub fn set_layout(folder: &Path, version_id: &str, layout: &str) -> Result<()> {
+    if !matches!(layout, "stack" | "side") { return Err(Error::Bad("layout must be stack or side".into())); }
+    edit(folder, |data| {
+        let (si, _) = find(data, version_id)?;
+        if items(&data["screens"][si], "variants").is_empty() {
+            return Err(Error::NotFound(version_id.into()));
+        }
+        data["screens"][si]["layout"] = json!(layout);
+        Ok(())
+    })
+}
+
 /// Give version `id` of the flow at `folder` the display state `state`, kept as its `state` in flow.json: one of STATES, or
 /// "active" to go back to the state its screen gives it (see `load`). In a screen with variants "chosen" chooses it (see
 /// `choose`). Fail with `Bad` for another state and `NotFound` when the flow has no such version.
@@ -895,6 +917,15 @@ pub fn set_state(folder: &Path, id: &str, state: &str) -> Result<()> {
     edit(folder, |data| {
         let v = version(data, id)?;
         if state != "active" { v["state"] = json!(state); } else if let Some(o) = v.as_object_mut() { o.remove("state"); }
+        Ok(())
+    })
+}
+
+/// Approve the versions `ids` of the flow at `folder` in one write of flow.json, each getting its own `state` "approved" (see
+/// `set_state`). Fail with `NotFound` when the flow lacks one of them, changing none.
+pub fn approve(folder: &Path, ids: &[String]) -> Result<()> {
+    edit(folder, |data| {
+        for id in ids { version(data, id)?["state"] = json!("approved"); }
         Ok(())
     })
 }
@@ -1218,10 +1249,30 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     Ok(entry)
 }
 
-/// Freeze every page of `pages` ({id, label, url, width?, height?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
+/// Give each page of `pages` ({width?, height?}, 1440 x 900 without them) its `x` and `y` on a flow in `folder` that has no screen yet:
+/// rows of three, in order, each row as tall as its tallest page. Leaves the list as it is when the flow has a screen, flow.json cannot be read or `pages` is not a
+/// list of objects; a page that comes with an `x` keeps its place.
+pub fn arrange(folder: &Path, pages: &mut Value) {
+    const GAP: (i64, i64) = (144, 360);
+    let Some(list) = pages.as_array_mut().filter(|l| l.iter().all(Value::is_object)) else { return };
+    if !read(&canon(folder)).is_ok_and(|d| items(&d, "screens").is_empty()) { return; }
+    let size = |p: &Value, k: &str, or: i64| p[k].as_i64().filter(|n| *n > 0).unwrap_or(or);
+    let mut y = 0;
+    for row in list.chunks_mut(3) {
+        let (mut x, tall) = (0, row.iter().map(|p| size(p, "height", 900)).max().unwrap_or(0));
+        for p in row {
+            let w = size(p, "width", 1440);
+            if p["x"].is_null() { p["x"] = json!(x); p["y"] = json!(y); }
+            x += w + GAP.0;
+        }
+        y += tall + GAP.1;
+    }
+}
+
+/// Freeze every page of `pages` ({id, label, url, width?, height?, x?, y?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
-/// size, its `source` kept for `refresh` and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
+/// size, at `x` and `y` when it has both (see `arrange`), its `source` kept for `refresh` and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
 /// AnySnap reports it, before the later pages of the list that are already there, and `told` hears of each step: `Page` with the paths of the screen file and the base of an added page, `Failed` with the id of a
 /// screen whose page could not be added and why, and `Captured` once every page was reported. Once every page was
 /// reported, move the images repeated across the screens into shared/assets/ (see
@@ -1244,9 +1295,11 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     }
     let entries: Vec<Value> = list.iter().map(|p| {
         let w = p["width"].as_i64().filter(|n| *n > 0).unwrap_or(1440);
-        json!({"id": p["id"], "label": p["label"], "file": format!("screens/{}.html", p["id"].as_str().unwrap_or("")), "width": w,
+        let mut e = json!({"id": p["id"], "label": p["label"], "file": format!("screens/{}.html", p["id"].as_str().unwrap_or("")), "width": w,
                "height": p["height"].as_i64().filter(|n| *n > 0).unwrap_or(900),
-               "source": source(p["url"].as_str().unwrap_or(""), w, before, &steps_of(p), state)})
+               "source": source(p["url"].as_str().unwrap_or(""), w, before, &steps_of(p), state)});
+        if p["x"].is_number() && p["y"].is_number() { e["x"] = p["x"].clone(); e["y"] = p["y"].clone(); }
+        e
     }).collect();
     let dests: Vec<PathBuf> = entries.iter().map(|e| target(&root, e["file"].as_str().unwrap_or(""))).collect::<Result<_>>()?;
     let mut jobs: Vec<(&Value, PathBuf, Option<f64>)> = Vec::new();
@@ -1934,6 +1987,23 @@ mod tests {
         for bad in ["git@github.com:acme/middle.git", "ssh://git@github.com/acme/middle", "file:///repo", "https://github.com", ""] {
             assert_eq!(web_remote(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_first_pages_of_a_flow_come_in_rows_of_three_and_later_ones_keep_no_place() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-arrange-{:016x}", rand::random::<u64>()));
+        let flow = |screens: Value| shelf::write_all(&root, &[("flow.json".into(), Some(json!({"version": 1, "title": "T", "screens": screens}).to_string().into_bytes()))]).unwrap();
+        let pages = json!([{"width": 1000, "height": 2000}, {}, {}, {}]);
+        flow(json!([]));
+        let mut first = pages.clone();
+        arrange(&root, &mut first);
+        let at: Vec<(i64, i64)> = first.as_array().unwrap().iter().map(|p| (p["x"].as_i64().unwrap(), p["y"].as_i64().unwrap())).collect();
+        assert_eq!(at, [(0, 0), (1144, 0), (2728, 0), (0, 2360)]);
+        flow(json!([{"id": "a", "file": "screens/a.html"}]));
+        let mut later = pages.clone();
+        arrange(&root, &mut later);
+        assert_eq!(later, pages);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -4,26 +4,108 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>AnyFeedback</title>
-<style>html, body { margin: 0; height: 100%; overflow: hidden; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }</style>
+<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0c0e; } .away { visibility: hidden; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }</style>
+<script src="/motion.js"></script>
 </head>
 <body>
 <iframe id="page" title="AnyFeedback"></iframe>
 <script>
-  const page = document.getElementById("page");
-  let seen = "";
+  let page = document.getElementById("page"), seen = "";
+  const loaded = new Set();
 
   /**
-   * Show in the frame the local path held in the fragment of this page's address (the home page when the fragment is empty or is
-   * not a path of this server), and give the frame the keyboard.
+   * Return the local path the frame `f` shows, with its query, or null while it has none.
+   * @param {HTMLIFrameElement} f frame
+   * @returns {?string} path
+   */
+  const pathOf = (f) => {
+    try { const l = f.contentWindow.location; return l.protocol.startsWith("http") ? l.pathname + l.search : null; } catch { return null; }
+  };
+
+  /**
+   * Return which of the two frames shows `path`: "canvas" for a canvas, "home" for the home page, or "" for any other address.
+   * @param {?string} path local path
+   * @returns {string} kind
+   */
+  const kindOf = (path) => /^\/c\/[a-z0-9]+(\?|$)/.test(path || "") ? "canvas" : /^\/(\?|$)/.test(path || "") ? "home" : "";
+
+  /**
+   * Show the local `path`. The home page and the canvas keep a frame each, so going from one to the other only changes which is
+   * seen: the one left behind stays loaded, and a canvas already loaded opens another canvas in place (message `open`).
+   * @param {string} path local path
+   * @returns {void}
+   */
+  const show = (path) => {
+    const kind = kindOf(path), old = page, now = pathOf(old);
+    if (now === path && !path.includes("?")) return;
+    if (kind && now && kindOf(now) && kindOf(now) !== kind) {
+      page = [...document.querySelectorAll("iframe")].find((f) => f !== old) || Object.assign(document.createElement("iframe"), { title: old.title });
+      old.removeAttribute("id");
+      old.className = "away";
+      page.id = "page";
+      page.className = "";
+      if (!page.isConnected) { page.addEventListener("load", arrived); document.body.prepend(page); }
+      else Motion.enter(page, "fade");
+    }
+    const at = pathOf(page);
+    if (kind === "canvas" && loaded.has(page) && kindOf(at) === "canvas") {
+      if (at !== path || path.includes("?")) page.contentWindow.postMessage({ anyfeedback: "open", path }, location.origin);
+    } else if (at !== path) page.src = path;
+    page.focus();
+  };
+
+  /**
+   * Show the local path held in the fragment of this page's address, the home page when the fragment is empty or is not a path of
+   * this server.
    * @returns {void}
    */
   const go = () => {
     seen = location.hash;
     let u = null;
     try { u = new URL(decodeURI(location.hash.slice(1)) || "/", location.origin); } catch {}
-    page.src = u && u.origin === location.origin && !/^\/(app(\/|$)|\/)/.test(u.pathname) ? u.href : "/";
-    page.focus();
+    show(u && u.origin === location.origin && !/^\/(app(\/|$)|\/)/.test(u.pathname) ? u.pathname + u.search : "/");
   };
+
+  /**
+   * Open a plain click on a link from the home page to a canvas, or back, by changing the frame seen, with an entry in the history.
+   * @param {MouseEvent} e click inside a frame
+   * @returns {void}
+   */
+  const visit = (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || a.target || a.hasAttribute("download") || a.origin !== location.origin) return;
+    const path = a.pathname + a.search, kind = kindOf(path);
+    if (!kind || kind === kindOf(pathOf(page))) return;
+    e.preventDefault();
+    history.pushState(null, "", "#" + path);
+    seen = location.hash;
+    show(path);
+  };
+
+  /**
+   * Take in a page that finished loading in a frame: its links are followed by `visit`. When the frame seen loads again, by itself
+   * or because the language changed, the frame left behind is dropped, so it is never older than the one seen. The blank page a new frame
+   * starts with is ignored.
+   * @param {Event} e load of a frame
+   * @returns {void}
+   */
+  const arrived = (e) => {
+    const f = e.target;
+    if (!pathOf(f)) return;
+    try { f.contentDocument.addEventListener("click", visit); } catch {}
+    if (f === page) {
+      if (loaded.has(f)) drop();
+      follow();
+      f.focus();
+    }
+    loaded.add(f);
+  };
+
+  /**
+   * Remove the frame that is not seen.
+   * @returns {void}
+   */
+  const drop = () => { for (const f of document.querySelectorAll("iframe.away")) { loaded.delete(f); f.remove(); } };
 
   /**
    * Keep the fragment of this page's address equal to the path the frame shows, so a reload of the window reopens the same page.
@@ -41,8 +123,16 @@
     } catch {}
   };
 
+  addEventListener("message", (e) => {
+    if (e.source !== page.contentWindow || e.origin !== location.origin || !e.data || !["computer", "capture"].includes(e.data.anyfeedback)) return;
+    if (window.chrome && chrome.webview) chrome.webview.postMessage(JSON.stringify(e.data));
+  });
+  if (window.chrome && chrome.webview) chrome.webview.addEventListener("message", (e) => {
+    if (e.data && e.data.anyfeedback === "capture") page.contentWindow.postMessage(e.data, location.origin);
+  });
   addEventListener("hashchange", go);
-  page.addEventListener("load", () => { follow(); page.focus(); });
+  addEventListener("storage", (e) => { if (e.key === "anyfeedback.keys") drop(); });
+  page.addEventListener("load", arrived);
   setInterval(follow, 1000);
   go();
 </script>

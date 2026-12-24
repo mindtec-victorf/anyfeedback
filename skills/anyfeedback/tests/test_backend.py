@@ -147,7 +147,7 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     page.locator('#t-mode button[data-m="backend"]').click()
     page.locator(".canvas-pin.ask").wait_for()
     assert page.locator("#t-q b").text_content() == "1"
-    page.locator('.bp-tabs button[data-tab="q"]').click()
+    page.locator('.bp-tabs button[data-tab="you"]').click()
     assert page.locator(".bp-q .opts button.sug").text_content().startswith("SQLite")
     page.locator(".canvas-pin.ask").click(force=True)
     page.locator(".thread .opts button", has_text="Postgres").click()
@@ -186,7 +186,7 @@ def test_join_symbols_follow_the_arrow_menu_and_stay_per_file(browser, base, tmp
         if not page.locator(".ctx:not(.closing)").count():
             page.locator("#t-arrows").click(button="right")
         page.locator(f'.ctx:not(.closing) button[data-value="{value}"]').click()
-        expect(page.locator(f'.ctx:not(.closing) button[data-value="{value}"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(f'.ctx:not(.closing) button[data-value="{value}"]')).to_have_attribute("aria-checked", "true")
 
     pick("bpmn")
     page.wait_for_function("document.querySelectorAll('.ac-joins polygon').length === 1 && !document.querySelector('.ac-joins rect')")

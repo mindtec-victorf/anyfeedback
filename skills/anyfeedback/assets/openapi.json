@@ -2,8 +2,8 @@
  "openapi": "3.1.0",
  "info": {
   "title": "AnyFeedback local API",
-  "version": "2.8.0",
-  "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (artboard HTML)."
+  "version": "2.9.0",
+  "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (artboard HTML), /a/{artboard}/v/{rev} (an earlier version of it, still kept)."
  },
  "servers": [
   {
@@ -45,6 +45,23 @@
      },
      "404": {
       "description": "unknown id, {error}"
+     }
+    }
+   },
+   "post": {
+    "summary": "Keep the interface language, from this computer only: {lang: en or pt-BR}.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "403": {
+      "description": "page of another origin, {error}"
      }
     }
    }
@@ -942,7 +959,7 @@
   },
   "/api/canvas/{id}/arrivals": {
    "post": {
-    "summary": "Tell the canvas which screens a running import will bring (`screens`), which failed (`failed`) or that all did (`error`), and when it ended (`done`); each call keeps it alive 20 s. The screens show as generating artboards until they arrive.",
+    "summary": "Tell the canvas which screens a running import will bring (`screens`), which failed (`failed`) or that all did (`error`), and when it ended (`done`); each call keeps it alive 20 s. The screens show as generating artboards until they arrive. `stop` is the person stopping the import, which ends once an answer has `stopped` true. `unfrozen` ({id, error}) are screens already there whose new capture failed and `settled` the ids whose failure no longer shows.",
     "tags": [
      "agent"
     ],
@@ -977,7 +994,57 @@
          "screens": {"type": "array", "items": {"type": "object"}},
          "failed": {"type": "array", "items": {"type": "object"}},
          "error": {"type": "string"},
-         "done": {"type": "boolean"}
+         "done": {"type": "boolean"},
+         "stop": {"type": "boolean"},
+         "unfrozen": {"type": "array", "items": {"type": "object"}},
+         "settled": {"type": "array", "items": {"type": "string"}}
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/capture": {
+   "post": {
+    "summary": "Capture an artboard again in the background: a screen its import could not bring, or one already there that was taken from a running page.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "artboard_id"
+        ],
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         }
         }
        }
       }
@@ -1103,6 +1170,61 @@
         },
         "required": [
          "artboard_id"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/layout": {
+   "post": {
+    "summary": "Stack the versions of a screen or lay them side by side.",
+    "tags": [
+     "flows"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "artboard_id": {
+          "type": "string"
+         },
+         "layout": {
+          "type": "string",
+          "enum": [
+           "stack",
+           "side"
+          ]
+         }
+        },
+        "required": [
+         "artboard_id",
+         "layout"
         ]
        }
       }
@@ -2089,6 +2211,10 @@
          "text": {
           "type": "string"
          },
+         "key": {
+          "type": "string",
+          "description": "Name of this sending, chosen by the page: sent again, it changes nothing and returns the comment made the first time."
+         },
          "author": {
           "type": "string"
          },
@@ -2110,6 +2236,110 @@
         "required": [
          "text"
         ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/handover": {
+   "get": {
+    "summary": "What a release for development would cover, by scope: {approved, page, file}, each {scope, total, approves, pages: [{canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label, why}]}]}; `why` is delivered, developing, generating, archived, rejected, unchosen or unapproved.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "post": {
+    "summary": "Release a scope for development: approves what was not approved yet and leaves the agent one comment, anchor {kind: release, scope, artboards, pages}, for every page. `pages` names the artboards the person saw in the plan.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input or nothing to release, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     },
+     "409": {
+      "description": "the artboards of the scope changed since the plan, {error}; nothing was released"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "scope",
+         "pages",
+         "text"
+        ],
+        "properties": {
+         "scope": {
+          "type": "string",
+          "enum": [
+           "approved",
+           "page",
+           "file"
+          ]
+         },
+         "pages": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "canvas_id": {
+             "type": "string"
+            },
+            "artboards": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         },
+         "text": {
+          "type": "string"
+         },
+         "author": {
+          "type": "string"
+         }
+        }
        }
       }
      }
@@ -2504,6 +2734,10 @@
          "text": {
           "type": "string"
          },
+         "key": {
+          "type": "string",
+          "description": "Name of this sending, chosen by the page: sent again, it changes nothing and returns the comment made the first time."
+         },
          "author": {
           "type": "string"
          },
@@ -2619,6 +2853,46 @@
      },
      "404": {
       "description": "no Chrome or Edge installed"
+     }
+    }
+   }
+  },
+  "/api/kept": {
+   "post": {
+    "summary": "Hold in memory the page `src` as the person left it, `html`, with the last 16 ones; returns {src}, the address /api/shot and /api/render take its pictures from.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "src",
+         "html"
+        ],
+        "properties": {
+         "src": {
+          "type": "string",
+          "description": "page of this server, /a/... or /f/..., without a query"
+         },
+         "html": {
+          "type": "string",
+          "description": "text of the page, 8 MB at most"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result {src}"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "413": {
+      "description": "html above 8 MB"
      }
     }
    }
@@ -2962,6 +3236,35 @@
     }
    }
   },
+  "/api/canvas/{id}/duplicate": {
+   "post": {
+    "summary": "Copy artboard {artboard_id} into a new draft at {x, y}, with its HTML, size and brief and without comments or approval; returns the copy.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "the new artboard"
+     },
+     "400": {
+      "description": "screen of a flow or artboard still generating, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
   "/api/artboards/{id}/source": {
    "get": {
     "summary": "Return how the artboard was last frozen from a running page, {source} ({label, url, width, height, viewport_height, wait, click, before, state, clip, clip_seconds}; null when it never was).",
@@ -3156,6 +3459,93 @@
     }
    }
   },
+  "/api/comments/{id}/stop": {
+   "post": {
+    "summary": "Stop the agent on a comment it claimed or marked doing: the comment goes to the ones the person keeps (held) and the agent hears of it in its inbox, with `stopped` true.",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {}
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the comment"
+     },
+     "409": {
+      "description": "no agent works on it, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
+  "/api/comments/{id}/order": {
+   "post": {
+    "summary": "Put a waiting comment right `before` or right `after` another one in the queue of its chat.",
+    "tags": [
+     "canvas"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "before": {
+          "type": "integer"
+         },
+         "after": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "JSON result: the comment"
+     },
+     "400": {
+      "description": "no place given, or the other comment is not waiting in the same queue, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
   "/api/comments/{id}/reopen": {
    "post": {
     "summary": "Send a resolved, answered, failed, delivered or review top-level comment back to open in its chat's inbox, posting `text` as an agent reply first when given.",
@@ -3340,6 +3730,95 @@
      },
      "404": {
       "description": "unknown page or artboard, {error}"
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/artboards/{artboard}/check": {
+   "post": {
+    "summary": "Keep the picture and the differences the latest verify of an artboard found, one by one, or what the person said of one of them.",
+    "tags": [
+     "artboards"
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "artboard",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "running": {
+          "type": "string",
+          "description": "when a verify started; the earlier check stays until it ends"
+         },
+         "at": {
+          "type": "string",
+          "description": "when the check was made; with index, the check the answer is about"
+         },
+         "index": {
+          "type": "integer",
+          "description": "position of the difference in found.list"
+         },
+         "answer": {
+          "type": "string",
+          "enum": [
+           "fix",
+           "keep"
+          ]
+         },
+         "url": {
+          "type": "string"
+         },
+         "found": {
+          "type": "object",
+          "description": "{total, list}"
+         },
+         "pictures": {
+          "type": "boolean"
+         },
+         "unseen": {
+          "type": "string",
+          "description": "why there is no picture"
+         },
+         "error": {
+          "type": "string",
+          "description": "why the page did not open"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "done"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown page or artboard, {error}"
+     },
+     "409": {
+      "description": "the artboard was checked again since, {error}"
      }
     }
    }

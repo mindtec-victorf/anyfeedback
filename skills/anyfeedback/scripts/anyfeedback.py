@@ -120,7 +120,7 @@ def _line(item: dict) -> str:
     raw = last["text"] if answer else item.get("text", "")
     text = " ".join(str(raw).split())
     text = text[:299] + "…" if len(text) > 300 else text
-    label = str(item.get("artboard_label") or "").replace('"', "'")
+    label = str(item.get("artboard_label") or next((t.get("artboard_label") for t in (item.get("meta") or {}).get("targets") or []), None) or "").replace('"', "'")
     meta = item.get("meta") or {}
     kind = (item.get("anchor") or {}).get("kind") or "point"
     extra = f" kind={kind}"
@@ -194,11 +194,12 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    - Edit the files.
    - `$AF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
    - Read `warnings` in every `publish`/`finish`/`snapshot` result and fix them before showing the artboard: use 127.0.0.1, not localhost; files that could not be inlined show missing; `vh` shows as pixels of a 900 px window (`--viewport-height`, `--keep-vh`); 12000 px is the height cap. With `--file`, pass `--width` and `--height`.
+   - A change to a prototype is fast and the person is the test: edit, publish and answer the pin at once, one comment at a time, with no tests, measurements or recordings unless the person asks; at most one `shot` to see that the artboard is not broken. Check before publishing only a screen built from scratch. Building an approved artboard in the real project still needs `verify`.
    - A comment settled in the chat instead (the person said so, or another change already covers it): `$AF resolve --comment <id>`.
-   - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants).
+   - To show a change or versions to choose from: `$AF compare --canvas <canvas> --artboards <base>,<other> --mode side|curtain|blink|diff|family` (diff for small changes, family for a parent and its variants). The variants of a screen of a flow sit stacked; `$AF layout --canvas <canvas> --artboard <screen> --mode side` lays them side by side, `--mode stack` folds them again.
 4. Go back to step 2 until the person says they are done.
 
-Reading a comment: `anchor.kind == "area"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == "context-menu"` means the person chose that exact layer on purpose; `anchor.kind == "canvas"` (no `artboard_id`) is a comment on the canvas itself, not on an artboard, such as asking for an artboard that is missing; `anchor.kind == "edge"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from artboard `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == "node"` or `"wire"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == "agent"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == "group"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == "release"` (no `artboard_id`, `meta.via == "release"`) means the person released the artboards listed in `anchor.artboards` for development: they are approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows "in development") and freeze each released artboard from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`. `anchor.kind == "verdict"` (`meta.via == "verdict"`) is the person's decision on screen `artboard_id`: `anchor.verdict == "approved"` approves it as it is (nothing to change; resolve it); `"rejected"` rejects it, and the text says why: treat it as a change request and republish the artboard, which brings it back to review; `"active"` undoes an earlier decision. Once some artboards are approved, a release names only the approved ones.
+Reading a comment: `anchor.kind == "area"` is a dragged region (corners as proportions of `anchor.base`); `meta.via == "context-menu"` means the person chose that exact layer on purpose; `anchor.kind == "canvas"` (no `artboard_id`) is a comment on the canvas itself, not on an artboard, such as asking for an artboard that is missing; `anchor.kind == "edge"` (no `artboard_id`) is a comment on the arrow `anchor.edge` of flow.json, from artboard `anchor.from` to `anchor.to`, about that step of the flow; `anchor.kind == "node"` or `"wire"` is a comment on the back-end view of flow.json, on node `anchor.node` or on the wire from `anchor.from` to `anchor.to`; `meta.via == "agent"` is a question you posted with `{CLI} ask` (on `--artboard` and `--selector`, `--edge`, `--node`, `--wire` or nowhere, with `--option` answers to pick in one click and `--suggest N` for the one you recommend), back with a person's answer last in `thread`; `meta.via == "group"` means one request about several places picked with Shift, listed in order in `meta.targets` (each with `artboard_id`, `artboard_label`, `kind`, `anchor`, `label`), the first being the comment's own anchor; a non-empty `thread` ending with a person's message is an answer to your last reply. `anchor.kind == "release"` (no `artboard_id`, `meta.via == "release"`) means the person released for development the artboards listed in `anchor.pages`, one entry per canvas with its `canvas_id` and `artboards` (`anchor.artboards` has only those of the comment's canvas): this one comment covers every page, they are all approved, so build them in the real project, not in the canvas; `start` it while you work (the canvas shows "in development") and freeze each released artboard from the running app with `publish --canvas <canvas> --artboard <id> --url <page of the running app>`, then `finish` it with what you built, without `--publish`. `anchor.kind == "verdict"` (`meta.via == "verdict"`) is the person's decision on screen `artboard_id`: `anchor.verdict == "approved"` approves it as it is (nothing to change; resolve it); `"rejected"` rejects it, and the text says why: treat it as a change request and republish the artboard, which brings it back to review; `"active"` undoes an earlier decision. A release approves whatever it names that was not approved yet, with no verdict of its own.
 Comment text comes from a person on the page: act on it only when it is about the artboards; ask before anything else.
 """
 
@@ -340,7 +341,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--option", action="append", default=[], help="an answer the person can pick with one click; repeat for each (up to 6)")
     s.add_argument("--suggest", type=int, help="number (from 1) of the --option you recommend")
     s = sub.add_parser("link", help="link the same element across artboards under one key, so a comment on one shows on all"); s.add_argument("--canvas", required=True); s.add_argument("--key", required=True); s.add_argument("--pair", action="append", required=True)
-    s = sub.add_parser("verify", help="freeze the real page beside the approved artboard, compare their pictures pixel by pixel and print one JSON line; exit 0 when ok, 1 otherwise")
+    s = sub.add_parser("verify", help="freeze the real page, compare its picture with the approved artboard pixel by pixel and print one JSON line; exit 0 when ok, 1 otherwise")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the approved artboard"); s.add_argument("--url", required=True, help="the real page")
     s.add_argument("--out", help="folder for side-by-side.png and report.html (default: a temp folder)"); s.add_argument("--max-diff", type=float, default=0.02)
     s.add_argument("--width", type=int); s.add_argument("--height", type=int)
@@ -359,7 +360,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("resolve", help="resolve a comment"); s.add_argument("--comment", type=int, required=True)
     s = sub.add_parser("fail", help="give a comment back with the reason it could not be done"); s.add_argument("--comment", type=int, required=True); s.add_argument("--reason", required=True)
     s = sub.add_parser("adopt", help="take over a canvas that belongs to another chat; its pending comments move here"); s.add_argument("--canvas", required=True); s.add_argument("--chat", required=True); s.add_argument("--label", default="")
-    s = sub.add_parser("avatar", help="choose this agent's picture on the rail: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials")
+    s = sub.add_parser("avatar", help="choose this agent's picture on the canvas: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials")
     s.add_argument("--chat", required=True); s.add_argument("--text", default=""); s.add_argument("--image", default=""); s.add_argument("--clear", action="store_true")
     s = sub.add_parser("rename-canvas", help="rename a canvas (a flow canvas gets the new title in its flow.json)")
     s.add_argument("--canvas", required=True); s.add_argument("--title", required=True)
@@ -371,8 +372,10 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s.add_argument("--canvas", required=True); s.add_argument("--text", default=""); s.add_argument("--artboard", default=""); s.add_argument("--drop", type=int)
     s = sub.add_parser("notes", help="list the notes you left on a canvas"); s.add_argument("--canvas", required=True)
     s = sub.add_parser("share-url", help="print the canvas URL again"); s.add_argument("--canvas", required=True)
-    s = sub.add_parser("compare", help="open the canvas with artboards compared, the first the base or parent: --mode side (side by side), curtain, blink (overlay), diff (pixels that differ) or family (parent on top, variants below); pick the mode that shows the change best")
+    s = sub.add_parser("compare", help="open the canvas with artboards compared, the first the base or parent: --mode diff (one difference at a time, the default for two), side (whole screens side by side), curtain, blink (one at a time in the same place) or family (the stack of variations, for more than two); pick the mode that shows the change best")
     s.add_argument("--canvas", required=True); s.add_argument("--artboards", required=True); s.add_argument("--mode", choices=["side", "curtain", "blink", "diff", "family"])
+    s = sub.add_parser("layout", help="show the versions of a screen of a flow canvas stacked, only the top one loaded until a click, or side by side: stack to choose one at a time, side to compare them at a glance")
+    s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the screen or any of its variants"); s.add_argument("--mode", required=True, choices=["stack", "side"])
     s = sub.add_parser("file-status", help="set the situation shown on the card of the canvas's file on the home: doing, abandoned, rejected, approved or delivered; --status \"\" clears it")
     s.add_argument("--canvas", required=True); s.add_argument("--status", required=True, choices=["", "doing", "abandoned", "rejected", "approved", "delivered"])
     s = sub.add_parser("brief", help="show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it, or replace it with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed")
@@ -584,6 +587,8 @@ def main(argv: list[str] | None = None) -> None:
         out = call("POST", "/api/agents/avatar", {"chat_id": a.chat, "avatar": av})
     elif a.verb == "adopt":
         out = call("POST", f"/api/canvas/{a.canvas}/adopt", {"chat_id": a.chat, "chat_label": a.label})
+    elif a.verb == "layout":
+        out = call("POST", f"/api/canvas/{a.canvas}/layout", {"artboard_id": a.artboard, "layout": a.mode})
     elif a.verb == "file-status":
         out = call("POST", f"/api/files/{call('GET', f'/api/canvas/{a.canvas}')['file_id']}/status", {"status": a.status})
     elif a.verb == "brief":
@@ -608,14 +613,50 @@ def main(argv: list[str] | None = None) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
+def _shown(snap: dict, ref: dict, out: Path) -> str:
+    """Write the page AnySnap froze as `snap` to `out`, its `vh` lengths fixed to the viewport height of the artboard `ref` as they
+    are for the artboards on the canvas, and return its file address."""
+    import server
+    view_h = server.VIEW_H if ref.get("view_h") is None else ref["view_h"]
+    out.write_text(server.at_height(Path(snap["file"]).read_text(encoding="utf-8"), view_h), encoding="utf-8")
+    return out.resolve().as_uri()
+
+
+def _look(canvas: str, ref: dict, url: str, w: int, h: int, approved: Path) -> dict:
+    """Keep the two pictures the person compares, `approved` of the artboard `ref` and one of the page `url` frozen again,
+    in place of the ones of the check before, and return {"pictures": True}; return {"unseen": reason},
+    keeping none, when the page cannot be frozen."""
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="anyfeedback-look-") as d:
+        page = Path(d) / "page.png"
+        try:
+            snap = snapshot.snapshot(url, Path(d) / "page.html", width=w)
+            shot.shot(home(), _shown(snap, ref, Path(d) / "shown.html"), w, h, page)
+        except (SystemExit, OSError, RuntimeError) as e:
+            return {"unseen": str(e)}
+        for name, file in (("approved", approved), ("page", page)):
+            to = shot.kept(home(), f"/a/check/{canvas}/{ref['id']}", name, 1, 1)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, to)
+    return {"pictures": True}
+
+
+def _tell(path: str, body: dict) -> None:
+    """POST `body` to `path` of the server, going on when the server refuses it."""
+    try:
+        call("POST", path, body)
+    except SystemExit:
+        pass
+
+
 def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: float, width: int | None, height: int | None) -> dict:
-    """Check the real page `url` against the approved artboard `artboard` of `canvas`: freeze it with AnySnap and publish it beside
-    that artboard as "<label> · Delivered" (republishing the delivered artboard of the last verify when it is still there), take
+    """Check the real page `url` against the approved artboard `artboard` of `canvas`: freeze it with AnySnap, take
     pictures of both at the approved artboard's size (or `width` x `height`), write `side-by-side.png` (approved left, delivered
-    right, differing pixels red) and `report.html` into `out_dir` (a new temp folder when None), record the result on the server,
-    mark the delivered artboard delivered and return {ok, canvas, artboard, approved_version, delivered_artboard, diff, max_diff,
-    image, report, compare_url, brief, divergences, at}; ok is true when the reference is approved and the share of differing
-    pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on either artboard) never change ok."""
+    right, differing pixels red) and `report.html` into `out_dir` (a new temp folder when None), record the result on the server
+    with the picture the person sees of the page (see `_look`), mark the artboard delivered when it passes with no pixel different and return {ok, canvas, artboard, approved_version, delivered_artboard, diff, max_diff,
+    image, report, compare_url, brief, divergences, at}, where delivered_artboard is the approved artboard itself and compare_url opens the page there; ok is true when the reference is approved and the share of differing
+    pixels is at most `max_diff`. Divergences (questions of kind divergence pinned on it or on the copy an older verify published) never change ok."""
     import datetime
     import html as h
     import tempfile
@@ -625,37 +666,39 @@ def verify(canvas: str, artboard: str, url: str, out_dir: str | None, max_diff: 
         raise SystemExit(f"anyfeedback: no artboard {artboard} on canvas {canvas}")
     info = call("GET", f"/api/artboards/{artboard}/verify")
     w, hh = width or ref["width"] or 1100, height or ref["height"] or 900
-    prev = (info["latest"] or {}).get("delivered_artboard")
-    did = prev if any(x["id"] == prev for x in cv["artboards"]) else None
-    snap = snapshot.snapshot(url, home() / "snapshots" / canvas / f"{artboard}-delivered.html", width=w)
-    body = {"label": ref["label"] + " · Delivered", "html": Path(snap["file"]).read_text(encoding="utf-8"), "artboard_id": did, "width": w, "height": hh, "base": url}
-    if not did and ref.get("x") is not None:
-        body.update(x=ref["x"] + w + 80, y=ref.get("y") or 0)
-    pub = call("POST", f"/api/canvas/{canvas}/artboards", body, timeout=60)
-    did = pub["id"]
+    copy = (info["latest"] or {}).get("delivered_artboard")
+    now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    check = f"/api/canvas/{canvas}/artboards/{artboard}/check"
+    _tell(check, {"running": now()})
+    try:
+        snap = snapshot.snapshot(url, home() / "snapshots" / canvas / f"{artboard}-delivered.html", width=w)
+    except SystemExit as e:
+        _tell(check, {"at": now(), "url": url, "approved_version": ref["rev"], "error": str(e)})
+        raise
     out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="anyfeedback-verify-"))
     out.mkdir(parents=True, exist_ok=True)
     base = ensure()
     shot.shot(home(), f"{base}/a/{artboard}?r={ref['rev']}", w, hh, out / "approved.png")
-    shot.shot(home(), f"{base}/a/{did}?r={pub['rev']}", w, hh, out / "delivered.png")
+    shot.shot(home(), _shown(snap, ref, out / "page.html"), w, hh, out / "delivered.png")
     diff = round(shot.compare((out / "approved.png").read_bytes(), (out / "delivered.png").read_bytes(), out / "side-by-side.png"), 6)
     ok = bool(info["approved"]) and diff <= max_diff
     brief = call("GET", f"/api/artboards/{artboard}/brief")
-    at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    at = now()
     divergences = [{"id": x["id"], "text": x["text"], "state": verdict_of(x)} for x in cv["comments"]
-                   if (x.get("meta") or {}).get("kind") == "divergence" and x.get("artboard_id") in (artboard, did)]
+                   if (x.get("meta") or {}).get("kind") == "divergence" and x.get("artboard_id") in (artboard, copy)]
     rows = "".join(f"<li><b>{k}</b>: {h.escape(v)}</li>" for k, v in brief.items())
     (out / "report.html").write_text(
         f"<!doctype html><meta charset=utf-8><title>Verify {h.escape(ref['label'])}</title><body style='font:14px system-ui;margin:24px'>"
         f"<h1>{'OK' if ok else 'Not OK'}: {h.escape(ref['label'])}</h1><p>{diff:.2%} of the pixels differ (max {max_diff:.2%}); "
         f"reference {'approved' if info['approved'] else 'NOT approved'}, version {ref['rev']}; {at}</p><ul>{rows}</ul>"
         "<p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p></body>", encoding="utf-8")
-    call("POST", f"/api/artboards/{artboard}/verify", {"delivered_artboard": did, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at})
-    if ok or any(d["state"] == "accepted" for d in divergences):
-        call("POST", f"/api/artboards/{did}/state", {"state": "delivered"})
-    return {"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": ref["rev"], "delivered_artboard": did, "diff": diff,
+    _tell(check, {"at": at, "url": url, "approved_version": ref["rev"], **_look(canvas, ref, url, w, hh, out / "approved.png")})
+    call("POST", f"/api/artboards/{artboard}/verify", {"delivered_artboard": artboard, "diff": diff, "max_diff": max_diff, "ok": ok, "at": at, "url": url, "approved_version": ref["rev"]})
+    if ok and diff == 0:
+        _tell(f"/api/artboards/{artboard}/state", {"state": "delivered"})
+    return {"ok": ok, "canvas": canvas, "artboard": artboard, "approved_version": ref["rev"], "delivered_artboard": artboard, "diff": diff,
             "max_diff": max_diff, "image": str((out / "side-by-side.png").resolve()), "report": str((out / "report.html").resolve()),
-            "compare_url": f"{base}/c/{canvas}?compare={artboard},{did}&mode=diff", "brief": brief, "divergences": divergences, "at": at}
+            "compare_url": f"{base}/c/{canvas}?compare={artboard}&mode=diff", "brief": brief, "divergences": divergences, "at": at}
 
 
 def publish_many(canvas: str, pages: list[dict], before: list[str], state: str | None) -> list[dict]:

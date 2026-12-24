@@ -144,7 +144,9 @@ def test_delete_on_an_artboard_of_a_flow_removes_it_from_the_app_after_the_undo_
         chrome = p.chromium.launch()
         page = chrome.new_page(viewport={"width": 1600, "height": 900})
         open_canvas(page, f"http://127.0.0.1:{port}/c/{c}")
-        delete = page.locator(f'.ab[data-id="{a}"] .vd .del')
+        page.locator(f'.ab[data-id="{a}"] .ab-lab b').hover()
+        page.locator(f'.ab[data-id="{a}"] .vd .vmore').click()
+        delete = page.locator('.ctx [data-act="delete"]')
         delete.hover()
         if shots:
             page.wait_for_timeout(800)

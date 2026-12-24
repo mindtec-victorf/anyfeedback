@@ -8,7 +8,7 @@ import pytest
 
 import anyc
 from conftest import api
-from store import Store
+from store import Conflict, Store
 
 
 @pytest.fixture
@@ -195,6 +195,43 @@ def test_send_releases_the_held_comments_of_every_canvas_in_the_file(store):
     assert store.get_canvas(a)["file_held"] == 0
     assert store.get_canvas(other)["file_held"] == 1
     assert sorted(store.siblings(a)) == sorted([a, b])
+
+
+def test_a_release_covers_what_its_plan_named_and_reaches_the_agent_once(store):
+    a = store.create_canvas("A", "chat-x", "crm")["id"]
+    b = store.create_canvas("B", "chat-x", "crm")["id"]
+    lst, order, old = (store.publish(a, n, "<p>x</p>")["id"] for n in ("List", "Order", "Old"))
+    stock = store.publish(b, "Stock", "<p>x</p>")["id"]
+    store.set_artboard_state(lst, "approved")
+    store.set_artboard_state(old, "rejected")
+
+    def split(plan):
+        return [x["id"] for p in plan["pages"] for x in p["artboards"]], {x["id"]: x["why"] for p in plan["pages"] for x in p["skipped"]}
+
+    approved, page, whole = (store.handover_plan(a, s) for s in ("approved", "page", "file"))
+    assert split(approved) == ([lst], {order: "unapproved", old: "rejected"})
+    assert split(page) == ([lst, order], {old: "rejected"})
+    assert split(whole) == ([lst, order, stock], {old: "rejected"})
+    assert (whole["total"], whole["approves"]) == (3, 2)
+    with pytest.raises(Conflict):
+        store.hand_over(a, "file", approved["pages"], "go", "Ana")
+    assert store.inbox("chat-x", 0) == []
+    m = store.hand_over(a, "file", whole["pages"], "go", "Ana")
+    assert [x["id"] for x in store.inbox("chat-x", 0)] == [m["id"]]
+    assert m["anchor"] == {"kind": "release", "scope": "file", "artboards": [lst, order], "pages": [
+        {"canvas_id": a, "title": "A", "artboards": [lst, order]}, {"canvas_id": b, "title": "B", "artboards": [stock]}]}
+    assert [x["state"] for x in store.get_canvas(b)["artboards"]] == ["approved"]
+    again = store.handover_plan(b, "file")
+    assert again["total"] == 0 and split(again)[1][stock] == "developing"
+    with pytest.raises(ValueError):
+        store.hand_over(a, "file", again["pages"], "go", "Ana")
+    r = store.get_canvas(b)["releases"][-1]
+    assert (r["id"], r["total"], r["done"]) == (m["id"], 3, 0)
+    store.resolve(m["id"])
+    assert store.get_canvas(b)["releases"][-1]["done"] == 3
+    assert split(store.handover_plan(b, "page")) == ([], {stock: "delivered"})
+    store.add_comment(b, stock, {}, "one more thing", "Ana")
+    assert split(store.handover_plan(b, "page"))[0] == [stock]
 
 
 def test_agent_avatar_is_a_letter_emoji_or_image_and_nothing_else(base):
@@ -421,6 +458,41 @@ def test_pin_states_doing_delivered_and_review_stay_until_changed_and_count_for_
     assert store.reopen_comment(c, "")["state"] == "open"
     with pytest.raises(ValueError):
         store.set_comment_state(c, "done", "")
+
+
+def test_a_delivery_waits_for_an_answer_to_every_difference_of_the_latest_check(store):
+    c = store.create_canvas("Shell", "chat-x", "ds")["id"]
+    ab = store.publish(c, "Home", "<p>x</p>", width=800, height=600)["id"]
+    pin = store.add_comment(c, ab, {"selector": "p"}, "bigger", "Ana")["id"]
+
+    def refused(why):
+        with pytest.raises(ValueError, match=why):
+            store.set_artboard_state(ab, "delivered")
+
+    check = lambda at, n: store.record_check(ab, {"at": at, "found": {"total": n, "list": [{"t": "gone"} for _ in range(n)]}})
+    say = lambda i, answer: store.record_check(ab, {"at": "1", "index": i, "answer": answer})
+    store.record_verify(ab, {"ok": True, "at": "1", "delivered_artboard": ab})
+    check("1", 3)
+    refused("3 of 3 differences")
+    with pytest.raises(ValueError, match="3 of 3 differences"):
+        store.set_comment_state(pin, "delivered", "")
+    say(0, "keep")
+    say(1, "fix")
+    refused("1 of 3 differences")
+    say(2, "keep")
+    refused("fix 1 difference:")
+    say(1, "keep")
+    assert store.set_artboard_state(ab, "delivered")["state"] == "delivered"
+    with pytest.raises(ValueError):
+        say(3, "keep")
+    store.record_check(ab, {"at": "2", "error": "no page"})
+    refused("did not open")
+    check("3", 0)
+    assert store.set_artboard_state(ab, "delivered")["state"] == "delivered"
+    check("4", 1)
+    store.record_verify(ab, {"ok": True, "at": "5"})
+    assert store.set_artboard_state(ab, "delivered")["state"] == "delivered"
+    assert "found" not in store.get_canvas(c)["checks"][ab]
 
 
 def test_a_pin_or_an_artboard_is_delivered_only_with_a_passing_verify_or_an_accepted_divergence(store):

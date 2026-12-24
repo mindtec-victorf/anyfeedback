@@ -1,4 +1,5 @@
 import base64
+import datetime
 import http.server
 import json
 import re
@@ -46,6 +47,14 @@ def setup(browser, base):
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
     page.close()
+
+
+def _open_panel(page):
+    """Open the right panel when the page did not open it by itself, once the panels are prepared."""
+    expect(page.locator("#bp .bp-tabs")).to_have_count(1, timeout=20000)
+    if page.locator("#bp").is_hidden():
+        page.locator("#t-q").click()
+    expect(page.locator("#bp")).to_be_visible()
 
 
 def _comment_on_button(page, a, text):
@@ -200,17 +209,23 @@ def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its
     assert frame_h < 1800 and anchor["tag"] == "button"
 
 
-def test_composer_keeps_text_on_error(setup):
+def test_a_comment_the_server_refuses_shows_at_once_keeps_its_text_and_goes_out_once_when_asked_again(setup):
     page, base, c, a = setup
-    page.route("**/comments", lambda route: route.fulfill(status=500, body='{"error":"x"}'))
+    page.route("**/comments", lambda route: route.fulfill(status=400, body='{"error":"x"}'))
     page.keyboard.press("KeyC")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     box = page.locator(".composer textarea")
     box.fill("keeps it")
     box.press("Control+Enter")
-    time.sleep(0.8)
-    expect(page.locator(".composer textarea")).to_have_value("keeps it")
-    expect(page.locator(".composer .err")).to_be_visible()
+    thread = page.locator(".thread:not(.out)")
+    expect(thread).to_contain_text("keeps it")
+    expect(thread.locator(".out.failed")).to_contain_text("Not sent. Your text is kept.")
+    assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []
+    page.unroute("**/comments")
+    thread.locator(".out.failed").get_by_role("button", name="Try again").click()
+    expect(thread.locator(".out")).to_have_count(0)
+    expect(thread).to_contain_text("keeps it")
+    assert [x["text"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]] == ["keeps it"]
 
 
 def _inbox(base, n=1, timeout=4):
@@ -291,6 +306,14 @@ def test_batch_mode_holds_until_send(setup):
     expect(page.locator("#t-send")).to_be_hidden()
 
 
+def _show_resolved(page):
+    """Press the switch of the timeline that shows the resolved comments, opening the timeline and closing it again."""
+    page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
+    page.locator('.ctx [data-act="timeline"]').click()
+    page.get_by_role("switch", name="Resolved").click()
+    page.locator(".tl-x").click()
+
+
 def test_answer_in_thread_reopens(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "bigger")
@@ -301,6 +324,7 @@ def test_answer_in_thread_reopens(setup):
     expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
     page.keyboard.press("Escape")
     expect(page.locator(".thread")).to_have_count(0)
+    _show_resolved(page)
     page.locator(".pin.ok").click()
     ans = page.locator(".thread .answer textarea")
     ans.fill("almost, a bit more")
@@ -364,6 +388,7 @@ def test_artboard_menu_sends_only_that_board(setup):
     page.keyboard.press("Escape")
     _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
+    page.locator('.ctx [data-act="more"]').click()
     page.locator('.ctx [data-act="send-board"]').click()
     time.sleep(0.5)
     assert [i["text"] for i in _inbox(base)] == ["on A"]
@@ -383,7 +408,9 @@ def test_resize_preset_keeps_area_proportional(setup):
     expect(page.locator(".area")).to_have_count(1, timeout=3000)
     time.sleep(1.5)
     w0 = page.evaluate("parseFloat(document.querySelector('.area').style.width)")
-    page.locator(f'.ab[data-id="{a}"] [data-w="390"]').click()
+    _width_menu_of(page, a)
+    page.locator('.ctx [data-w="390"]').click()
+    page.keyboard.press("Escape")
     time.sleep(1.5)
     iw = page.evaluate(f"document.querySelector('iframe[data-artboard=\\'{a}\\']').offsetWidth")
     assert iw == 390
@@ -398,6 +425,7 @@ def test_send_feedback_is_immediate_then_received(setup):
     expect(page.locator(".thread .steps")).to_have_count(0)
     expect(page.locator(".thread .waitline")).to_contain_text("Waiting")
     expect(page.locator(".chip.wait")).to_have_count(1)
+    assert _inbox(base)
     api(base, "GET", "/api/inbox?chat=chat-x&mark=1")
     expect(page.locator(".pin.recv")).to_have_count(1, timeout=2500)
     expect(page.locator(".thread .waitline")).to_contain_text("In the agent's queue")
@@ -408,20 +436,22 @@ def test_send_feedback_is_immediate_then_received(setup):
     expect(page.locator(".thread .live")).to_contain_text("Editing the button", timeout=2500)
 
 
-def test_dither_runs_only_while_loading(setup):
+def test_the_glow_of_an_artboard_runs_only_while_the_agent_works_on_it(setup):
     page, base, c, a = setup
-    expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(0)
+    glow = page.locator(f'.ab[data-id="{a}"] .glow')
+    expect(glow).to_have_count(0)
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
-    expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(1, timeout=2000)
-    expect(page.locator("#status-dither.on")).to_have_count(1)
-    page.wait_for_function(f"""() => {{ const cv = document.querySelector('.ab[data-id="{a}"] canvas.dither');
-        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0;
-        for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n > 50; }}""", timeout=2000)
+    expect(glow).to_have_count(1, timeout=2000)
+    expect(page.locator("#status-orb:not([hidden])")).to_have_count(1)
+    assert page.locator(".ab canvas.dither, .ab .wave").count() == 0
     api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
-    expect(page.locator(f'.ab[data-id="{a}"] canvas.dither.on')).to_have_count(0, timeout=2000)
+    expect(glow).to_have_count(0, timeout=2000)
+    expect(page.locator("#status-orb:not([hidden])")).to_have_count(0)
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "B", "html": None})["id"]
     expect(page.locator(f'.ab[data-id="{b}"] .sk')).to_have_count(1, timeout=2000)
-    expect(page.locator(f'.ab[data-id="{b}"] canvas.dither.on')).to_have_count(0)
+    expect(page.locator(f'.ab[data-id="{b}"] .tag.gen')).to_have_text("Generating")
+    expect(page.locator(".importing")).to_have_count(0)
+    expect(page.locator(f'.ab[data-id="{b}"] .glow')).to_have_count(0)
 
 
 def test_republish_crossfades_without_blank(setup):
@@ -445,23 +475,6 @@ def test_a_new_revision_waits_until_the_camera_stops(setup):
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export")
     page.evaluate("window.__pan = false")
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("New label", timeout=4000)
-
-
-def test_dither_style_param(browser, base):
-    c = api(base, "POST", "/api/canvas", {"title": "T", "chat_id": "x", "chat_label": "p"})["id"]
-    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
-    api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
-    for style in ("scan", "sonar", "rain"):
-        page = browser.new_page(viewport={"width": 1400, "height": 900})
-        page.goto(f"{base}/c/{c}?dither={style}")
-        expect(page.locator("canvas.dither.on")).to_have_count(1, timeout=3000)
-        time.sleep(0.6)
-        assert page.evaluate("window.__ditherStyle") == style
-        n = page.evaluate("""(() => { const cv = document.querySelector('canvas.dither.on');
-            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0;
-            for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; })()""")
-        assert n > 30, style
-        page.close()
 
 
 def test_agent_cursors_glide_to_elements(setup):
@@ -576,20 +589,47 @@ def test_compare_opens_from_the_agent_link_in_its_mode_and_from_the_artboard_men
     b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "After", "html": page_of("#e02424"), "width": 400, "height": 300})["id"]
     page = browser.new_page(viewport={"width": 1400, "height": 900})
     page.goto(f"{base}/c/{c}?compare={a},{b}&mode=diff", wait_until="domcontentloaded")
-    expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Difference")
-    expect(page.locator(".cmp[data-diff]")).to_have_count(1, timeout=30000)
-    assert 15 < float(page.locator(".cmp").get_attribute("data-diff")) < 30
-    page.locator(".cmp .tabs button", has_text="Parent and variants").click()
-    expect(page.locator(".cmp .fam .row figure")).to_have_count(1)
+    win = page.locator(".ck")
+    expect(win.locator(".ck-lens")).to_have_count(2, timeout=30000)
+    expect(win.locator(".ck-pair .ck-cap b")).to_have_text(["Before", "After"])
+    expect(win.locator("[data-answer], [data-end]")).to_have_count(0)
     page.keyboard.press("Escape")
-    expect(page.locator(".cmp")).to_have_count(0)
+    expect(win).to_have_count(0)
     page.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
-    page.locator(".ctx button", has_text="Compare with").click()
+    page.locator(".ctx button", has_text="Compare").click()
     fb = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
     page.mouse.click(fb["x"] + fb["width"] / 2, fb["y"] + fb["height"] / 2)
-    expect(page.locator(".cmp .tabs button[aria-pressed=true]")).to_have_text("Side by side")
-    expect(page.locator(".cmp .side figure")).to_have_count(2)
+    expect(win.locator(".ck-lens")).to_have_count(2, timeout=30000)
+    win.get_by_role("button", name="See whole screens").click()
+    expect(win.locator(".ck-seg button")).to_have_text(["Side by side", "Curtain", "Toggle"])
+    expect(win.locator(".ck-stage.side figure")).to_have_count(2)
+    page.goto(f"{base}/c/{c}?compare={a},{b}&mode=family", wait_until="domcontentloaded")
+    expect(win.locator(".ck-var")).to_have_count(2, timeout=15000)
+    win.locator(".ck-seg button", has_text="Two").click()
+    expect(win.locator(".ck-vars figure")).to_have_count(2)
+    win.locator(".ck-vars .ck-keep").nth(1).click()
+    expect(win).to_have_count(0)
+    page.locator(".undo").wait_for()
     page.close()
+
+
+def test_reject_is_one_click_with_undo_and_takes_the_open_requests_out_of_the_queue(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "bigger", "author": "V"})
+    ab = page.locator(f'.ab[data-id="{a}"]')
+    ab.locator(".frame").hover()
+    ab.locator(".vd .no").click()
+    expect(page.locator(".composer")).to_have_count(0)
+    expect(ab).to_have_class(re.compile("rejected-s"))
+    page.locator(".undo button").click()
+    expect(ab).not_to_have_class(re.compile("rejected-s"))
+    ab.locator(".frame").hover()
+    ab.locator(".vd .no").click()
+    expect(page.locator(".undo")).to_have_count(0, timeout=8000)
+    got = api(base, "GET", f"/api/canvas/{c}")["comments"]
+    if __import__("os").environ.get("ANYFEEDBACK_BIN"):
+        assert [m["state"] for m in got if m["text"] == "bigger"] == ["resolved"]
+    assert any(m["anchor"].get("verdict") == "rejected" for m in got)
 
 
 def test_size_chip_on_a_label_resizes_only_that_artboard_and_the_toolbar_resizes_all(setup):
@@ -598,10 +638,12 @@ def test_size_chip_on_a_label_resizes_only_that_artboard_and_the_toolbar_resizes
     fb = page.locator(f'.ab[data-id="{b}"] .frame')
     fb.wait_for()
     width = lambda i: page.locator(f'.ab[data-id="{i}"] .frame').evaluate("n => n.style.width")
-    page.locator(f'.ab[data-id="{a}"] .presets button[data-w="390"]').click()
+    _width_menu_of(page, a)
+    page.locator('.ctx [data-w="390"]').click()
+    page.keyboard.press("Escape")
     expect(page.locator(f'.ab[data-id="{a}"] .frame')).to_have_css("width", "390px")
     assert width(b) == "1440px"
-    page.locator('[data-dev="768"]').click()
+    _device(page, 768)
     assert (width(a), width(b)) == ("768px", "768px")
 
 
@@ -621,18 +663,62 @@ def test_zoom_in_a_browser_keeps_the_live_screens(setup):
     assert (stills, seen) == (0, "visible")
 
 
-def test_working_screen_breathes_white_under_scan(setup):
+def test_the_work_of_the_agent_ends_in_one_wave(setup):
     page, base, c, a = setup
-    expect(page.locator(f'.ab[data-id="{a}"] .breath')).to_have_count(0)
+    expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=10000)
+    page.evaluate("""window.__waves = 0; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.classList && n.classList.contains('wave')) window.__waves++; })
+        .observe(document.getElementById('world'), { childList: true, subtree: true });""")
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
-    expect(page.locator(f'.ab.working[data-id="{a}"] canvas.dither.on')).to_have_count(1, timeout=2000)
-    assert page.evaluate("window.__ditherStyle") == "scan"
-    veil = page.evaluate(f"""new Promise((ok) => {{
-        const cv = document.querySelector('.ab[data-id="{a}"] canvas.dither'), seen = [];
-        const tick = setInterval(() => {{ const d = cv.getContext('2d').getImageData(0, 7, 1, 1).data; seen.push(d[3]); }}, 100);
-        setTimeout(() => {{ clearInterval(tick); ok(seen); }}, 4200);
-    }})""")
-    assert max(veil) > 90 and min(veil) < 30
+    expect(page.locator(f'.ab.working[data-id="{a}"] .glow')).to_have_count(1, timeout=2000)
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">New label<")})
+    page.wait_for_timeout(2500)
+    assert page.evaluate("window.__waves") == 0
+    api(base, "POST", f"/api/canvas/{c}/status", {"text": ""})
+    page.wait_for_function("window.__waves === 1", timeout=10000)
+    page.wait_for_timeout(3000)
+    assert page.evaluate("window.__waves") == 1
+
+
+def test_reload_starts_its_wave_from_the_window_as_it_is_in_the_app_and_has_none_in_a_browser(setup, browser):
+    page, base, c, a = setup
+    count = """window.__waves = []; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.classList && n.classList.contains('wave')) {
+        const k = n.querySelector('.past canvas'); window.__waves.push([...k.getContext('2d').getImageData(k.width / 2, k.height / 2, 1, 1).data]); } })
+        .observe(document.getElementById('world'), { childList: true, subtree: true });"""
+    app = browser.new_page(viewport={"width": 1400, "height": 900})
+    app.add_init_script("""localStorage.setItem('anyfeedback.effects', 'light');
+        if (window === top) { const w = new EventTarget(); w.postMessage = (t) => {
+            const m = JSON.parse(t); if (m.anyfeedback !== 'capture') return;
+            const k = Object.assign(document.createElement('canvas'), { width: innerWidth * 2, height: innerHeight * 2 }), g = k.getContext('2d');
+            g.fillStyle = '#00ff00'; g.fillRect(0, 0, k.width, k.height);
+            w.dispatchEvent(new MessageEvent('message', { data: { ...m, data: window.__late ? null : k.toDataURL('image/jpeg').split(',')[1] } })); };
+          window.chrome = { webview: w }; }""")
+    app.goto(f"{base}/app#/c/{c}", wait_until="domcontentloaded")
+    alone = browser.new_page(viewport={"width": 1400, "height": 900})
+    alone.goto(f"{base}/c/{c}", wait_until="domcontentloaded")
+
+    def reload(view):
+        view.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
+        view.locator('.ctx .has-sub > button[data-act="more"]').hover()
+        view.locator(".ctx .ctx-sub button", has_text="Reload").click()
+
+    seen = app.frame_locator("#page")
+    expect(seen.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=15000)
+    frame = next(f for f in app.frames if f.url.split("?")[0].endswith(f"/c/{c}") and "/app#" not in f.url)
+    frame.evaluate(count)
+    reload(seen)
+    frame.wait_for_function("window.__waves.length === 1", timeout=10000)
+    red, green, blue, _ = frame.evaluate("window.__waves[0]")
+    assert green > 240 and red < 20 and blue < 20
+    app.wait_for_timeout(1500)
+    app.evaluate("window.__late = true")
+    expect(alone.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=15000)
+    alone.evaluate(count)
+    reload(seen)
+    reload(alone)
+    app.wait_for_timeout(3000)
+    assert len(frame.evaluate("window.__waves")) == 1 and alone.evaluate("window.__waves") == []
+    app.close()
+    alone.close()
 
 
 def test_roster_lists_agents_and_camera_settles_once(setup):
@@ -649,8 +735,9 @@ def test_roster_lists_agents_and_camera_settles_once(setup):
     expect(roster).to_contain_text("Ada")
     expect(roster).to_contain_text("Drawing the filters")
 
-def test_republish_passes_through_white(setup):
+def test_republish_with_the_effects_off_passes_through_white(setup):
     page, base, c, a = setup
+    page.evaluate("UI.effects('off')")
     page.evaluate("""window.__white = 0; setInterval(() => {
         const fs = document.querySelectorAll('.ab .frame iframe');
         if (fs.length === 2) window.__white = Math.max(window.__white, (1 - parseFloat(getComputedStyle(fs[0]).opacity)) * (1 - parseFloat(getComputedStyle(fs[1]).opacity))); }, 10);""")
@@ -686,7 +773,7 @@ def test_shift_groups_targets_across_boards_into_one_comment(setup):
     page.keyboard.up("Shift")
     box = page.locator(".composer textarea")
     box.wait_for()
-    expect(page.locator(".composer .tgt")).to_contain_text("2")
+    expect(page.locator(".composer .spot")).to_have_text(["1", "2"])
     box.fill("Align these two")
     box.press("Control+Enter")
     t0 = time.time()
@@ -702,6 +789,151 @@ def test_shift_groups_targets_across_boards_into_one_comment(setup):
     expect(page.locator(".pick-mark")).to_have_count(0)
     expect(page.locator(".pin")).to_have_count(1)
     expect(page.locator(".pin-sub")).to_have_count(1, timeout=3000)
+
+
+def test_the_card_names_the_state_and_solves_or_deletes_with_one_key(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Bigger")
+    m = _inbox(base)[0]
+    title = page.locator(".thread .th-hd > b")
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    expect(title).to_have_text("Agent on it", timeout=3000)
+    expect(page.locator(".thread .live + time")).to_contain_text(" s")
+    page.keyboard.press("e")
+    expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
+    page.keyboard.press("Delete")
+    expect(page.locator(".thread")).to_have_count(0)
+    expect(page.locator(".undo")).to_be_visible()
+
+
+def test_a_question_is_answered_with_its_number(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
+    page.locator(".pin.ask").click()
+    expect(page.locator(".thread .opts kbd")).to_have_text(["1", "2"])
+    page.keyboard.press("2")
+    expect(page.locator(".thread .m .tx").last).to_have_text("Blue", timeout=3000)
+
+
+def test_a_number_leaves_the_question_of_the_panel_alone_while_another_comment_is_open(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Bigger")
+    expect(page.locator(".thread")).to_have_count(1)
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
+    expect(page.locator(".pin.ask")).to_have_count(1, timeout=5000)
+    if page.locator("#bp").is_hidden():
+        page.locator("#t-q").click()
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+    expect(page.locator(".thread .opts")).to_have_count(0)
+    expect(page.locator(".thread")).to_have_count(1)
+    page.locator(".thread textarea").evaluate("(n) => n.blur()")
+    page.keyboard.press("2")
+    page.wait_for_timeout(500)
+    expect(page.locator("#bp .bp-q.asking .opts button")).to_have_count(2)
+
+
+def test_finished_work_is_accepted_or_sent_back_from_the_card(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Bigger")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/state", {"state": "review", "text": "Made it bigger."})
+    expect(page.locator(".thread .th-hd > b")).to_have_text("Done", timeout=3000)
+    expect(page.locator(".thread .answer")).to_be_hidden()
+    page.locator(".thread").get_by_role("button", name="Ask for a change").click()
+    expect(page.locator(".thread .answer textarea")).to_be_focused()
+    page.locator(".thread").get_by_role("button", name="Accept").click()
+    expect(page.locator(".pin.ok")).to_have_count(1, timeout=3000)
+
+
+def test_the_timeline_opens_from_the_right_click_and_hides_the_resolved_until_asked(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "First")
+    m = _inbox(base)[0]
+    api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    page.keyboard.press("Escape")
+    page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
+    page.locator('.ctx [data-act="timeline"]').click()
+    expect(page.locator(".tl-mk")).to_have_count(1)
+    expect(page.locator(".tl-v")).to_have_count(1)
+    expect(page.locator(".tl-res")).to_be_hidden()
+    api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
+    expect(page.locator(".tl-mk")).to_have_count(0, timeout=3000)
+    page.get_by_role("switch", name="Resolved").click()
+    page.locator(".tl-mk").click()
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(m["id"]))
+    page.keyboard.press("Escape")
+    expect(page.locator(".thread")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(page.locator("#tl")).to_be_hidden()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="earlier versions are kept by the Rust engine")
+def test_the_playhead_shows_the_version_of_another_time_and_comes_back_to_now(setup):
+    page, base, c, a = setup
+    page.wait_for_timeout(8000)
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">Export CSV<")})
+    page.locator("#stage").click(button="right", position={"x": 10, "y": 10})
+    page.locator('.ctx [data-act="timeline"]').click()
+    expect(page.locator(".tl-v")).to_have_count(2, timeout=5000)
+    head = page.get_by_role("slider", name="Time on the canvas")
+    head.press("ArrowLeft")
+    head.press("ArrowLeft")
+    expect(page.locator(".past")).to_be_visible()
+    old = page.frame_locator(f'.ab[data-id="{a}"] iframe.era.in').locator('[data-testid="export"]')
+    expect(old).to_have_text("Export", timeout=5000)
+    head.press("Shift+ArrowLeft")
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_have_class(re.compile("unborn"))
+    page.locator(".past button").click()
+    expect(page.locator(".past")).to_be_hidden()
+    expect(page.locator(f'.ab[data-id="{a}"]')).not_to_have_class(re.compile("unborn"))
+    expect(page.locator("iframe.era")).to_have_count(0)
+
+
+def test_a_finished_change_is_cleared_or_sent_back_from_the_panel(setup):
+    page, base, c, a = setup
+    for text in ("Bigger title", "Blue button"):
+        m = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": text, "author": "V"})["id"]
+        api(base, "POST", f"/api/comments/{m}/claim", {"chat_id": "chat-x"})
+        api(base, "POST", f"/api/comments/{m}/state", {"state": "review", "text": "Done"})
+    page.locator('.bp-tabs button[data-tab="you"]').click()
+    cards = page.locator("#bp .bp-q")
+    expect(cards).to_have_count(2, timeout=5000)
+    first = cards.first
+    first.get_by_role("button", name="Ask for a change").click()
+    box = first.locator("textarea")
+    box.fill("Too big now")
+    box.press("Enter")
+    expect(cards).to_have_count(1, timeout=5000)
+    assert any(r["text"] == "Too big now" for m in api(base, "GET", f"/api/canvas/{c}")["comments"] for r in m["replies"])
+    page.locator("#bp .bp-clear").click()
+    expect(cards).to_have_count(0)
+
+
+def test_an_artboard_shows_only_its_name_until_the_mouse_is_on_it(setup):
+    page, base, c, a = setup
+    ab = page.locator(f'.ab[data-id="{a}"]')
+    page.mouse.move(5, 5)
+    for part in (".ab-lab .vd", ".ab-ft"):
+        expect(ab.locator(part)).to_be_hidden()
+    expect(ab.locator(".ab-lab b")).to_be_visible()
+    ab.locator(".frame").hover()
+    for part in (".ab-lab .vd", ".ab-ft"):
+        expect(ab.locator(part)).to_be_visible()
+
+
+def test_shift_pressed_inside_a_page_before_the_tool_is_on_still_groups(setup):
+    page, base, c, a = setup
+    inner = page.frame_locator(f'iframe[data-artboard="{a}"]')
+    inner.locator('[data-testid="export"]').wait_for()
+    page.locator(f'iframe[data-artboard="{a}"]').focus()
+    page.keyboard.down("Shift")
+    page.locator("#t-com").click()
+    inner.locator('[data-testid="export"]').click()
+    expect(page.locator(".pick-mark")).to_have_count(1)
+    expect(page.locator(".composer")).to_have_count(0)
+    inner.locator(".filters").click()
+    page.keyboard.up("Shift")
+    expect(page.locator(".composer .spot")).to_have_text(["1", "2"])
 
 
 def test_shift_with_one_target_is_a_plain_comment(setup):
@@ -720,6 +952,20 @@ def test_shift_with_one_target_is_a_plain_comment(setup):
         items = api(base, "GET", "/api/inbox?chat=chat-x")
         time.sleep(0.1)
     assert items[0]["meta"]["via"] == "click"
+
+
+def test_shift_groups_an_artboard_that_still_shows_its_picture(setup):
+    page, base, c, a = setup
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    expect(page.locator(f'.ab[data-id="{b}"] .frame')).to_be_visible(timeout=5000)
+    page.keyboard.press("KeyC")
+    page.keyboard.down("Shift")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    r = page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()
+    page.evaluate("([id, x, y]) => document.querySelector(`.ab[data-id='${id}'] .frame`).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, clientX: x, clientY: y }))", [b, r["x"] + 30, r["y"] + 30])
+    expect(page.locator(".pick-mark")).to_have_count(2, timeout=10000)
+    page.keyboard.up("Shift")
+    expect(page.locator(".composer .spot")).to_have_text(["1", "2"])
 
 
 def test_escape_drops_the_pending_group(setup):
@@ -811,7 +1057,7 @@ def test_shortcuts_use_the_names_of_the_platform(setup):
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
     page.locator(".composer textarea").wait_for()
     keys = page.locator(".composer kbd").all_inner_texts()
-    assert send in keys and save in keys
+    assert send.replace("+", " ") in keys and save in keys
     if not mac:
         assert not any(g in "".join(keys) for g in "⌥⇧⌃⌘↵")
 
@@ -873,7 +1119,7 @@ def test_artboard_keeps_the_height_it_was_given_at_every_width(browser, base):
     page.wait_for_timeout(800)
     h = lambda: page.evaluate(f"document.querySelector('iframe[data-artboard=\"{a}\"]').offsetHeight")
     h0 = h()
-    page.locator('[data-dev="390"]').click()
+    _device(page, 390)
     page.wait_for_timeout(800)
     assert abs(h() - h0) < 4
     assert abs(picture() - p0) < 4
@@ -1182,7 +1428,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     snap("2-after-drag")
 
     for w in (1920, 1440, 768, 390):
-        page.locator(f'[data-dev="{w}"]').click()
+        _device(page, w)
         expect(frame).to_have_css("width", f"{w}px")
         expect(page.locator(f'.ab[data-id="{a}"] .frame.has-still')).to_have_count(1, timeout=8000)
         _settled_board(page)
@@ -1193,7 +1439,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
         _until_red(page, (b["x"] + b["width"] / 2, b["y"] + 15))
         snap(f"3-width-{w}")
 
-    page.locator('[data-dev="1440"]').click()
+    _device(page, 1440)
     expect(frame).to_have_css("width", "1440px")
     _settled_board(page)
     grip = page.locator(f'.ab[data-id="{a}"] .frame .grip')
@@ -1269,7 +1515,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     w = frame.evaluate("n => parseInt(n.style.width)")
     assert w < 1300
     one_picture(w, "grip-released")
-    page.locator('[data-dev="768"]').click()
+    _device(page, 768)
     expect(frame).to_have_css("width", "768px")
     one_picture(768, "width-768")
     page.unroute("**/api/shot**")
@@ -1352,11 +1598,24 @@ def _steady_frames(page: Page, frame: Locator, seconds: float, label: str, midwa
             assert abs(sat - stats[i - 1][1]) < 30, f"{label}: saturation jumps between frames {i - 1} and {i}: {stats}"
 
 
-def _type_width(page, a, text):
+def _device(page, w):
+    page.locator("#t-width").click()
+    page.locator(f'.ctx [data-dev="{w}"]').first.click()
+
+
+def _width_menu_of(page, a):
     page.hover(f'.ab[data-id="{a}"] .ab-lab b')
-    page.click(f'.ab[data-id="{a}"] .cw')
+    page.wait_for_timeout(600)
+    page.click(f'.ab[data-id="{a}"] .ab-lab b')
+    page.locator("#t-width").click()
+
+
+def _type_width(page, a, text):
+    _width_menu_of(page, a)
+    page.click(".ctx .cw")
     page.keyboard.type(text)
     page.keyboard.press("Enter")
+    page.keyboard.press("Escape")
 
 
 def test_typing_a_width_changes_only_that_screen(browser, base):
@@ -1372,11 +1631,16 @@ def test_typing_a_width_changes_only_that_screen(browser, base):
     _type_width(page, a, "1280")
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1280, 1100)
-    assert [x["width"] for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == [1280, 1100]
-    page.locator('[data-dev="1920"]').click()
+    saved = lambda: [x["width"] for x in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
+    end = time.monotonic() + 8
+    while saved() != [1280, 1100] and time.monotonic() < end:
+        page.wait_for_timeout(100)
+    assert saved() == [1280, 1100]
+    _device(page, 1920)
     page.wait_for_timeout(300)
     assert (width(a), width(b)) == (1920, 1920)
-    assert page.locator('[data-dev="1920"]').evaluate("b => b.classList.contains('on')")
+    page.locator("#t-width").click()
+    assert page.locator('.ctx [data-dev="1920"]').evaluate("b => b.classList.contains('on')")
     page.close()
 
 
@@ -1400,8 +1664,10 @@ def test_a_state_read_before_a_width_is_saved_does_not_undo_it(browser, base):
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("p").wait_for()
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
     _settle(page)
+    _live(page, a)
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("p").wait_for()
     held = _hold_state(page, c)
     api(base, "POST", f"/api/canvas/{c}/label", {"artboard_id": a, "label": "A2"})
     _next_held(page, held, 1)
@@ -1451,20 +1717,80 @@ def test_an_update_while_a_screen_is_renamed_keeps_the_typed_text(setup):
     expect(name).to_have_text("Customer list")
 
 
-def test_resolved_pins_are_faint_and_hide_with_the_archived_toggle(setup):
+def test_resolved_pins_stay_with_their_card_then_follow_the_switch_of_the_timeline(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "bigger")
     m = _inbox(base)[0]
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {})
     pin = page.locator(".pin.ok")
     expect(pin).to_have_count(1, timeout=3000)
-    page.keyboard.press("Escape")
     page.wait_for_timeout(1800)
-    assert pin.evaluate("p => [getComputedStyle(p).opacity, p.classList.contains('lost')]") == ["0.4", False]
-    page.locator("#t-arch").click()
-    expect(pin).to_be_hidden()
-    page.locator("#t-arch").click()
+    expect(page.locator(".thread")).to_have_count(1)
     expect(pin).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(pin).to_be_hidden()
+    expect(page.locator("#t-arch")).to_be_hidden()
+    _show_resolved(page)
+    expect(pin).to_be_visible()
+    assert pin.evaluate("p => [getComputedStyle(p).opacity, getComputedStyle(p).color, p.classList.contains('lost')]") == ["1", "rgb(255, 255, 255)", False]
+    _show_resolved(page)
+    expect(pin).to_be_hidden()
+
+
+def test_the_pin_of_a_verdict_follows_its_state_on_a_page_that_never_places_it(setup):
+    page, base, c, a = setup
+    anchor = {"kind": "verdict", "verdict": "approved", "selector": "body", "tag": "body", "text": "", "rel": {"x": 1, "y": 0}, "rect": {"x": 0, "y": 0, "w": 600, "h": 0}}
+    m = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": anchor, "text": "Approved", "author": "V", "meta": {"via": "verdict"}})
+    pin = page.locator(f'.pin[data-id="{m["id"]}"]')
+    expect(pin).to_have_text(str(m["number"]), timeout=5000)
+    pin.click()
+    page.locator(".thread .th-ok").click()
+    expect(pin).to_have_text("✓", timeout=3000)
+    expect(pin).to_have_class(re.compile(r"\bok\b.*\bon\b"))
+    expect(page.locator(".thread")).to_have_count(1)
+    page.locator(".thread .th-ok").click()
+    expect(pin).to_have_text(str(m["number"]), timeout=3000)
+    expect(pin).not_to_have_class(re.compile(r"\bok\b"))
+
+
+def test_the_closed_left_menu_shows_while_the_mouse_is_on_the_edge(setup):
+    page, base, c, a = setup
+    _settle(page)
+    if "nav-open" in page.evaluate("document.body.className"):
+        page.locator("#t-nav").click()
+        page.wait_for_timeout(500)
+    nav, at = page.locator("#nav"), f"document.querySelector('.ab[data-id=\"{a}\"] .frame').getBoundingClientRect().x"
+    x = page.evaluate(at)
+    page.mouse.move(2, 400)
+    page.mouse.move(400, 400)
+    page.wait_for_timeout(300)
+    expect(nav).to_be_hidden()
+    page.mouse.move(2, 400)
+    page.mouse.move(3, 401)
+    expect(nav).to_be_visible()
+    page.mouse.move(120, 400)
+    page.wait_for_timeout(500)
+    expect(nav).to_be_visible()
+    assert page.evaluate(at) == x and page.evaluate("localStorage.getItem('anyfeedback.nav')") != "1"
+    page.locator("#nav-find").click()
+    page.mouse.move(700, 400)
+    page.wait_for_timeout(500)
+    expect(nav).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(nav).to_be_hidden()
+    page.mouse.move(2, 400)
+    page.mouse.move(3, 401)
+    expect(nav).to_be_visible()
+    page.mouse.move(700, 400)
+    expect(nav).to_be_hidden()
+    page.mouse.move(2, 400)
+    page.mouse.move(3, 401)
+    expect(nav).to_be_visible()
+    page.locator("#t-nav").click()
+    page.mouse.move(700, 400)
+    page.wait_for_timeout(500)
+    expect(nav).to_be_visible()
+    assert page.evaluate(at) == x and page.evaluate("localStorage.getItem('anyfeedback.nav')") == "1"
 
 
 def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
@@ -1499,8 +1825,9 @@ def test_left_menu_lists_canvases_and_opens_one(setup):
     item = page.locator(f'.nav a[href="/c/{other}"]')
     expect(item).to_contain_text("Checkout flow")
     expect(page.locator(f'.nav a.on[href="/c/{c}"]')).to_have_count(1)
-    expect(page.locator(".nav .back")).to_have_attribute("href", "/")
-    expect(page.locator(".nav .fh b")).to_have_text("proto")
+    expect(page.locator("#t-home")).to_have_attribute("href", "/")
+    expect(page.locator("#title")).to_be_hidden()
+    expect(page.locator("#in-file")).to_have_text("proto")
     page.evaluate("window.__same = 1")
     item.click()
     page.wait_for_url(f"**/c/{other}")
@@ -1548,7 +1875,7 @@ def test_an_answered_question_gets_its_own_pin(setup):
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": True})
     pin = page.locator(".pin.ans")
     expect(pin).to_have_count(1, timeout=3000)
-    assert pin.text_content() == "💬"
+    assert pin.text_content() == str(m["number"])
     expect(pin).to_have_css("opacity", "1")
     expect(page.locator("#t-arch")).to_be_hidden()
 
@@ -1564,81 +1891,6 @@ def test_eye_hides_every_comment_until_comment_mode(setup):
     expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("KeyC")
     expect(pin).to_be_visible()
-
-
-def test_time_ruler_on_right_click_shows_a_window_of_comments(setup, anyfeedback_home):
-    import sqlite3
-    page, base, c, a = setup
-    for i, age in enumerate((7 * 86400, 3 * 3600, 10)):
-        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": f"c{i}", "author": "Ana",
-            "anchor": {"kind": "canvas", "x": 100 + 60 * i, "y": -60}})
-    db = sqlite3.connect(anyfeedback_home / "anyfeedback.db")
-    db.execute("UPDATE comments SET created_at = (SELECT MAX(created_at) FROM comments) - CASE text WHEN 'c0' THEN 604800 WHEN 'c1' THEN 10800 ELSE 10 END")
-    db.commit()
-    db.close()
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    page.locator("#t-pins").click(button="right")
-    expect(page.locator("#dock.rul .track")).to_be_visible()
-    expect(page.locator(".track .dot")).to_have_count(3)
-    track = page.locator(".track").bounding_box()
-    tick = lambda label: page.locator(".track .tl", has_text=label).bounding_box()
-    y = track["y"] + 16
-    page.mouse.move(track["x"] + 1, y)
-    page.mouse.down()
-    page.mouse.move(tick("1 d")["x"] + tick("1 d")["width"] / 2, y, steps=6)
-    page.mouse.up()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
-    page.mouse.move(track["x"] + track["width"] - 1, y)
-    page.mouse.down()
-    page.mouse.move(tick("1 h")["x"] + tick("1 h")["width"] / 2, y, steps=6)
-    page.mouse.up()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    expect(page.locator(".ruler .count")).to_contain_text("1 of 3")
-    page.locator(".ruler .done").click()
-    expect(page.locator("#t-pins")).to_be_visible()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    expect(page.locator("#t-pins")).to_have_attribute("aria-pressed", "true")
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    page.locator("#t-pins").click(button="right")
-    page.keyboard.press("Escape")
-    expect(page.locator("#dock.rul")).to_have_count(0)
-    page.locator("#t-pins").click()
-    page.locator("#t-pins").click()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
-
-
-def test_time_ruler_filters_kinds_and_keeps_its_window_as_ages(setup):
-    page, base, c, a = setup
-    post = lambda text, author, x: api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": text, "author": author,
-        "anchor": {"kind": "canvas", "x": x, "y": -60}})
-    note = post("note", "Ana", 100)
-    post("which colour?", "agent", 200)
-    api(base, "POST", f"/api/comments/{note['id']}/reply", {"text": "done", "files": []})
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(2)
-    page.locator("#t-pins").click(button="right")
-    for kind in ("comment", "reply", "question"):
-        expect(page.locator(f".track .dot.k-{kind}")).to_have_count(1)
-    page.locator(".ruler .kind.k-reply").click()
-    expect(page.locator(".track .dot.k-reply")).to_have_count(0)
-    page.locator(".ruler .kind.k-comment").click()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(1)
-    expect(page.locator(".ruler .kind.k-comment")).to_have_attribute("aria-pressed", "false")
-    page.locator(".ruler .kind.k-reply").click()
-    expect(page.locator(".canvas-pin:visible")).to_have_count(2)
-    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: null}}))")
-    page.evaluate("localStorage.setItem('anyfeedback.kinds', JSON.stringify(['comment', 'question']))")
-    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "text": "new", "author": "Ana", "anchor": {"kind": "canvas", "x": 300, "y": -60}})
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    expect(page.locator(".canvas-pin:visible")).to_have_count(3)
-    page.evaluate(f"localStorage.setItem('anyfeedback.window.{c}', JSON.stringify({{old: 600, young: 300}}))")
-    page.reload()
-    expect(page.locator(".canvas-pin")).to_have_count(3)
-    expect(page.locator(".canvas-pin:visible")).to_have_count(0)
 
 
 def test_trash_removes_the_comment_after_5s_unless_undone(setup):
@@ -1711,10 +1963,17 @@ def test_home_lists_files_searches_and_opens_a_canvas(setup):
     page.locator("#menu button", has_text="Approved").click()
     expect(proto.locator(".st.approved")).to_have_text("Approved")
     assert next(f for f in api(base, "GET", "/api/files") if f["title"] == "proto")["status"] == "approved"
-    page.locator("#q").fill("coupon")
-    expect(cards).to_have_count(1)
-    expect(cards.first.locator(".t")).to_have_text("shop")
-    page.locator("#q").fill("")
+    page.keyboard.press("Control+k")
+    expect(page.locator("#q")).to_be_focused()
+    page.keyboard.type("shop")
+    expect(page.locator(".rs mark")).to_have_text("shop")
+    page.keyboard.press("Control+a")
+    page.keyboard.type("coupon")
+    expect(page.locator(".rs")).to_have_count(0)
+    page.keyboard.press("Enter")
+    expect(page.locator(".rs")).to_have_count(1)
+    expect(page.locator(".rs mark")).to_have_text("coupon")
+    page.keyboard.press("Escape")
     expect(cards).to_have_count(2)
     proto.click()
     page.wait_for_url(f"**/c/{c}")
@@ -1725,31 +1984,98 @@ def test_release_for_development_reaches_the_agent_and_shows_its_progress(setup)
     b = page.locator("#t-release")
     expect(b).to_have_text("Release for development")
     b.click()
-    expect(b).to_have_text("Released · waiting for the agent")
+    rows = page.locator(".rel-menu button")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_have_attribute("aria-disabled", "true")
+    expect(rows.nth(1)).to_be_focused()
+    expect(rows.nth(1)).to_contain_text("Also approves Version A")
+    ab = page.locator(f'.ab[data-id="{a}"]')
+    expect(ab).to_have_class(re.compile(r"(^| )rel-in( |$)"))
+    page.keyboard.press("ArrowUp")
+    expect(ab.locator(".rel-why")).to_have_text("Not approved yet")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator(".rel-menu")).to_have_count(0)
+    expect(ab.locator(".rel-why")).to_have_count(0)
+    expect(b).to_have_text("In development, 0 of 1")
+    expect(page.locator("#t-release-more")).to_be_hidden()
     assert _inbox(base, timeout=1) == []
     m = _inbox(base, timeout=8)[0]
-    assert m["anchor"] == {"kind": "release", "artboards": [a]}
+    assert m["anchor"] == {"kind": "release", "scope": "page", "artboards": [a], "pages": [{"canvas_id": c, "title": api(base, "GET", f"/api/canvas/{c}")["title"], "artboards": [a]}]}
     assert m["artboard_id"] is None and m["meta"]["via"] == "release"
     assert m["text"] == f"Released for development: Version A ({a})"
-    ab = page.locator(f'.ab[data-id="{a}"]')
-    expect(ab).to_have_class(__import__("re").compile(r"(^| )dev( |$)"))
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["state"] == "approved"
+    expect(ab).to_have_class(re.compile(r"(^| )dev( |$)"))
     api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
-    expect(b).to_have_text("In development", timeout=4000)
     api(base, "POST", f"/api/comments/{m['id']}/resolve", {"answered": False})
-    expect(b).to_have_text("Developed ✓", timeout=4000)
-    expect(ab).to_have_class(__import__("re").compile(r"(^| )shipped( |$)"))
+    expect(b).to_have_text("Release for development", timeout=4000)
+    expect(ab).to_have_class(re.compile(r"(^| )shipped( |$)"))
     expect(page.locator(".pin")).to_have_count(0)
     _comment_on_button(page, a, "one more thing")
-    expect(ab).not_to_have_class(__import__("re").compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
+    expect(ab).not_to_have_class(re.compile(r"(^| )(dev|shipped)( |$)"), timeout=4000)
+
+
+def test_the_release_button_counts_the_artboards_released_on_the_page_open(setup):
+    page, base, c, a = setup
+    add = lambda canvas, label: api(base, "POST", f"/api/canvas/{canvas}/artboards", {"label": label, "html": "<p>x</p>"})["id"]
+    release = lambda canvas: api(base, "POST", f"/api/canvas/{canvas}/handover", {"scope": "page", "pages": api(base, "GET", f"/api/canvas/{canvas}/handover")["page"]["pages"], "text": "go", "author": "V"})["id"]
+    file = api(base, "GET", f"/api/canvas/{c}")["file_id"]
+    other, empty = (api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-x", "chat_label": "proto", "file": file})["id"] for t in ("Second", "Third"))
+    add(empty, "Alone")
+    b = page.locator("#t-release")
+    first = release(c)
+    late = add(c, "Late")
+    release(c)
+    for label in ("One", "Two", "Three"):
+        add(other, label)
+    second = release(other)
+    expect(b).to_have_text("In development, 0 of 2", timeout=5000)
+    api(base, "POST", f"/api/artboards/{late}/verify", {"ok": True})
+    api(base, "POST", f"/api/artboards/{late}/state", {"state": "delivered"})
+    expect(b).to_have_text("In development, 1 of 2", timeout=5000)
+    api(base, "POST", f"/api/comments/{second}/resolve", {"answered": True})
+    page.goto(f"{base}/c/{other}")
+    expect(b).to_have_text("In development, 0 of 3", timeout=5000)
+    page.goto(f"{base}/c/{empty}")
+    expect(b).to_have_text("Release for development", timeout=5000)
+    api(base, "POST", f"/api/comments/{first}/resolve", {"answered": False})
+    page.goto(f"{base}/c/{c}")
+    expect(b).to_have_text("Release for development", timeout=5000)
 
 
 def test_release_can_be_undone_within_5_seconds(setup):
     page, base, c, a = setup
-    page.locator("#t-release").click()
+    page.locator("#t-release-more").click()
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator("#t-release")).to_have_text("In development, 0 of 1")
+    expect(page.locator(".undo")).to_contain_text("Releasing 1 artboard to proto")
     page.locator(".undo button").click()
     expect(page.locator("#t-release")).to_have_text("Release for development")
     page.wait_for_timeout(5500)
     assert _inbox(base, timeout=0.5) == []
+    assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["state"] == "active"
+
+
+def test_the_release_notice_names_the_agent_whose_cursor_is_on_the_canvas(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/presence", {"agent": "Ada", "artboard": a, "selector": "h1", "action": "select", "text": "Editing"})
+    expect(page.locator('.agent-cursor[data-agent="Ada"]')).to_have_count(1)
+    page.locator("#t-release-more").click()
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator(".undo")).to_contain_text("Releasing 1 artboard to Ada")
+    expect(page.locator(".undo")).to_contain_text("1 artboard released to Ada", timeout=9000)
+
+
+def test_one_click_releases_only_the_approved_and_a_refused_release_says_so(setup):
+    page, base, c, a = setup
+    other = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": "<p>x</p>"})["id"]
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    page.locator("#t-release").click()
+    expect(page.locator("#t-release")).to_have_text("In development, 0 of 1")
+    api(base, "POST", f"/api/artboards/{other}/state", {"state": "approved"})
+    expect(page.locator('.undo[role="alert"]')).to_contain_text("Nothing was released", timeout=8000)
+    assert _inbox(base, timeout=0.5) == []
+    expect(page.locator("#t-release")).to_have_text("Release for development")
 
 
 TOUCH = """([type, id, x, y]) => {
@@ -1787,6 +2113,48 @@ def phone(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
     ctx.close()
 
 
+@pytest.fixture
+def tablet(browser: Browser, base: str) -> Iterator[tuple[Page, str, str, str]]:
+    """Open a canvas with one artboard on a tablet, a touch screen wide enough for the whole tools bar.
+
+    :param Browser browser: browser of the module
+    :param str base: base URL of the server
+    :returns Iterator[tuple[Page, str, str, str]]: page, base URL, canvas id and artboard id
+    """
+    c = api(base, "POST", "/api/canvas", {"title": "Customers", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "html": PAGE_A})["id"]
+    ctx = browser.new_context(viewport={"width": 820, "height": 1180}, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
+    _settle(page)
+    yield page, base, c, a
+    ctx.close()
+
+
+def test_phone_opens_the_question_of_the_agent_as_a_sheet_with_its_answers(phone):
+    page, base, c, a = phone
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"], "suggest": 1})
+    page.goto(f"{base}/c/{c}?comment={q['id']}")
+    expect(page.locator(".thread.asked .th-hd b")).to_have_text("Question for you", timeout=10000)
+    expect(page.locator(".thread.asked .opts button")).to_have_count(2)
+    page.locator(".thread .th-x").click()
+    expect(page.locator(".thread")).to_have_count(0)
+
+
+def test_phone_sheet_lists_the_pages_on_screen_and_counts_what_a_release_leaves_out(phone):
+    page, base, c, a = phone
+    page.locator(".ph-head button").last.click()
+    page.locator('.ctx [data-act="pages"]').click()
+    expect(page.locator("#nav-pages a[data-id]")).to_have_count(1)
+    expect(page.locator(f'#nav-pages a[data-id="{c}"]')).to_be_in_viewport()
+    page.locator("#t-release-more").click()
+    expect(page.locator('.rel-menu [data-scope="approved"] small').last).to_have_text("1 stays out")
+    page.locator('.rel-menu [data-scope="page"]').click()
+    expect(page.locator(".undo button")).to_have_text("Undo")
+    page.locator(".undo button").click()
+
+
 def _touch(page, *steps):
     for s in steps:
         page.evaluate(TOUCH, list(s))
@@ -1799,32 +2167,40 @@ def test_phone_shows_screens_at_phone_width(phone):
     assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 390
 
 
-def test_phone_toolbar_shows_cursor_screen_eye_and_more_as_big_buttons(phone):
+def test_phone_shows_only_the_comment_button(phone):
     page, base, c, a = phone
+    seen = page.evaluate("[...document.querySelectorAll('#dock > button')].filter((b) => b.offsetWidth).map((b) => b.id)")
+    assert seen == ["t-com"]
+    box = page.locator("#t-com").bounding_box()
+    assert box["width"] == 60 and box["height"] == 60 and box["x"] + box["width"] <= 390
+
+
+def test_tablet_toolbar_shows_cursor_screen_eye_and_more_as_big_buttons(tablet):
+    page, base, c, a = tablet
     seen = page.evaluate("[...document.querySelectorAll('#dock > button')].filter((b) => b.offsetWidth).sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map((b) => b.id)")
     assert seen == ["t-move", "t-size", "t-pins", "t-more", "t-q"]
     assert page.locator("#t-move").bounding_box()["height"] >= 44
     dock = page.evaluate("(() => { const d = document.getElementById('dock'); const r = d.getBoundingClientRect(); return { sw: d.scrollWidth, cw: d.clientWidth, l: r.left, r: r.right }; })()")
-    assert dock["sw"] <= dock["cw"] + 1 and dock["l"] >= 0 and dock["r"] <= 390
+    assert dock["sw"] <= dock["cw"] + 1 and dock["l"] >= 0 and dock["r"] <= 820
 
 
-def test_phone_tap_on_cursor_toggles_comment_once_and_holding_selects_nothing(phone):
+def test_phone_tap_on_comment_toggles_it_once_and_holding_selects_nothing(phone):
     page, base, c, a = phone
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     assert page.evaluate("document.body.classList.contains('picking')")
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     assert not page.evaluate("document.body.classList.contains('picking')")
-    assert page.evaluate("getComputedStyle(document.getElementById('t-move')).webkitUserSelect") == "none"
+    assert page.evaluate("getComputedStyle(document.getElementById('t-com')).webkitUserSelect") == "none"
 
 
 def test_phone_pans_with_one_finger_and_pinches_with_two(phone):
     page, base, c, a = phone
     cam = lambda: page.evaluate("document.getElementById('world').style.transform")
-    before = cam()
+    before, z = cam(), _scale(page)
     _touch(page, ("pointerdown", 1, 200, 500), ("pointermove", 1, 150, 450), ("pointerup", 1, 150, 450))
-    assert cam() != before and "scale(0.7)" in cam()
+    assert cam() != before and _scale(page) == z
     _touch(page, ("pointerdown", 1, 150, 500), ("pointerdown", 2, 250, 500), ("pointermove", 1, 100, 500), ("pointermove", 2, 300, 500), ("pointerup", 1, 100, 500), ("pointerup", 2, 300, 500))
-    assert "scale(1.4)" in cam()
+    assert abs(_scale(page) - 2 * z) < 0.001
 
 
 def _pinch(page, closer):
@@ -1841,8 +2217,8 @@ def test_phone_shows_a_picture_of_a_screen_too_small_to_read(phone):
     _pinch(page, False)
     _pinch(page, False)
     expect(frame).to_have_count(0, timeout=5000)
-    _pinch(page, True)
-    _pinch(page, True)
+    for _ in range(3):
+        _pinch(page, True)
     expect(frame).to_have_count(1, timeout=5000)
 
 
@@ -1910,7 +2286,7 @@ def test_phone_tap_zooms_to_the_screen_and_comment_tap_pins_the_element(phone):
     box = page.locator(f'.ab[data-id="{a}"]').bounding_box()
     assert abs(box["width"] - (390 - 24)) < 2
     page.wait_for_timeout(800)
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
     text = page.locator(".composer textarea")
@@ -1948,29 +2324,136 @@ def test_phone_hold_on_cursor_opens_a_radial_menu_and_sliding_to_area_marks_one(
     page.locator(".composer textarea").wait_for()
 
 
-def test_phone_screen_button_offers_the_sizes_and_sets_every_screen(phone):
-    page, base, c, a = phone
+def test_tablet_screen_button_offers_the_sizes_and_sets_every_screen(tablet):
+    page, base, c, a = tablet
     page.locator("#t-size").tap()
     expect(page.locator(".radial .r-opt")).to_have_count(4)
     page.locator(".radial .r-opt", has_text="768").click()
     expect(page.locator(".radial")).to_have_count(0)
-    assert page.locator(f'iframe[data-artboard="{a}"]').evaluate("f => f.offsetWidth") == 768
+    page.wait_for_function("(id) => document.querySelector(`.ab[data-id='${id}'] .frame`).offsetWidth === 768", arg=a)
 
 
-def test_phone_eye_hold_offers_hide_all_archived_and_timeline(phone):
+def test_phone_eye_hold_offers_hide_all_and_archived(phone):
     page, base, c, a = phone
     _hold(page, "t-pins")
-    page.locator(".radial .r-opt", has_text="Timeline").wait_for()
-    expect(page.locator(".radial .r-opt")).to_have_count(3)
-    page.locator(".radial .r-opt", has_text="Timeline").click()
-    expect(page.locator("#dock")).to_have_class(re.compile("rul"))
+    page.locator(".radial .r-opt").first.wait_for()
+    expect(page.locator(".radial .r-opt")).to_have_count(2)
 
 
-def test_phone_more_button_switches_to_dark_mode(phone):
-    page, base, c, a = phone
+def test_tablet_more_button_centers_and_arranges(tablet):
+    page, base, c, a = tablet
     page.locator("#t-more").tap()
-    page.locator(".radial .r-opt", has_text="Dark mode").click()
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    expect(page.locator(".radial .r-opt")).to_have_text(["Center", "Auto-arrange"])
+
+
+@pytest.mark.parametrize("path", ["/", "/c/{c}"])
+def test_a_browser_that_kept_the_light_theme_opens_dark_without_errors(setup, path):
+    page, base, c, a = setup
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.evaluate("localStorage.setItem('anyfeedback.theme', 'light')")
+    page.goto(base + path.format(c=c))
+    page.wait_for_function("document.querySelector('.card, .ab') !== null")
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(11, 12, 14)"
+    assert page.locator("#theme, #t-theme").count() == 0
+    assert errors == []
+
+
+def test_home_saves_shortcuts_and_effects_that_the_canvas_reads(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator('#side [data-view="settings"] .nm').click()
+    page.locator(".kb[data-id=com]").click()
+    page.keyboard.press("m")
+    expect(page.locator(".kb[data-id=com] kbd")).to_have_text("M")
+    page.locator(".seg button", has_text="Off").click()
+    assert page.evaluate("JSON.parse(localStorage.getItem('anyfeedback.keys')).com.code") == "KeyM"
+    assert page.evaluate("localStorage.getItem('anyfeedback.effects')") == "off"
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#t-com")).to_have_attribute("data-tip", re.compile(r"  M$"))
+    assert page.evaluate("document.documentElement.dataset.effects") == "off"
+
+
+def test_home_creates_a_file_and_opens_its_canvas(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator("#new").click()
+    page.wait_for_url(re.compile(r"/c/[a-z0-9]+$"))
+    new = page.url.rsplit("/", 1)[1]
+    assert api(base, "GET", f"/api/canvas/{new}")["title"] == "Untitled"
+    assert [f["title"] for f in api(base, "GET", "/api/files")].count("Untitled") == 1
+
+
+def test_home_saves_the_language_that_the_canvas_reads(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator('#side [data-view="settings"] .nm').click()
+    page.locator(".seg button", has_text="Português").click()
+    expect(page.locator("#new")).to_have_text("Novo arquivo")
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#t-nav")).to_have_attribute("aria-label", "Páginas")
+
+
+def test_home_offers_the_settings_of_this_computer_only_inside_the_app(setup):
+    page, base, c, a = setup
+    page.goto(base + "/app#/")
+    home = page.frame_locator("#page")
+    home.locator('#side [data-view="settings"] .nm').click()
+    expect(home.locator(".kb[data-id=next] kbd")).to_have_text("N")
+    expect(home.locator(".sw")).to_have_count(0)
+    page.add_init_script("""if (window === top) { window.chrome = window.chrome || {}; window.chrome.webview = { addEventListener: () => {}, postMessage: (s) => {
+        const op = JSON.parse(s).op; (window.asked = window.asked || []).push(op);
+        document.getElementById("page").contentWindow.postMessage({ anyfeedback: "computer", auto: window.asked.includes("autostart"), size: 2400000000 }, location.origin);
+    } }; }""")
+    page.reload()
+    home = page.frame_locator("#page")
+    home.locator('#side [data-view="settings"] .nm').click()
+    home.locator(".sw").click()
+    expect(home.locator(".sw")).to_have_attribute("aria-checked", "true")
+    expect(home.locator(".sr", has_text="Your files")).to_contain_text("2.4 GB")
+    home.locator(".sr button", has_text="Open folder").click()
+    home.locator(".sr button", has_text="Check for updates").click()
+    page.wait_for_function("window.asked.includes('update')")
+    assert page.evaluate("window.asked.slice(-3)") == ["autostart", "folder", "update"]
+
+
+def test_home_keeps_a_question_older_than_72_hours_behind_older(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?"})
+    page.clock.set_fixed_time(time.time() * 1000 + 4 * 86400 * 1000)
+    page.goto(base + "/")
+    page.locator(".bn button", has_text="Older, 1").click()
+    expect(page.locator(".wl", has_text="Which region?")).to_be_visible()
+
+
+def test_home_moves_between_sections_and_stands_still_with_effects_off(setup):
+    page, base, c, a = setup
+    page.goto(base + "/")
+    page.locator("#grid .card").first.wait_for()
+    running = "document.getAnimations().filter((x) => x.effect.target.id === 'main').length"
+    page.locator('#side [data-view="all"] .nm').click()
+    assert page.evaluate(running) == 1
+    page.evaluate("UI.effects('off'); document.getAnimations().forEach((x) => x.cancel())")
+    page.locator('#side [data-view="drafts"] .nm').click()
+    assert page.evaluate(running) == 0
+
+
+def test_every_button_of_the_bars_has_one_icon(setup):
+    page, base, c, a = setup
+    bare = page.evaluate("""() => [...document.querySelectorAll('.top button, .dock > button')]
+        .filter((b) => b.id !== 't-zoom' && b.id !== 't-send' && b.querySelectorAll('svg.i').length !== 1).map((b) => b.id || b.dataset.dev)""")
+    assert bare == []
+
+
+def test_the_toolbar_light_follows_the_mouse_late_and_goes_out_over_a_screen(setup):
+    page, base, c, a = setup
+    near = lambda: page.evaluate("parseFloat(document.getElementById('dock').style.getPropertyValue('--n') || 0)")
+    box = page.locator("#dock").bounding_box()
+    page.mouse.move(box["x"] + 30, box["y"] + 20)
+    assert near() < 0.9
+    page.wait_for_function("parseFloat(document.getElementById('dock').style.getPropertyValue('--n')) > 0.95", timeout=5000)
+    page.mouse.move(box["x"] + 30, 200)
+    page.wait_for_function("parseFloat(document.getElementById('dock').style.getPropertyValue('--n')) === 0", timeout=5000)
 
 
 DRAG = """async ([sel, ys, gap]) => {
@@ -1985,7 +2468,7 @@ DRAG = """async ([sel, ys, gap]) => {
 
 def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dragged_down(phone):
     page, base, c, a = phone
-    page.locator("#t-move").tap()
+    page.locator("#t-com").tap()
     btn = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').bounding_box()
     _touch(page, ("pointerdown", 1, btn["x"] + 5, btn["y"] + 5), ("pointerup", 1, btn["x"] + 5, btn["y"] + 5))
     page.locator(".composer textarea").wait_for()
@@ -2004,59 +2487,41 @@ def test_phone_composer_is_a_bottom_drawer_that_springs_back_and_closes_when_dra
     expect(page.locator(".scrim")).to_have_count(0)
 
 
-def test_agent_rail_shows_each_agent_and_answers_its_question_from_the_hover_card(setup):
+def test_agent_question_is_answered_in_the_for_you_tab(setup):
     page, base, c, a = setup
-    other = api(base, "POST", "/api/canvas", {"title": "Checkout", "chat_id": "chat-y", "chat_label": "Pay flow"})["id"]
-    q = api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
+    api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
     page.reload()
-    rail = page.locator(".af-rail")
-    expect(rail.locator(".af-dot")).to_have_count(2)
-    first = rail.locator(".af-dot").first
-    expect(first).to_have_attribute("data-chat", "chat-x")
-    expect(first.locator("b")).to_have_text("1")
-    assert page.evaluate("document.querySelector('.top').getBoundingClientRect().left") == 44
-    first.hover()
-    card = page.locator(".af-card")
+    card = page.locator("#bp .bp-q.asking")
     expect(card).to_contain_text("Keep the export button?")
-    card.locator("input").fill("Yes")
-    card.locator("input").press("Enter")
-    expect(first.locator("b:not(.af-n)")).to_have_count(0, timeout=4000)
-    expect(first.locator("b.af-n")).to_have_text("1")
+    card.locator("textarea").fill("Yes")
+    card.locator("textarea").press("Enter")
+    expect(card).to_have_count(0, timeout=4000)
     assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
-    second = rail.locator('.af-dot[data-chat="chat-y"]')
-    second.click(button="right")
-    page.locator(".af-menu button", has_text="Hide").click()
-    expect(second).to_have_count(0)
-    page.goto(f"{base}/c/{c}?comment={q['id']}")
-    expect(page.locator(".thread")).to_contain_text("Keep the export button?", timeout=4000)
-    assert other
 
 
-def test_agent_rail_lists_pending_comments_and_resolves_one_from_the_hover_card(setup):
+def test_pending_comment_is_resolved_in_the_queue_of_for_you(setup):
     page, base, c, a = setup
     ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t, "author": "V"})["id"] for t in ("Bigger title", "Darker footer")]
     page.reload()
-    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
-    expect(dot.locator("b.af-n")).to_have_text("2")
-    dot.hover()
-    rows = page.locator(".af-card .af-p")
+    page.locator("#t-q").click()
+    page.locator("#bp .bp-next").click()
+    rows = page.locator("#bp .bp-q")
     expect(rows).to_have_count(2)
-    expect(rows.first.locator("a")).to_have_attribute("href", f"/c/{c}?comment={ids[0]}")
-    rows.first.locator("button").click()
-    expect(dot.locator("b.af-n")).to_have_text("1", timeout=4000)
+    rows.first.locator("button.th-ok").click()
+    expect(rows).to_have_count(1, timeout=4000)
     assert [x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == ids[0]] == ["resolved"]
 
 
-def test_agent_rail_shows_the_picture_the_agent_chose(setup):
+def test_canvas_shows_the_picture_the_agent_chose(setup):
     page, base, c, a = setup
-    dot = page.locator('.af-rail .af-dot[data-chat="chat-x"]')
+    pic = page.locator("#agent-pic")
+    expect(pic).to_be_hidden()
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "🦊"})
     page.reload()
-    expect(dot).to_have_text("🦊")
+    expect(pic).to_have_text("🦊")
     api(base, "POST", "/api/agents/avatar", {"chat_id": "chat-x", "avatar": "data:image/svg+xml;base64,PHN2Zy8+"})
     page.reload()
-    expect(dot.locator("img")).to_have_attribute("src", "data:image/svg+xml;base64,PHN2Zy8+")
-    expect(dot).to_have_class(re.compile("(^| )pic( |$)"))
+    expect(pic.locator("img")).to_have_attribute("src", "data:image/svg+xml;base64,PHN2Zy8+")
 
 
 def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash(setup):
@@ -2065,24 +2530,27 @@ def test_home_moves_a_file_to_the_trash_with_undo_and_restores_it_from_the_trash
     page.goto(base + "/")
     cards = page.locator("#grid .card")
     expect(cards).to_have_count(2)
-    expect(page.locator("#trash-tab")).to_be_hidden()
+    expect(page.locator("#tn")).to_have_text("")
     card = cards.filter(has_text="shop")
     card.hover()
-    card.locator('button[aria-label="Move to trash"]').click()
+    card.locator(".more").click()
+    page.locator("#menu button", has_text="Move to trash").click()
     expect(cards).to_have_count(1)
     expect(page.locator("#toast")).to_contain_text("moved to the trash")
     page.locator("#toast button").click()
     expect(cards).to_have_count(2, timeout=4000)
     card = cards.filter(has_text="shop")
     card.hover()
-    card.locator('button[aria-label="Move to trash"]').click()
+    card.locator(".more").click()
+    page.locator("#menu button", has_text="Move to trash").click()
     expect(page.locator("#tn")).to_have_text("1", timeout=4000)
     page.locator("#trash-tab").click()
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("deleted for good in 14 days")
     cards.first.hover()
-    cards.first.locator('button[aria-label="Restore"]').click()
-    expect(page.locator("#trash-tab")).to_be_hidden(timeout=4000)
+    cards.first.locator(".more").click()
+    page.locator("#menu button", has_text="Restore").click()
+    expect(page.locator("#tn")).to_have_text("", timeout=4000)
     expect(cards).to_have_count(2)
 
 
@@ -2101,7 +2569,8 @@ def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
     expect(folder).to_be_visible()
     card = cards.filter(has_text="shop")
     card.hover()
-    card.locator('button[aria-label="Move to…"]').click()
+    card.locator(".more").click()
+    page.locator("#menu button", has_text="Move to…").click()
     page.locator("#menu button", has_text="Project X").click()
     expect(page.locator("#toast")).to_contain_text("moved to Project X")
     expect(cards.filter(has_text="shop")).to_contain_text("Project X")
@@ -2120,11 +2589,85 @@ def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
     expect(page.locator("#toast")).to_contain_text("moved to Project X")
     expect(cards).to_have_count(0)
     folder.hover()
-    folder.locator('button[aria-label="Delete folder"]').click()
+    folder.locator(".more").click()
+    page.locator("#menu button", has_text="Delete folder").click(delay=1200)
     expect(page.locator("#toast")).to_contain_text("went to Drafts")
     expect(page.locator("#h")).to_have_text("Drafts")
     expect(cards).to_have_count(2)
     assert [f["folder_id"] for f in api(base, "GET", "/api/files")] == [None, None]
+
+
+def test_home_folder_shows_one_button_and_the_same_menu_on_the_right_click(setup):
+    page, base, c, a = setup
+    api(base, "POST", "/api/folders", {"name": "Store"})
+    page.goto(base + "/")
+    page.locator('#side [data-view="all"] .nm').click()
+    tile, items = page.locator(".dir"), page.locator("#menu button")
+    more, shown = tile.locator(".more"), "b => getComputedStyle(b).opacity"
+    expect(tile.locator("button")).to_have_count(2)
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(400)
+    width = tile.locator(".go").bounding_box()["width"]
+    assert more.evaluate(shown) == "0"
+    tile.hover()
+    page.wait_for_timeout(400)
+    assert more.evaluate(shown) == "1" and tile.locator(".go").bounding_box()["width"] == width
+    more.click()
+    expect(items).to_have_text(["Rename", "Delete folder"])
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(400)
+    assert more.evaluate(shown) == "1"
+    page.keyboard.press("Escape")
+    expect(page.locator("#menu")).to_be_hidden()
+    tile.click(button="right")
+    expect(items).to_have_text(["Rename", "Delete folder"])
+    items.first.click()
+    name = tile.locator("input.ren")
+    expect(name).to_be_focused()
+    name.fill("Shop")
+    name.press("Enter")
+    expect(tile.locator("b")).to_have_text("Shop")
+
+
+def test_deleting_for_good_takes_holding_the_button(setup):
+    page, base, c, a = setup
+    for title in ("Checkout", "Invoices"):
+        api(base, "POST", "/api/canvas", {"title": title, "chat_id": "chat-" + title, "chat_label": title})
+    page.goto(base + "/")
+    for title in ("Checkout", "Invoices"):
+        card = page.locator("#grid .card", has_text=title)
+        card.hover()
+        card.locator(".more").click()
+        page.locator("#menu button", has_text="Move to trash").click()
+        expect(card).to_have_count(0)
+    page.locator("#trash-tab").click()
+    cards = page.locator("#grid .card")
+    expect(cards).to_have_count(2)
+    cards.first.hover()
+    cards.first.locator(".more").click()
+    button = page.locator("#menu .hold")
+    button.click()
+    expect(button).to_have_text("Hold to delete")
+    page.wait_for_timeout(1200)
+    expect(cards).to_have_count(2)
+    button.click(delay=500)
+    page.wait_for_timeout(1200)
+    expect(cards).to_have_count(2)
+    button.click(delay=1200)
+    expect(cards).to_have_count(1)
+    expect(page.locator("#toast")).to_contain_text("deleted for good")
+    cards.first.hover()
+    cards.first.locator(".more").click()
+    page.keyboard.press("ArrowDown")
+    page.locator("#menu .hold").focus()
+    page.keyboard.down("Enter")
+    page.wait_for_timeout(1200)
+    page.keyboard.up("Enter")
+    expect(page.locator("#toast")).to_contain_text("deleted for good")
+    end = time.time() + 5
+    while api(base, "GET", "/api/files?trash=1") and time.time() < end:
+        time.sleep(0.1)
+    assert api(base, "GET", "/api/files?trash=1") == []
 
 
 def test_send_on_one_canvas_releases_the_held_comments_of_the_whole_file(setup):
@@ -2161,7 +2704,7 @@ def test_header_shows_chat_then_phone_then_release_and_the_chip_says_if_the_agen
     expect(page.locator("#chat-note")).to_contain_text("agent offline")
     xs = page.evaluate("['.chip', '#t-release'].map(s => document.querySelector(s).getBoundingClientRect().left)")
     assert xs[0] < xs[1]
-    assert page.evaluate("document.querySelector('.chip').nextElementSibling.id") == "t-phone"
+    assert page.evaluate("document.querySelector('.chip').nextElementSibling.id") == "t-search"
     expect(page.locator("#t-release svg")).to_have_count(1)
     api(base, "GET", "/api/inbox?chat=chat-x&since=0&wait=1")
     expect(chip).not_to_have_class(re.compile(r"\boff\b"), timeout=7000)
@@ -2233,7 +2776,9 @@ def test_left_menu_orders_renames_and_trashes_canvases(browser, base):
     page.locator("#trash-tab").click()
     card = page.locator(f'.card[data-id="{ids["Screen 2"]}"]')
     expect(card).to_contain_text("Payment")
-    card.locator("button").first.click()
+    card.hover()
+    card.locator(".more").click()
+    page.locator("#menu button", has_text="Restore").click()
     expect(card).to_have_count(0)
     expect(page.locator("#toast")).to_contain_text("restored", timeout=15000)
     assert ids["Screen 2"] not in [c["id"] for c in api(base, "GET", "/api/canvases/trash")]
@@ -2254,6 +2799,11 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
     expect(card.filter(has_text="Reply to why blue?")).to_have_count(1, timeout=5000)
     expect(card).to_have_count(1, timeout=3000)
     expect(page.locator("#t-q b")).to_have_text("1")
+    expect(card.locator(".you")).to_have_text("You: why blue?")
+    card.get_by_role("button", name="Reply").click()
+    card.locator("textarea").fill("half")
+    card.locator("textarea").press("Escape")
+    expect(card.get_by_role("button", name="Got it")).to_be_visible()
     card.locator(".bp-go").click()
     expect(page.locator(".thread")).to_have_attribute("data-id", str(ids["why blue?"]))
     expect(card).to_have_count(0)
@@ -2263,13 +2813,72 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
     expect(page.locator(".bp-q.new")).to_have_count(0)
 
 
+def test_for_you_folds_what_is_older_than_72_hours_under_seen(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": "Keep the export button?"})
+    page.clock.set_fixed_time(datetime.datetime.now() + datetime.timedelta(hours=73))
+    page.reload()
+    page.locator('#bp [data-tab="you"]').click()
+    expect(page.locator("#bp .bp-empty")).to_be_visible()
+    expect(page.locator("#bp .bp-q")).to_have_count(0)
+    page.locator("#bp .bp-seen").click()
+    expect(page.locator("#bp .bp-q.asking")).to_contain_text("Keep the export button?")
+
+
+def test_for_you_shows_at_most_five_and_folds_the_rest(setup):
+    page, base, c, a = setup
+    for n in range(7):
+        api(base, "POST", f"/api/canvas/{c}/ask", {"artboard_id": a, "selector": '[data-testid="export"]', "text": f"Question {n}?"})
+    page.reload()
+    page.locator('#bp [data-tab="you"]').click()
+    expect(page.locator("#bp .bp-q.asking")).to_have_count(5)
+    expect(page.locator("#bp .bp-seen b")).to_have_text("2")
+    page.goto(base + "/")
+    expect(page.locator(".bn button", has_text="Older, 2")).to_be_visible()
+
+
+def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})
+    expect(page.locator(".ab")).to_have_count(2)
+    page.locator(f'.ab[data-id="{a}"] .ab-lab').hover()
+    page.locator(f'.ab[data-id="{a}"] .vd .vfull').click()
+    expect(page.locator(".full nav span")).to_have_text("1 of 2")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".full nav b")).to_have_text("Version B")
+    page.keyboard.press("Escape")
+    expect(page.locator(".full")).to_have_count(0)
+
+
+def test_the_strip_under_an_artboard_says_where_it_stands(setup):
+    page, base, c, a = setup
+    strip = page.locator(f'.ab[data-id="{a}"] > .ab-ft')
+    expect(strip.locator("span")).to_have_text("Draft, not approved yet")
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved", "chat_id": "chat-x"})
+    expect(strip.locator("span")).to_contain_text("Approved", timeout=5000)
+
+
+def test_the_panels_are_prepared_once_the_canvas_opened_and_stay_closed(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Prepared", "chat_id": "chat-x", "chat_label": "p"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>a</p>"})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
+    assert page.evaluate("[document.getElementById('nav').hidden, document.getElementById('bp').hidden, document.body.classList.contains('nav-open'), document.body.classList.contains('bp-open')]") == [True, True, False, False]
+    expect(page.locator("#bp .bp-tabs")).to_have_count(1, timeout=10000)
+    assert page.locator("#bp").is_hidden() and page.locator("#nav").is_hidden()
+    expect(page.locator("#nav-pages .row")).to_have_count(1)
+    page.close()
+
+
 def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "make it blue", "author": "V"})
     expect(page.locator("#t-q b")).to_have_text("", timeout=5000)
     assert page.locator("#bp").is_hidden()
     page.locator("#t-q").click()
-    expect(page.locator('.bp-tabs button[data-tab="queue"].on')).to_be_visible(timeout=5000)
+    expect(page.locator('.bp-tabs button[data-tab="you"].on')).to_be_visible(timeout=5000)
+    page.locator("#bp .bp-next").click()
     expect(page.locator(".bp-q.open")).to_contain_text("make it blue")
     page.locator('.bp-tabs button[data-tab="chat"]').click()
     box = page.locator('#bp textarea[data-id="chat"]')
@@ -2282,6 +2891,53 @@ def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(s
     api(base, "POST", f"/api/comments/{sent['id']}/reply", {"text": "Not yet, v2 tomorrow", "files": []})
     expect(page.locator(".bp-chat .msg.agent")).to_contain_text("Not yet, v2 tomorrow")
     expect(page.locator('.bp-tabs button[data-tab="chat"].on')).to_be_visible()
+
+
+def test_a_part_of_for_you_opens_at_once_and_moves_only_when_something_changed(setup):
+    page, base, c, a = setup
+    for text in ("one", "two"):
+        api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": text, "author": "V"})
+    page.locator("#t-q").click()
+    page.locator("#bp .bp-next b").wait_for()
+    page.wait_for_timeout(600)
+    moving = "document.getAnimations().filter((x) => !(x instanceof CSSAnimation) && !(x instanceof CSSTransition) && x.effect.target.closest('#bp')).length"
+    assert page.evaluate(f"(() => {{ document.querySelector('#bp .bp-next').click(); return [document.querySelectorAll('#bp .bp-part .bp-q').length, {moving} > 0]; }})()") == [2, True]
+    page.wait_for_timeout(600)
+    assert page.evaluate(moving) == 0
+    page.evaluate("dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(300)
+    assert page.evaluate(moving) == 0
+
+
+def test_the_tabs_of_the_panel_scroll_and_follow_the_arrow_keys(setup):
+    page, base, c, a = setup
+    page.locator("#t-q").click()
+    tabs = page.locator(".bp-tabs button")
+    expect(tabs.last).to_have_attribute("data-tab", "brief")
+    page.evaluate("document.getElementById('bp').style.width = '150px'")
+    page.locator('.bp-tabs button[data-tab="you"]').focus()
+    page.keyboard.press("End")
+    expect(page.locator('.bp-tabs button[data-tab="brief"]')).to_be_focused()
+    expect(page.locator('.bp-tabs button[data-tab="brief"]')).to_be_in_viewport(ratio=1)
+    page.keyboard.press("ArrowRight")
+    expect(page.locator('.bp-tabs button[data-tab="you"].on')).to_be_focused()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="the last sign of the agent is in the Rust engine")
+def test_a_comment_left_doing_says_the_agent_is_offline_and_can_still_be_resolved(setup):
+    page, base, c, a = setup
+    cid = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": "move it", "author": "V"})["id"]
+    api(base, "POST", f"/api/comments/{cid}/state", {"state": "doing", "text": "On it"})
+    page.locator("#t-q").click()
+    card = page.locator("#bp .bp-now")
+    expect(card.locator(".orb")).to_have_count(1, timeout=5000)
+    page.clock.set_fixed_time(datetime.datetime.now() + datetime.timedelta(hours=25))
+    page.reload()
+    expect(card).to_contain_text("last update 25 h ago")
+    expect(card.locator(".orb, .bp-steps, .live")).to_have_count(0)
+    _open_panel(page)
+    card.locator("button.th-ok").click()
+    expect(card).to_have_count(0, timeout=4000)
 
 
 def test_opening_a_reply_when_zoomed_out_brings_the_pin_to_the_middle_and_the_thread_beside_it(setup):
@@ -2333,7 +2989,9 @@ def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for
 def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_window(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "x", "author": "V"})
-    page.locator(f'.ab[data-id="{a}"] .vd .del').click()
+    page.locator(f'.ab[data-id="{a}"] .ab-lab b').hover()
+    page.locator(f'.ab[data-id="{a}"] .vd .vmore').click()
+    page.locator('.ctx [data-act="delete"]').click()
     expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
     expect(page.get_by_text("Artboard deleted")).to_be_visible()
     page.wait_for_timeout(5800)
@@ -2364,7 +3022,7 @@ def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
     box = page.locator(".composer textarea")
     box.wait_for(timeout=2000)
     box.type("Rename to Download")
-    expect(page.locator(".composer .tgt code")).to_have_text("button", timeout=8000)
+    expect(page.locator(".composer .tgt.pending")).to_have_count(0, timeout=8000)
     expect(box).to_have_value("Rename to Download")
     box.press("Control+Enter")
     m = _inbox(base)[0]
@@ -2411,6 +3069,19 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     expect(title).to_be_visible()
     _settle(page)
     x0 = api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["x"] or 0
+    held = """() => {
+        const t = document.querySelector('.shape.section .tx'), r = t.getBoundingClientRect(), now = `${r.x},${r.y}`;
+        const same = window.__title === now;
+        window.__title = now;
+        return same && !document.getElementById('world').classList.contains('ac-anim') && document.elementFromPoint(r.x + 10, r.y + 5) === t;
+    }"""
+    try:
+        page.wait_for_function(held, polling=250, timeout=10000)
+    except PlaywrightError:
+        raise AssertionError("the section title cannot be grabbed: " + page.evaluate("""() => {
+            const r = document.querySelector('.shape.section .tx').getBoundingClientRect(), e = document.elementFromPoint(r.x + 10, r.y + 5);
+            return JSON.stringify([r.x, r.y, r.width, r.height, e && e.outerHTML.slice(0, 200)]);
+        }"""))
     tb = title.bounding_box()
     page.mouse.move(tb["x"] + 10, tb["y"] + 5)
     page.mouse.down()
@@ -2447,6 +3118,47 @@ def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     page.mouse.click(x, fb["y"] + fb["height"] - 20)
     expect(page.locator(".shape.section:not(.draft)")).to_have_count(2)
     assert api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["w"] == 1600
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="stopping the agent and the order of its queue are in the Rust engine")
+def test_stop_takes_the_comment_from_the_agent_and_the_queue_is_reordered_with_the_keyboard(setup):
+    page, base, c, a = setup
+    chat = api(base, "GET", f"/api/canvas/{c}")["chat_id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": t})["id"] for t in ("one", "two", "three")]
+    api(base, "POST", f"/api/comments/{ids[0]}/claim", {"chat_id": chat})
+    page.reload()
+    _open_panel(page)
+    page.locator(".bp-now .b.stop").wait_for()
+    if page.locator(".bp-next").get_attribute("aria-expanded") == "false":
+        page.locator(".bp-next").click()
+    page.locator(f'.bp-grip[data-id="{ids[2]}"]').focus()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator(".bp-q.next .bp-go").first).to_have_text("three")
+    end = time.time() + 5
+    order = lambda: [i["id"] for i in api(base, "GET", f"/api/inbox?chat={chat}")]
+    while order() != [ids[2], ids[1]] and time.time() < end:
+        time.sleep(0.1)
+    assert order() == [ids[2], ids[1]]
+    page.locator(".bp-now .b.stop").click()
+    expect(page.locator(".undo.said")).to_have_text("Asked the agent to stop")
+    expect(page.locator(".bp-now")).to_have_count(0)
+    while not any(i.get("stopped") for i in api(base, "GET", f"/api/inbox?chat={chat}")) and time.time() < end:
+        time.sleep(0.1)
+    assert [i["id"] for i in api(base, "GET", f"/api/inbox?chat={chat}") if i.get("stopped")] == [ids[0]]
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="a new capture that failed is told by the Rust engine")
+def test_a_new_capture_that_failed_shows_over_the_artboard_until_the_last_version_is_kept(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/arrivals", {"unfrozen": [{"id": a, "error": "could not open http://127.0.0.1:9/orders: net::ERR_CONNECTION_REFUSED"}]})
+    box = page.locator(f'.ab[data-id="{a}"] .sk.bad')
+    expect(box.locator("h3")).to_have_text("The page did not open")
+    expect(box.locator("p")).to_have_text("Nothing answers at 127.0.0.1:9/orders. Start the system and try again.")
+    box.locator("button", has_text="Last version").dispatch_event("click")
+    expect(box).to_have_count(0)
+    page.reload()
+    page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
+    expect(box).to_have_count(0)
 
 
 DROP_PNG ="""(sel) => new Promise((res) => {
@@ -2508,7 +3220,7 @@ def test_an_image_pasted_in_the_side_panel_chat_reaches_the_agent_and_shows_in_t
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
 def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_so(setup):
     page, base, c, a = setup
-    page.route("**/comments", lambda route: route.abort() if route.request.method == "POST" else route.continue_())
+    page.route("**/comments", lambda route: route.fulfill(status=400, body='{"error":"x"}') if route.request.method == "POST" else route.continue_())
     page.locator("#t-q").click()
     page.locator('.bp-tabs button[data-tab="chat"]').click()
     box = page.locator('#bp textarea[data-id="chat"]')
@@ -2517,14 +3229,276 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     expect(page.locator(".bp-send .att img")).to_have_count(1)
     box.fill("lost in the network")
     box.press("Enter")
-    expect(page.locator(".bp-send .err")).to_be_visible(timeout=5000)
-    expect(box).to_have_value("lost in the network")
-    expect(page.locator(".bp-send .att img")).to_have_count(1)
-    box.press("End")
-    box.type("!")
-    expect(page.locator(".bp-send .err")).to_have_count(0)
-    page.unroute("**/comments")
-    box.press("Enter")
-    expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
-    expect(page.locator(".bp-send .err")).to_have_count(0)
+    lost = page.locator(".bp-chat .msg.me", has_text="lost in the network")
+    expect(lost.locator(".out.failed")).to_contain_text("Not sent. Your text is kept.", timeout=5000)
     expect(box).to_have_value("")
+    expect(page.locator(".bp-send .att img")).to_have_count(0)
+    page.unroute("**/comments")
+    lost.get_by_role("button", name="Try again").click()
+    expect(lost.locator(".out")).to_have_count(0)
+    expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
+    sent = [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "lost in the network"]
+    assert len(sent) == 1 and len(sent[0]["images"]) == 1
+
+
+def test_layer_list_uses_the_element_name_and_the_compare_key_starts_comparing(setup):
+    page, base, c, a = setup
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').evaluate(
+        "e => { e.removeAttribute('data-rf'); e.setAttribute('aria-label', 'Export report'); }")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click(button="right")
+    expect(page.locator(".ctx .layer", has_text="Export report")).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.locator(f'.ab[data-id="{a}"] .ab-lab b').click()
+    page.keyboard.press("KeyD")
+    expect(page.locator("#stage.comparing")).to_have_count(1)
+
+
+def test_the_panels_cover_the_canvas_without_moving_what_is_on_it(setup):
+    page, base, c, a = setup
+    _settle(page)
+    watch = """(id) => { const at = () => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect(), s = getComputedStyle(document.getElementById('stage'));
+            const dots = (document.getElementById('stage').getBoundingClientRect().left + parseFloat(s.backgroundPositionX)) % 22; return [r.x, r.y, dots].map(Math.round).join(); };
+        window.__at = new Set([at()]); const step = () => { window.__at.add(at()); window.__raf = requestAnimationFrame(step); }; step(); }"""
+    page.evaluate(watch, a)
+    for key in ("#t-nav", "#t-q", "#t-nav", "#t-nav", "#t-q"):
+        page.locator(key).click()
+        page.wait_for_timeout(450)
+    edge = page.locator("#rz-nav").bounding_box()
+    page.mouse.move(edge["x"] + 2, 400)
+    page.mouse.down()
+    page.mouse.move(edge["x"] + 90, 400, steps=6)
+    page.mouse.up()
+    page.keyboard.press("Escape")
+    page.evaluate("document.body.classList.add('tl-open')")
+    page.wait_for_timeout(300)
+    assert len(page.evaluate("[...window.__at]")) == 1, page.evaluate("[...window.__at]")
+    assert page.evaluate("document.getElementById('stage').getBoundingClientRect().left === document.getElementById('nav').getBoundingClientRect().right")
+
+
+_WIDE_RED = "<body style='margin:0;background:#d00;height:2000px'></body>"
+
+
+@pytest.mark.parametrize("button", ["#t-nav", "#t-q"])
+@pytest.mark.parametrize("zooms", [0, 2])
+def test_picture_stays_on_the_frame_while_a_panel_slides(browser, base, button, zooms):
+    c = api(base, "POST", "/api/canvas", {"title": "Slide", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Wide", "html": _WIDE_RED, "width": 1920, "height": 900})["id"]
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.add_init_script("""{ const later = window.setTimeout; window.__slide = []; window.__slides = false;
+        window.setTimeout = (fn, ms, ...x) => (window.__slides && ms === 220 ? (window.__slide.push(fn), 0) : later(fn, ms, ...x)); }""")
+    page.goto(f"{base}/c/{c}")
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
+    _settle(page)
+    page.keyboard.press("Shift+1")
+    _settle(page)
+    for _ in range(zooms * 2):
+        page.keyboard.press("Control+Equal")
+    _settle(page)
+    box = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    _until_red(page, [500, box["y"] + min(box["height"], 600) / 2])
+    for opening in (True, False):
+        page.evaluate("window.__slides = true")
+        page.evaluate("window.__hold = setInterval(() => document.getAnimations().forEach((a) => { if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity) { a.pause(); a.currentTime = 0; a.__h = 1; } }), 1)")
+        page.locator(button).click()
+        page.wait_for_timeout(150)
+        page.evaluate("clearInterval(window.__hold)")
+        for at in (0, 40, 90, 150, None):
+            if at is None:
+                page.evaluate("document.getAnimations().forEach((a) => a.__h && a.finish()); window.__slides = false; window.__slide.splice(0).forEach((f) => f())")
+            else:
+                page.evaluate("(t) => document.getAnimations().forEach((a) => a.__h && (a.currentTime = t))", at)
+            _settled_board(page)
+            frame, stage, panel = page.evaluate("""([id, b]) => {
+                const r = (s) => document.querySelector(s).getBoundingClientRect();
+                const p = document.querySelector(b === '#t-nav' ? '#nav' : '#bp');
+                return [r(`.ab[data-id="${id}"] .frame`).toJSON(), r('.stage').toJSON(), p.hidden && getComputedStyle(p).display === 'none' ? null : p.getBoundingClientRect().toJSON()];
+            }""", [a, button])
+            y = frame["top"] + min(frame["height"], 500) / 2
+            left = max(stage["left"], panel["right"] if panel and button == "#t-nav" else 0)
+            right = min(1000, panel["left"] if panel and button == "#t-q" else 1000)
+            pts, want = [], []
+            for edge, side, limit in ((frame["left"], 1, left), (frame["right"], -1, right)):
+                if (edge - limit) * side > 4:
+                    pts += [[edge + 2 * side, y], [edge - 3 * side, y]]
+                    want += [True, False]
+                else:
+                    pts.append([limit + 4 * side, y])
+                    want.append(True)
+            seen = _board_pixels(page, pts)
+            assert [_red(p) for p in seen] == want, (opening, at, pts, seen)
+
+
+def test_app_frame_pages_fade_in_and_survive_the_history_and_a_download(browser, base):
+    empty = api(base, "POST", "/api/canvas", {"title": "Blank", "chat_id": "chat-blank", "chat_label": "p", "new_file": True})["id"]
+    c = api(base, "POST", "/api/canvas", {"title": "Faded", "chat_id": "chat-fade", "chat_label": "p", "new_file": True})["id"]
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})
+    chrome = browser.browser_type.launch(channel="chrome")
+    page = chrome.new_page(viewport={"width": 1600, "height": 900})
+    at = "(path) => { try { return document.getElementById('page').contentWindow.location.pathname === path; } catch { return false; } }"
+    body = page.frame_locator("#page").locator("body")
+    enters = "(b) => getComputedStyle(b).animationName"
+    page.goto(f"{base}/app#/c/{empty}")
+    expect(page.frame_locator("#page").locator("#stage")).to_be_attached(timeout=10000)
+    assert body.evaluate(enters) == "enter"
+    body.evaluate("() => { location.href = '/' }")
+    page.wait_for_function(at, arg="/")
+    assert body.evaluate(enters) == "enter"
+    for _ in range(10):
+        page.go_back()
+        page.wait_for_function(at, arg=f"/c/{empty}")
+        page.go_forward()
+        page.wait_for_function(at, arg="/")
+    card = page.frame_locator("#page").locator(".card", has_text="Faded").first
+    card.hover()
+    card.locator(".more").click()
+    with page.expect_download():
+        page.frame_locator("#page").locator("#menu button", has_text="Download .anyc").click()
+    expect(card).to_be_visible()
+    expect(body).to_have_css("opacity", "1")
+    card.click(position={"x": 20, "y": 20})
+    page.wait_for_function(at, arg=f"/c/{c}")
+    chrome.close()
+
+
+def test_the_app_keeps_the_canvas_loaded_behind_the_home_page(browser, base):
+    ids = [api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-kept", "chat_label": "p", "new_file": True})["id"] for t in ("Kept one", "Kept two")]
+    for c in ids:
+        api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    at = "(path) => document.getElementById('page').contentWindow.location.pathname === path"
+    seen = page.frame_locator("#page")
+    page.goto(f"{base}/app#/c/{ids[0]}")
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    page.evaluate("document.getElementById('page').contentWindow.kept = 1")
+    seen.locator("#t-home").click()
+    page.wait_for_function(at, arg="/")
+    expect(seen.locator(".card", has_text="Kept two").first).to_be_visible(timeout=10000)
+    page.go_back()
+    page.wait_for_function(at, arg=f"/c/{ids[0]}")
+    assert page.evaluate("document.getElementById('page').contentWindow.kept") == 1
+    page.go_forward()
+    page.wait_for_function(at, arg="/")
+    seen.locator(".card", has_text="Kept two").first.click(position={"x": 20, "y": 20})
+    page.wait_for_function(at, arg=f"/c/{ids[1]}")
+    assert page.evaluate("document.getElementById('page').contentWindow.kept") == 1
+    expect(seen.locator("#title")).to_have_text("Kept two", timeout=10000)
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    assert page.locator("iframe").count() == 2
+    page.close()
+
+
+def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Nothing", "chat_id": "chat-nothing", "chat_label": "p", "new_file": True})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#empty h1")).to_have_text("Nothing on this page yet", timeout=10000)
+    expect(page.locator("#t-release")).to_be_disabled()
+    expect(page.locator("#t-release-more")).to_be_disabled()
+    page.locator("#empty button", has_text="Import pages").click()
+    expect(page.locator("#bp textarea")).to_have_value("Import the pages of my running system.")
+    page.route("**/api/config", lambda r: r.abort())
+    expect(page.locator(".stopped-page h1")).to_have_text("AnyFeedback stopped answering", timeout=20000)
+    page.unroute("**/api/config")
+    expect(page.locator(".stopped-page")).to_have_count(0, timeout=10000)
+    page.close()
+
+
+def test_comments_kept_for_an_absent_agent_show_the_banner(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Away", "chat_id": "chat-away", "chat_label": "p", "new_file": True})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#avs")).to_be_hidden()
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
+    expect(page.locator("#avs")).to_contain_text("Your comment is saved", timeout=15000)
+    page.close()
+
+
+def test_a_canvas_from_an_engine_without_releases_opens(setup):
+    page, base, c, a = setup
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def old(route):
+        data = route.fetch().json()
+        data.pop("releases", None)
+        route.fulfill(json=data)
+
+    page.route(f"**/api/canvas/{c}", old)
+    page.reload()
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_be_visible(timeout=10000)
+    expect(page.locator("#loader")).to_be_hidden()
+    assert errors == []
+
+
+def test_a_stage_scrolled_by_the_browser_moves_the_camera_instead(setup):
+    page, base, c, a = setup
+    page.evaluate("document.getElementById('world').append(Object.assign(document.createElement('i'), { style: 'position:absolute;left:0;top:9000px;width:1px;height:1px' }))")
+    before = page.locator(f'.ab[data-id="{a}"]').bounding_box()
+    page.evaluate("document.getElementById('stage').scrollTop = 300")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.getElementById('stage').scrollTop") == 0
+    assert abs(before["y"] - 300 - page.locator(f'.ab[data-id="{a}"]').bounding_box()["y"]) < 2
+
+
+def test_the_banner_stays_between_the_open_panels_and_above_the_hint(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Away", "chat_id": "chat-away2", "chat_label": "p", "new_file": True})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator("#avs")).to_be_visible(timeout=15000)
+    for side, key in (("nav", "#t-nav"), ("bp", "#t-q")):
+        if side + "-open" not in page.evaluate("document.body.className"):
+            page.locator(key).click()
+    page.keyboard.press("c")
+    expect(page.locator("#hint")).to_be_visible()
+    page.wait_for_timeout(600)
+    banner, nav, panel, hint = (page.locator(s).bounding_box() for s in ("#avs", "#nav", "#bp", "#hint"))
+    assert banner["x"] >= nav["x"] + nav["width"] - 1 and banner["x"] + banner["width"] <= panel["x"] + 1
+    assert hint["y"] >= banner["y"] + banner["height"]
+    page.close()
+
+
+def test_phone_link_to_a_comment_shows_the_artboard_it_is_on(phone):
+    page, base, c, a = phone
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    n = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": b, "text": "Here", "author": "You", "anchor": {"selector": ".filters", "rel": {"x": 0.5, "y": 0.5}}})["id"]
+    page.goto(f"{base}/c/{c}?comment={n}")
+    expect(page.locator(".ph-head b")).to_have_text("Version B", timeout=10000)
+
+
+def test_home_counts_a_difference_until_the_person_answers_it(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    run = api(base, "POST", f"/api/artboards/{a}/verify", {"ok": False, "diff": 4.2, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    found = {"total": 1, "list": [{"t": "gone", "k": "button", "n": ["Export"], "a": [10, 10, 80, 30], "b": [10, 10, 80, 30], "off": "b"}]}
+    check = f"/api/canvas/{c}/artboards/{a}/check"
+    api(base, "POST", check, {"at": run["at"], "found": found})
+    page.goto(base + "/")
+    line = page.locator(".wl", has_text="differs from the approved version")
+    expect(line).to_have_count(1, timeout=10000)
+    api(base, "POST", check, {"at": run["at"], "index": 0, "answer": "fix"})
+    page.reload()
+    expect(page.locator(".card").first).to_be_visible()
+    page.wait_for_timeout(1000)
+    expect(line).to_have_count(0)
+
+
+def test_home_says_what_to_do_when_a_search_or_the_trash_is_empty(setup):
+    page, base, c, a = setup
+    api(base, "POST", "/api/folders", {"name": "Store"})
+    page.goto(base + "/")
+    page.locator("#q").fill("invoice")
+    empty = page.locator("main .empty")
+    expect(empty.locator("b")).to_have_text("No file or folder named “invoice”")
+    page.locator("#qs button", has_text="Search inside files").click()
+    expect(empty.locator("b")).to_have_text("Nothing for “invoice”", timeout=10000)
+    expect(empty.locator("button")).to_have_count(0)
+    page.locator("#qs .drp").first.click()
+    page.locator("#menu button", has_text="Store").click()
+    empty.locator("button", has_text="All folders").click()
+    expect(empty.locator("p")).to_have_text("Try another word.")
+    page.locator("#q").fill("")
+    page.locator('#side [data-view="trash"] .nm').first.click()
+    expect(empty.locator("b")).to_have_text("The trash is empty")
