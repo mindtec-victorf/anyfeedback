@@ -457,7 +457,8 @@
      * gets its own turn, so no two siblings share a line: going forward, the ones that climb turn further right the lower
      * they start and the ones that descend turn further left, 16 px apart (less when the gap is narrow); going back, each next
      * one runs 16 px lower. Edges leaving a node marked `diamond` all start at the middle of its border, its corner.
-     * An edge entering a `diamond` arrives at the middle of its left border, its corner. An edge entering a node in `merging`
+     * An edge entering a `diamond` arrives at the middle of its left border, its corner, and starts level with it when its start is
+     * at most 12 px higher or lower, so it runs straight. An edge entering a node in `merging`
      * ends JOIN px left of its left border at the height `merging` holds for it, where the join symbol sits. Edges arriving from the left at the same
      * height of one screen (their entry in `arrival`, set by `drawEdges`) are spread
      * the same way, kept 24 px inside its top and bottom: the one starting highest arrives at 1 / (n + 1) of the target's border, the next at 2 / (n + 1), and so on.
@@ -491,6 +492,7 @@
         const inc = edges.filter((x) => x.to === e.to && arrival.has(x.id)).sort((m, n) => arrival.get(m.id).from - arrival.get(n.id).from || (m.id < n.id ? -1 : 1));
         if (inc.some((x) => x !== e && Math.abs(arrival.get(x.id).y - mine.y) < 2)) p3.y = inside(b.y + labelHeight + b.h * (inc.indexOf(e) + 1) / (inc.length + 1));
       }
+      if (toDiamond && Math.abs(p3.y - p0.y) <= 12) p0.y = p3.y;
       const step = Math.min(16, Math.max(0, p3.x - right - 48) / n);
       const mx = (right + p3.x) / 2 + step * ((p3.y < p0.y ? k : n - 1 - k) - (n - 1) / 2);
       return [p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3];
