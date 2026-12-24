@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.9.3
+
+- **Updating while the app is in use:** one server runs per data folder, a newer version takes over after the requests in
+  progress, the command line waits during an install, and the window says it is starting instead of closing.
+- **Open in the app:** the canvas page has a button for it, and the app opens only canvas addresses.
+- **The window shows the version** next to its name.
+- **Compare:** shows its progress, opens in one layout, no longer misses a small change, and shows both artboards whole when
+  nothing differs.
+- **Flow arrows:** lighter over the screens, hop over each other where they cross, return arrows run in their own lane and the
+  label stays off the content.
+- **Full screen:** the bar drags and snaps to six places.
+- **Canvas grid:** follows the zoom and shows the pixels from 400%.
+- **An animated artboard reloads** from the clicked frame straight to the new page.
+- **The Editing glow** stays with light effects.
+
 ## 2.9.2
 
 - **A dragged artboard stays where you drop it:** the others move to make room.

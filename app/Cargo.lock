@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "anyfeedback"
-version = "2.9.2"
+version = "2.9.3"
 dependencies = [
  "async-stream",
  "axum",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "anyfeedback-app"
-version = "2.9.2"
+version = "2.9.3"
 dependencies = [
  "anyfeedback",
  "serde_json",
