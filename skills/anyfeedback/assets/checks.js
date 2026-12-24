@@ -1,5 +1,5 @@
 window.Checks = (() => {
-  const RUNNING = 15 * 60;
+  const RUNNING = 15 * 60, PICTURES = 70, PARTED = 95, QUICK_MS = 200, EASE_MS = 900, CATCH_MS = 90;
   const TEXT = {
     en: {
       checks: "Checks", ofN: "{a} of {b}", sum: ["{a} of {b} approved artboards is delivered.", "{a} of {b} approved artboards are delivered."], sumWait: ["1 waits for you.", "{n} wait for you."], all: "Check all", askedAll: "Asked the agent to check {n}",
@@ -13,7 +13,7 @@ window.Checks = (() => {
       endFix: ["1 fix for the agent", "{n} fixes for the agent"], endFixText: "The agent gets each one, with its place on the screen.", endKeep: "You keep everything as built", endKeepText: "Accepting closes the delivery of {name}.",
       send: "Send to the agent", accept: "Accept delivery", wFix: "Fix it", wKeep: "Keep", sent: "Sent to the agent", accepted: "Delivery accepted", failed: "Could not send. Your answers are kept; try again.", again: "The page was checked again. Look at the new differences.",
       side: "Side by side", curtain: "Curtain", toggle: "Toggle", modes: "Mode", line: "Line between the two screens", show: "Show the other one", list: "Differences",
-      nothing: "Nothing differs", nothingText: "The page has everything you approved.", looking: "Comparing the two screens…", noPicture: "There is no picture of the page", noPictureText: "The last check kept none. Ask the agent to check it again.",
+      nothing: "Nothing differs", alike: "The two artboards look the same.", onlySize: "Only the size differs", nothingText: "The page has everything you approved.", working: "Comparing the two screens", looking: "Comparing {n}%", picOf: "Picture of {a}", partOf: "Part {a} of {b} of the screen", noPicture: "There is no picture of the page", noPictureText: "The last check kept none. Ask the agent to check it again.",
       errorTitle: "The page did not open", check: "Check again", askedOne: "Asked the agent to check {name}", askText: "Check these artboards against the live page: {list}.",
       next: "Next", pair: "{a} and {b}", noShot: "Could not take the pictures", noShotText: "Close and try again.", variations: "{n} variations", view: "View", single: "One", two: "Two", inUse: "in use",
       beforeAfter: "Before and after", before: "Before", after: "After", beforeGone: "The picture from before is gone", fixText: "Fix on the live page: {what}. It must be as approved.",
@@ -34,7 +34,7 @@ window.Checks = (() => {
       endFix: ["1 correção para o agente", "{n} correções para o agente"], endFixText: "O agente recebe cada uma, com o lugar dela na tela.", endKeep: "Você mantém tudo como foi construído", endKeepText: "Aceitar encerra a entrega de {name}.",
       send: "Enviar ao agente", accept: "Aceitar entrega", wFix: "Corrigir", wKeep: "Manter", sent: "Enviado ao agente", accepted: "Entrega aceita", failed: "Não foi possível enviar. Suas respostas foram mantidas; tente de novo.", again: "A página foi conferida de novo. Veja as novas diferenças.",
       side: "Lado a lado", curtain: "Cortina", toggle: "Alternar", modes: "Modo", line: "Linha entre as duas telas", show: "Mostrar a outra", list: "Diferenças",
-      nothing: "Nada difere", nothingText: "A página tem tudo o que você aprovou.", looking: "Comparando as duas telas…", noPicture: "Não há imagem da página", noPictureText: "A última conferência não guardou nenhuma. Peça ao agente para conferir de novo.",
+      nothing: "Nada difere", alike: "As duas pranchetas têm a mesma aparência.", onlySize: "Só o tamanho difere", nothingText: "A página tem tudo o que você aprovou.", working: "Comparando as duas telas", looking: "Comparando {n}%", picOf: "Imagem de {a}", partOf: "Parte {a} de {b} da tela", noPicture: "Não há imagem da página", noPictureText: "A última conferência não guardou nenhuma. Peça ao agente para conferir de novo.",
       errorTitle: "A página não abriu", check: "Conferir de novo", askedOne: "Pedido ao agente: conferir {name}", askText: "Confira estas pranchetas com a página real: {list}.",
       next: "Próxima", pair: "{a} e {b}", noShot: "Não foi possível tirar as imagens", noShotText: "Feche e tente de novo.", variations: "{n} variações", view: "Ver", single: "Uma", two: "Duas", inUse: "em uso",
       beforeAfter: "Antes e depois", before: "Antes", after: "Depois", beforeGone: "A imagem de antes não existe mais", fixText: "Corrigir na página real: {what}. Tem que ficar como aprovado.",
@@ -244,12 +244,16 @@ window.Checks = (() => {
       Object.assign(mark.style, { left: b[0] - 6 + "px", top: b[1] - 6 + "px", width: b[2] + 12 + "px", height: b[3] + 12 + "px", borderWidth: 3 / s + "px" });
       mark.classList.toggle("miss", missing);
     };
+    const whole = () => {
+      mark.hidden = true;
+      move.style.transform = `scale(${Math.min(box.clientWidth / img.naturalWidth, box.clientHeight / img.naturalHeight)})`;
+    };
     const ready = img.decode().then(() => {
       const w = wideOf(img), h = Math.round(img.naturalHeight * w / img.naturalWidth);
       (box.parentNode || box).style.setProperty("--w", w + "px");
       if (h > w) box.style.setProperty("--h", h + "px");
     });
-    return { box, look, ready, size: () => [img.naturalWidth, img.naturalHeight] };
+    return { box, look, whole, ready, size: () => [img.naturalWidth, img.naturalHeight] };
   };
 
   /**
@@ -406,6 +410,82 @@ window.Checks = (() => {
   };
 
   /**
+   * Compare two pictures in window `w`, which shows meanwhile the two screens, each under its name and with the light of work in
+   * progress, and how much is done. The pictures go up to PICTURES percent and the parts of the screen up to PARTED. Inside each of
+   * the two the number moves on its own, slower as it nears the end, which it only passes once that work is done. With reduced
+   * motion or the effects off there is no number, only what is being done. It never holds the answer back, and a comparison ready
+   * within QUICK_MS shows nothing of this.
+   * @param {Object} w window, see `show`
+   * @param {string[]} srcs addresses of the two pictures
+   * @param {string[][]} names name of each screen and what follows it
+   * @param {number} [least] see `Compare.find`
+   * @returns {Promise<?Object>} what `Compare.find` found, null when a picture did not load
+   */
+  const looking = async (w, srcs, names, least) => {
+    const view = el("div", "ck-ask"), head = el("div", "ck-q"), h = el("h1"), sub = el("p"), line = el("div", "ck-line"), bar = el("i"), pair = el("div", "ck-pair");
+    line.setAttribute("role", "progressbar");
+    line.append(bar);
+    head.append(h, sub, line);
+    let busy = true;
+    const shots = srcs.map((src, i) => {
+      const s = el("section"), cap = el("div", "ck-cap"), box = el("div", "ck-work"), bone = el("div", "sk"), img = el("img"), at = new URL(src, location.href).searchParams;
+      const size = (x, y) => { s.style.setProperty("--w", x + "px"); box.style.aspectRatio = `${x} / ${y}`; };
+      if (at.get("w") > 1) size(at.get("w"), at.get("h"));
+      bone.append(el("div"), el("div"), el("div"));
+      img.alt = names[i][0];
+      img.src = src;
+      img.decode().then(() => {
+        if (!busy) return;
+        const on = view.isConnected;
+        Waves.work(box, false);
+        size(wideOf(img), img.naturalHeight * wideOf(img) / img.naturalWidth);
+        bone.replaceWith(img);
+        if (on) Waves.work(box, true);
+      }, () => {});
+      cap.append(el("i", "dot " + (i ? "ask" : "sel")), el("b", "", names[i][0]), el("span", "", names[i][1]));
+      box.append(bone);
+      s.append(cap, box);
+      pair.append(s);
+      return box;
+    });
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches || UI.effects() === "off";
+    let floor = 0, top = PICTURES, shown = 0, last = 0;
+    const write = () => {
+      h.textContent = calm ? T.working : fill(T.looking, { n: Math.floor(shown) });
+      bar.style.scale = `${(calm ? floor : shown) / 100} 1`;
+    };
+    const told = ({ pictures: [a, b], part }) => {
+      floor = a && b ? PICTURES + ((PARTED - PICTURES) * part) / Compare.PARTS : a || b ? PICTURES / 2 : 0;
+      top = a && b ? PARTED : PICTURES;
+      sub.textContent = a && b ? fill(T.partOf, { a: Math.min(part + 1, Compare.PARTS), b: Compare.PARTS }) : fill(T.picOf, { a: names[a ? 1 : 0][0] });
+      line.setAttribute("aria-valuenow", Math.floor(floor));
+      write();
+    };
+    const step = (now) => {
+      if (!busy) return;
+      const late = floor - shown > 0.5, to = late ? floor : top - 1;
+      if (to > shown) shown += (to - shown) * (1 - Math.exp(-Math.max(0, Math.min(now - last, 100)) / (late ? CATCH_MS : EASE_MS)));
+      last = now;
+      write();
+      requestAnimationFrame(step);
+    };
+    told({ pictures: [false, false], part: 0 });
+    view.append(el("div", "ck-steps"), head, pair);
+    w.body.replaceChildren();
+    const wait = setTimeout(() => {
+      w.body.replaceChildren(view);
+      shots.forEach((box) => Waves.work(box, true));
+      last = performance.now();
+      if (!calm) requestAnimationFrame(step);
+    }, QUICK_MS);
+    const got = await Compare.find({ img: srcs[0] }, { img: srcs[1] }, told, least).catch(() => null);
+    busy = false;
+    clearTimeout(wait);
+    shots.forEach((box) => Waves.work(box, false));
+    return got;
+  };
+
+  /**
    * Ask the agent to check artboards against their live pages, through the chat of the canvas.
    * @param {Object[]} arts artboards
    * @returns {Promise<void>}
@@ -437,15 +517,15 @@ window.Checks = (() => {
     if (c.error) { message(w.body, "no", T.errorTitle, c.error, again()); return; }
     const srcs = picturesOf(a, c);
     if (!srcs) { message(w.body, "eye", T.noPicture, T.noPictureText, again()); return; }
+    const rev = c.approved_version ?? a.rev, names = [[T.you, [fill(T.version, { v: rev }), approvedAt(a, rev)].filter(Boolean).join(", ")], [T.built, when(c.at)]];
     if (!c.found && !said.has(id + c.at)) {
-      message(w.body, "cmp", T.looking, "");
-      const got = await Compare.find({ img: srcs[0] }, { img: srcs[1] }).catch(() => null);
+      const got = await looking(w, srcs, names);
       if (dialog !== w) return;
       if (!got) { message(w.body, "eye", T.noPicture, T.noPictureText, again()); return; }
       said.set(id + c.at, { list: got.list, total: got.total, answers: new Map() });
       host.redraw();
     }
-    const total = c.found ? c.found.total : said.get(id + c.at).total, rev = c.approved_version ?? a.rev, names = [[T.you, [fill(T.version, { v: rev }), approvedAt(a, rev)].filter(Boolean).join(", ")], [T.built, when(c.at)]];
+    const total = c.found ? c.found.total : said.get(id + c.at).total;
     const list = () => listOf(id, c), rest = total - list().length, delivered = a.state === "delivered";
     w.note.textContent = [total && !delivered ? many(T.ready, total) : "", rest > 0 ? fill(T.more, { n: rest }) : ""].filter(Boolean).join(" ");
     const first = list().findIndex((d) => !d.answer);
@@ -556,34 +636,34 @@ window.Checks = (() => {
 
   /**
    * Open the comparison of two artboards of the canvas on screen, each under its own name: one difference at a time, zoomed in on
-   * both, or the whole screens. There is no delivery to accept, so nothing asks for an answer. Without differences it shows the
-   * whole screens and says so.
+   * both, or the whole screens. There is no delivery to accept, so nothing asks for an answer. Without differences the same view
+   * says so, over the two screens as they are, and tells their sizes when those are what differs.
    * @param {Object[]} arts the two artboards
    * @param {string} [whole] mode of the whole screens to start with: side, curtain or toggle
    * @returns {Promise<void>}
    */
   const between = async (arts, whole) => {
-    const S = host.state(), srcs = arts.map((a) => host.shot(a)), names = arts.map((a) => a.label || a.id);
+    const S = host.state(), srcs = arts.map((a) => host.shot(a)), names = arts.map((a) => a.label || a.id), versionOf = (i) => (S.flow || !arts[i].rev ? "" : fill(T.version, { v: arts[i].rev }));
     let at = 0, list = [], turn = "", draw = () => {};
     const go = (d) => { if (turn !== "one" || !list[at + d]) return false; at += d; draw(); return true; };
     const w = show([S.title, fill(T.pair, { a: names[0], b: names[1] })], "", (e) => (e.key === "ArrowLeft" ? go(-1) : e.key === "ArrowRight" && go(1)));
-    message(w.body, "cmp", T.looking, "");
-    const got = await Compare.find({ img: srcs[0] }, { img: srcs[1] }).catch(() => null);
+    const got = await looking(w, srcs, names.map((n, i) => [n, versionOf(i)]), 1);
     if (dialog !== w) return;
     if (!got) { message(w.body, "eye", T.noShot, T.noShotText); return; }
     list = got.list;
-    if (!list.length) { w.note.textContent = T.nothing; wholes(w.body, srcs, names, [], undefined, whole); return; }
     if (got.total > list.length) w.note.textContent = fill(T.more, { n: got.total - list.length });
     const view = el("div", "ck-ask"), steps = el("div", "ck-steps"), head = el("div", "ck-q"), h = el("h1"), sub = el("p"), pair = el("div", "ck-pair"), nav = el("div", "ck-nav"), eyes = srcs.map((s, i) => lens(s, names[i]));
     eyes.forEach((e, i) => {
       const s = el("section"), cap = el("div", "ck-cap");
-      cap.append(el("i", "dot " + (i ? "ask" : "sel")), el("b", "", names[i]), el("span", "", S.flow || !arts[i].rev ? "" : fill(T.version, { v: arts[i].rev })));
+      cap.append(el("i", "dot " + (i ? "ask" : "sel")), el("b", "", names[i]), el("span", "", versionOf(i)));
       s.append(cap, e.box);
       pair.append(s);
     });
     const prev = button("b w2", "back", T.prev, () => go(-1)), next = button("b w2", "next", T.next, () => go(1));
+    const none = !list.length, sizes = arts.map((a, i) => new URL(srcs[i], location.href).searchParams).map((q) => `${q.get("w")} × ${q.get("h")}`);
     steps.append(...list.map(() => el("i")));
     head.append(h, sub);
+    nav.hidden = none;
     nav.append(prev, el("span", "mono"), next);
     view.append(steps, head, pair, nav);
     const swap = button("b w3", "cmp", T.whole, () => {
@@ -593,8 +673,9 @@ window.Checks = (() => {
       wholes(w.body, srcs, names, list, { list: () => list, say: () => {}, finish: () => {}, delivered: false, free: true, start: at }, whole);
     });
     w.tools.append(swap);
+    const aim = () => { if (none) eyes.forEach((e) => e.whole()); else zoom(eyes, list[at]); };
     draw = () => {
-      const t = words(list[at], at);
+      const t = !none ? words(list[at], at) : sizes[0] === sizes[1] ? { title: T.nothing, sub: T.alike } : { title: T.onlySize, sub: fill(T.then, { a: sizes[0] + " px", b: sizes[1] + " px" }) };
       turn = "one";
       swap.lastChild.textContent = T.whole;
       [...steps.children].forEach((n, i) => { n.className = i === at ? "now" : ""; });
@@ -604,9 +685,9 @@ window.Checks = (() => {
       next.disabled = at === list.length - 1;
       nav.children[1].textContent = fill(T.of, { a: at + 1, b: list.length });
       if (view.parentNode !== w.body) w.body.replaceChildren(view);
-      Promise.all(eyes.map((e) => e.ready)).then(() => zoom(eyes, list[at]), () => { if (dialog === w) message(w.body, "eye", T.noShot, T.noShotText); });
+      Promise.all(eyes.map((e) => e.ready)).then(aim, () => { if (dialog === w) message(w.body, "eye", T.noShot, T.noShotText); });
     };
-    new ResizeObserver(() => { if (turn === "one" && dialog === w) zoom(eyes, list[at]); }).observe(w.body);
+    new ResizeObserver(() => { if (turn === "one" && dialog === w) aim(); }).observe(w.body);
     if (whole) swap.click(); else draw();
   };
 

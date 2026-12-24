@@ -406,6 +406,24 @@ void main() {
     seen.observe(node);
   };
 
+  /**
+   * Turn on or off, over `node`, the sign that something works on what it shows: the light of `glow` around it and the band of the
+   * light wave going up it again and again. With reduced motion or the effects off only the light stays, and it does not move.
+   * @param {HTMLElement} node element with a position of its own
+   * @param {boolean} on whether the work goes on
+   * @returns {void}
+   */
+  const work = (node, on) => {
+    glow(node, on);
+    const was = node.querySelector(":scope > .wave.work");
+    if (on === !!was || (on && (calm.matches || UI.effects() === "off"))) return;
+    if (!on) { was.remove(); return; }
+    const band = make("i", ""), box = make("div", "wave light work", make("div", "band", band));
+    box.setAttribute("aria-hidden", "true");
+    node.append(box);
+    band.animate([{ transform: "translateY(51%)" }, { transform: "translateY(-49%)" }], { duration: 2 * LIGHT_MS, easing: "cubic-bezier(.35,.05,.25,1)", iterations: Infinity });
+  };
+
   const expected = new Set();
   let bar = null, halt = null;
 
@@ -455,5 +473,5 @@ void main() {
     return new Promise((ok) => (window.requestIdleCallback || setTimeout)(() => ok(UI.effects() === "full" && !calm.matches ? ready() : undefined)));
   };
 
-  return { mount, change, arrive, glow, copy, importing };
+  return { mount, change, arrive, glow, work, copy, importing };
 })();
