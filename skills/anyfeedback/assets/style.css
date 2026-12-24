@@ -114,12 +114,13 @@ kbd { font: var(--fs-mono)/1.45 var(--mono); color: var(--t3); border: 1px solid
   .b.go { translate: none; }
 }
 
-.rz { position: fixed; top: var(--top); bottom: 0; width: 7px; z-index: 57; cursor: ew-resize; touch-action: none; display: none; }
+.rz { position: fixed; top: var(--top); bottom: 0; width: 7px; z-index: 54; cursor: ew-resize; touch-action: none; display: none; }
 .rz.l { left: calc(var(--nav-w) - 4px); }
 .rz.r { right: calc(var(--bp-w) - 4px); }
 .rz::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; }
 .rz:is(:hover, .on, :focus-visible)::after { background: var(--sel); }
 .rz:focus-visible { outline: 0; }
+body:has(.ck-page) .rz { z-index: 57; }
 body.nav-open .rz.l, body:has(.bp:not([hidden]), .brief:not([hidden])) .rz.r { display: block; }
 
 .wave { position: absolute; z-index: 5; pointer-events: none; }

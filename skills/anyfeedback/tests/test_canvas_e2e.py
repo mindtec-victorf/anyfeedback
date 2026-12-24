@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import APIResponse, Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
-from conftest import api, live as _live, open_canvas, until
+from conftest import api, live as _live, menu_still, open_canvas, until
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
@@ -388,10 +388,44 @@ def test_artboard_menu_sends_only_that_board(setup):
     page.keyboard.press("Escape")
     _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
+    menu_still(page.locator(".ctx:not(.closing)"))
     page.locator('.ctx [data-act="more"]').click()
     page.locator('.ctx [data-act="send-board"]').click()
     time.sleep(0.5)
     assert [i["text"] for i in _inbox(base)] == ["on A"]
+
+
+def test_an_artboard_the_agent_publishes_leaves_an_open_menu_open(setup):
+    page, base, c, a = setup
+    at = "getComputedStyle(document.getElementById('world')).transform"
+    page.keyboard.press("Shift+Digit1")
+    page.wait_for_timeout(500)
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
+    menu = page.locator(".ctx:not(.closing)")
+    menu.wait_for()
+    before = page.evaluate(at)
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    page.locator(f'.ab[data-id="{b}"]').wait_for(state="attached")
+    page.wait_for_timeout(900)
+    expect(menu).to_be_visible()
+    assert page.evaluate(at) == before
+    page.keyboard.press("Escape")
+    page.wait_for_function(f"(was) => {at} !== was", arg=before, timeout=4000)
+
+
+def test_no_artboard_stays_blank_while_the_pictures_of_others_are_taken(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Many", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    for i in range(30):
+        api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"Screen {i}", "html": PAGE_A})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    taken = []
+    page.route("**/api/shot?*", lambda r: r.fulfill(status=404) if "only=1" in r.request.url else taken.append(r))
+    open_canvas(page, f"{base}/c/{c}")
+    page.wait_for_function("document.querySelectorAll('.ab').length === 30")
+    page.wait_for_function("[...document.querySelectorAll('.ab .frame')].every((f) => f.querySelector('.sk, iframe'))", timeout=6000)
+    page.wait_for_timeout(1500)
+    assert taken and page.evaluate("[...document.querySelectorAll('.ab .frame')].filter((f) => !f.querySelector('.sk, iframe')).length") == 0
+    page.close()
 
 
 def test_resize_preset_keeps_area_proportional(setup):
@@ -698,6 +732,7 @@ def test_reload_starts_its_wave_from_the_window_as_it_is_in_the_app_and_has_none
 
     def reload(view):
         view.locator(f'.ab[data-id="{a}"] .ab-lab').click(button="right")
+        menu_still(view.locator(".ctx:not(.closing)"))
         view.locator('.ctx .has-sub > button[data-act="more"]').hover()
         view.locator(".ctx .ctx-sub button", has_text="Reload").click()
 

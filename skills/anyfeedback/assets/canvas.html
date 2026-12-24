@@ -20,6 +20,7 @@ button { font: inherit; }
 .top .mk { margin-left: 4px; }
 .top .mk:focus-visible { outline: 2px solid var(--sel); outline-offset: 3px; }
 .title-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin-left: var(--g1); white-space: nowrap; }
+.top .title-wrap { min-width: 96px; }
 .title-wrap .in { font: 600 var(--fs-ui)/1.45 var(--f); overflow: hidden; text-overflow: ellipsis; }
 body:not(.touch) .in:not(:empty) + #title { display: none; }
 .names { display: flex; flex-direction: column; min-width: 0; }
@@ -28,8 +29,9 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .status { display: none; align-items: center; gap: 7px; min-width: 0; margin-left: var(--g2); font-size: var(--fs-help); color: var(--t2); }
 .status.note, .sheet .status { display: flex; }
 .status span { overflow: hidden; text-overflow: ellipsis; }
-.chip { display: flex; align-items: center; gap: var(--g2); height: 32px; padding: 0 var(--g2); border-radius: 6px; font: 550 var(--fs-help) var(--f); white-space: nowrap; }
+.chip { flex: 0 100 auto; min-width: 24px; overflow: hidden; display: flex; align-items: center; gap: var(--g2); height: 32px; padding: 0 var(--g2); border-radius: 6px; font: 550 var(--fs-help) var(--f); white-space: nowrap; }
 .chip .d { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.chip #chat { overflow: hidden; text-overflow: ellipsis; }
 .chip.off .d { background: var(--t3); }
 .chip.wait .d { background: var(--t1); animation: var(--m-dot); }
 .chip.recv .d { background: var(--t1); animation: var(--m-dot-fast); }
@@ -93,6 +95,8 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .ab-lab .step { font-style: normal; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: var(--text); color: var(--panel); font: 700 12px var(--f); }
 .ab-note { position: absolute; left: 4px; right: 4px; top: calc(100% + 10px); font: 400 18px/1.35 var(--f); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; pointer-events: none; }
 .focus-card { position: absolute; right: 16px; bottom: 16px; z-index: 30; min-width: 200px; max-width: 300px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px var(--sh1); font: 13px var(--f); color: var(--ink); }
+.bp-open .focus-card { bottom: 84px; }
+@media (max-width: 1280px) { .focus-card { bottom: 84px; } }
 .focus-card h6 { margin: 10px 0 4px; font: 500 12px var(--f); color: var(--muted); }
 .focus-card button { display: block; border: 0; background: none; padding: 2px 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
 .ab-lab .rev { font: 600 12px var(--mono); color: var(--muted); }
@@ -1045,7 +1049,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", busy: () => !!ctx, extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
@@ -2319,7 +2323,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fetch the picture at `url` (`/api/shot` or `/api/render`) for frame `f` and read it whole, with at most STILL_JOBS of these
-   * requests open at once: the others wait, and a free turn goes to the waiting frame first in `byRank`, so pictures keep the order of the
+   * requests open at once: the others wait, and a free turn goes to a question about a cached picture (`only=1`), answered at once, before a picture to
+   * take, so no frame stays blank behind the pictures of others, and then to the waiting frame first in `byRank`, so pictures keep the order of the
    * cascade. The browser opens six connections to one address and the live events hold one, so a comment or a page always
    * finds one free however many pictures are wanted. A response that is not a picture is read whole too, so its connection is free when its turn ends.
    * A request that ends hands its turn to the next one, so no other gets in between. One that `wanted` no longer answers true
@@ -2331,7 +2336,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * set on one the server took before the way it waits for a page changed
    */
   const shotFetch = async (url, f, wanted = () => true) => {
-    if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f }));
+    if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f, ask: url.endsWith("&only=1") }));
     else shotsOut++;
     try {
       if (!wanted()) return null;
@@ -2342,7 +2347,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     } finally {
       if (shotWait.length) {
         const rank = new Map(byRank().map((r, n) => [r.f, n]));
-        const at = (w) => rank.get(w.f) ?? Infinity;
+        const at = (w) => (rank.get(w.f) ?? rank.size) + (w.ask ? 0 : rank.size + 1);
         const next = shotWait.reduce((m, w, n) => (at(w) < at(shotWait[m]) ? n : m), 0);
         shotWait.splice(next, 1)[0].go();
       } else shotsOut--;
@@ -2351,7 +2356,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Note that the server has no picture cached for the wanted still `want` of frame `f`. When the frame has nothing to show yet, it waits behind a
-   * placeholder and comes in with the wave of an import (see `unveil`), unless it is the nearest the centre of the view, which shows as soon as it is ready.
+   * placeholder and comes in with the wave of an import (see `unveil`), unless it is the nearest the centre of the view and its page is opening (see `nearView`), which shows as soon as it is ready.
    * @param {Object} f frame record
    * @param {{a: Object, key: string, miss?: boolean}} want wanted still
    * @returns {void}
@@ -2359,7 +2364,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const missed = (f, want) => {
     want.miss = true;
     checkSoon();
-    if (f.still || pageShows(f) || byRank()[0].f === f) return;
+    if (f.still || pageShows(f) || (byRank()[0].f === f && nearView(want.a.id))) return;
     hold(f);
     drawArtboard(want.a, f.sec);
   };

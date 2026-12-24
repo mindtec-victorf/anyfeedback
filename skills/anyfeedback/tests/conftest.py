@@ -167,6 +167,14 @@ def click_still(loc):
     loc.click(force=True)
 
 
+def menu_still(menu):
+    """Wait until an open menu ends its entrance: while it grows, its rows slide under a mouse that stands still, and leaving a row closes the submenu.
+
+    :param Locator menu: the menu
+    """
+    menu.evaluate("(m) => Promise.all(m.getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => 0))).then(() => 0)")
+
+
 def live(page, a):
     from playwright.sync_api import expect
     page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
