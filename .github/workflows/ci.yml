@@ -78,7 +78,7 @@ jobs:
           echo "$sum *$bin" | sha256sum -c -
           chmod +x "$bin"
           echo "DEVBOARD_BINARY=$bin" >> "$GITHUB_ENV"
-      - run: python -m pytest skills/anyfeedback/tests hooks/tests -q -p parts
+      - run: python -m pytest skills/anyfeedback/tests hooks/tests -q -p parts -p failures
         env:
           PYTHONPATH: .github/suite
           SUITE_PART: ${{ matrix.part }}
@@ -89,6 +89,13 @@ jobs:
         with:
           name: parts-${{ matrix.os }}-${{ matrix.part }}
           path: part-${{ matrix.part }}.json
+          overwrite: true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: failures-${{ matrix.os }}-${{ matrix.part }}
+          path: failures
+          if-no-files-found: ignore
           overwrite: true
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == 1 }}
         run: python -m pytest skills/flow/tests -q

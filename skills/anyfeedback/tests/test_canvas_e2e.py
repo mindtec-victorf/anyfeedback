@@ -531,6 +531,27 @@ def test_a_new_revision_waits_until_the_camera_stops(setup):
     expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("New label", timeout=4000)
 
 
+def test_a_new_revision_waits_for_the_camera_on_a_page_that_stalls(setup):
+    page, base, c, a = setup
+    page.evaluate("""window.__pan = true; window.__next = 0;
+        new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.matches && n.matches('iframe.next')) window.__next++; }).observe(document.body, { childList: true, subtree: true });
+        window.__stalls = 0;
+        const parse = JSON.parse;
+        JSON.parse = (...a) => {
+            const v = parse(...a);
+            if (window.__pan && v && v.artboards) { window.__stalls++; const t = performance.now(); while (performance.now() - t < 400); }
+            return v;
+        };
+        void (async () => { while (window.__pan) {
+            document.querySelector('#stage').dispatchEvent(new WheelEvent('wheel', { deltaX: 30, deltaY: 0, clientX: 800, clientY: 450, bubbles: true, cancelable: true }));
+            await new Promise((r) => setTimeout(r, 40)); } })()""")
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">New label<")})
+    page.wait_for_timeout(3000)
+    assert page.evaluate("[window.__stalls > 0, window.__next]") == [True, 0]
+    page.evaluate("window.__pan = false")
+    expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("New label", timeout=4000)
+
+
 def test_agent_cursors_glide_to_elements(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/presence", {"agent": "Ada", "artboard": a, "selector": ".filters", "action": "select", "text": "Building filters"})
