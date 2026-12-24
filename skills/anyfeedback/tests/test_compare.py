@@ -127,3 +127,20 @@ def test_the_delivery_is_offered_only_after_every_difference_has_an_answer(page,
     page.keyboard.press("2")
     page.keyboard.press("2")
     expect(page.locator('[data-end="accept"]')).to_have_count(1)
+
+
+def test_two_phones_are_compared_at_the_size_of_a_phone(browser, base):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.set_content(_screen())
+    shot = page.screenshot()
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.route("**/checks-only", lambda r: r.fulfill(content_type="text/html", body=CHECKS.replace("width: 1200, height: 800", "width: 390, height: 844")))
+    page.route("**/api/shot?*", lambda r: r.fulfill(content_type="image/png", body=shot))
+    page.goto(f"{base}/checks-only")
+    page.evaluate("Checks.open('a1')")
+    sides = page.locator(".ck-pair section")
+    expect(sides).to_have_count(2)
+    page.wait_for_function("[...document.querySelectorAll('.ck-pair section')].every((s) => s.offsetWidth <= 391 && s.offsetWidth > 300)")
+    a, b = (sides.nth(n).bounding_box() for n in (0, 1))
+    assert b["x"] - a["x"] - a["width"] < 60
+    page.close()

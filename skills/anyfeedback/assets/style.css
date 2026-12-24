@@ -184,10 +184,11 @@ body { animation: var(--m-fade); }
 .ck-q h1, .ck-end h1 { font-size: 28px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
 .ck-q p, .ck-end p { color: var(--t2); font-size: 15px; margin-top: 8px; }
 .ck-pair { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.ck-pair section { min-width: 0; display: flex; flex-direction: column; }
+.ck-pair section { width: 100%; max-width: var(--w); min-width: 0; display: flex; flex-direction: column; }
+.ck-pair section:first-child, .ck-stage.side figure:first-child { justify-self: end; }
 .ck-cap { display: flex; gap: 8px; align-items: center; height: 32px; flex: none; white-space: nowrap; }
-.ck-cap b { font-weight: 600; } .ck-cap span { color: var(--t3); }
-.ck-lens { position: relative; flex: 1; min-height: 160px; max-height: 400px; overflow: hidden; background: var(--paper); }
+.ck-cap b { font-weight: 600; } .ck-cap span { color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.ck-lens { position: relative; flex: 1; min-height: 160px; max-height: var(--h, 400px); overflow: hidden; background: var(--paper); }
 .ck-move { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform var(--t-move) var(--ease); }
 .ck-move img { display: block; max-width: none; }
 .ck-mark { position: absolute; box-sizing: border-box; border: 3px solid var(--ask); border-radius: 4px; box-shadow: 0 0 0 9999px #0c0d1026; }
@@ -234,7 +235,9 @@ body { animation: var(--m-fade); }
 .ck-num.on { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ask) 35%, transparent); } .ck-num.on.done { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 35%, transparent); }
 .ck-stage { padding: 12px 24px 32px; } .ck-stage figure { margin: 0; min-width: 0; }
 .ck-stage.side { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.ck-stage:is(.curtain, .toggle) figure { width: min(1100px, 100%); margin: 0 auto; }
+.ck-stage.side figure { width: 100%; max-width: calc(var(--w) * 1px); }
+.ck-stage:is(.curtain, .toggle) figure { width: min(1100px, 100%, max(560px, var(--wide) * 1px)); margin: 0 auto; }
+.ck-stage:is(.curtain, .toggle) .ck-pile { max-width: calc(var(--wide) * 1px); margin: 0 auto; } .ck-pile .ck-screen { width: calc(100% * var(--w) / var(--wide)); }
 .ck-caps { display: flex; gap: 24px; align-items: center; min-height: 40px; } .ck-caps .b { margin-left: auto; } .ck-cap { transition: opacity var(--t-out); } .ck-cap.off { opacity: .35; }
 .ck-stage.curtain .ck-caps { justify-content: space-between; }
 .ck-pile { position: relative; } .ck-screen { position: relative; background: var(--paper); } .ck-screen img { display: block; width: 100%; height: auto; }
