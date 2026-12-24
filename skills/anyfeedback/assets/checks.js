@@ -76,6 +76,19 @@ window.Checks = (() => {
   };
 
   /**
+   * Return when the person approved version `rev` of artboard `a`, as `when` words it: the time of their last decision on it, if that was an
+   * approval made while that version was the current one, else "".
+   * @param {Object} a artboard
+   * @param {string|number} rev version
+   * @returns {string} time, or ""
+   */
+  const approvedAt = (a, rev) => {
+    const said = host.state().comments.filter((c) => c.artboard_id === a.id && c.anchor && c.anchor.kind === "verdict").pop();
+    const now = said && [...(a.versions || []), { rev: a.rev, at: a.updated_at }].filter((v) => v.at <= said.created_at).pop();
+    return now && said.anchor.verdict === "approved" && String(now.rev) === String(rev) ? when(said.created_at * 1000) : "";
+  };
+
+  /**
    * Return whether artboard `a` was approved: approved or chosen, or already handed to development.
    * @param {Object} a artboard
    * @returns {boolean}
@@ -418,7 +431,7 @@ window.Checks = (() => {
       said.set(id + c.at, { list: got.list, total: got.total, answers: new Map() });
       host.redraw();
     }
-    const total = c.found ? c.found.total : said.get(id + c.at).total, names = [[T.you, fill(T.version, { v: c.approved_version ?? a.rev })], [T.built, when(c.at)]];
+    const total = c.found ? c.found.total : said.get(id + c.at).total, rev = c.approved_version ?? a.rev, names = [[T.you, [fill(T.version, { v: rev }), approvedAt(a, rev)].filter(Boolean).join(", ")], [T.built, when(c.at)]];
     const list = () => listOf(id, c), rest = total - list().length, delivered = a.state === "delivered";
     w.note.textContent = [total && !delivered ? many(T.ready, total) : "", rest > 0 ? fill(T.more, { n: rest }) : ""].filter(Boolean).join(" ");
     const first = list().findIndex((d) => !d.answer);

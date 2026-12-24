@@ -2871,6 +2871,59 @@ def test_the_panels_are_prepared_once_the_canvas_opened_and_stay_closed(browser,
     page.close()
 
 
+def test_the_chat_names_the_agent_by_the_last_name_it_gave_once_its_cursor_left(setup):
+    page, base, c, a = setup
+    m = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": None, "anchor": {"kind": "canvas", "x": 0, "y": 0}, "text": "is it final?", "author": "V"})
+    api(base, "POST", f"/api/comments/{m['id']}/reply", {"text": "Not yet", "files": []})
+    expect(page.locator("#bp .bp-tabs")).to_have_count(1, timeout=20000)
+    page.wait_for_timeout(1500)
+    _open_panel(page)
+    page.locator('.bp-tabs button[data-tab="chat"]').click()
+    who = page.locator(".bp-chat .msg.agent .who")
+    expect(who).to_contain_text("Agent")
+    api(base, "POST", f"/api/canvas/{c}/presence", {"agent": "Ada", "artboard": a, "selector": "h1", "action": "select", "text": "Editing"})
+    expect(page.locator('.agent-cursor[data-agent="Ada"]')).to_have_count(1)
+    api(base, "POST", f"/api/canvas/{c}/presence", {"agent": "Ada", "leave": True})
+    expect(page.locator('.agent-cursor[data-agent="Ada"]')).to_have_count(0)
+    page.locator('.bp-tabs button[data-tab="you"]').click()
+    page.locator('.bp-tabs button[data-tab="chat"]').click()
+    expect(who).to_contain_text("Ada")
+    page.reload()
+    expect(page.locator("#bp .bp-tabs")).to_have_count(1, timeout=20000)
+    page.wait_for_timeout(1500)
+    _open_panel(page)
+    page.locator('.bp-tabs button[data-tab="chat"]').click()
+    expect(who).to_contain_text("Ada")
+
+
+def test_the_canvas_takes_the_keyboard_from_a_live_page_that_leaves_but_not_from_a_field(setup):
+    page, base, c, a = setup
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').focus()
+    assert page.evaluate("document.activeElement.tagName") == "IFRAME"
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"artboard_id": a, "label": "Version A", "html": PAGE_A.replace(">Export<", ">Export CSV<")})
+    expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export CSV")
+    expect(page.locator(f'.ab[data-id="{a}"] iframe')).to_have_count(1)
+    page.keyboard.press("KeyC")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("KeyV")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("body").evaluate("b => { b.tabIndex = 0; b.focus(); }")
+    assert page.evaluate("document.activeElement.tagName") == "IFRAME"
+    api(base, "POST", f"/api/artboards/{a}/delete", {})
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0)
+    page.keyboard.press("KeyC")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("KeyV")
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    page.locator(f'iframe[data-artboard="{b}"]').wait_for()
+    _open_panel(page)
+    page.locator('.bp-tabs button[data-tab="chat"]').click()
+    page.locator('#bp textarea[data-id="chat"]').fill("half a")
+    api(base, "POST", f"/api/artboards/{b}/delete", {})
+    expect(page.locator(f'iframe[data-artboard="{b}"]')).to_have_count(0)
+    page.keyboard.type(" message")
+    expect(page.locator('#bp textarea[data-id="chat"]')).to_have_value("half a message")
+
+
 def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "make it blue", "author": "V"})

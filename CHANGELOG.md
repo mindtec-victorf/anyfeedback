@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.1
+
+- **An animated artboard rests on its final scene:** an artboard seen from afar no longer keeps a picture taken halfway through its
+  entrance.
+- **Shortcuts come back after typing in an artboard:** once its live page leaves the screen, C and the other keys work again without
+  a click on the canvas.
+- **Compare says when you approved:** the approved side shows the time next to its version.
+- **The chat names the agent:** by the last name it gave, also after it leaves.
+- **Full screen and "AnyFeedback stopped":** the bar and the two buttons have the approved look and sizes.
+
 ## 2.9.0
 
 - **A new look, dark only:** the home, the canvas, its menus and its panels share one set of colors, icons and controls. The light

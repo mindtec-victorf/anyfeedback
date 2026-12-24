@@ -826,7 +826,7 @@ impl Store {
     /// {key: [{artboard, selector}]}, comments (each with replies and its `queue` place, see `queue_of`, null when it is not
     /// waiting for the agent; a claimed or doing one also has `sign_at`, the last time its agent claimed it, set a step, marked it
     /// doing or replied on it, 0 when never, and `live_until`, `claim_ttl()` seconds later, until when it counts as being worked on), live status, flow error, `chat_host` (the app session id
-    /// recorded for its chat by [`Store::set_host`], empty when none) and `file_held`, the number of held
+    /// recorded for its chat by [`Store::set_host`], empty when none), `agent` (the name recorded by [`Store::set_agent`], empty when none) and `file_held`, the number of held
     /// comments in every canvas of its file. A canvas bound to a flow folder
     /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
     /// invalid, and `flow_error` names the problem (when the folder is not on this machine, the folder and how to relink it, see
@@ -920,8 +920,9 @@ impl Store {
         let ftitle = self.all("SELECT title FROM files WHERE id=?", params![c.get("file_id").and_then(Value::as_str)])?
             .first().map(|r| s(r, "title")).unwrap_or_default();
         let host = self.all("SELECT v FROM meta WHERE k=?", params![format!("host:{}", s(&c, "chat_id"))])?.first().map(|r| s(r, "v")).unwrap_or_default();
+        let agent = self.all("SELECT v FROM meta WHERE k=?", params![format!("agent:{canvas_id}")])?.first().map(|r| s(r, "v")).unwrap_or_default();
         Ok(json!({
-            "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host,
+            "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host, "agent": agent,
             "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "releases": self.releases(canvas_id)?, "checks": self.checks(canvas_id, &arts, flow_at.is_some())?, "shapes": self.shapes(canvas_id)?,
             "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
@@ -2015,6 +2016,12 @@ impl Store {
         self.write("UPDATE canvases SET status_text=?, status_artboards=?, status_until=? WHERE id=?",
                    params![text, Value::Array(artboards.to_vec()).to_string(), until, canvas_id])?;
         Ok(json!({"text": text, "artboards": if text.is_empty() { vec![] } else { artboards.to_vec() }}))
+    }
+
+    /// Record `agent`, the name an agent gave with its cursor on canvas `canvas_id`, replacing the one recorded before.
+    pub fn set_agent(&self, canvas_id: &str, agent: &str) -> Result<()> {
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("agent:{canvas_id}"), agent])?;
+        Ok(())
     }
 
     /// Record `host`, the id under which the app running chat `chat_id` shows it (a `local_…` session of the Claude desktop

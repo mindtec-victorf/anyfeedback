@@ -374,8 +374,11 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 @container (max-width: 220px) { .ab-ft button { display: none; } }
 .full { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow: hidden; }
 .full iframe { border: 0; transform-origin: 0 0; background: #fff; }
-.full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border-radius: 22px; background: var(--s1); color: var(--t1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); font: 500 13px var(--f); white-space: nowrap; }
-.full nav span { color: var(--t3); }
+.full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px; border-radius: 22px; background: linear-gradient(180deg, rgb(34 36 43 / .94), rgb(17 18 22 / .96)); color: var(--t1); box-shadow: inset 0 1px 0 #ffffff38, 0 0 0 .5px #0009, 0 14px 36px #0005; font: 500 13px var(--f); white-space: nowrap; }
+.full nav b { margin-left: 4px; font-weight: 600; }
+.full nav span { margin-right: 4px; color: var(--t3); font: var(--fs-mono) var(--mono); }
+.full nav .sep2 { width: 1px; height: 20px; background: var(--hl2); }
+.full nav .i { width: 15px; height: 15px; }
 .full nav button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 16px; background: none; color: inherit; cursor: pointer; }
 .full nav button:hover { background: var(--s3); }
 .full nav button.letter[aria-pressed="true"] { background: var(--s3); outline: 1px solid var(--sel); }
@@ -2072,14 +2075,26 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Take the page of frame `f` away: remove its iframe and the one fading in, free its place among the loading pages
+   * Remove the live page `ifr`. When the keyboard was in it, the canvas takes the keyboard, so its shortcuts go on working; a field of the
+   * canvas in use, or another window, keeps it.
+   * @param {HTMLIFrameElement} ifr live page of an artboard
+   * @returns {void}
+   */
+  const takeOut = (ifr) => {
+    const had = document.hasFocus() && document.activeElement === ifr;
+    ifr.remove();
+    if (had) window.focus();
+  };
+
+  /**
+   * Take the page of frame `f` away: remove its iframe (see `takeOut`) and the one fading in, free its place among the loading pages
    * (`pumpLoads`), mark it not ready and redraw the board, which shows its still again.
    * @param {Object} f frame record
    * @returns {void}
    */
   const unload = (f) => {
     if (f.loading) { f.loading = null; loading--; }
-    if (f.iframe) f.iframe.remove();
+    if (f.iframe) takeOut(f.iframe);
     if (f.next) f.next.remove();
     Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0, loadWant: null });
     kickBoard();
@@ -2148,7 +2163,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const letGo = (f, a) => {
     const ifr = f.iframe;
     if (!canTell(f, a)) { unload(f); return; }
-    askSeen(f, a, ifr).then(() => { ifr.remove(); if (f.leaving === ifr) f.leaving = null; kickBoard(); });
+    askSeen(f, a, ifr).then(() => { takeOut(ifr); if (f.leaving === ifr) f.leaving = null; kickBoard(); });
     f.iframe = null;
     unload(f);
     ifr.style.pointerEvents = "none";
@@ -4260,10 +4275,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Return the name the agent goes by in the chat: the one it gave with its cursor, or "Agent".
+   * Return the name the agent goes by in the chat: the one it gave with its cursor, else the last one given on this canvas, else "Agent".
    * @returns {string} name
    */
-  const agentName = () => { const last = [...agents.values()].sort((a, b) => b.data.at - a.data.at)[0]; return last ? last.data.agent : L.agentName; };
+  const agentName = () => { const last = [...agents.values()].sort((a, b) => b.data.at - a.data.at)[0]; return (last ? last.data.agent : S.agent) || L.agentName; };
 
   /**
    * Return the artboards the agent published between a message and its answer `m`, or named in it, written as its label, at most three.
@@ -4947,7 +4962,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       b.addEventListener("click", fn);
       return b;
     };
-    bar.append(btn("no", L.backL, () => closeFull()), name, count, btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
+    bar.append(btn("no", L.backL, () => closeFull()), name, count, el("i", "sep2"), btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
     if (vg) {
       const keep = el("button", "keep");
       keep.innerHTML = UI.icon("ok") + esc(L.keepThis);
@@ -6586,7 +6601,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const ARROW = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M1.5 1.5 L1.5 21 L7 16 L10.5 24 L14 22.5 L10.5 14.5 L18 14.5 Z" fill="currentColor" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
   /**
-   * Load the agent cursors of this canvas, add new ones, update moved ones and fade out the ones that left.
+   * Load the agent cursors of this canvas, add new ones, whose name the chat keeps (see `agentName`), update moved ones and fade out the ones that left.
    * @returns {Promise<void>} resolves after the cursors were updated
    */
   const fetchAgents = async () => {
@@ -6609,6 +6624,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         agentLayer.append(node);
         p = { node, sel: null, caret: null, data: d };
         agents.set(d.agent, p);
+        if (S) S.agent = d.agent;
       }
       const clicked = d.action === "click" && (p.data.at !== d.at);
       p.data = d;
@@ -6729,7 +6745,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
+   * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame (see `takeOut`); the screen never goes blank while it reloads.
    * It comes with a wave where one runs (see `wave`), which in the app starts from what the old page shows at that moment (see `asSeen`), and
    * there is none when that picture does not come. In a browser it starts from the still of the old revision, and a page loaded again (see
    * `reloadScreen`), which no still shows as it is, changes without a wave. Without one, halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
@@ -6757,7 +6773,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const a = S.artboards.find((x) => x.id === id), has = !!f.still && !!a && f.shown.split(":")[0] === String(a.rev), prior = app ? seen : f.again ? null : has ? f.prior : f.still;
     f.prior = null;
     f.again = false;
-    const settle = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; };
+    const settle = () => { takeOut(old); next.classList.remove("next"); next.style.opacity = "1"; };
     if (prior && shows && wave(f, { from: prior, to: has ? f.still : nextStill(f), swap: settle, soft: true })) return;
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
     const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });

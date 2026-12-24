@@ -865,6 +865,7 @@ impl App {
                 let agent = cut(&need(b, "agent")?, 40);
                 let mut p = self.presence.lock().unwrap_or_else(|e| e.into_inner());
                 let room = p.entry(id.to_string()).or_default();
+                let new = !room.contains_key(&agent);
                 let r = if b.get("leave").is_some_and(|v| v.as_bool().unwrap_or(false)) {
                     room.remove(&agent);
                     json!({"agent": agent, "left": true})
@@ -877,6 +878,7 @@ impl App {
                     r
                 };
                 drop(p);
+                if new && r["left"].is_null() { st.set_agent(id, &agent)?; }
                 (r, "presence")
             }
             "release" => {
