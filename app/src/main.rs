@@ -12,6 +12,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 static PORT: AtomicU16 = AtomicU16::new(0);
+static ASKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window, always inside
@@ -26,15 +27,19 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 /// brings the window forward; links to other sites open in the default browser. While no server can be reached or started, the
 /// window says it is starting and keeps trying (see `open_when_served`). An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/c/<id>`, as `anyfeedback
 /// open-canvas` passes it) opens that path of the server instead of the home page, also when the app already runs: the running
-/// window goes there and comes forward. On start the app records where it is installed in `app.json` of the state directory
+/// window goes there and comes forward; while it is still starting, the last address asked for is the one it opens. On start the app records where it is installed in `app.json` of the state directory
 /// (`{"exe": <path of this executable>}`), so the CLI can open canvases in it.
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
             show(app);
-            if let (Some(p), Some(w), true) = (target(&args), app.get_webview_window("main"), PORT.load(Ordering::Relaxed) != 0) {
-                if let Ok(u) = format!("http://127.0.0.1:{}/app#{p}", PORT.load(Ordering::Relaxed)).parse() {
-                    let _ = w.navigate(u);
+            if let (Some(p), Some(w)) = (target(&args), app.get_webview_window("main")) {
+                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+                match PORT.load(Ordering::Relaxed) {
+                    0 => *asked = Some(p),
+                    port => if let Ok(u) = format!("http://127.0.0.1:{port}/app#{p}").parse() {
+                        let _ = w.navigate(u);
+                    },
                 }
             }
         }))
@@ -87,7 +92,8 @@ fn main() {
 }
 
 /// Shows that AnyFeedback is starting in the window `win` while no server can be reached or started, writing it again every
-/// 500 ms and trying again 2 s after a failure (see `serve`), then opens `path` of the server there.
+/// 500 ms and trying again 2 s after a failure (see `serve`), then opens there the path of the server last asked for by another
+/// start of the app, or else `path`.
 fn open_when_served(win: tauri::WebviewWindow, path: String) {
     std::thread::spawn(move || loop {
         let (tx, rx) = mpsc::channel();
@@ -102,8 +108,9 @@ fn open_when_served(win: tauri::WebviewWindow, path: String) {
         };
         match served {
             Ok(p) => {
+                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
                 PORT.store(p, Ordering::Relaxed);
-                if let Ok(u) = format!("http://127.0.0.1:{p}/app#{path}").parse() {
+                if let Ok(u) = format!("http://127.0.0.1:{p}/app#{}", asked.take().unwrap_or(path)).parse() {
                     let _ = win.navigate(u);
                 }
                 return;
