@@ -122,15 +122,15 @@
    * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
    * bottom of the target. `setPort` moves an edge's start to a point inside the source. An edge's label chip keeps
    * its screen size, shows only while the edge or the label is hovered, and shows the edge's `logic`
-   * when hovered. Dragging a node by an `.ac-handle` inside it (the default label is one) moves it, emits `node-drag`
-   * with {id, x, y} at each step and `node-move` with {id, x, y} on release; the page keeps that position by passing it back as the node's `x` and `y`. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
+   * when hovered. Dragging a node by an `.ac-handle` inside it (the default label is one) moves it while the others make room (see `grab`), emits `node-drag`
+   * with {id, x, y} at each step and, on release, `node-move` with {id, x, y} for it and for each node that made room; the page keeps those positions by passing them back as the nodes' `x` and `y`. Clicking an edge emits `edge-click` and right-clicking it emits `edge-contextmenu`, both with
    * {id, t, event}, `t` being the position along the edge from 0 to 1. The canvas keeps no data and talks to no
    * server; the page owns the nodes and the input events and calls the handle's methods.
    * The world element is the stage's `.ac-world` child when the page already has one, otherwise a new one.
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort and on.
+   * set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, grab and on.
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
@@ -164,7 +164,7 @@
     joinLayer.setAttribute("class", "ac-joins");
     svg.append(joinLayer);
     let skin = { join: "uml", colors: "one", palette: null, words: { all: "AND", any: "OR" } };
-    let nodes = [], edges = [], layoutKey = "", fitTimer = 0, main = [], steps = new Map(), rankOf = new Map(), focused = null;
+    let nodes = [], edges = [], layoutKey = "", fitTimer = 0, main = [], steps = new Map(), rankOf = new Map(), focused = null, held = null;
     const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
 
     /**
@@ -252,14 +252,40 @@
     };
 
     /**
+     * Return the position of every node while some are held (see `grab`): the held ones exactly where the person has them, and
+     * the others where they were when the drag started, or at their entry in `pos` when they came later. Taking those from the nearest to
+     * the held ones to the farthest, one that overlaps a node already placed (label included) moves along one axis, by the
+     * shortest way that leaves it `gap` px or more from every node already placed.
+     * @param {Map<string, {x: number, y: number}>} pos position by node id without the drag
+     * @returns {Map<string, {x: number, y: number}>} position by node id
+     */
+    const makeRoom = (pos) => {
+      const at = new Map(), placed = [];
+      const free = (x, y, w, h, m) => !placed.some((q) => x < q.x + q.w + m && x + w + m > q.x && y < q.y + q.h + m && y + h + m > q.y);
+      const put = (n, p) => { at.set(n.id, p); placed.push({ x: p.x, y: p.y, w: n.width, h: n.height + labelHeight }); };
+      for (const n of nodes) if (held.at.has(n.id)) put(n, held.at.get(n.id));
+      const away = (n, p) => Math.min(...placed.map((q) => Math.hypot(Math.max(0, q.x - p.x - n.width, p.x - q.x - q.w), Math.max(0, q.y - p.y - n.height - labelHeight, p.y - q.y - q.h))));
+      const rest = nodes.filter((n) => !held.at.has(n.id)).map((n) => ({ n, p: held.base.get(n.id) || pos.get(n.id) }));
+      for (const r of rest) r.far = away(r.n, r.p);
+      for (const { n, p } of rest.sort((a, b) => a.far - b.far)) {
+        const w = n.width, h = n.height + labelHeight;
+        if (free(p.x, p.y, w, h, 0)) { put(n, p); continue; }
+        const ways = placed.flatMap((q) => [{ x: q.x - w - gap, y: p.y }, { x: q.x + q.w + gap, y: p.y }, { x: p.x, y: q.y - h - gap }, { x: p.x, y: q.y + q.h + gap }]);
+        const cost = (o) => Math.abs(o.x - p.x) + Math.abs(o.y - p.y);
+        put(n, ways.sort((a, b) => cost(a) - cost(b)).find((o) => free(o.x, o.y, w, h, gap)));
+      }
+      return at;
+    };
+
+    /**
      * Compute the world position of every node. Without edges, nodes form one row, `gap` px apart. With edges,
      * each screen takes the column of its longest path from the screens nobody points to (edges that close a
      * cycle do not count); columns sit 3 × `gap` apart, screens of a column stack in node order with their
      * label height and `gap` between them, and variants follow their screen to the right, `gap` px apart.
      * A node marked `diamond` sits level with the middle of the node its first incoming edge leaves from. A node with both `x`
-     * and `y` starts there. Then no two nodes overlap: taking nodes from top to bottom and left to
+     * and `y` starts there. Then no two nodes overlap: taking first the nodes with both `x` and `y`, then the others, each from top to bottom and left to
      * right, a node that overlaps one already placed (label included) moves right or down, whichever is the shorter move,
-     * to sit `gap` px past it, until it overlaps none.
+     * to sit `gap` px past it, until it overlaps none. While nodes are held (see `grab`), `makeRoom` places them all instead.
      * @returns {Map<string, {x: number, y: number}>} position by node id
      */
     const layout = () => {
@@ -342,8 +368,9 @@
         if (src && pos.has(n.id)) pos.get(n.id).y = pos.get(src.id).y + src.height / 2 - n.height / 2;
       }
       for (const n of nodes) if (n.x != null && n.y != null) pos.set(n.id, { x: n.x, y: n.y });
-      const placed = [];
-      const order = nodes.slice().sort((a, b) => pos.get(a.id).y - pos.get(b.id).y || pos.get(a.id).x - pos.get(b.id).x);
+      if (held) return makeRoom(pos);
+      const placed = [], fixed = (n) => n.x != null && n.y != null;
+      const order = nodes.slice().sort((a, b) => fixed(b) - fixed(a) || pos.get(a.id).y - pos.get(b.id).y || pos.get(a.id).x - pos.get(b.id).x);
       for (const n of order) {
         const p = Object.assign({}, pos.get(n.id)), w = n.width, h = n.height + labelHeight;
         for (let hit = true; hit;) {
@@ -817,6 +844,7 @@
       edges = next.edges || [];
       const keep = new Set(nodes.map((n) => n.id));
       for (const [id, el] of els) if (!keep.has(id)) { el.remove(); els.delete(id); boxes.delete(id); }
+      if (held && !nodes.some((n) => held.at.has(n.id))) held = null;
       const pos = layout();
       for (const n of nodes) draw(n, pos.get(n.id));
       drawGroups();
@@ -998,9 +1026,54 @@
     const on = (event, fn) => { (handlers[event] = handlers[event] || []).push(fn); };
 
     /**
+     * Take hold of the nodes `ids` for a drag. From the first `move(dx, dy)`, a distance in world px from where they were, they sit exactly
+     * there, the camera stops refitting by itself and the other nodes make room (see `makeRoom`), going back as the held ones
+     * leave them; nodes replaced by `set` meanwhile stay held. `drop()` lets go after such a move: the held nodes, and every other
+     * one that would not stay where it is shown, keep their position as their `x` and `y`, and `node-move` fires with {id, x, y} for each, the held ones first.
+     * @param {string[]} ids ids of the nodes to hold
+     * @returns {{move: function(number, number): void, drop: function(): void}} the drag
+     */
+    const grab = (ids) => {
+      let mine = null, from = null;
+      const move = (dx, dy) => {
+        if (!mine) {
+          const base = new Map([...boxes].map(([id, b]) => [id, { x: b.x, y: b.y }]));
+          from = new Map(ids.filter((id) => base.has(id)).map((id) => [id, base.get(id)]));
+          held = mine = { base, at: new Map() };
+        }
+        if (held !== mine) return;
+        c.userCam = true;
+        for (const [id, p] of from) mine.at.set(id, { x: Math.round(p.x + dx), y: Math.round(p.y + dy) });
+        for (const [id, p] of layout()) {
+          const b = boxes.get(id), el = els.get(id);
+          if (b.x === p.x && b.y === p.y) continue;
+          Object.assign(b, p);
+          el.style.left = p.x + "px";
+          el.style.top = p.y + "px";
+        }
+        drawGroups();
+        drawEdges();
+      };
+      const drop = () => {
+        if (!mine || held !== mine) return;
+        held = null;
+        const kept = new Set();
+        const keep = (n) => { const b = boxes.get(n.id); n.x = b.x; n.y = b.y; kept.add(n); };
+        for (const n of nodes) if (mine.at.has(n.id)) keep(n);
+        for (let more = true; more;) {
+          const pos = layout(), loose = nodes.filter((n) => { const b = boxes.get(n.id), p = pos.get(n.id); return p.x !== b.x || p.y !== b.y; });
+          loose.forEach(keep);
+          more = loose.length > 0;
+        }
+        for (const n of kept) emit("node-move", { id: n.id, x: n.x, y: n.y });
+      };
+      return { move, drop };
+    };
+
+    /**
      * Start dragging a node when the pointer goes down on an `.ac-handle` inside it (not on a button, link or field). The node
-     * follows the pointer once it moves more than 3 px, emitting `node-drag` with {id, x, y} at each step, and from then on the camera stops refitting by itself; on release the node
-     * keeps its new position as its `x` and `y`, the click that ends the drag is swallowed, and `node-move` fires with {id, x, y} in world px.
+     * follows the pointer once it moves more than 3 px (see `grab`), emitting `node-drag` with {id, x, y} at each step; on release, or when the browser
+     * takes the pointer away, it is dropped there and the click that ends the drag is swallowed.
      * @param {PointerEvent} ev pointerdown event on the stage
      * @returns {void}
      */
@@ -1012,28 +1085,26 @@
       if (!n) return;
       ev.preventDefault();
       handle.setPointerCapture(ev.pointerId);
-      const b0 = boxes.get(n.id), x0 = ev.clientX, y0 = ev.clientY;
+      const drag = grab([n.id]), x0 = ev.clientX, y0 = ev.clientY;
       let moving = false;
       const move = (e) => {
         if (!moving && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) <= 3) return;
         moving = true;
-        c.userCam = true;
-        n.x = Math.round(b0.x + (e.clientX - x0) / c.cam.s);
-        n.y = Math.round(b0.y + (e.clientY - y0) / c.cam.s);
-        const pos = layout();
-        for (const m of nodes) draw(m, pos.get(m.id));
-        drawEdges();
-        emit("node-drag", { id: n.id, x: n.x, y: n.y });
+        drag.move((e.clientX - x0) / c.cam.s, (e.clientY - y0) / c.cam.s);
+        const b = boxes.get(n.id);
+        if (b) emit("node-drag", { id: n.id, x: b.x, y: b.y });
       };
-      const up = () => {
+      const up = (e) => {
         handle.removeEventListener("pointermove", move);
         handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
         if (!moving) return;
-        addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
-        emit("node-move", { id: n.id, x: n.x, y: n.y });
+        if (e.type === "pointerup") addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
+        drag.drop();
       };
       handle.addEventListener("pointermove", move);
       handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
     };
     stage.addEventListener("pointerdown", startDrag);
 
@@ -1098,7 +1169,7 @@
      */
     const path = () => ({ steps: new Map(edges.length ? steps : []), main: edges.length ? main.slice() : [] });
 
-    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, on });
+    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, grab, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };

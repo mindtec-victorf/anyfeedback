@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.9.2
+
+- **A dragged artboard stays where you drop it:** the others move to make room.
+- **No blank artboards while opening:** an artboard without a picture yet waits with the import animation.
+- **Compare is faster and keeps each screen at its width:** it finds the differences sooner, never waits again for a page that
+  never stops, and no longer enlarges a phone screen.
+- **Shortcuts after typing in an artboard:** the keys go back to the canvas when you leave the artboard.
+- **Full screen:** it opens and closes from the artboard area.
+- **No Mac files in this version:** GitHub does not build or test for Mac for now. On Apple Silicon, the 2.9.1 release has the
+  `.dmg`.
+
 ## 2.9.1
 
 - **An animated artboard rests on its final scene:** an artboard seen from afar no longer keeps a picture taken halfway through its

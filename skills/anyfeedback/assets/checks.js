@@ -218,11 +218,19 @@ window.Checks = (() => {
   };
 
   /**
+   * Return the width in page px of the screen picture `img` shows: its own over the scale its address asks for, if any.
+   * @param {HTMLImageElement} img loaded picture
+   * @returns {number} width
+   */
+  const wideOf = (img) => img.naturalWidth / (Number(new URL(img.src).searchParams.get("s")) || 1);
+
+  /**
    * Build a picture that can be zoomed to one spot, which gets an outline while the rest is dimmed.
    * @param {string} src address of the picture
    * @param {string} alt what it shows
    * @returns {{box: HTMLElement, look: function(number[], number, boolean): void, ready: Promise, size: function(): number[]}} `look`
-   * centres it on a box of the page at a scale, dashed when the piece is missing there
+   * centres it on a box of the page at a scale, dashed when the piece is missing there. Once the picture loads, the block that holds it is no
+   * wider than its screen (`--w`), and one taller than wide may be as tall as its screen (`--h`)
    */
   const lens = (src, alt) => {
     const box = el("div", "ck-lens"), move = el("div", "ck-move"), img = el("img"), mark = el("i", "ck-mark");
@@ -236,7 +244,12 @@ window.Checks = (() => {
       Object.assign(mark.style, { left: b[0] - 6 + "px", top: b[1] - 6 + "px", width: b[2] + 12 + "px", height: b[3] + 12 + "px", borderWidth: 3 / s + "px" });
       mark.classList.toggle("miss", missing);
     };
-    return { box, look, ready: img.decode(), size: () => [img.naturalWidth, img.naturalHeight] };
+    const ready = img.decode().then(() => {
+      const w = wideOf(img), h = Math.round(img.naturalHeight * w / img.naturalWidth);
+      (box.parentNode || box).style.setProperty("--w", w + "px");
+      if (h > w) box.style.setProperty("--h", h + "px");
+    });
+    return { box, look, ready, size: () => [img.naturalWidth, img.naturalHeight] };
   };
 
   /**
@@ -248,17 +261,16 @@ window.Checks = (() => {
   const spot = (d, side) => (d.t === "rows" ? [d[side][0], d[side][1], Math.min(d[side][2], 480), Math.min(d[side][3], (side === "a" ? d.from : d.to) * 4)] : d[side]);
 
   /**
-   * Zoom the two pictures `eyes` in on difference `d`, at the same scale.
+   * Zoom the two pictures `eyes` in on difference `d`, at the same scale, but none so small that its screen leaves part of its block empty. A
+   * screen whose whole width fits is never larger than it is.
    * @param {Object[]} eyes the two pictures, see `lens`
    * @param {Object} d difference
    * @returns {void}
    */
   const zoom = (eyes, d) => {
-    const boxes = [spot(d, "a"), spot(d, "b")], s = Math.min(...eyes.map((e, i) => {
-      const vw = e.box.clientWidth, vh = e.box.clientHeight;
-      return Math.max(vw / (e.size()[0] || vw), Math.min(1.6, vw * 0.72 / boxes[i][2], vh * 0.6 / boxes[i][3]));
-    }));
-    eyes.forEach((e, i) => e.look(boxes[i], s, d.off === (i ? "b" : "a")));
+    const boxes = [spot(d, "a"), spot(d, "b")], least = eyes.map((e) => e.box.clientWidth / (e.size()[0] || e.box.clientWidth));
+    const s = Math.min(...eyes.map((e, i) => Math.max(least[i], Math.min(least[i] < 1 ? 1.6 : 1, e.box.clientWidth * 0.72 / boxes[i][2], e.box.clientHeight * 0.6 / boxes[i][3]))));
+    eyes.forEach((e, i) => e.look(boxes[i], Math.max(least[i], s), d.off === (i ? "b" : "a")));
   };
 
   /**
@@ -316,7 +328,9 @@ window.Checks = (() => {
       img.src = srcs[i];
       img.alt = names[i];
       f.append(img);
-      img.decode().then(() => list.forEach((d, n) => {
+      const loaded = img.decode();
+      loaded.then(() => { (f.parentNode.matches("figure") ? f.parentNode : f).style.setProperty("--w", wideOf(img)); stage.style.setProperty("--wide", Math.max(wideOf(img), Number(stage.style.getPropertyValue("--wide")))); }, () => {});
+      loaded.then(() => list.forEach((d, n) => {
         const b = i ? d.b : d.a, m = button("ck-num" + (d.off === (i ? "b" : "a") ? " miss" : "") + (side.list()[n].answer ? " done" : "") + (n === on ? " on" : ""), "cmp", "", () => seek(n));
         m.dataset.n = n;
         m.replaceChildren(el("b", "", String(n + 1)));

@@ -296,6 +296,30 @@ def test_drag_by_handle_moves_the_node_and_reports_it(page):
     assert page.evaluate("c.box('b')") == after
 
 
+def test_a_dragged_node_stays_under_the_pointer_and_the_others_make_room_and_come_back(page):
+    page.evaluate("""() => { window.six = [0, 1, 2, 3, 4, 5].map(i => ({id: 'n' + i, width: 400, height: 300, x: i % 3 * 480, y: i > 2 ? 420 : 0}));
+      window.moves = []; c.on('node-move', (m) => moves.push(m)); c.set({nodes: six, edges: []}); c.look({x: 200, y: 200, s: 0.5}); window.was = JSON.stringify(six.map(n => c.box(n.id))); window.cam = JSON.stringify(c.cam); }""")
+    lab = page.evaluate("(() => { const r = c.nodeEl('n5').querySelector('.ac-label').getBoundingClientRect(); return {x: r.left + 20, y: r.top + 10}; })()")
+    page.mouse.move(lab["x"], lab["y"])
+    page.mouse.down()
+    page.mouse.move(lab["x"] - 220, lab["y"] - 190, steps=6)
+    assert page.evaluate("c.box('n5')") == {"x": 520, "y": 40, "w": 400, "h": 300}
+    page.evaluate("c.set({nodes: six.map(n => ({...n})), edges: []})")
+    assert page.evaluate("c.box('n5')") == {"x": 520, "y": 40, "w": 400, "h": 300}
+    page.mouse.move(lab["x"] + 400, lab["y"], steps=6)
+    assert page.evaluate("was === JSON.stringify(six.map(n => n.id === 'n5' ? JSON.parse(was)[5] : c.box(n.id)))")
+    page.mouse.move(lab["x"] - 220, lab["y"] - 190, steps=6)
+    page.mouse.up()
+    boxes = page.evaluate("six.map(n => c.box(n.id))")
+    assert boxes[5] == {"x": 520, "y": 40, "w": 400, "h": 300} and page.evaluate("JSON.stringify(c.cam) === cam")
+    for i, p in enumerate(boxes):
+        for q in boxes[i + 1:]:
+            assert not (p["x"] < q["x"] + q["w"] and p["x"] + p["w"] > q["x"] and p["y"] < q["y"] + q["h"] + 40 and p["y"] + p["h"] + 40 > q["y"]), boxes
+    assert page.evaluate("moves[0].id") == "n5" and page.evaluate("moves.length") > 1
+    page.evaluate("c.set({nodes: six.map(n => ({...n, ...moves.find(m => m.id === n.id)})), edges: []})")
+    assert page.evaluate("six.map(n => c.box(n.id))") == boxes
+
+
 def test_a_click_on_the_handle_does_not_move(page):
     page.evaluate("window.moved = null; c.on('node-move', (m) => { window.moved = m; })")
     lab = page.evaluate("(() => { const r = c.nodeEl('a').querySelector('.ac-label').getBoundingClientRect(); return {x: r.left + 5, y: r.top + 5}; })()")

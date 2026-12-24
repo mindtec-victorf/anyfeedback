@@ -3555,3 +3555,99 @@ def test_home_says_what_to_do_when_a_search_or_the_trash_is_empty(setup):
     page.locator("#q").fill("")
     page.locator('#side [data-view="trash"] .nm').first.click()
     expect(empty.locator("b")).to_have_text("The trash is empty")
+
+
+def test_no_artboard_waits_in_white_and_the_ones_past_the_first_come_in_behind_placeholders(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Opening", "chat_id": "chat-opening", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{n}", "html": PAGE_A, "width": 1440, "height": 900, "x": n % 3 * 1520, "y": n // 3 * 1040})["id"] for n in range(9)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.route("**/api/shot**", lambda r: r.fulfill(status=404) if "only=1" in r.request.url else None)
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab")).to_have_count(9)
+    page.keyboard.press("Shift+Digit1")
+    expect(page.locator(".ab .sk")).not_to_have_count(0, timeout=10000)
+    page.wait_for_function("performance.getEntriesByName('anyfeedback:open').length", timeout=30000)
+    _settled_board(page)
+    for i in ids[1:]:
+        b = page.locator(f'.ab[data-id="{i}"] .frame').bounding_box()
+        got = _board_pixels(page, [(b["x"] + b["width"] / 2, b["y"] + b["height"] * .97)], world=True)[0]
+        assert max(got[:3]) < 90, f"an artboard without a picture shows {got}"
+    page.close()
+
+
+def test_the_keyboard_comes_back_to_the_canvas_when_the_person_leaves_an_artboard(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Typing", "chat_id": "chat-typing", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Form", "width": 900, "height": 600, "html": "<!doctype html><body style='height:3000px'><input style='position:fixed;left:60px;top:60px;font-size:30px'></body>"})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    _live(page, a)
+    field = page.frame_locator(f'iframe[data-artboard="{a}"]').locator("input")
+    for n, leave in enumerate((lambda: page.mouse.click(1500, 850), lambda: (page.mouse.move(1500, 850), page.mouse.wheel(0, 40)))):
+        page.keyboard.press("KeyV")
+        field.click()
+        field.evaluate("() => scrollTo(0, 0)")
+        field.evaluate("(e) => { e.value = ''; e.focus(); }")
+        page.keyboard.type("cc")
+        box = field.bounding_box()
+        page.mouse.move(box["x"] + 20, box["y"] + 120)
+        page.mouse.wheel(0, 200)
+        page.wait_for_function("(i) => document.activeElement.dataset.artboard === i", arg=a)
+        page.wait_for_timeout(400)
+        assert field.evaluate("() => scrollY") > 0
+        page.keyboard.type("c")
+        assert field.input_value() == "ccc", "scrolling the page took the keyboard from the person typing in it"
+        leave()
+        page.wait_for_function("document.activeElement.tagName !== 'IFRAME'")
+        page.keyboard.press("KeyC")
+        assert field.input_value() == "ccc", n
+        expect(page.locator("body.picking")).to_have_count(1)
+    page.close()
+
+
+def test_full_screen_leaves_a_phone_from_its_own_page_and_not_from_the_whole_window(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Phone", "chat_id": "chat-phone-full", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Phone", "html": PAGE_A, "width": 390, "height": 844})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    page.locator(f'.ab[data-id="{a}"] .ab-lab').hover()
+    page.locator(f'.ab[data-id="{a}"] .vd .vfull').click()
+    page.wait_for_function("document.querySelector('.full iframe').getAnimations().every((x) => x.playState !== 'running')")
+    frame = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    start, end, whole = page.evaluate("""() => {
+        const box = document.querySelector('.full'), page = box.querySelector('iframe'), at = () => { const r = page.getBoundingClientRect(); return [r.x, r.y, r.width]; };
+        document.querySelector('.full nav button').click();
+        const [go] = page.getAnimations().slice(-1), long = go.effect.getComputedTiming().endTime;
+        go.pause(); go.currentTime = 0; const start = at(); go.currentTime = long - .01; const end = at();
+        const whole = box.getAnimations().length; go.play();
+        return [start, end, whole]; }""")
+    assert abs(start[2] - 390 * 1600 / 1440) < 2, start
+    assert [round(v) for v in end] == pytest.approx([round(frame["x"]), round(frame["y"]), round(frame["width"])], abs=2)
+    assert whole == 0
+    expect(page.locator(".full")).to_have_count(0)
+    page.close()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
+def test_a_dropped_section_keeps_its_artboards_together_and_the_neighbour_makes_room(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Group", "chat_id": "chat-group", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{n}", "html": PAGE_A, "width": 400, "height": 400, "x": n * 500, "y": 0})["id"] for n in range(3)]
+    api(base, "POST", f"/api/canvas/{c}/shapes", {"shape": {"kind": "section", "text": "Pair", "x": -40, "y": -80, "w": 980, "h": 540}})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    where = lambda: [page.locator(f'.ab[data-id="{i}"] .frame').bounding_box() for i in ids]
+    was, title = where(), page.locator(".shape.section .tx").bounding_box()
+    page.mouse.move(title["x"] + 10, title["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(title["x"] + 100, title["y"] + 20, steps=5)
+    page.mouse.move(title["x"] + 190, title["y"] + 35, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(1200)
+    now = where()
+    for n in (0, 1):
+        assert (now[n]["x"] - was[n]["x"], now[n]["y"] - was[n]["y"]) == pytest.approx((180, 30), abs=2), n
+    a, b = now[1], now[2]
+    assert b["x"] >= a["x"] + a["width"] or b["y"] >= a["y"] + a["height"] or b["y"] + b["height"] <= a["y"], now
+    page.close()

@@ -12,7 +12,6 @@
   <br>
   <img src="https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black" alt="Linux">
   <img src="https://img.shields.io/badge/Windows-supported-0078D6?logo=windows&logoColor=white" alt="Windows">
-  <img src="https://img.shields.io/badge/macOS-supported-000000?logo=apple&logoColor=white" alt="macOS">
   <img src="https://img.shields.io/badge/WSL-supported-4E9A06?logo=linux&logoColor=white" alt="WSL">
   <br>
   <img src="https://img.shields.io/badge/Claude_Code-plugin-D97757?logo=anthropic&logoColor=white" alt="Claude Code">
@@ -186,7 +185,7 @@ frame it; the files page cannot be framed.
 
 ## Works on
 
-Linux, Windows, macOS and WSL. CI tests Linux and Windows.
+Linux, Windows and WSL. CI tests Linux and Windows.
 The native binary needs nothing else; the Python fallback needs Python 3.10 or newer. Node.js and a
 Chromium are needed only to freeze running pages; Playwright for Python only to run the tests.
 

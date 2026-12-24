@@ -111,7 +111,8 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
         let mut l = t.lines();
         let port = l.next()?.trim().parse().ok()?;
         let path = l.next()?.trim().to_string();
-        ureq::get(&format!("http://127.0.0.1:{port}/json/version")).timeout(Duration::from_secs(2)).call().ok()?;
+        ureq::AgentBuilder::new().timeout_connect(Duration::from_millis(200)).timeout(Duration::from_secs(2)).build()
+            .get(&format!("http://127.0.0.1:{port}/json/version")).call().ok()?;
         Some((port, path))
     };
     let (port, path) = match read() {
@@ -252,24 +253,25 @@ pub fn settle() -> &'static str {
 }
 
 /// Wait until the page in `ws`, `w`×`h` px, stops changing on screen: pauses the animations that never end, then takes small pictures of it
-/// QUIET_STEP apart until QUIET_SAME in a row equal the one before, or QUIET_MAX has passed, so a page moved by its own scripts, a canvas or a video is
-/// seen at rest, and one that never rests costs a known time. Fails with Internal on any DevTools error.
-fn quiet(ws: &mut Ws, w: u32, h: u32) -> Result<()> {
+/// QUIET_STEP apart until QUIET_SAME in a row equal the one before, or `most` has passed, so a page moved by its own scripts, a canvas or a video is
+/// seen at rest, and one that never rests costs a known time. Return whether it came to rest. Fails with Internal on any DevTools error.
+fn quiet(ws: &mut Ws, w: u32, h: u32, most: Duration) -> Result<bool> {
     let mut seen = true;
     ws.call(7, "Runtime.evaluate", json!({"expression": "for (const a of document.getAnimations()) if (a.effect && a.effect.getComputedTiming().iterations === Infinity) a.pause()"}), "", &mut seen)?;
     let small = json!({"format": "webp", "quality": 60, "optimizeForSpeed": true, "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": 0.25}});
     let (start, mut last, mut same) = (Instant::now(), String::new(), 0);
-    while same < QUIET_SAME && start.elapsed() < QUIET_MAX {
+    while same < QUIET_SAME && start.elapsed() < most {
         let now = ws.call(8, "Page.captureScreenshot", small.clone(), "", &mut seen)?["data"].as_str().unwrap_or("").to_string();
         same = if now == last { same + 1 } else { 0 };
         last = now;
         if same < QUIET_SAME { std::thread::sleep(QUIET_STEP); }
     }
-    Ok(())
+    Ok(same >= QUIET_SAME)
 }
 const QUIET_STEP: Duration = Duration::from_millis(120);
 const QUIET_SAME: u32 = 2;
 const QUIET_MAX: Duration = Duration::from_secs(4);
+const QUIET_KNOWN: Duration = Duration::from_millis(400);
 
 /// A tab kept open between pictures: the WebSocket path of its browser, its id and its DevTools connection.
 struct Kept { browser: String, id: String, ws: Ws }
@@ -277,7 +279,8 @@ struct Kept { browser: String, id: String, ws: Ws }
 /// Take a picture of `url` at `w`×`h` px in a tab of the browser kept running for pictures, the one in `slot` when that browser still has it
 /// or a new one in a window of its own, which keeps drawing beside the others, waiting for the page to load
 /// (30 s at most), its entrance effects to end (see `settle`) and a page that may change on its own to stop moving (see `quiet`), except one held as a person left it (`?kept=`), which run as in a visible tab however many are open: a PNG at `scale` 1, otherwise a WebP (quality 85) scaled by `scale`.
-/// With `reuse` the tab stays open in `slot` for the next picture, so its process starts once; without it, or when the picture fails, the tab is closed. With `cookies` (DevTools cookie parameters, see `cookies`) a new tab opens in a browser context of its own that holds only
+/// With `reuse` a page that did not come to rest is remembered by its address (an empty `.moves` file in `home/shots`) and its next pictures wait QUIET_KNOWN only, and
+/// the tab stays open in `slot` for the next picture, so its process starts once; without it, or when the picture fails, the tab is closed. With `cookies` (DevTools cookie parameters, see `cookies`) a new tab opens in a browser context of its own that holds only
 /// those cookies, which is disposed of with every cookie when the picture is taken or fails, and by the browser itself when
 /// this process ends first; without them it opens in the browser's default context. Fails with Bad when the browser refuses
 /// the cookies (without naming them) and with Internal on any other DevTools error.
@@ -317,7 +320,11 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, coo
             if ws.recv()?["method"] == "Page.loadEventFired" { loaded = true; }
         }
         let alive = ws.call(5, "Runtime.evaluate", json!({"awaitPromise": true, "returnByValue": true, "expression": settle()}), "", &mut loaded)?;
-        if alive["result"]["value"] != false && !url.contains("?kept=") { quiet(&mut ws, w, h)?; }
+        if alive["result"]["value"] != false && !url.contains("?kept=") {
+            let moves = home.join("shots").join(format!("{:x}.moves", Sha256::digest(url)));
+            let known = reuse && moves.is_file();
+            if !quiet(&mut ws, w, h, if known { QUIET_KNOWN } else { QUIET_MAX })? && reuse && !known { let _ = std::fs::write(&moves, b""); }
+        }
         let how = if scale < 1.0 { json!({"format": "webp", "quality": 85, "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": scale}}) } else { json!({"format": "png"}) };
         let r = ws.call(4, "Page.captureScreenshot", how, "", &mut loaded)?;
         let img = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, r["data"].as_str().unwrap_or("")).map_err(|e| Error::Internal(e.to_string()))?;

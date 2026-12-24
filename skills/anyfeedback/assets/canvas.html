@@ -372,8 +372,9 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-ft .ft-nav button { margin-left: 0; }
 .ab-ft .ft-nav button:active { scale: .97; }
 @container (max-width: 220px) { .ab-ft button { display: none; } }
-.full { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow: hidden; }
-.full iframe { border: 0; transform-origin: 0 0; background: #fff; }
+.full { position: fixed; inset: 0; z-index: 90; overflow: hidden; }
+.full .back { position: absolute; inset: 0; background: var(--bg); }
+.full iframe { position: relative; border: 0; transform-origin: 0 0; background: #fff; }
 .full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px; border-radius: 22px; background: linear-gradient(180deg, rgb(34 36 43 / .94), rgb(17 18 22 / .96)); color: var(--t1); box-shadow: inset 0 1px 0 #ffffff38, 0 0 0 .5px #0009, 0 14px 36px #0005; font: 500 13px var(--f); white-space: nowrap; }
 .full nav b { margin-left: 4px; font-weight: 600; }
 .full nav span { margin-right: 4px; color: var(--t3); font: var(--fs-mono) var(--mono); }
@@ -1497,6 +1498,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Cover frame `f` with a placeholder, over a page and shadow of its own (class `held`), until `unveil` takes it away. Nothing happens when it has one.
+   * @param {Object} f frame record
+   * @returns {void}
+   */
+  const hold = (f) => {
+    if (f.sk) return;
+    f.sk = el("div", "sk");
+    f.sk.append(el("div"), el("div"), el("div"));
+    f.fr.append(f.sk);
+    f.fr.classList.add("held");
+  };
+
+  /**
    * Take the placeholder of frame `f` away, if it still has one, now that its page or picture is there: in its turn, from the centre
    * of the view outwards, with a wave (see `Waves.arrive`), or fading in 200 ms when there is none. The page and shadow under it (class
    * `held`) pass to the board in the same step (see `drawBoard`), so the frame always has one.
@@ -1505,12 +1519,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const unveil = (f) => {
     const sk = f.sk;
-    if (!sk || f.waits || f.leaving) return;
-    f.leaving = true;
+    if (!sk || f.waits || f.unveiling) return;
+    f.unveiling = true;
     Waves.arrive(f.fr, { from: sk, to: f.still || nextStill(f), swap: () => {
-      f.leaving = false;
+      f.unveiling = false;
       if (f.sk !== sk || f.waits) return;
       f.sk = null;
+      f.born = performance.now() - ENTER_MS;
       f.fr.classList.remove("held");
       drawBoard();
       if (f.fr.querySelector(":scope > .wave")) sk.remove();
@@ -1829,7 +1844,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. The fade of the
    * picture `cascade` changed last starts at the first frame that draws it, and `cascade` goes on from there. While the canvas
    * opens, an artboard is a plate in the color of the placeholders, at its final place and size, and its page rises out of it, from 96% of the size and transparent to
-   * whole (see `enter`). Does nothing without WebGL.
+   * whole (see `enter`). An artboard with neither a picture nor its live page showing is that plate at any time. Does nothing without WebGL.
    * @returns {void}
    */
   const drawBoard = () => {
@@ -1852,7 +1867,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     let settled = false;
     const now = performance.now();
     if (entering) { enter(now); kickBoard(); }
-    if (entering && !plate) plate = colorOf("--s1");
+    if (!plate) plate = colorOf("--s1");
     for (const a of S.artboards) {
       const b = cv.box(a.id), f = frames.get(a.id);
       if (!b || !f || f.sk || f.sec.classList.contains("unborn")) continue;
@@ -1883,7 +1898,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         gl.uniform4f(glU.r, px, py, pw, ph);
       }
       gl.uniform1f(glU.alpha, into);
-      gl.uniform4f(glU.col, 1, 1, 1, 1);
+      gl.uniform4f(glU.col, ...(f.base || shows ? [1, 1, 1, 1] : plate));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.uniform1i(glU.img, 1);
       gl.uniform4f(glU.uv, 0, 0, 1, 1);
@@ -2267,6 +2282,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Note that the server has no picture cached for the wanted still `want` of frame `f`. When the frame has nothing to show yet, it waits behind a
+   * placeholder and comes in with the wave of an import (see `unveil`), unless it is the nearest the centre of the view, which shows as soon as it is ready.
+   * @param {Object} f frame record
+   * @param {{a: Object, key: string, miss?: boolean}} want wanted still
+   * @returns {void}
+   */
+  const missed = (f, want) => {
+    want.miss = true;
+    checkSoon();
+    if (f.still || pageShows(f) || byRank()[0].f === f) return;
+    hold(f);
+    drawArtboard(want.a, f.sec);
+  };
+
+  /**
    * Fill the wanted stills (`shotStill`) of every frame, whole page at the wanted revision and size at STILL_SCALE of the frame
    * size. First every frame asks the server for the picture it has cached (`/api/shot?only=1`); then the frames still
    * without one get a picture, in the order of `byRank`; asks and pictures share the STILL_JOBS requests `shotFetch` keeps open, from the server with the
@@ -2287,9 +2317,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`, f, () => f.stillWant === want)
         .then((blob) => {
           if (blob && f.stillWant === want) { f.stillWant = null; f.old = blob.old ? key : null; pumpStills(); return useStill(f, blob, key, b.w); }
-          if (f.stillWant === want) { want.miss = true; checkSoon(); }
+          if (f.stillWant === want) missed(f, want);
           pumpStills();
-        }, () => { if (f.stillWant === want) { want.miss = true; checkSoon(); } pumpStills(); });
+        }, () => { if (f.stillWant === want) missed(f, want); pumpStills(); });
     }
     const busy = order.some(({ f, tier }) => tier < 2 && f.printing), rest = performance.now() - camAt;
     for (const { f, tier } of order) {
@@ -2930,12 +2960,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawFoot(a, f, rel);
     f.waits = a.state === "generating";
     if (f.waits) {
-      if (!f.sk) {
-        f.sk = el("div", "sk");
-        f.sk.append(el("div"), el("div"), el("div"));
-        f.fr.append(f.sk);
-        f.fr.classList.add("held");
-      }
+      hold(f);
       f.sk.classList.toggle("stopped", stopped);
       trouble(f.sk, stopped ? [L.notOpened, whyClosed(a.error), [["redo", L.tryAgain, () => captureAgain(a)]]] : null);
       return;
@@ -4929,7 +4954,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const vg = verOf(id);
     const list = vg ? vg[1].filter((a) => a.state !== "generating") : S.artboards.filter((a) => !["archived", "generating"].includes(a.state));
     if (!list.length || full) return;
-    const box = el("section", "full"), page = el("iframe"), bar = el("nav"), name = el("b"), count = el("span");
+    const box = el("section", "full"), back = el("div", "back"), page = el("iframe"), bar = el("nav"), name = el("b"), count = el("span");
     box.setAttribute("aria-label", L.fullL);
     page.setAttribute("sandbox", "allow-scripts");
     let at = Math.max(0, list.findIndex((a) => a.id === id));
@@ -4970,28 +4995,31 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       keep.addEventListener("click", () => { const v = list[at].id; closeFull(); keepVersion(v); });
       bar.append(...letters, keep);
     }
-    box.append(page, bar);
+    box.append(back, page, bar);
     document.body.append(box);
-    full = { box, page, fit, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
+    full = { box, back, page, bar, fit, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
     addEventListener("resize", fit);
     show(at);
-    fly(box, list[at].id, false);
+    fly(full, false);
     bar.querySelector("button").focus();
   };
 
   /**
-   * Animate the full screen view from the frame of artboard `id` on the canvas to the whole window, or back to it; it only fades
+   * Animate the full screen view `view` from the frame of its artboard on the canvas, or back to it: the page goes between that frame and its
+   * place in the window, keeping its proportions and cut to the frame's height when it is taller, while the backdrop and the bar fade. It all only fades
    * when motion is off (see `still`) or the artboard has no frame.
-   * @param {HTMLElement} box full screen view
-   * @param {string} id artboard id
-   * @param {boolean} back leaving instead of entering
+   * @param {{box: HTMLElement, back: HTMLElement, page: HTMLIFrameElement, bar: HTMLElement, id: function(): string}} view full screen view
+   * @param {boolean} leaving leaving instead of entering
    * @returns {?Animation} the animation, null when nothing may move
    */
-  const fly = (box, id, back) => {
-    const f = frames.get(id), r = f && !still() && f.fr.getBoundingClientRect();
-    const keys = r ? [{ transform: `translate(${r.left}px,${r.top}px) scale(${r.width / innerWidth},${r.height / innerHeight})` }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }];
-    box.style.transformOrigin = "0 0";
-    return Motion.play(box, back ? keys.reverse() : keys, back ? "move" : "soft", { fill: back ? "forwards" : "none" });
+  const fly = (view, leaving) => {
+    const f = frames.get(view.id()), r = f && !still() && f.fr.getBoundingClientRect(), fade = [{ opacity: 0 }, { opacity: 1 }];
+    const run = (node, keys) => Motion.play(node, leaving ? keys.reverse() : keys, leaving ? "move" : "soft", { fill: leaving ? "forwards" : "none" });
+    if (!r) return run(view.box, fade);
+    const p = view.page.getBoundingClientRect(), k = p.width / view.page.offsetWidth, s = r.width / p.width, cut = Math.max(0, view.page.offsetHeight - r.height / s / k);
+    run(view.back, [...fade]);
+    run(view.bar, [...fade]);
+    return run(view.page, [{ transform: `translate(${(r.left - p.left) / k}px,${(r.top - p.top) / k}px) scale(${s})`, clipPath: `inset(0 0 ${cut}px 0)` }, { transform: "none", clipPath: "inset(0)" }]);
   };
 
   /**
@@ -5003,7 +5031,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     removeEventListener("resize", full.fit);
     const box = full.box;
     box.style.pointerEvents = "none";
-    Motion.done(fly(box, full.id(), true)).then(() => box.remove());
+    Motion.done(fly(full, true)).then(() => box.remove());
     if (full.opener && full.opener.isConnected) full.opener.focus({ preventScroll: true });
     full = null;
   };
@@ -7169,7 +7197,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Follow a drag that started with pointer event `e` on `node`: `step(dx, dy)` runs with the distance in world px each time the
-   * pointer moves more than 3 px in all, and `done(dx, dy)` once on release after such a move.
+   * pointer moves more than 3 px in all, and `done(dx, dy)` once after such a move, on release or when the browser takes the pointer away.
    * @param {PointerEvent} e pointerdown event
    * @param {HTMLElement} node element that captures the pointer
    * @param {function(number, number): void} step called while moving
@@ -7189,20 +7217,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       d = [(m.clientX - x0) / cv.cam.s, (m.clientY - y0) / cv.cam.s];
       step(d[0], d[1]);
     };
-    const up = () => {
+    const up = (u) => {
       node.removeEventListener("pointermove", move);
       node.removeEventListener("pointerup", up);
+      node.removeEventListener("pointercancel", up);
       if (!moving) return;
-      addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
+      if (u.type === "pointerup") addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
       done(d[0], d[1]);
     };
     node.addEventListener("pointermove", move);
     node.addEventListener("pointerup", up);
+    node.addEventListener("pointercancel", up);
   };
 
   /**
    * Build the element of shape `sh`: a text, moved by dragging it, or a section, moved by dragging its title together with the
-   * screens whose box lies inside it when the drag starts, and resized by its corner grip. A double click edits the text or the
+   * screens whose box lies inside it when the drag starts, the others making room (see `grab` in anycanvas.js), and resized by its corner grip. A double click edits the text or the
    * title (an emptied text is deleted, an emptied title becomes "Section"); right-click offers Delete.
    * @param {Object} sh shape
    * @returns {HTMLElement} the element
@@ -7225,17 +7255,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     handle.addEventListener("pointerdown", (e) => {
       const c = cur();
       if (!c) return;
-      const inside = c.kind !== "section" ? [] : S.artboards.map((a) => [a, cv.box(a.id)])
-        .filter(([, b]) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h).map(([a, b]) => [a, b.x, b.y]);
-      let raf = 0;
+      const inside = c.kind !== "section" ? [] : S.artboards.map((a) => [a.id, cv.box(a.id)])
+        .filter(([, b]) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h).map(([id]) => id);
+      const drag = inside.length && cv.grab(inside);
       dragWorld(e, handle, (dx, dy) => {
         n.style.left = c.x + dx + "px";
         n.style.top = c.y + dy + "px";
-        for (const [a, x, y] of inside) Object.assign(a, { x: Math.round(x + dx), y: Math.round(y + dy) });
-        if (inside.length && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
+        if (!drag) return;
+        drag.move(dx, dy);
+        kick();
+        kickBoard();
+        moveClusters();
       }, (dx, dy) => {
         saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
-        for (const [a] of inside) outbox.add({ kind: "place", scope: ID, on: "at:" + a.id, path: `/api/canvas/${ID}/positions`, body: { artboard_id: a.id, x: a.x, y: a.y }, data: { id: a.id, x: a.x, y: a.y } });
+        if (drag) drag.drop();
       });
     });
     if (sh.kind === "section") {
@@ -7576,14 +7609,28 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     }
   }, { passive: false });
 
+  /**
+   * Give the keyboard back to the canvas when it is in the live page of an artboard, for the moment the person leaves that page: a press
+   * outside it, or the wheel that moves or zooms the canvas. Any other focus stays where it is.
+   * @returns {void}
+   */
+  const leavePage = () => {
+    const at = document.activeElement;
+    if (!at || at.tagName !== "IFRAME" || !stage.contains(at)) return;
+    at.blur();
+    window.focus();
+  };
+  addEventListener("pointerdown", leavePage, true);
+
   let wheelTimer = 0;
 
   /**
    * Let the wheel reach the canvas instead of the screens for 300 ms after each wheel step, so a zoom or pan gesture keeps going
-   * over screens that reload or are still loading under the pointer.
+   * over screens that reload or are still loading under the pointer, and take the keyboard back from an artboard (see `leavePage`).
    * @returns {void}
    */
   const wheeling = () => {
+    leavePage();
     stage.classList.add("wheeling");
     clearTimeout(wheelTimer);
     wheelTimer = setTimeout(() => stage.classList.remove("wheeling"), 300);
