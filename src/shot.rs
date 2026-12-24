@@ -539,7 +539,8 @@ fn close_idle_tabs() {
 
 /// Picture of the local page `src` (a path starting with /a/ or /f/) as Chrome draws it now, from a tab of the browser
 /// kept for it (see `live_browser`) that stays open, with its animations running, while asked for at least once a minute (one
-/// tab per `src`, `w` and `h`). The tab's viewport is `w`×`h` px (each clamped to 100–20000) and the picture covers the
+/// tab per `src`, `w` and `h`). The entrance effects of a page are taken to their end when its tab opens (see `settle`), so no picture shows
+/// them halfway; an animation that never ends keeps running. The tab's viewport is `w`×`h` px (each clamped to 100–20000) and the picture covers the
 /// rectangle `clip` (x, y, width, height in CSS px of the page, the whole viewport when none) at `scale` device pixels
 /// per CSS px (clamped to 0.05–4), as JPEG at quality 90 when `jpeg` is true and PNG otherwise. Returns the picture and
 /// whether the page runs animations right now. A tab whose browser went away is opened again once. Fails with Bad for
@@ -561,7 +562,9 @@ pub fn render(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: Option<(f
         let tab = match found {
             Some(t) => t,
             None => {
-                let t = std::sync::Arc::new(Mutex::new(open_tab(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, false)?));
+                let mut t = open_tab(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, false)?;
+                t.call("Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}))?;
+                let t = std::sync::Arc::new(Mutex::new(t));
                 TABS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), t.clone()));
                 t
             }
@@ -1007,6 +1010,30 @@ mod tests {
             assert_eq!(evaluate(&home, &format!("data:text/html,{page}"), 300, 200, &look).unwrap(), "new", "{page}");
         }
         assert_eq!(evaluate(&home, "data:text/html,<b id=m>old</b>", 300, 200, &look).unwrap(), "old");
+    }
+
+    #[test]
+    fn a_sharp_picture_asked_as_the_page_opens_shows_its_entrance_finished_and_never_waits_for_one_without_end() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-sharp-{}", rand::random::<u64>()));
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || for s in server.incoming() {
+            let Ok(mut s) = s else { continue };
+            let mut line = String::new();
+            let _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(&s), &mut line);
+            let body = if line.contains("/a/entrance") { "<body style='margin:0;animation:x 4s linear forwards'><style>@keyframes x{from{background:#f00}to{background:#0f0}}</style>" }
+                else if line.contains("/a/endless") { "<body style='margin:0;background:#0f0'><style>@keyframes s{to{rotate:360deg}}</style><i style='position:fixed;right:0;bottom:0;width:9px;height:9px;animation:s 1s infinite'></i>" }
+                else { "<body style='margin:0;background:#0f0'><script>const go=()=>{document.body.animate([{opacity:1},{opacity:1}],60000).onfinish=go};go()</script>" };
+            let _ = std::io::Write::write_all(&mut s, format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        });
+        render(&home, port, "/a/warm", 300, 200, None, 1.0, false).unwrap();
+        for page in ["/a/entrance", "/a/endless", "/a/again"] {
+            let start = Instant::now();
+            let (png, _) = render(&home, port, page, 300, 200, None, 1.0, false).unwrap();
+            assert!(start.elapsed() < Duration::from_secs(10), "{page}: {:?}", start.elapsed());
+            assert_eq!(png_read(&png).unwrap().2[..3], [0, 255, 0], "{page}");
+        }
     }
 
     #[test]
