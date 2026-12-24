@@ -5,7 +5,7 @@ window.Waves = (() => {
 
   const VERTEX = `attribute vec2 a; varying vec2 u; void main() { u = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }`;
   const FRAGMENT = `precision highp float;
-varying vec2 u; uniform sampler2D now, old; uniform vec2 size; uniform float p, v, t, seed;
+varying vec2 u; uniform sampler2D now, old; uniform vec2 size; uniform float p, v, t, seed, thru;
 float sd(vec2 q, vec2 z) { vec2 h = z * .5, e = abs(q * z - h) - h; return length(max(e, 0.)) + min(max(e.x, e.y), 0.); }
 vec3 mesh(vec2 q, float v, float p) {
   if (v > .5 && v < 1.5) q.x = 1. - q.x;
@@ -38,9 +38,9 @@ float hgt(vec2 q) {
   float d = dist(q, p), a = p * 4.1 - .15, life = smoothstep(0., .08, p) * (1. - smoothstep(.78, .98, p)), k = clamp(1. + sd(q, size) / min(9., size.y * .08), 0., 1.);
   return (front((d - a + .41) * 9.) * sy() * .045 + (1. - smoothstep(.22, .42, p)) * sqrt(max(0., 1. - k * k)) * min(8., size.y * .07)) * life;
 }
-vec3 scene(vec2 q) {
+vec4 scene(vec2 q) {
   float a = p * 4.1 - .15, sh = 1. - smoothstep(a - .52, a - .30, dist(q, p)); vec2 z = clamp(q, .001, .999);
-  return mix(texture2D(old, z).rgb, texture2D(now, z).rgb, sh);
+  return mix(vec4(texture2D(old, z).rgb, 1.), vec4(texture2D(now, z).rgb, 1.) * (1. - thru), sh);
 }
 void main() {
   vec2 q = (u * (size + ${2 * BLEED}.) - ${BLEED}.) / size;
@@ -54,11 +54,11 @@ void main() {
   }
   vec2 e = 1.5 / size, n = vec2(hgt(q + vec2(e.x, 0.)) - hgt(q - vec2(e.x, 0.)), hgt(q + vec2(0., e.y)) - hgt(q - vec2(0., e.y))) / 3.;
   float m = length(n); n *= 1. / (1. + .35 * m);
-  vec2 o = n * .8 * sy() * .17 / size; vec3 col = vec3(0.);
-  for (int i = 0; i < 4; i++) { float f = float(i) / 3.; col += scene(q + o * (.72 + .6 * f)) * vec3(max(0., 1. - 1.5 * f), 1. - abs(2. * f - 1.), max(0., 1.5 * f - .5)); }
+  vec2 o = n * .8 * sy() * .17 / size; vec3 col = vec3(0.); float solid = 0.;
+  for (int i = 0; i < 4; i++) { float f = float(i) / 3.; vec4 s = scene(q + o * (.72 + .6 * f)); solid += s.a * .25; col += s.rgb * vec3(max(0., 1. - 1.5 * f), 1. - abs(2. * f - 1.), max(0., 1.5 * f - .5)); }
   col /= vec3(1.5, 1.3333, 1.5);
   float d = dist(q, p), a = p * 4.1 - .15, body = (1. - smoothstep(a - .6, a, d)) * smoothstep(a - 2.4, a - 1.1, d) * (1. - smoothstep(.8, .98, p));
-  vec3 tint = mesh(clamp(q + o * 2., 0., 1.), v, p); float slope = clamp(m * 1.1, 0., 1.); col = mix(col, tint, body * (.30 + .34 * slope));
+  vec3 tint = mesh(clamp(q + o * 2., 0., 1.), v, p); float slope = clamp(m * 1.1, 0., 1.); col = mix(col, tint, body * (.30 + .34 * slope)); solid = mix(solid, 1., body * (.30 + .34 * slope));
   vec3 nn = normalize(vec3(-n * 2.2, 1.)); float spec = pow(max(0., dot(nn, normalize(vec3(-.45, .62, .65)))), 14.), sp2 = pow(max(0., dot(nn, normalize(vec3(.55, -.5, .68)))), 30.);
   col += smoothstep(0., .35, m) * (spec * .34 + sp2 * .2 * tint); col *= 1. - .22 * slope * (1. - spec);
   float live = smoothstep(0., .08, p) * (1. - smoothstep(.75, .97, p)), x = d - a + .41; vec3 light = mix(tint, vec3(1., .95, .9), .45);
@@ -69,7 +69,8 @@ void main() {
   near = max(near, exp(-cr * (9. - 14. * min(p, .4))) * 1.25 * smoothstep(.03, .1, p) * (1. - smoothstep(.34, .58, p)));
   col += (light * .5 + .5) * (dust(q, 5., near, .30, 1.) * .75 + dust(q, 8., near, .24, 2.) + dust(q, 15., near, .16, 3.) * 1.1);
   float al = (1. - smoothstep(.96, 1., p)) * mask;
-  gl_FragColor = vec4(clamp(col, 0., 1.) * al, al);
+  col = clamp(col, 0., 1.);
+  gl_FragColor = vec4(col, max(solid, max(col.r, max(col.g, col.b)))) * al;
 }`;
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -111,7 +112,7 @@ void main() {
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;
     gl.useProgram(pr);
     const at = {};
-    for (const k of ["now", "old", "size", "p", "v", "t", "seed"]) at[k] = gl.getUniformLocation(pr, k);
+    for (const k of ["now", "old", "size", "p", "v", "t", "seed", "thru"]) at[k] = gl.getUniformLocation(pr, k);
     gl.uniform1i(at.now, 0);
     gl.uniform1i(at.old, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -236,7 +237,7 @@ void main() {
 
   /**
    * Run the full wave over `node`: the picture bends under a front of light that rises from the bottom, with the corners lit and
-   * dust around it, and shows the new page behind the front. The cover shows the old picture until the new one is ready, for
+   * dust around it, and shows the new picture behind the front or, when `soft`, the live page under it. The cover shows the old picture until the new one is ready, for
    * WAIT_MS at most, and then fades out. It lives inside the frame, so it moves with the camera and stays under the pins.
    * @param {HTMLElement} node artboard frame
    * @param {number} scale screen px per px of the frame
@@ -257,6 +258,7 @@ void main() {
     gl.uniform2f(at.size, w, h);
     gl.uniform1f(at.v, variant % 3);
     gl.uniform1f(at.seed, 1 + variant % 7);
+    gl.uniform1f(at.thru, soft ? 1 : 0);
     const draw = (p, now) => {
       gl.uniform1f(at.p, p);
       gl.uniform1f(at.t, (now - shown) / 1000);
@@ -338,7 +340,7 @@ void main() {
    * @param {(HTMLImageElement|HTMLCanvasElement|HTMLElement)} o.from picture or placeholder on screen now
    * @param {(ImageBitmapSource|Promise<ImageBitmapSource>)} [o.to] picture of the new page; none when it is the same as `from`
    * @param {function(): void} [o.swap] puts the new page in the frame, called once, when the old picture covers it or the wave is cut short
-   * @param {boolean} [o.soft] whether the full wave fades in over a live page before `swap`
+   * @param {boolean} [o.soft] whether the frame shows a live page: the full wave fades in over it before `swap` and uncovers the one under it, without `to`
    * @returns {boolean} whether a wave started
    */
   const change = (node, { from, to, swap = () => {}, soft = false }) => {

@@ -1582,12 +1582,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Run the wave that closes the agent's work on artboard `a` in frame `f`, over the page it left, once that page and its picture are both shown.
+   * In the app a live page keeps the picture of what it shows now (see `asSeen`), and there is no wave when that picture does not come.
    * @param {Object} f frame record
    * @param {Object} a artboard
-   * @returns {void}
+   * @returns {Promise<void>}
    */
-  const finish = (f, a) => {
-    if (f.finale && f.still && !f.next && !f.fresh && f.shown.split(":")[0] === String(a.rev) && (!f.iframe || f.rev0 === a.rev)) wave(f, { from: f.still });
+  const finish = async (f, a) => {
+    if (!f.finale || !f.still || f.next || f.fresh || f.shown.split(":")[0] !== String(a.rev) || (f.iframe && f.rev0 !== a.rev) || f.sec.classList.contains("working")) return;
+    f.finale = false;
+    const live = appWindow() && pageShows(f), from = live ? await asSeen(f) : f.still;
+    if (from && !f.next) wave(f, { from, soft: live });
   };
 
   /**
@@ -6926,7 +6930,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.prior = null;
     f.again = false;
     const settle = () => { takeOut(old); next.classList.remove("next"); next.style.opacity = "1"; };
-    if (prior && shows && wave(f, { from: prior, to: has ? f.still : nextStill(f), swap: settle, soft: true })) return;
+    if (prior && shows && wave(f, { from: prior, swap: settle, soft: true })) return;
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
     const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });
     fade.onfinish = () => { settle(); fade.cancel(); if (a) finish(f, a); };
