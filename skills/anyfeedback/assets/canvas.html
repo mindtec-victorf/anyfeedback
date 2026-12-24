@@ -1266,8 +1266,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return { x: w - ((w - c.x) / c.s) * OPEN_ZOOM, y: h - ((h - c.y) / c.s) * OPEN_ZOOM, s: OPEN_ZOOM };
   };
   let camSave = 0;
-  let camAt = 0, lateSwap = 0;
-  cv.on("camera", () => { camAt = performance.now(); });
+  let camAt = 0, lateSwap = 0, camGoes = 0;
+  cv.on("camera", () => { camAt = performance.now(); clearTimeout(camGoes); camGoes = setTimeout(() => { camGoes = setTimeout(() => { camGoes = 0; }, 150); }, 100); });
   cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1", showSolved = getPref("anyfeedback.showResolved", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
@@ -3063,7 +3063,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       })), { once: true });
       f.fr.prepend(f.iframe);
     }
-    if (f.rev0 !== a.rev && f.rev0 !== 0 && performance.now() - camAt < 250) {
+    if (f.rev0 !== a.rev && f.rev0 !== 0 && camGoes) {
       clearTimeout(lateSwap);
       lateSwap = setTimeout(render, 260);
     } else if (f.rev0 !== a.rev) {
