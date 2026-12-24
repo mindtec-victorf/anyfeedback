@@ -15,6 +15,12 @@
 - **An animated artboard reloads** from the clicked frame straight to the new page.
 - **The Editing glow** stays with light effects.
 - **Texts and sections go in the `.anyc`:** exporting a file no longer leaves them out.
+- **No blank artboards when opening a large file.**
+- **The artboard under the mouse opens:** it no longer stays on "opening".
+- **The menu stays open** while the agent publishes.
+- **A new revision waits for the camera to stop** before it comes in.
+- **The wave of light effects** covers the whole artboard, not only a strip.
+- **Narrow windows:** the header and the panel fit.
 
 ## 2.9.2
 
