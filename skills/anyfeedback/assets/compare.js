@@ -234,7 +234,8 @@ window.Compare = (() => {
   });
 
   /**
-   * Return the parts of picture `a` that picture `b` shows nowhere in the same column, as joined boxes. The soft edges of letters
+   * Return the parts of picture `a` that picture `b` shows nowhere in the same column, as joined boxes, each with the distance that
+   * most of the page beside it, or else just above and below it, moved in `b`. The soft edges of letters
    * do not count: a 16 px square differs when half of it changed at all, or an eighth of it changed clearly.
    * @param {{width: number, height: number, data: Uint32Array}} a see `pixels`
    * @param {{width: number, height: number, data: Uint32Array}} b
@@ -242,7 +243,7 @@ window.Compare = (() => {
    * @param {number[][]} skip boxes of `a` not to look at
    * @param {function(): ?Promise<void>} row called before each row of squares, which waits for what it returns, if anything
    * @param {number} least squares a box needs to count
-   * @returns {Promise<number[][]>} boxes
+   * @returns {Promise<Array<{box: number[], dy: number}>>} boxes, with the rows from each to its place in `b`
    */
   const lost = async (a, b, moves, skip, row, least) => {
     const wide = Math.min(a.width, b.width), cols = Math.floor(wide / BLOCK), marks = [];
@@ -257,16 +258,21 @@ window.Compare = (() => {
       }
       return true;
     };
-    const grid = new Uint8Array(cols * Math.ceil(a.height / BLOCK));
+    const grid = new Uint8Array(cols * Math.ceil(a.height / BLOCK)), went = new Array(grid.length);
+    const beside = (from, to) => {
+      const votes = new Map();
+      for (const dy of went.slice(Math.max(0, from) * cols, to * cols)) if (dy !== undefined) votes.set(dy, (votes.get(dy) || 0) + 1);
+      return [...votes].sort((p, q) => q[1] - p[1]).map((v) => v[0])[0];
+    };
     let last = 0;
     for (let y = 0; y + BLOCK <= a.height; y += BLOCK) {
       const rest = row();
       if (rest) await rest;
       for (let c = 0; c < cols; c++) {
-        const box = [c * BLOCK, y, BLOCK, BLOCK];
-        if (skip.some((s) => overX(s, box) > 0 && overY(s, box) > 0) || same(box[0], y, last)) continue;
-        const found = moves.find((dy) => same(box[0], y, dy));
-        if (found === undefined) grid[(y / BLOCK) * cols + c] = 1; else last = found;
+        const box = [c * BLOCK, y, BLOCK, BLOCK], at = (y / BLOCK) * cols + c;
+        if (skip.some((s) => overX(s, box) > 0 && overY(s, box) > 0)) continue;
+        const found = same(box[0], y, last) ? last : moves.find((dy) => same(box[0], y, dy));
+        if (found === undefined) grid[at] = 1; else went[at] = last = found;
       }
     }
     for (let i = 0; i < grid.length; i++) {
@@ -281,7 +287,9 @@ window.Compare = (() => {
           if (cx + dx >= 0 && cx + dx < cols && n >= 0 && n < grid.length && grid[n]) { grid[n] = 0; todo.push(n); }
         }
       }
-      if (got.length >= least) marks.push(around(got));
+      if (got.length < least) continue;
+      const box = around(got), top = box[1] / BLOCK, end = bottom(box) / BLOCK;
+      marks.push({ box, dy: beside(top, end) ?? beside(top - 2, end + 2) ?? 0 });
     }
     return marks;
   };
@@ -311,14 +319,12 @@ window.Compare = (() => {
       told({ pictures, part });
       return breathe().then(() => { since = performance.now(); });
     };
-    const gone = (await lost(p, q, moves, named ? a.pieces.map((x) => x.b) : [], row, least)).map((box) => ({ a: box }));
-    const come = (await lost(q, p, moves.map((v) => -v), named ? b.pieces.map((x) => x.b) : [], row, least)).map((box) => ({ b: box }));
+    const gone = (await lost(p, q, moves, named ? a.pieces.map((x) => x.b) : [], row, least)).map(({ box, dy }) => ({ own: "a", a: box, b: [box[0], box[1] + dy, box[2], box[3]] }));
+    const come = (await lost(q, p, moves.map((v) => -v), named ? b.pieces.map((x) => x.b) : [], row, least)).map(({ box, dy }) => ({ own: "b", a: [box[0], box[1] + dy, box[2], box[3]], b: box }));
     const near = (u, v, wide = NEAR) => !!u && !!v && -overX(u, v) <= wide && -overY(u, v) <= NEAR;
-    const list = named || [], spots = [...gone, ...come].filter((s) => !list.some((d) => near(d.a, s.a) || near(d.b, s.b)));
-    const box = (s) => s.a || s.b;
-    for (const g of groups(spots.length, (i, j) => near(box(spots[i]), box(spots[j]), named ? NEAR : 10 * BLOCK))) {
-      const at = around(g.map((i) => box(spots[i])));
-      list.push({ t: "look", k: "", n: [], a: at, b: [...at] });
+    const list = named || [], spots = [...gone, ...come].filter((s) => !list.some((d) => near(d[s.own], s[s.own])));
+    for (const g of groups(spots.length, (i, j) => near(spots[i].b, spots[j].b, named ? NEAR : 10 * BLOCK))) {
+      list.push({ t: "look", k: "", n: [], a: around(g.map((i) => spots[i].a)), b: around(g.map((i) => spots[i].b)) });
     }
     const size = (d) => Math.max(d.a[2] * d.a[3], d.b[2] * d.b[3]);
     return { total: list.length, list: list.sort((x, y) => size(y) - size(x)).slice(0, MAX) };

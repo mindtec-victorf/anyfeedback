@@ -175,6 +175,19 @@ def test_the_wait_shows_both_screens_and_a_number_that_follows_the_work(page, ba
     expect(page.locator(".ck-stage")).to_have_count(0)
 
 
+def test_a_word_changed_under_a_new_banner_is_marked_where_it_is_on_each_side(page):
+    shots = []
+    for banner, word in (("", "Customer 2"), ("<div style='height:72px;margin:8px;background:#e66a10'></div>", "Maria Lima")):
+        rows = "".join(f"<p style='margin:0;height:48px;padding-left:20px;border-bottom:1px solid #789'>Order {1000 + i}<b style='position:absolute;left:300px'>{word if i == 2 else f'Customer {i}'}</b></p>" for i in range(9))
+        page.set_content(f"<body style='margin:0;background:#264653;color:#fff;font:600 16px sans-serif'>{banner}{rows}</body>")
+        shots.append("data:image/png;base64," + base64.b64encode(page.screenshot()).decode())
+    page.add_script_tag(path=str(ASSETS / "compare.js"))
+    got = page.evaluate("async ([a, b]) => Compare.find({ img: a }, { img: b }, undefined, 1)", shots)
+    assert got["total"] == 2, got
+    was, now = next((d["a"], d["b"]) for d in got["list"] if d["b"][2] < 400)
+    assert 80 <= was[1] and was[1] + was[3] <= 160 and now[1] - was[1] == 88, got
+
+
 def test_one_changed_word_counts_between_two_artboards(page):
     shots = []
     for word in ("Save", "Send"):
