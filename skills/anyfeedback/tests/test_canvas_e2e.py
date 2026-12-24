@@ -2871,6 +2871,26 @@ def test_the_panels_are_prepared_once_the_canvas_opened_and_stay_closed(browser,
     page.close()
 
 
+def test_the_canvas_takes_the_keyboard_from_a_live_page_that_leaves_but_not_from_a_field(setup):
+    page, base, c, a = setup
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').focus()
+    assert page.evaluate("document.activeElement.tagName") == "IFRAME"
+    api(base, "POST", f"/api/artboards/{a}/delete", {})
+    expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0)
+    page.keyboard.press("KeyC")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("KeyV")
+    b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version B", "html": PAGE_A})["id"]
+    page.locator(f'iframe[data-artboard="{b}"]').wait_for()
+    _open_panel(page)
+    page.locator('.bp-tabs button[data-tab="chat"]').click()
+    page.locator('#bp textarea[data-id="chat"]').fill("half a")
+    api(base, "POST", f"/api/artboards/{b}/delete", {})
+    expect(page.locator(f'iframe[data-artboard="{b}"]')).to_have_count(0)
+    page.keyboard.type(" message")
+    expect(page.locator('#bp textarea[data-id="chat"]')).to_have_value("half a message")
+
+
 def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "make it blue", "author": "V"})

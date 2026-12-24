@@ -2072,14 +2072,26 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Take the page of frame `f` away: remove its iframe and the one fading in, free its place among the loading pages
+   * Remove the live page `ifr`. When the keyboard was in it, the canvas takes the keyboard, so its shortcuts go on working; a field of the
+   * canvas in use, or another window, keeps it.
+   * @param {HTMLIFrameElement} ifr live page of an artboard
+   * @returns {void}
+   */
+  const takeOut = (ifr) => {
+    const had = document.hasFocus() && document.activeElement === ifr;
+    ifr.remove();
+    if (had) window.focus();
+  };
+
+  /**
+   * Take the page of frame `f` away: remove its iframe (see `takeOut`) and the one fading in, free its place among the loading pages
    * (`pumpLoads`), mark it not ready and redraw the board, which shows its still again.
    * @param {Object} f frame record
    * @returns {void}
    */
   const unload = (f) => {
     if (f.loading) { f.loading = null; loading--; }
-    if (f.iframe) f.iframe.remove();
+    if (f.iframe) takeOut(f.iframe);
     if (f.next) f.next.remove();
     Object.assign(f, { iframe: null, next: null, ready: false, rev0: 0, loadWant: null });
     kickBoard();
@@ -2148,7 +2160,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const letGo = (f, a) => {
     const ifr = f.iframe;
     if (!canTell(f, a)) { unload(f); return; }
-    askSeen(f, a, ifr).then(() => { ifr.remove(); if (f.leaving === ifr) f.leaving = null; kickBoard(); });
+    askSeen(f, a, ifr).then(() => { takeOut(ifr); if (f.leaving === ifr) f.leaving = null; kickBoard(); });
     f.iframe = null;
     unload(f);
     ifr.style.pointerEvents = "none";
