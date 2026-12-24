@@ -374,8 +374,11 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 @container (max-width: 220px) { .ab-ft button { display: none; } }
 .full { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow: hidden; }
 .full iframe { border: 0; transform-origin: 0 0; background: #fff; }
-.full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border-radius: 22px; background: var(--s1); color: var(--t1); border: 1px solid var(--line2); box-shadow: 0 14px 40px var(--sh3); font: 500 13px var(--f); white-space: nowrap; }
-.full nav span { color: var(--t3); }
+.full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px; border-radius: 22px; background: linear-gradient(180deg, rgb(34 36 43 / .94), rgb(17 18 22 / .96)); color: var(--t1); box-shadow: inset 0 1px 0 #ffffff38, 0 0 0 .5px #0009, 0 14px 36px #0005; font: 500 13px var(--f); white-space: nowrap; }
+.full nav b { margin-left: 4px; font-weight: 600; }
+.full nav span { margin-right: 4px; color: var(--t3); font: var(--fs-mono) var(--mono); }
+.full nav .sep2 { width: 1px; height: 20px; background: var(--hl2); }
+.full nav .i { width: 15px; height: 15px; }
 .full nav button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 16px; background: none; color: inherit; cursor: pointer; }
 .full nav button:hover { background: var(--s3); }
 .full nav button.letter[aria-pressed="true"] { background: var(--s3); outline: 1px solid var(--sel); }
@@ -4959,7 +4962,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       b.addEventListener("click", fn);
       return b;
     };
-    bar.append(btn("no", L.backL, () => closeFull()), name, count, btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
+    bar.append(btn("no", L.backL, () => closeFull()), name, count, el("i", "sep2"), btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
     if (vg) {
       const keep = el("button", "keep");
       keep.innerHTML = UI.icon("ok") + esc(L.keepThis);
