@@ -372,8 +372,9 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-ft .ft-nav button { margin-left: 0; }
 .ab-ft .ft-nav button:active { scale: .97; }
 @container (max-width: 220px) { .ab-ft button { display: none; } }
-.full { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow: hidden; }
-.full iframe { border: 0; transform-origin: 0 0; background: #fff; }
+.full { position: fixed; inset: 0; z-index: 90; overflow: hidden; }
+.full .back { position: absolute; inset: 0; background: var(--bg); }
+.full iframe { position: relative; border: 0; transform-origin: 0 0; background: #fff; }
 .full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px; border-radius: 22px; background: linear-gradient(180deg, rgb(34 36 43 / .94), rgb(17 18 22 / .96)); color: var(--t1); box-shadow: inset 0 1px 0 #ffffff38, 0 0 0 .5px #0009, 0 14px 36px #0005; font: 500 13px var(--f); white-space: nowrap; }
 .full nav b { margin-left: 4px; font-weight: 600; }
 .full nav span { margin-right: 4px; color: var(--t3); font: var(--fs-mono) var(--mono); }
@@ -4953,7 +4954,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const vg = verOf(id);
     const list = vg ? vg[1].filter((a) => a.state !== "generating") : S.artboards.filter((a) => !["archived", "generating"].includes(a.state));
     if (!list.length || full) return;
-    const box = el("section", "full"), page = el("iframe"), bar = el("nav"), name = el("b"), count = el("span");
+    const box = el("section", "full"), back = el("div", "back"), page = el("iframe"), bar = el("nav"), name = el("b"), count = el("span");
     box.setAttribute("aria-label", L.fullL);
     page.setAttribute("sandbox", "allow-scripts");
     let at = Math.max(0, list.findIndex((a) => a.id === id));
@@ -4994,28 +4995,31 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       keep.addEventListener("click", () => { const v = list[at].id; closeFull(); keepVersion(v); });
       bar.append(...letters, keep);
     }
-    box.append(page, bar);
+    box.append(back, page, bar);
     document.body.append(box);
-    full = { box, page, fit, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
+    full = { box, back, page, bar, fit, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
     addEventListener("resize", fit);
     show(at);
-    fly(box, list[at].id, false);
+    fly(full, false);
     bar.querySelector("button").focus();
   };
 
   /**
-   * Animate the full screen view from the frame of artboard `id` on the canvas to the whole window, or back to it; it only fades
+   * Animate the full screen view `view` from the frame of its artboard on the canvas, or back to it: the page goes between that frame and its
+   * place in the window, keeping its proportions and cut to the frame's height when it is taller, while the backdrop and the bar fade. It all only fades
    * when motion is off (see `still`) or the artboard has no frame.
-   * @param {HTMLElement} box full screen view
-   * @param {string} id artboard id
-   * @param {boolean} back leaving instead of entering
+   * @param {{box: HTMLElement, back: HTMLElement, page: HTMLIFrameElement, bar: HTMLElement, id: function(): string}} view full screen view
+   * @param {boolean} leaving leaving instead of entering
    * @returns {?Animation} the animation, null when nothing may move
    */
-  const fly = (box, id, back) => {
-    const f = frames.get(id), r = f && !still() && f.fr.getBoundingClientRect();
-    const keys = r ? [{ transform: `translate(${r.left}px,${r.top}px) scale(${r.width / innerWidth},${r.height / innerHeight})` }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }];
-    box.style.transformOrigin = "0 0";
-    return Motion.play(box, back ? keys.reverse() : keys, back ? "move" : "soft", { fill: back ? "forwards" : "none" });
+  const fly = (view, leaving) => {
+    const f = frames.get(view.id()), r = f && !still() && f.fr.getBoundingClientRect(), fade = [{ opacity: 0 }, { opacity: 1 }];
+    const run = (node, keys) => Motion.play(node, leaving ? keys.reverse() : keys, leaving ? "move" : "soft", { fill: leaving ? "forwards" : "none" });
+    if (!r) return run(view.box, fade);
+    const p = view.page.getBoundingClientRect(), k = p.width / view.page.offsetWidth, s = r.width / p.width, cut = Math.max(0, view.page.offsetHeight - r.height / s / k);
+    run(view.back, [...fade]);
+    run(view.bar, [...fade]);
+    return run(view.page, [{ transform: `translate(${(r.left - p.left) / k}px,${(r.top - p.top) / k}px) scale(${s})`, clipPath: `inset(0 0 ${cut}px 0)` }, { transform: "none", clipPath: "inset(0)" }]);
   };
 
   /**
@@ -5027,7 +5031,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     removeEventListener("resize", full.fit);
     const box = full.box;
     box.style.pointerEvents = "none";
-    Motion.done(fly(box, full.id(), true)).then(() => box.remove());
+    Motion.done(fly(full, true)).then(() => box.remove());
     if (full.opener && full.opener.isConnected) full.opener.focus({ preventScroll: true });
     full = null;
   };

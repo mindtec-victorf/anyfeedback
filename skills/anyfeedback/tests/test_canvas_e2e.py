@@ -3596,3 +3596,27 @@ def test_the_keyboard_comes_back_to_the_canvas_when_the_person_leaves_an_artboar
         assert field.input_value() == "cc", n
         expect(page.locator("body.picking")).to_have_count(1)
     page.close()
+
+
+def test_full_screen_leaves_a_phone_from_its_own_page_and_not_from_the_whole_window(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Phone", "chat_id": "chat-phone-full", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Phone", "html": PAGE_A, "width": 390, "height": 844})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    page.locator(f'.ab[data-id="{a}"] .ab-lab').hover()
+    page.locator(f'.ab[data-id="{a}"] .vd .vfull').click()
+    page.wait_for_function("document.querySelector('.full iframe').getAnimations().every((x) => x.playState !== 'running')")
+    frame = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    start, end, whole = page.evaluate("""() => {
+        const box = document.querySelector('.full'), page = box.querySelector('iframe'), at = () => { const r = page.getBoundingClientRect(); return [r.x, r.y, r.width]; };
+        document.querySelector('.full nav button').click();
+        const [go] = page.getAnimations().slice(-1), long = go.effect.getComputedTiming().endTime;
+        go.pause(); go.currentTime = 0; const start = at(); go.currentTime = long - .01; const end = at();
+        const whole = box.getAnimations().length; go.play();
+        return [start, end, whole]; }""")
+    assert abs(start[2] - 390 * 1600 / 1440) < 2, start
+    assert [round(v) for v in end] == pytest.approx([round(frame["x"]), round(frame["y"]), round(frame["width"])], abs=2)
+    assert whole == 0
+    expect(page.locator(".full")).to_have_count(0)
+    page.close()
