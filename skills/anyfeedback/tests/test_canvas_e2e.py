@@ -2078,7 +2078,7 @@ def test_the_release_notice_names_the_agent_whose_cursor_is_on_the_canvas(setup)
     page.locator("#t-release-more").click()
     page.locator('.rel-menu [data-scope="page"]').click()
     expect(page.locator(".undo")).to_contain_text("Releasing 1 artboard to Ada")
-    expect(page.locator(".undo")).to_contain_text("1 artboard released to Ada", timeout=9000)
+    expect(page.locator(".undo", has_text="1 artboard released to Ada")).to_be_visible(timeout=9000)
 
 
 def test_one_click_releases_only_the_approved_and_a_refused_release_says_so(setup):
