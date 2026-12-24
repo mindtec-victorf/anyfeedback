@@ -130,6 +130,7 @@ body.nav-open .rz.l, body:has(.bp:not([hidden]), .brief:not([hidden])) .rz.r { d
 .wave.light .lit::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle var(--c) at 0 100%, #fff6e8, #5aa7ff99 24%, transparent), radial-gradient(circle var(--c) at 100% 100%, #fff6e8, #ffb34799 24%, transparent), radial-gradient(circle var(--c) at 0 0, #fff6e8cc, #a24dff80 24%, transparent), radial-gradient(circle var(--c) at 100% 0, #fff6e8cc, #ff5c8a80 24%, transparent); }
 .wave.light .band { position: absolute; inset: 0; overflow: hidden; }
 .wave.light .band i { position: absolute; inset: 0; background: linear-gradient(to top, transparent 10%, #5aa7ff55 34%, #a24dff66 42%, #ff5c8a80 48%, #fff6e8e6 51%, transparent 56%); }
+.wave.work .band i { animation: var(--m-climb); }
 
 .glow, .glow .ring, .glow::before { position: absolute; inset: 0; pointer-events: none; }
 .glow { z-index: 4; }

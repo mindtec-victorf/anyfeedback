@@ -1366,7 +1366,7 @@ pub enum Claim {
     Theirs(u16),
 }
 
-/// Make the caller the only server of the state directory `dir`, by an exclusive lock on `.engine.lock` that the system releases
+/// Make the caller the only server of the state directory `dir`, by an exclusive lock on `engine.lock` that the system releases
 /// when the holding process ends; the holder writes its pid to `engine.pid`. Returns `Claim::Mine` with the locked file, held
 /// for as long as the caller keeps it, or `Claim::Theirs` with the port of the server that keeps the place. A holder that server.json records and that is not
 /// older than this program keeps the place. An older one is asked to stop (see `quit`) and waited for. A holder that is still
@@ -1374,7 +1374,7 @@ pub enum Claim {
 /// AnyFeedback one (see `is_anyfeedback`). Fails with `Conflict` when the lock is still held 10 s after `bound`.
 pub fn claim(dir: &Path, bound: Duration) -> Result<Claim> {
     std::fs::create_dir_all(dir)?;
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(".engine.lock"))?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("engine.lock"))?;
     let t0 = std::time::Instant::now();
     let (mut asked, mut ended) = (false, false);
     loop {

@@ -582,7 +582,7 @@ fn reach() -> std::result::Result<String, String> {
     if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
     let dir = home();
     let _ = std::fs::create_dir_all(&dir);
-    let lock = std::fs::File::create(dir.join("server.lock")).map_err(|e| e.to_string())?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("server.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
     while installing(&dir) {

@@ -346,7 +346,7 @@ fn live() -> Option<u16> {
 /// the wait for an older server to stop.
 fn serve() -> Result<u16, String> {
     let dir = anyfeedback::home();
-    let lock = std::fs::File::create(dir.join("server.lock")).map_err(|e| e.to_string())?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("server.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     if let Some(p) = live() {
         return Ok(p);

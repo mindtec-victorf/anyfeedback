@@ -11,7 +11,7 @@ const Motion = (() => {
 
   const NAMED = {
     fade: "enter var(--t-in) var(--ease)", pop: "rise var(--t-in) var(--ease) backwards", "pop-out": "sink var(--t-out) var(--ease) forwards",
-    lift: "lift var(--t-in) var(--ease) backwards", side: "side var(--t-in) var(--ease) backwards", "side-out": "side-out var(--t-out) var(--ease) forwards", sheet: "sheet var(--t-soft) var(--ease) backwards", burst: "burst var(--t-move) var(--ease) backwards",
+    lift: "lift var(--t-in) var(--ease) backwards", side: "side var(--t-in) var(--ease) backwards", "side-out": "side-out var(--t-out) var(--ease) forwards", sheet: "sheet var(--t-soft) var(--ease) backwards", burst: "burst var(--t-move) var(--ease) backwards", climb: "climb 1.8s cubic-bezier(.35,.05,.25,1) infinite",
     orb: "orb 3s linear infinite", halo: "orb 4s linear infinite", breathe: "breathe-light 2.6s ease-in-out infinite alternate", flow: "flow 9s ease-in-out infinite alternate", go: "goa 2.4s linear infinite",
     dot: "dotp 1s ease-in-out infinite", "dot-fast": "dotp .7s ease-in-out infinite", bone: "skl 1.6s linear infinite", pulse: "pulse 1.1s ease-in-out infinite alternate", wait: "tgtWait .7s ease-in-out infinite alternate",
     shine: "tl-shine 1.8s ease-in-out infinite", step: "tl-shine 1.6s ease-in-out infinite", wobble: "wob 2.4s ease-in-out infinite", caret: "blink 1s steps(1) infinite",
@@ -28,6 +28,7 @@ const Motion = (() => {
 @keyframes side-out { to { opacity: 0; translate: -8px 0; } }
 @keyframes sheet { from { transform: translateY(100%); } }
 @keyframes burst { from { transform: translate(var(--dx), var(--dy)) scale(.3); opacity: 0; } }
+@keyframes climb { from { transform: translateY(51%); } to { transform: translateY(-49%); } }
 @keyframes orb { to { rotate: 1turn; } }
 @keyframes breathe-light { from { opacity: .45; } }
 @keyframes flow { 0% { transform: translate(-13%, 4%) rotate(-5deg); } 50% { transform: translate(6%, -7%) rotate(4deg); } 100% { transform: translate(15%, 3%) rotate(-3deg); } }
