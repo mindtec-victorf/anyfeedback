@@ -5,19 +5,21 @@
     + ".ac-handle{cursor:grab;user-select:none}"
     + ".ac-node iframe{display:block;border:0;border-radius:14px;background:#fff;width:100%;height:100%}"
     + ".ac-group{position:absolute;z-index:0;border-radius:14px;background:var(--ac-group,rgba(127,127,127,.09));border:1px dashed var(--ac-group-line,rgba(127,127,127,.35));pointer-events:none}"
-    + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2}"
-    + ".ac-edge{fill:none;stroke:var(--ac-edge,#0d99ff);stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
-    + ".ac-edge-dot{r:calc(5px * var(--inv,1));fill:var(--ac-edge,#0d99ff);stroke:#fff;stroke-width:calc(2px * var(--inv,1));pointer-events:none}"
-    + ".ac-edge-hit{fill:none;stroke:transparent;stroke-width:calc(18px * var(--inv,1));pointer-events:stroke;cursor:pointer}"
-    + ".ac-edge-label{position:absolute;z-index:3;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 12px system-ui,sans-serif;color:var(--ac-edge,#0d99ff);"
-    + "background:var(--ac-bg,#fff);border:1px solid var(--ac-edge,#0d99ff);border-radius:6px;padding:2px 8px;white-space:nowrap;cursor:pointer;"
+    + ".ac-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2;--ac-w:max(4px,calc(1.5px * var(--inv,1)))}"
+    + ".ac-ln{fill:none;stroke:var(--ac-line,#0d99ff);stroke-width:var(--ac-w);pointer-events:none}"
+    + ".ac-over{opacity:.4}"
+    + "#ac-arrow path{fill:var(--ac-line,#0d99ff);fill:context-stroke}"
+    + ".ac-edge-dot{r:max(8px,calc(5px * var(--inv,1)));fill:var(--ac-edge,#0d99ff);stroke:#fff;stroke-width:max(3px,calc(2px * var(--inv,1)));pointer-events:none}"
+    + ".ac-edge-hit{fill:none;stroke:transparent;stroke-width:max(24px,calc(18px * var(--inv,1)));pointer-events:stroke;cursor:pointer}"
+    + ".ac-edge-label{position:absolute;z-index:3;transform:translate(-50%,-50%) scale(var(--inv,1));font:600 12px system-ui,sans-serif;color:var(--ac-muted,#6b7280);"
+    + "width:max-content;max-width:max(96px,calc(var(--room,240) * 1px / var(--inv,1)));text-align:center;"
+    + "background:var(--ac-bg,#fff);border-radius:4px;padding:2px 6px;cursor:pointer;"
     + "opacity:0;pointer-events:none;transition:opacity .12s}"
     + ".ac-edge-label.ac-show{opacity:1;pointer-events:auto}"
-    + ".ac-edge.ac-hover{stroke-width:calc(3px * var(--inv,1))}"
-    + ".ac-edge.ac-jump{stroke-dasharray:calc(8px * var(--inv,1)) calc(6px * var(--inv,1))}"
-    + ".ac-edge,.ac-edge-dot,.ac-edge-label{transition:opacity .15s}"
-    + ".ac-focus .ac-edge:not([data-lit]),.ac-focus .ac-edge-dot:not([data-lit]){opacity:.12}"
-    + ".ac-focus .ac-edge[data-lit]{stroke-width:calc(3px * var(--inv,1))}.ac-focus .ac-edge-label[data-lit]{opacity:1}"
+    + ".ac-jump{stroke-dasharray:calc(var(--ac-w) * 3.4)}"
+    + ".ac-ln,.ac-edge-dot,.ac-edge-label{transition:opacity .15s}"
+    + ".ac-focus :is(.ac-ln,.ac-edge-dot):not([data-lit]){opacity:.12}.ac-focus .ac-over:not([data-lit]){opacity:.05}"
+    + ".ac-ln:is(.ac-hover,.ac-focus [data-lit]){stroke:var(--ac-edge,#0d99ff);stroke-width:calc(var(--ac-w) * 1.35)}.ac-focus .ac-edge-label[data-lit]{opacity:1}"
     + ".ac-story [data-main]{display:none!important}"
     + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
     + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
@@ -50,63 +52,100 @@
     return null;
   };
 
+  const HOP = 24;
+
   /**
-   * Return an SVG path through the corner points `q` whose corners are rounded with a radius of up to 12 px, never more
-   * than half of either segment around a corner. Each mark on a straight segment either lifts the line over a crossing
-   * with a 6 px half-circle (`hop`, bulging up on a horizontal segment and right on a vertical one) or cuts the line under
-   * it (`gap`): 3 px short of the crossing line on the side away from the half-circle and 9 px past it on the side of the
-   * half-circle (right of a vertical crossing line, above a horizontal one), so two lines that cross read as two.
-   * @param {Array<{x: number, y: number}>} q corner points
-   * @param {Array<{i: number, p: {x: number, y: number}, kind: string}>} [marks] crossings on segment `i` (from q[i] to q[i + 1])
-   * @returns {string} SVG path data
+   * Split the horizontal or vertical line from `a` to `z` where it enters or leaves one of `rects`.
+   * @param {{x: number, y: number}} a line start
+   * @param {{x: number, y: number}} z line end
+   * @param {Array<{l: number, t: number, r: number, b: number}>} rects areas
+   * @returns {Array<{a: {x: number, y: number}, z: {x: number, y: number}, over: boolean}>} stretches from `a` to `z`, with
+   *   whether each runs over an area; empty when the two points are the same
    */
-  const rounded = (q, marks = []) => {
-    const u = (from, to) => { const l = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / l, y: (to.y - from.y) / l }; };
-    const cross = (i) => {
-      const v = u(q[i], q[i + 1]), sweep = v.x > 0 || v.y > 0 ? 1 : 0;
-      return marks.filter((m) => m.i === i)
-        .sort((m, n) => Math.hypot(m.p.x - q[i].x, m.p.y - q[i].y) - Math.hypot(n.p.x - q[i].x, n.p.y - q[i].y))
-        .map(({ p, kind }) => kind === "hop"
-          ? `L${p.x - v.x * 6} ${p.y - v.y * 6}A6 6 0 0 ${sweep} ${p.x + v.x * 6} ${p.y + v.y * 6}`
-          : (() => {
-            const toward = v.x === 0 ? -v.y : v.x, after = toward > 0 ? 9 : 3, before = toward > 0 ? 3 : 9;
-            return `L${p.x - v.x * before} ${p.y - v.y * before}M${p.x + v.x * after} ${p.y + v.y * after}`;
-          })()).join("");
-    };
-    let d = `M${q[0].x} ${q[0].y}`;
-    for (let i = 1; i < q.length - 1; i++) {
-      const a = q[i - 1], b = q[i], c = q[i + 1];
-      const r = Math.min(12, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
-      const ua = u(b, a), uc = u(b, c);
-      d += cross(i - 1) + `L${b.x + ua.x * r} ${b.y + ua.y * r}Q${b.x} ${b.y} ${b.x + uc.x * r} ${b.y + uc.y * r}`;
+  const stretches = (a, z, rects) => {
+    const len = Math.hypot(z.x - a.x, z.y - a.y), out = [];
+    if (!len) return out;
+    const v = { x: (z.x - a.x) / len, y: (z.y - a.y) / len };
+    const cuts = rects.flatMap((o) => (v.x ? (a.y > o.t && a.y < o.b ? [(o.l - a.x) * v.x, (o.r - a.x) * v.x] : [])
+      : a.x > o.l && a.x < o.r ? [(o.t - a.y) * v.y, (o.b - a.y) * v.y] : [])).filter((d) => d > 0 && d < len).sort((m, n) => m - n);
+    let from = 0, p = a;
+    for (const d of [...cuts, len]) {
+      const e = d === len ? z : { x: a.x + v.x * d, y: a.y + v.y * d }, m = { x: a.x + v.x * (from + d) / 2, y: a.y + v.y * (from + d) / 2 };
+      if (d > from) out.push({ a: p, z: e, over: rects.some((o) => m.x > o.l && m.x < o.r && m.y > o.t && m.y < o.b) });
+      from = d;
+      p = e;
     }
-    const z = q[q.length - 1];
-    return d + cross(q.length - 2) + `L${z.x} ${z.y}`;
+    return out;
   };
 
   /**
-   * Return the SVG path of every route in `routes`, in the same order, where a later route is drawn over an earlier one:
-   * where a horizontal segment of one crosses a vertical segment of another, at least 20 px from the ends of both
-   * segments, the later route hops over the crossing and the earlier one is cut around it.
-   * @param {Array<Array<{x: number, y: number}>>} routes corner points of each route
-   * @returns {Array<string>} SVG path data of each route
+   * Return the SVG paths of a line through the corner points `q`, whose corners are rounded with a radius of up to 12 px, never
+   * more than half of either segment around a corner. The parts over `rects`, the hops and the rest are three paths, so each
+   * can look its own way. A hop is an arc that bulges up over the crossings of a horizontal segment; hops that would touch
+   * become one wider arc.
+   * @param {Array<{x: number, y: number}>} q corner points
+   * @param {Array<{i: number, x: number, r: number}>} [marks] crossings on segment `i` (from q[i] to q[i + 1]): where, and the
+   *   radius of the hop
+   * @param {Array<{l: number, t: number, r: number, b: number}>} [rects] areas the line runs over
+   * @returns {{line: string, over: string, hop: string, last: ("line"|"over")}} SVG path data of each part, empty when there is
+   *   none, and the part that holds the end
    */
-  const paths = (routes) => {
-    const marks = routes.map(() => []);
-    const segs = (q) => q.slice(1).map((b, i) => ({ i, a: q[i], b }));
-    const inside = (v, a, b) => v > Math.min(a, b) + 20 && v < Math.max(a, b) - 20;
-    routes.forEach((top, k) => {
-      for (let j = 0; j < k; j++) {
-        for (const s of segs(top)) for (const t of segs(routes[j])) {
-          const [h, v] = s.a.y === s.b.y && t.a.x === t.b.x ? [s, t] : s.a.x === s.b.x && t.a.y === t.b.y ? [t, s] : [];
-          if (!h || !inside(v.a.x, h.a.x, h.b.x) || !inside(h.a.y, v.a.y, v.b.y)) continue;
-          const p = { x: v.a.x, y: h.a.y };
-          marks[k].push({ i: s.i, p, kind: "hop" });
-          marks[j].push({ i: t.i, p, kind: "gap" });
-        }
+  const rounded = (q, marks = [], rects = []) => {
+    const out = { line: "", over: "", hop: "", last: "line" };
+    let at = q[0], pen = "";
+    const put = (name, cmd, z) => {
+      if (pen !== name) out[name] += `M${at.x} ${at.y}`;
+      out[name] += cmd;
+      pen = name;
+      at = z;
+    };
+    const straight = (z) => { for (const s of stretches(at, z, rects)) put(s.over ? "over" : "line", `L${s.z.x} ${s.z.y}`, s.z); };
+    const hops = (i) => {
+      const dir = Math.sign(q[i + 1].x - q[i].x), arcs = [];
+      for (const m of marks.filter((n) => n.i === i).sort((a, b) => a.x - b.x)) {
+        const prev = arcs[arcs.length - 1];
+        if (prev && m.x - m.r <= prev.r) prev.r = Math.max(prev.r, m.x + m.r); else arcs.push({ l: m.x - m.r, r: m.x + m.r });
       }
+      for (const { l, r } of dir > 0 ? arcs : arcs.reverse()) {
+        const y = q[i].y, w = (r - l) / 2, end = dir > 0 ? r : l;
+        straight({ x: dir > 0 ? l : r, y });
+        put("hop", `A${w} ${Math.min(w, HOP)} 0 0 ${dir > 0 ? 1 : 0} ${end} ${y}`, { x: end, y });
+      }
+    };
+    for (let i = 1; i < q.length - 1; i++) {
+      const a = q[i - 1], b = q[i], c = q[i + 1], la = Math.hypot(b.x - a.x, b.y - a.y), lc = Math.hypot(c.x - b.x, c.y - b.y);
+      const r = Math.min(12, la / 2, lc / 2);
+      hops(i - 1);
+      if (!r) continue;
+      straight({ x: b.x + ((a.x - b.x) / la) * r, y: b.y + ((a.y - b.y) / la) * r });
+      const z = { x: b.x + ((c.x - b.x) / lc) * r, y: b.y + ((c.y - b.y) / lc) * r };
+      put(rects.some((o) => b.x > o.l && b.x < o.r && b.y > o.t && b.y < o.b) ? "over" : "line", `Q${b.x} ${b.y} ${z.x} ${z.y}`, z);
+    }
+    hops(q.length - 2);
+    straight(q[q.length - 1]);
+    out.last = pen === "over" ? "over" : "line";
+    return out;
+  };
+
+  /**
+   * Return the SVG paths of every route in `routes`, in the same order (see `rounded`). Where a horizontal segment of one
+   * crosses a vertical segment of another, at least 20 px from the ends of both, the horizontal one hops over it, with a
+   * radius of HOP px or less near its ends.
+   * @param {Array<Array<{x: number, y: number}>>} routes corner points of each route
+   * @param {Array<{l: number, t: number, r: number, b: number}>} [rects] areas the lines run over
+   * @returns {Array<{line: string, over: string, hop: string, last: ("line"|"over")}>} SVG path data of each route
+   */
+  const paths = (routes, rects = []) => {
+    const segs = routes.map((q) => q.slice(1).map((b, i) => ({ i, a: q[i], b })));
+    const room = (v, a, b) => Math.min(v - Math.min(a, b), Math.max(a, b) - v);
+    return routes.map((q, k) => {
+      const marks = [];
+      for (const s of segs[k].filter((n) => n.a.y === n.b.y)) for (const t of segs.filter((_, j) => j !== k).flat()) {
+        const free = room(t.a.x, s.a.x, s.b.x);
+        if (t.a.x === t.b.x && free > 20 && room(s.a.y, t.a.y, t.b.y) > 20) marks.push({ i: s.i, x: t.a.x, r: Math.min(HOP, free - 12) });
+      }
+      return rounded(q, marks, rects);
     });
-    return routes.map((q, k) => rounded(q, marks[k]));
   };
 
   /**
@@ -115,8 +154,8 @@
    * to the column of its longest path from a start screen (edges that close a cycle do not count), columns sit
    * 3 × `gap` apart, and screens of one column stack top to bottom in node order. A node whose `group` is another
    * node's id is a variant of that screen and sits right of it, in its row. A node with both `x` and `y` stays there.
-   * Each edge is a blue line with right-angle, slightly rounded corners, drawn above the nodes, with a dot at its
-   * start and an arrowhead at its end; `setLook` sets the colors and the symbol drawn where two or more edges meet a node
+   * Each edge is a line with right-angle, slightly rounded corners, drawn above the nodes, fainter where it runs over one, with a dot at its
+   * start and an arrowhead at its end; line, dot and arrowhead grow with the zoom and never get thinner than 1.5 px on screen; `setLook` sets the colors and the symbol drawn where two or more edges meet a node
    * marked `join`. It leaves the right border of its source group, from the group's chosen
    * variant (state "chosen") or the screen itself, and reaches the left border of its target screen at the start's
    * height; when the target lies left of the source group, it runs below both, from the bottom of the source to the
@@ -151,7 +190,7 @@
     const svg = document.createElementNS(SVG, "svg");
     svg.setAttribute("class", "ac-edges");
     svg.innerHTML = '<defs><marker id="ac-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">'
-      + '<path d="M0 0L10 5L0 10z" fill="var(--ac-edge,#0d99ff)"/></marker></defs>';
+      + '<path d="M0 0L10 5L0 10z"/></marker></defs>';
     world.prepend(svg);
     const edgeEls = new Map();
     const curves = new Map();
@@ -606,12 +645,33 @@
     };
 
     /**
+     * Return where the label of an edge through the corner points `q` covers the least of the screens: among its corners and the
+     * middles of its stretches outside them, the point with the most room to both sides, the closest to halfway on a tie; the
+     * middle of the edge when no part of it is outside.
+     * @param {Array<{x: number, y: number}>} q corner points
+     * @param {Array<{l: number, t: number, r: number, b: number}>} rects screens with their names
+     * @returns {{x: number, y: number, room: number}} world point and the free width around it, up to 1200 px
+     */
+    const labelSpot = (q, rects) => {
+      const mid = along(q, 0.5), TALL = 44;
+      const spots = [...q.slice(1, -1), ...q.slice(1).flatMap((z, i) => stretches(q[i], z, rects).filter((s) => !s.over).map((s) => ({ x: (s.a.x + s.z.x) / 2, y: (s.a.y + s.z.y) / 2 })))];
+      let best = { ...mid, room: 240 }, most = 0, near = Infinity;
+      for (const p of spots) {
+        const side = rects.reduce((m, o) => (p.y + TALL > o.t && p.y - TALL < o.b ? Math.min(m, Math.max(o.l - p.x, p.x - o.r)) : m), 600);
+        const far = Math.hypot(p.x - mid.x, p.y - mid.y);
+        if (side > most || (side === most && far < near)) { best = { x: p.x, y: p.y, room: side * 2 }; most = side; near = far; }
+      }
+      return best;
+    };
+
+    /**
      * Create, update or remove the line, start dot, arrowhead, hit area and label of every edge, routing them twice: the first
      * pass records in `heading` the height each edge runs at after its first turn, so siblings leave their screen in the order
      * of where they go and do not cross each other on the way out, and in `arrival` where each edge entering a target from the
-     * left arrives, so edges that would arrive at the same point are spread along the border. The label sits
-     * halfway along the edge and shows only while the pointer is on the edge or its label; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
-     * label emits `edge-click` or `edge-contextmenu` with {id, t, event}; the label reports t = 0.5.
+     * left arrives, so edges that would arrive at the same point are spread along the border. The line is three
+     * paths: `.ac-edge`, `.ac-over` for the parts over a screen, fainter, and `.ac-hop` for the hops over other edges, never dashed. The label sits
+     * where it covers the least of the screens (see `labelSpot`) and shows only while the pointer is on the edge or its label; hovering the label also shows the edge's `logic`. Clicking or right-clicking the edge or its
+     * label emits `edge-click` or `edge-contextmenu` with {id, t, event}.
      * @returns {void}
      */
     const drawEdges = () => {
@@ -634,64 +694,69 @@
         if (q[q.length - 1].x === (boxes.get(e.to) || {}).x) arrival.set(e.id, { y: q[q.length - 1].y, from: q[0].y });
       }
       lane = 0;
-      const keep = new Set(edges.map((e) => e.id));
-      for (const [id, g] of edgeEls) if (!keep.has(id)) { g.path.remove(); g.hit.remove(); g.dot.remove(); g.label.remove(); edgeEls.delete(id); curves.delete(id); }
+      const named = obstacles(0), keep = new Set(edges.map((e) => e.id));
+      for (const [id, g] of edgeEls) if (!keep.has(id)) { for (const n of Object.values(g)) n.remove(); edgeEls.delete(id); curves.delete(id); }
       for (const e of edges) {
         let g = edgeEls.get(e.id);
         if (!g) {
-          const path = document.createElementNS(SVG, "path"), hit = document.createElementNS(SVG, "path");
-          path.setAttribute("class", "ac-edge");
-          path.setAttribute("marker-end", "url(#ac-arrow)");
+          const [path, over, hop, hit] = [0, 1, 2, 3].map(() => document.createElementNS(SVG, "path"));
+          path.setAttribute("class", "ac-edge ac-ln");
+          over.setAttribute("class", "ac-over ac-ln");
+          hop.setAttribute("class", "ac-hop ac-ln");
           hit.setAttribute("class", "ac-edge-hit");
           const dot = document.createElementNS(SVG, "circle");
           dot.setAttribute("class", "ac-edge-dot");
           const label = document.createElement("div");
           label.className = "ac-edge-label";
-          for (const n of [path, hit, dot, label]) n.dataset.id = e.id;
+          for (const n of [path, over, hop, hit, dot, label]) n.dataset.id = e.id;
           let hide = 0;
           for (const n of [hit, label]) {
             for (const [type, name] of [["click", "edge-click"], ["contextmenu", "edge-contextmenu"]]) {
               n.addEventListener(type, (ev) => {
                 ev.stopPropagation();
-                emit(name, { id: e.id, t: n === label ? 0.5 : nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
+                emit(name, { id: e.id, t: nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
               });
             }
-            n.addEventListener("mouseenter", () => { clearTimeout(hide); label.classList.add("ac-show"); path.classList.add("ac-hover"); });
-            n.addEventListener("mouseleave", () => { hide = setTimeout(() => { label.classList.remove("ac-show"); path.classList.remove("ac-hover"); }, 150); });
+            n.addEventListener("mouseenter", () => { clearTimeout(hide); label.classList.add("ac-show"); for (const l of [path, over, hop]) l.classList.add("ac-hover"); });
+            n.addEventListener("mouseleave", () => { hide = setTimeout(() => { label.classList.remove("ac-show"); for (const l of [path, over, hop]) l.classList.remove("ac-hover"); }, 150); });
           }
-          svg.append(path, dot, hit);
+          svg.append(path, over, hop, dot, hit);
           world.append(label);
-          g = { path, hit, dot, label };
+          g = { path, over, hop, hit, dot, label };
           edgeEls.set(e.id, g);
         }
         const q = route(e);
-        g.path.style.display = g.hit.style.display = g.dot.style.display = g.label.style.display = q ? "" : "none";
+        for (const n of Object.values(g)) n.style.display = q ? "" : "none";
         if (!q) { curves.delete(e.id); continue; }
         curves.set(e.id, q);
-        g.hit.setAttribute("d", rounded(q));
-        const mid = along(q, 0.5);
+        g.hit.setAttribute("d", "M" + q.map((p) => `${p.x} ${p.y}`).join("L"));
+        const spot = labelSpot(q, named);
         g.dot.setAttribute("cx", q[0].x);
         g.dot.setAttribute("cy", q[0].y);
         g.label.textContent = e.label || "";
         if (e.logic) g.label.dataset.logic = e.logic; else delete g.label.dataset.logic;
         g.label.hidden = !e.label;
-        g.label.style.left = mid.x + "px";
-        g.label.style.top = mid.y + "px";
+        g.label.style.left = spot.x + "px";
+        g.label.style.top = spot.y + "px";
+        g.label.style.setProperty("--room", spot.room);
         const color = colorOf(e, edges.indexOf(e));
         const kind = joined.get(e.to);
-        for (const n of [g.path, g.dot]) n.style.setProperty("--ac-edge", color || "");
-        g.label.style.setProperty("--ac-edge", color || "");
-        const bare = merging.has(e.to) && skin.join !== "uml";
-        if (bare) g.path.removeAttribute("marker-end"); else g.path.setAttribute("marker-end", arrowFor(color));
-        g.path.style.strokeDasharray = kind === "any" && skin.join === "line" ? "calc(8px * var(--inv,1)) calc(6px * var(--inv,1))" : "";
+        for (const n of [g.path, g.over, g.hop, g.dot]) for (const v of ["--ac-edge", "--ac-line"]) n.style.setProperty(v, color || "");
+        g.label.style.color = color || "";
         const i = main.indexOf(e.from), onMain = i >= 0 && main[i + 1] === e.to;
         const jump = rankOf.has(e.from) && rankOf.has(e.to) && rankOf.get(e.to) !== rankOf.get(e.from) + 1;
         const lit = focused != null && (e.from === focused || e.to === focused);
-        for (const n of [g.path, g.dot, g.hit, g.label]) { n.toggleAttribute("data-main", onMain); n.toggleAttribute("data-lit", lit); }
-        g.path.classList.toggle("ac-jump", jump && !onMain);
+        for (const n of Object.values(g)) { n.toggleAttribute("data-main", onMain); n.toggleAttribute("data-lit", lit); }
+        for (const n of [g.path, g.over]) n.classList.toggle("ac-jump", (jump && !onMain) || (kind === "any" && skin.join === "line"));
       }
       const drawn = edges.filter((e) => curves.has(e.id));
-      paths(drawn.map((e) => curves.get(e.id))).forEach((d, k) => edgeEls.get(drawn[k].id).path.setAttribute("d", d));
+      paths(drawn.map((e) => curves.get(e.id)), named.map((o) => ({ ...o, t: o.t + labelHeight }))).forEach((d, k) => {
+        const e = drawn[k], g = edgeEls.get(e.id), bare = merging.has(e.to) && skin.join !== "uml";
+        for (const [n, name] of [[g.path, "line"], [g.over, "over"], [g.hop, "hop"]]) {
+          n.setAttribute("d", d[name]);
+          if (d.last === name && !bare) n.setAttribute("marker-end", arrowFor(colorOf(e, edges.indexOf(e)))); else n.removeAttribute("marker-end");
+        }
+      });
       drawJoins(joined);
     };
 
@@ -761,7 +826,7 @@
         joinLayer.append(n);
         return n;
       };
-      const ink = "var(--ac-edge,#0d99ff)", paper = "var(--ac-bg,#fff)";
+      const ink = "var(--ac-line,#0d99ff)", paper = "var(--ac-bg,#fff)";
       const word = (x, y, text, fill) => { const t = shape("text", { x, y: y + 3.5, "text-anchor": "middle", "font-size": 10, "font-weight": 700, "font-family": "system-ui,sans-serif", fill }); t.textContent = text; };
       for (const [id, kind] of joined) {
         const b = boxes.get(id);
@@ -790,7 +855,7 @@
           if (skin.join === "bpmn" && kind === "any") shape("circle", { cx, cy: y, r: 6, fill: "none", stroke: ink, "stroke-width": 2 });
           exit = cx + r;
         }
-        const t = shape("path", { d: `M${exit},${y}H${b.x}`, class: "ac-edge", "marker-end": "url(#ac-arrow)" });
+        const t = shape("path", { d: `M${exit},${y}H${b.x}`, class: "ac-edge ac-ln", "marker-end": "url(#ac-arrow)" });
         t.dataset.join = id;
         joinLayer.lastChild.dataset.kind = kind;
       }

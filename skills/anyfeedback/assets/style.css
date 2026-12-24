@@ -21,7 +21,7 @@
   --bgc: var(--bg); --canvas: var(--bg); --panel: var(--s1); --hover: var(--s3); --fg: var(--t1); --text: var(--t1); --ink: var(--t1); --ink-2: var(--t2); --muted: var(--t3);
   --accent: var(--sel); --accent-soft: var(--sel-soft); --rf: var(--sel); --rf-2: var(--sel); --rf-soft: var(--sel-soft); --amber: var(--ask); --red: var(--bad); --term: var(--t2);
   --menu: var(--s2); --menu-text: var(--t1); --menu-muted: var(--t3); --menu-hover: var(--s3);
-  --ac-edge: var(--sel); --ac-bg: var(--s2); --ac-muted: var(--t3);
+  --ac-edge: var(--sel); --ac-line: #747a88; --ac-bg: var(--s2); --ac-muted: var(--t3);
 }
 .hold { position: relative; isolation: isolate; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .hold::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bad) 45%, transparent); transform: scaleX(0); transform-origin: 0 0; transition: transform var(--t-fly) var(--ease); }

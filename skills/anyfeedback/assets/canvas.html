@@ -654,7 +654,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bn-r code { font: 11px ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bn-c { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--hover); font: 11px/16px ui-monospace, monospace; white-space: pre; overflow: hidden; }
 .bn.hot { box-shadow: 0 0 0 3px var(--accent), 0 8px 24px var(--sel-soft); }
-.ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
+.ac-ln.hot { stroke: var(--accent) !important; stroke-width: calc(var(--ac-w) * 1.35) !important; opacity: 1; }
 .bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
 .bp-open .stage { right: var(--bp-w, 348px); }
 .tl-open .stage { bottom: 232px; }
@@ -1323,7 +1323,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     const swatch = (p) => {
       const w = el("span", "swatch");
-      for (const c of (PALETTES[p] || ["var(--ac-edge,#0d99ff)"]).slice(0, 6)) { const d = el("span"); d.style.background = c; w.append(d); }
+      for (const c of (PALETTES[p] || ["var(--ac-line,#0d99ff)"]).slice(0, 6)) { const d = el("span"); d.style.background = c; w.append(d); }
       return w;
     };
     group(L.readTitle, "story", "trail", [["trail", L.readTrail], ["story", L.readStory]]);
@@ -3919,7 +3919,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const n of document.querySelectorAll(".hot")) n.classList.remove("hot");
     if (!i || mode !== "backend" || !S.backend) return;
     for (const w of S.backend.wires.filter((x) => x.step === i)) {
-      for (const n of document.querySelectorAll(`.ac-edge[data-id="w:${CSS.escape(w.id)}"]`)) n.classList.add("hot");
+      for (const n of document.querySelectorAll(`.ac-ln[data-id="w:${CSS.escape(w.id)}"]`)) n.classList.add("hot");
       for (const id of [w.from, w.to]) { const n = cv.nodeEl("b:" + id); if (n) n.classList.add("hot"); }
     }
     const it = document.querySelector(`.bp-step[data-i="${i}"]`);
