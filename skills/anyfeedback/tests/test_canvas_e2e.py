@@ -3555,3 +3555,22 @@ def test_home_says_what_to_do_when_a_search_or_the_trash_is_empty(setup):
     page.locator("#q").fill("")
     page.locator('#side [data-view="trash"] .nm').first.click()
     expect(empty.locator("b")).to_have_text("The trash is empty")
+
+
+def test_no_artboard_waits_in_white_and_the_ones_past_the_first_come_in_behind_placeholders(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Opening", "chat_id": "chat-opening", "chat_label": "p"})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{n}", "html": PAGE_A, "width": 1440, "height": 900, "x": n % 3 * 1520, "y": n // 3 * 1040})["id"] for n in range(9)]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.route("**/api/shot**", lambda r: r.fulfill(status=404) if "only=1" in r.request.url else None)
+    page.goto(f"{base}/c/{c}")
+    expect(page.locator(".ab")).to_have_count(9)
+    page.keyboard.press("Shift+Digit1")
+    expect(page.locator(".ab .sk")).not_to_have_count(0, timeout=10000)
+    page.wait_for_function("performance.getEntriesByName('anyfeedback:open').length", timeout=30000)
+    _settled_board(page)
+    boxes = [page.locator(f'.ab[data-id="{i}"] .frame:not(:has(.sk))').bounding_box() for i in ids if page.locator(f'.ab[data-id="{i}"] .frame:has(.sk)').count() == 0]
+    waiting = [b for b, live in zip(boxes, [page.locator(f'iframe[data-artboard="{i}"]').count() for i in ids]) if not live]
+    for b in waiting:
+        got = _board_pixels(page, [(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)], world=True)[0]
+        assert max(got[:3]) < 60, f"an artboard without a picture shows {got}"
+    page.close()

@@ -1497,6 +1497,19 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Cover frame `f` with a placeholder, over a page and shadow of its own (class `held`), until `unveil` takes it away. Nothing happens when it has one.
+   * @param {Object} f frame record
+   * @returns {void}
+   */
+  const hold = (f) => {
+    if (f.sk) return;
+    f.sk = el("div", "sk");
+    f.sk.append(el("div"), el("div"), el("div"));
+    f.fr.append(f.sk);
+    f.fr.classList.add("held");
+  };
+
+  /**
    * Take the placeholder of frame `f` away, if it still has one, now that its page or picture is there: in its turn, from the centre
    * of the view outwards, with a wave (see `Waves.arrive`), or fading in 200 ms when there is none. The page and shadow under it (class
    * `held`) pass to the board in the same step (see `drawBoard`), so the frame always has one.
@@ -1505,12 +1518,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const unveil = (f) => {
     const sk = f.sk;
-    if (!sk || f.waits || f.leaving) return;
-    f.leaving = true;
+    if (!sk || f.waits || f.unveiling) return;
+    f.unveiling = true;
     Waves.arrive(f.fr, { from: sk, to: f.still || nextStill(f), swap: () => {
-      f.leaving = false;
+      f.unveiling = false;
       if (f.sk !== sk || f.waits) return;
       f.sk = null;
+      f.born = performance.now() - ENTER_MS;
       f.fr.classList.remove("held");
       drawBoard();
       if (f.fr.querySelector(":scope > .wave")) sk.remove();
@@ -1829,7 +1843,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. The fade of the
    * picture `cascade` changed last starts at the first frame that draws it, and `cascade` goes on from there. While the canvas
    * opens, an artboard is a plate in the color of the placeholders, at its final place and size, and its page rises out of it, from 96% of the size and transparent to
-   * whole (see `enter`). Does nothing without WebGL.
+   * whole (see `enter`). An artboard with neither a picture nor its live page showing is that plate at any time. Does nothing without WebGL.
    * @returns {void}
    */
   const drawBoard = () => {
@@ -1852,7 +1866,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     let settled = false;
     const now = performance.now();
     if (entering) { enter(now); kickBoard(); }
-    if (entering && !plate) plate = colorOf("--s1");
+    if (!plate) plate = colorOf("--s1");
     for (const a of S.artboards) {
       const b = cv.box(a.id), f = frames.get(a.id);
       if (!b || !f || f.sk || f.sec.classList.contains("unborn")) continue;
@@ -1883,7 +1897,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         gl.uniform4f(glU.r, px, py, pw, ph);
       }
       gl.uniform1f(glU.alpha, into);
-      gl.uniform4f(glU.col, 1, 1, 1, 1);
+      gl.uniform4f(glU.col, ...(f.base || shows ? [1, 1, 1, 1] : plate));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.uniform1i(glU.img, 1);
       gl.uniform4f(glU.uv, 0, 0, 1, 1);
@@ -2267,6 +2281,21 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
+   * Note that the server has no picture cached for the wanted still `want` of frame `f`. When the frame has nothing to show yet, it waits behind a
+   * placeholder and comes in with the wave of an import (see `unveil`), unless it is the nearest the centre of the view, which shows as soon as it is ready.
+   * @param {Object} f frame record
+   * @param {{a: Object, key: string, miss?: boolean}} want wanted still
+   * @returns {void}
+   */
+  const missed = (f, want) => {
+    want.miss = true;
+    checkSoon();
+    if (f.still || pageShows(f) || byRank()[0].f === f) return;
+    hold(f);
+    drawArtboard(want.a, f.sec);
+  };
+
+  /**
    * Fill the wanted stills (`shotStill`) of every frame, whole page at the wanted revision and size at STILL_SCALE of the frame
    * size. First every frame asks the server for the picture it has cached (`/api/shot?only=1`); then the frames still
    * without one get a picture, in the order of `byRank`; asks and pictures share the STILL_JOBS requests `shotFetch` keeps open, from the server with the
@@ -2287,9 +2316,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       shotFetch(`/api/shot?src=${encodeURIComponent(src)}&r=${a.rev}&w=${Math.round(b.w)}&h=${Math.round(b.h)}&s=${STILL_SCALE}&only=1`, f, () => f.stillWant === want)
         .then((blob) => {
           if (blob && f.stillWant === want) { f.stillWant = null; f.old = blob.old ? key : null; pumpStills(); return useStill(f, blob, key, b.w); }
-          if (f.stillWant === want) { want.miss = true; checkSoon(); }
+          if (f.stillWant === want) missed(f, want);
           pumpStills();
-        }, () => { if (f.stillWant === want) { want.miss = true; checkSoon(); } pumpStills(); });
+        }, () => { if (f.stillWant === want) missed(f, want); pumpStills(); });
     }
     const busy = order.some(({ f, tier }) => tier < 2 && f.printing), rest = performance.now() - camAt;
     for (const { f, tier } of order) {
@@ -2930,12 +2959,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawFoot(a, f, rel);
     f.waits = a.state === "generating";
     if (f.waits) {
-      if (!f.sk) {
-        f.sk = el("div", "sk");
-        f.sk.append(el("div"), el("div"), el("div"));
-        f.fr.append(f.sk);
-        f.fr.classList.add("held");
-      }
+      hold(f);
       f.sk.classList.toggle("stopped", stopped);
       trouble(f.sk, stopped ? [L.notOpened, whyClosed(a.error), [["redo", L.tryAgain, () => captureAgain(a)]]] : null);
       return;
