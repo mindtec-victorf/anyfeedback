@@ -128,6 +128,45 @@ def api(base, method, path, body=None):
         return json.loads(r.read())
 
 
+def until(read, ok=bool, timeout=5.0):
+    """Read again until what the page sent has reached the server: the page shows a change before the server has it.
+
+    :param Callable read: reads the value; an IndexError, a KeyError or a StopIteration means it is not there yet
+    :param Callable ok: tells whether the value read is the one waited for, any true value unless given
+    :param float timeout: seconds to go on reading
+    :returns Any: the first value `ok` accepts, or the last one read when the time ends
+    :raises IndexError, KeyError or StopIteration: the time ended and the value was never there
+    """
+    import time
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            got = read()
+            if ok(got) or time.monotonic() > end:
+                return got
+        except (IndexError, KeyError, StopIteration):
+            if time.monotonic() > end:
+                raise
+        time.sleep(0.05)
+
+
+def click_still(loc):
+    """Click the middle of an element that pulses, once the view stopped moving it: its place stayed the same for 400 ms.
+
+    :param Locator loc: the element
+    """
+    loc.evaluate("""(e) => new Promise((done) => {
+        let at = "", since = 0;
+        const look = (now) => {
+            const r = e.getBoundingClientRect(), is = Math.round((r.left + r.right) / 4) + " " + Math.round((r.top + r.bottom) / 4);
+            if (is !== at) { at = is; since = now; }
+            if (now - since >= 400) done(); else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+    })""")
+    loc.click(force=True)
+
+
 def live(page, a):
     from playwright.sync_api import expect
     page.locator(f'.ab[data-id="{a}"] .frame').wait_for()
