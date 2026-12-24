@@ -420,10 +420,9 @@ void main() {
     const was = node.querySelector(":scope > .wave.work");
     if (on === !!was || (on && (calm.matches || UI.effects() === "off"))) return;
     if (!on) { was.remove(); return; }
-    const band = make("i", ""), box = make("div", "wave light work", make("div", "band", band));
+    const box = make("div", "wave light work", make("div", "band", make("i", "")));
     box.setAttribute("aria-hidden", "true");
     node.append(box);
-    band.animate([{ transform: "translateY(51%)" }, { transform: "translateY(-49%)" }], { duration: 2 * LIGHT_MS, easing: "cubic-bezier(.35,.05,.25,1)", iterations: Infinity });
   };
 
   const expected = new Set();
