@@ -2846,6 +2846,16 @@ def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
     expect(page.locator(".full nav span")).to_have_text("1 of 2")
     page.keyboard.press("ArrowRight")
     expect(page.locator(".full nav b")).to_have_text("Version B")
+    bar, w = page.locator(".full nav"), page.viewport_size["width"]
+    page.wait_for_function("document.querySelector('.full nav').getAnimations().length === 0")
+    r = bar.bounding_box()
+    assert r["x"] + r["width"] == pytest.approx(w - 18, abs=1), "the bar starts in the bottom right corner"
+    page.mouse.move(r["x"] + 12, r["y"] + 22)
+    page.mouse.down()
+    page.mouse.move(140, 90, steps=6)
+    expect(page.locator(".full .spot.near")).to_have_count(1)
+    page.mouse.up()
+    page.wait_for_function("(() => { const r = document.querySelector('.full nav').getBoundingClientRect(); return Math.abs(r.x - 18) < 1 && Math.abs(r.y - 18) < 1; })()")
     page.keyboard.press("Escape")
     expect(page.locator(".full")).to_have_count(0)
 
