@@ -812,7 +812,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-steps .on { position: relative; overflow: hidden; color: var(--t1); }
 .bp-steps .on::before { background: linear-gradient(90deg, #2f7bff, #8a4dff, #ff5c86, #ffa127); }
 .bp-steps .on::after { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, transparent, #fff, transparent); animation: var(--m-step); }
-:root:is([data-effects="light"], [data-effects="off"]) .bp-steps .on::after { display: none; }
+:root[data-effects="off"] .bp-steps .on::after { display: none; }
 .bp-fold { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .bp-more { align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--t2); font: 550 var(--fs-help) var(--f); cursor: pointer; }
 .bp-more:hover { color: var(--t1); }
