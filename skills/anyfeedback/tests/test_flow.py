@@ -492,6 +492,26 @@ def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, bas
     page.close()
 
 
+def test_a_long_chat_name_and_the_card_of_a_screen_fit_a_narrow_window(browser, base, flow_dir):
+    write_flow(flow_dir)
+    c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1", "chat_label": "0123456789" * 5})["id"]
+    page = browser.new_page(viewport={"width": 1100, "height": 700})
+    open_canvas(page, f"{base}/c/{c}")
+    page.locator('.ab[data-id="list"] .frame').hover()
+    page.locator(".focus-card").wait_for()
+    title, more, panel, card, dock = [page.locator(q).bounding_box() for q in ("#tw", "#t-release-more", "#t-q", ".focus-card", "#dock")]
+    assert title["width"] > 40 and more["x"] + more["width"] <= panel["x"] and panel["x"] + panel["width"] <= 1100
+    assert card["y"] + card["height"] <= dock["y"]
+    if page.locator("#bp").is_hidden():
+        page.locator("#t-q").click()
+    page.locator("#bp").wait_for()
+    assert page.evaluate("""() => {
+        const grip = document.querySelector('.rz.r').getBoundingClientRect(), dock = document.querySelector('#dock'), d = dock.getBoundingClientRect(), x = grip.x + 3;
+        return d.left < x && x < d.right && dock.contains(document.elementFromPoint(x, d.y + d.height / 2));
+    }""")
+    page.close()
+
+
 def test_arrange_forgets_positions_in_flow_json_and_the_database(base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]

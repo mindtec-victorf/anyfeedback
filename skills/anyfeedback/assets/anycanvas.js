@@ -173,9 +173,10 @@
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
-   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void, invUsers?: string, extra?: function(): Array<{x: number, y: number, w: number, h: number}>}} opts
+   * @param {{nodes: Array<{id: string, label?: string, src?: string, srcdoc?: string, width: number, height: number, x?: number, y?: number, group?: string, state?: string, join?: ("all"|"any")}>, edges?: Array<{id: string, from: string, to: string, label?: string, logic?: string, color?: string}>, gap?: number, labelHeight?: number, renderNode?: function(Object, HTMLElement, boolean): void, invUsers?: string, extra?: function(): Array<{x: number, y: number, w: number, h: number}>, busy?: function(): boolean}} opts
    *   nodes and edges to show; gap between nodes (80); height of the label above each node (40); node renderer; CSS selector of
-   *   the elements under the stage that size themselves by `--inv`, besides the edges (see `setInv`)
+   *   the elements under the stage that size themselves by `--inv`, besides the edges (see `setInv`); whether the person is in something a move of the camera would close, which
+   *   makes the refit after a layout change wait
    * @returns {Object} canvas handle
    */
   const mount = (stage, opts) => {
@@ -905,8 +906,18 @@
     };
 
     /**
+     * Fit the camera, or try again 260 ms later while `opts.busy` holds it; nothing once the person has moved the camera.
+     * @returns {void}
+     */
+    const refit = () => {
+      if (c.userCam) return;
+      if (opts.busy && opts.busy()) fitTimer = setTimeout(refit, 260);
+      else fit();
+    };
+
+    /**
      * Replace the nodes and edges: lay them out, draw new and changed ones, remove those that are gone, and
-     * refit 260 ms later when the layout changed, unless the person has moved the camera by then.
+     * refit 260 ms later when the layout changed, or once `opts.busy` lets go, unless the person has moved the camera by then.
      * @param {{nodes: Array<Object>, edges?: Array<Object>}} next new node and edge lists
      * @returns {void}
      */
@@ -923,7 +934,7 @@
       const key = nodes.map((n) => { const b = boxes.get(n.id); return `${n.id}:${b.x},${b.y},${b.w}x${b.h}`; }).join("|");
       if (key !== layoutKey) {
         layoutKey = key;
-        if (!c.userCam) { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (!c.userCam) fit(); }, 260); }
+        if (!c.userCam) { clearTimeout(fitTimer); fitTimer = setTimeout(refit, 260); }
       }
     };
 
