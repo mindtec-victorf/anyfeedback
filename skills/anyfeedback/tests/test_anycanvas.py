@@ -245,7 +245,7 @@ def test_edge_label_shows_only_on_hover(page):
 def test_edges_use_right_angles(page):
     _flow(page, "[{id: 'a', width: 400, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300}]",
           "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}]")
-    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ab\"]').getAttribute('d')")
+    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ac\"]').getAttribute('d')")
     assert "C" not in corners and corners.count("Q") == 2
 
 

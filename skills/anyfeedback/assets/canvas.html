@@ -8311,7 +8311,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const placeStage = (l, r) => {
     const own = l === stageGoal.l, by = stageNow.l - l;
     stage.style.left = own ? "" : l + "px";
-    stage.style.backgroundPositionX = own ? "" : -l + "px";
     stage.style.right = r === stageGoal.r ? "" : r + "px";
     stageNow = { l, r };
     if (by) cv.shift(by, 0);
@@ -8326,10 +8325,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     else placeStage(stageGoal.l, stageGoal.r);
   };
   const sides = new MutationObserver(() => {
-    const held = [stage.style.left, stage.style.right, stage.style.backgroundPositionX];
-    stage.style.left = stage.style.right = stage.style.backgroundPositionX = "";
+    const held = [stage.style.left, stage.style.right];
+    stage.style.left = stage.style.right = "";
     const goal = boxSides(), open = openSides();
-    if (goal.l === stageGoal.l && goal.r === stageGoal.r) { [stage.style.left, stage.style.right, stage.style.backgroundPositionX] = held; return; }
+    if (goal.l === stageGoal.l && goal.r === stageGoal.r) { [stage.style.left, stage.style.right] = held; return; }
     const slides = open !== stageOpen && !still() && !TOUCH;
     stageOpen = open;
     stageGoal = goal;

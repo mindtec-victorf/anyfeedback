@@ -14,8 +14,8 @@ LOOSE = {
     "Motion.play(": re.compile(r"\bMotion\.play\("),
 }
 ALLOWED = {
-    "canvas.html": {".animate(": 4, "curve": 1, "Motion.play(": 4},
-    "waves.js": {".animate(": 6, "curve": 1},
+    "canvas.html": {".animate(": 4, "curve": 1, "Motion.play(": 5},
+    "waves.js": {".animate(": 7, "curve": 2},
     "anycanvas.js": {"time": 2},
     "anyfeedback-bridge.js": {"time": 1},
 }

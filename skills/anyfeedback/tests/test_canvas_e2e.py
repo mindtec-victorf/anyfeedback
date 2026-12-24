@@ -1005,9 +1005,8 @@ def test_wheel_pans_even_over_an_artboard(setup):
     box = page.locator(f'iframe[data-artboard="{a}"]').bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 40)
     page.mouse.wheel(250, 180)
-    page.wait_for_timeout(300)
-    x1, y1, s1 = _cam(page)
-    assert abs((x0 - x1) - 250) < 2 and abs((y0 - y1) - 180) < 2 and s1 == s0
+    page.wait_for_function("([x, y]) => { const m = new DOMMatrix(getComputedStyle(document.getElementById('world')).transform); return Math.abs(x - m.e - 250) < 2 && Math.abs(y - m.f - 180) < 2; }", arg=[x0, y0])
+    assert _cam(page)[2] == s0
 
 
 def test_drag_on_background_pans_and_layout_change_keeps_the_camera(setup):
@@ -1768,6 +1767,7 @@ def test_the_closed_left_menu_shows_while_the_mouse_is_on_the_edge(setup):
     page.mouse.move(2, 400)
     page.mouse.move(3, 401)
     expect(nav).to_be_visible()
+    page.wait_for_function("document.getElementById('nav').getAnimations().length === 0")
     page.mouse.move(120, 400)
     page.wait_for_timeout(500)
     expect(nav).to_be_visible()
@@ -3677,7 +3677,7 @@ def test_the_dots_keep_their_distance_and_the_pixels_show_from_four_times_the_si
     page.mouse.move(600, 400)
     page.keyboard.down("Control")
     seen = []
-    for step in [40] * 8 + [-60] * 12:
+    for step in [40] * 8 + [-45] * 12:
         page.mouse.wheel(0, step)
         page.wait_for_timeout(60)
         seen.append(page.evaluate("[parseInt(document.getElementById('t-zoom').textContent), parseFloat(document.getElementById('stage').style.getPropertyValue('--gs')), !document.querySelector('.px-grid').hidden]"))

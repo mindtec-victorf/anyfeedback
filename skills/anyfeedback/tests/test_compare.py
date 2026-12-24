@@ -86,7 +86,7 @@ def test_without_pieces_the_pictures_alone_find_a_nameless_difference(page, extr
     assert got["total"] == total and all(d["t"] == "look" and d["n"] == [] for d in got["list"])
 
 
-CHECKS = """<!doctype html><link rel="stylesheet" href="/style.css"><script src="/motion.js"></script><script src="/ui.js"></script><script src="/waves.js"></script><script src="/compare.js"></script><script src="/checks.js"></script><script>
+CHECKS = """<!doctype html><button id="nav-checks"></button><link rel="stylesheet" href="/style.css"><script src="/motion.js"></script><script src="/ui.js"></script><script src="/waves.js"></script><script src="/compare.js"></script><script src="/checks.js"></script><script>
 const list = ["Export", "Late"].map((n) => ({ t: "gone", k: "button", n: [n], a: [10, 10, 80, 30], b: [10, 10, 80, 30], off: "b" }));
 const S = { id: "c1", title: "Orders", comments: [], artboards: [{ id: "a1", label: "List", state: "approved", rev: 1, width: 1200, height: 800 }],
   checks: { a1: { at: "2026-01-02T10:00:00Z", approved_version: 1, pictures: true, found: { total: 2, list } } } };

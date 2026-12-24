@@ -37,7 +37,7 @@ def verbs() -> dict[str, dict[str, set[str]]]:
     source = SOURCE.read_text(encoding="utf-8")
     at = options(body(source, source.index("{", source.index("pub struct FlowAt"))))
     enum = body(source, source.index("{", source.index("pub enum Verb")))
-    enum = re.sub(r"#\[command\(about = \"(?:[^\"\\]|\\.)*\"\)\]", "", enum)
+    enum = re.sub(r"#\[command\((?:hide = true, )?about = \"(?:[^\"\\]|\\.)*\"\)\]", "", enum)
     out, i = {}, 0
     while m := re.compile(r"\s*([A-Z]\w*)\s*([{,])").match(enum, i):
         name, fields = re.sub(r"(?<!^)(?=[A-Z])", "-", m[1]).lower(), ""
