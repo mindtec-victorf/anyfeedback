@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
   --f: Inter, "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  --bg: #0b0c0e; --s1: #111215; --s2: #17181c; --s3: #202227; --dots: #25272c;
+  --bg: #0b0c0e; --s1: #111215; --s2: #17181c; --s3: #202227; --dots: #4a4e58; --px-line: #7a808c55;
   --line: #25272d; --line2: #363941; --line3: #4a4e58; --line4: #8b909c;
   --t1: #f2f3f5; --t2: #b4b8c1; --t3: #8c919c; --t4: #6d727d;
   --sel: #5aa8ff; --ok: #58e0a0; --ask: #ffb13d; --bad: #ff7a75;
@@ -21,7 +21,7 @@
   --bgc: var(--bg); --canvas: var(--bg); --panel: var(--s1); --hover: var(--s3); --fg: var(--t1); --text: var(--t1); --ink: var(--t1); --ink-2: var(--t2); --muted: var(--t3);
   --accent: var(--sel); --accent-soft: var(--sel-soft); --rf: var(--sel); --rf-2: var(--sel); --rf-soft: var(--sel-soft); --amber: var(--ask); --red: var(--bad); --term: var(--t2);
   --menu: var(--s2); --menu-text: var(--t1); --menu-muted: var(--t3); --menu-hover: var(--s3);
-  --ac-edge: var(--sel); --ac-bg: var(--s2); --ac-muted: var(--t3);
+  --ac-edge: var(--sel); --ac-line: #747a88; --ac-bg: var(--s2); --ac-muted: var(--t3);
 }
 .hold { position: relative; isolation: isolate; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .hold::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bad) 45%, transparent); transform: scaleX(0); transform-origin: 0 0; transition: transform var(--t-fly) var(--ease); }
@@ -177,12 +177,17 @@ body { animation: var(--m-fade); }
 :is(.ck, .ck-page, .ck-card) .dot.ok { background: var(--ok); }
 :is(.ck, .ck-page, .ck-card) .dot.bad { background: var(--bad); }
 .ck-ask { flex: 1; width: min(1336px, 100% - 48px); margin: 0 auto; padding: 22px 0 20px; display: flex; flex-direction: column; min-height: 560px; box-sizing: border-box; }
-.ck-steps { display: flex; gap: 6px; justify-content: center; flex: none; }
+.ck-steps { min-height: 3px; display: flex; gap: 6px; justify-content: center; flex: none; }
 .ck-steps i { width: 56px; height: 3px; border-radius: 2px; background: var(--s3); }
 .ck-steps i.ok { background: var(--ok); } .ck-steps i.now { background: var(--t1); }
-.ck-q { text-align: center; margin: 18px 0 clamp(20px, 6.2vh, 56px); min-height: 66px; flex: none; }
+.ck-q { position: relative; text-align: center; margin: 18px 0 clamp(20px, 6.2vh, 56px); min-height: 66px; flex: none; }
 .ck-q h1, .ck-end h1 { font-size: 28px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
 .ck-q p, .ck-end p { color: var(--t2); font-size: 15px; margin-top: 8px; }
+.ck-line { position: absolute; left: 50%; top: calc(100% + 8px); translate: -50% 0; width: min(320px, 80%); height: 4px; border-radius: 2px; background: var(--s3); overflow: hidden; }
+.ck-line i { display: block; height: 100%; background: linear-gradient(90deg, var(--sel), #fff6e8, var(--ask)); transform-origin: 0 0; scale: 0 1; }
+.ck-work { position: relative; width: 100%; min-height: 0; }
+.ck-work > :is(.sk, img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.ck-work > img { opacity: .38; }
 .ck-pair { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .ck-pair section { width: 100%; max-width: var(--w); min-width: 0; display: flex; flex-direction: column; }
 .ck-pair section:first-child, .ck-stage.side figure:first-child { justify-self: end; }
@@ -200,7 +205,7 @@ body { animation: var(--m-fade); }
 .b.ck-big[aria-pressed="true"]:not(.go) { border-color: var(--t1); }
 .ck-prev { align-self: center; margin-top: 12px; flex: none; }
 .ck-prev[hidden] { display: flex; visibility: hidden; }
-.ck-nav { display: flex; align-items: center; justify-content: center; gap: 16px; padding-top: 18px; flex: none; } .ck-nav .mono { min-width: 56px; text-align: center; color: var(--t3); }
+.ck-nav[hidden] { display: none !important; } .ck-nav { display: flex; align-items: center; justify-content: center; gap: 16px; padding-top: 18px; flex: none; } .ck-nav .mono { min-width: 56px; text-align: center; color: var(--t3); }
 .ck-vars { flex: 1; min-height: 0; display: flex; gap: 16px; align-items: center; justify-content: center; padding: 8px 24px; overflow: hidden; }
 .ck-vars figure { margin: 0; min-width: 0; } .ck-vars img { --mw: calc(100vw - 48px); --mh: calc(100vh - 208px); display: block; background: var(--s2); width: min(var(--w) * 1px, var(--mw), var(--mh) * var(--w) / var(--h)); aspect-ratio: var(--w) / var(--h); }
 .ck-vars.two img { --mw: calc(50vw - 32px); --mh: calc(100vh - 264px); } .ck-vars .ck-keep { margin: 16px auto 0; }

@@ -23,7 +23,7 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 /// set back to 100% (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
 /// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
-/// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
+/// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/c/<id>`, as `anyfeedback
 /// open-canvas` passes it) opens that path of the server instead of the home page, also when the app already runs: the running
 /// window goes there and comes forward. On start the app records where it is installed in `app.json` of the state directory
 /// (`{"exe": <path of this executable>}`), so the CLI can open canvases in it.
@@ -50,7 +50,7 @@ fn main() {
             let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
             let url = format!("http://127.0.0.1:{}/app#{path}", PORT.load(Ordering::Relaxed)).parse()?;
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("AnyFeedback")
+                .title(format!("AnyFeedback {}", app.package_info().version))
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
@@ -280,14 +280,16 @@ fn recover(win: &tauri::WebviewWindow) {
     });
 }
 
-/// Returns the path, query and fragment of the first argument that is an address of a local AnyFeedback server
-/// (`http://127.0.0.1:<port>/...`), or None when no argument is one.
+/// Returns the path and query of the first argument that is the address of a canvas on a local AnyFeedback server
+/// (`http://127.0.0.1:<port>/c/<id>`, where `<id>` has only lowercase letters and digits), or None when no argument is one.
 fn target(args: &[String]) -> Option<String> {
     args.iter().find_map(|a| {
         let rest = a.strip_prefix("http://127.0.0.1:")?;
         let i = rest.find('/')?;
         rest[..i].parse::<u16>().ok()?;
-        Some(rest[i..].to_string())
+        let path = rest[i..].split('#').next()?;
+        let id = path.strip_prefix("/c/")?.split('?').next()?;
+        (!id.is_empty() && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())).then(|| path.to_string())
     })
 }
 
@@ -592,7 +594,10 @@ mod tests {
     #[test]
     fn canvas_address_in_the_arguments_becomes_the_path_to_open() {
         let a = |v: &[&str]| target(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(a(&["app.exe", "http://127.0.0.1:4795/c/abc?x=1#p"]), Some("/c/abc?x=1#p".into()));
+        assert_eq!(a(&["app.exe", "http://127.0.0.1:4795/c/abc?x=1#p"]), Some("/c/abc?x=1".into()));
+        for other in ["/", "/api/canvas/abc", "/c/", "/c/../a/abc", "/c/abc/x", "/c/%2e%2e"] {
+            assert_eq!(a(&["app.exe", &format!("http://127.0.0.1:4795{other}")]), None, "{other}");
+        }
         assert_eq!(a(&["app.exe", "--hidden"]), None);
         assert_eq!(a(&["app.exe", "http://example.com/c/abc"]), None);
     }

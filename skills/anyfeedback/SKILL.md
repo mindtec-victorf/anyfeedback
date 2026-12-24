@@ -83,13 +83,13 @@ $RF open --title "Customers" --chat <chat-id> --label <short-topic>             
 $RF flow-import --canvas <canvas> --pages pages.json                                 # several pages of a running app
 $RF publish --canvas <canvas> --label "List" --url http://127.0.0.1:8010/customers   # one page, frozen
 $RF publish --canvas <canvas> --label "Empty state" --file empty.html                # an artboard you wrote
-$RF open-canvas --canvas <canvas>                                                    # shows it to the person, in the app
+$RF open-canvas --canvas <canvas>                                                    # shows it to the person, in the app, and prints its url
 ```
 
 1. Everything lives in the app, with no folder on disk. After the first publish you edit as in the work loop. A new capture (`publish --artboard <id>`, `flow-refresh`) replaces an edited page: run it only when the person asks, or to show what was built (release.md).
 2. Read `warnings` in every `publish`, `finish`, `snapshot` and `flow-*` result, and fix them before showing the artboard: [references/capture.md](references/capture.md).
 3. Give a new file, page and artboard its brief as you create it. Read the briefs before you work on a file: every inbox comment carries them in `briefs`.
-4. Tell the person to use the app and how to comment: **C** turns comments on, click pins, drag marks an area, **Enter** saves for later, **Ctrl+Enter** sends now.
+4. The first time you show a canvas, run `open-canvas` yourself, then leave its `url` as a link in the chat: in a browser, that page has an **Open in the app** button. Tell the person to use the app and how to comment: **C** turns comments on, click pins, drag marks an area, **Enter** saves for later, **Ctrl+Enter** sends now.
 5. Arm the watcher with the **Monitor** tool, with the value of `RF` written out, because Monitor runs in its own shell: `<value of $RF> watch --chat <chat-id>`. Each comment prints one line and wakes you. A chat keeps one watch: rearm it once when it expires, never a second one while one runs. Without it, waiting comments come with the person's next message as `AnyFeedback: N new comment(s) from the canvas`. Handle them before the message.
 
 **Resuming:** when the session context says `AnyFeedback: N pending comment(s)`, run `$RF notes --canvas <canvas>` and `$RF inbox --chat <chat-id>`, handle those comments before anything else, then arm the watcher.

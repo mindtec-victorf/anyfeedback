@@ -1,3 +1,4 @@
+import base64
 import urllib.request
 from collections.abc import Iterator
 
@@ -98,6 +99,20 @@ def test_losing_the_gpu_ends_the_wave_with_the_new_page_and_the_next_ones_are_li
     expect(page.locator(".wave")).to_have_count(0)
     assert page.evaluate("swaps") == ["f0"]
     assert page.evaluate("change('f1') && document.querySelector('#f1 > .wave').className") == "wave light"
+
+
+def test_a_full_wave_over_a_live_page_uncovers_the_page_itself(page):
+    _frames(page, 1)
+    kind = page.evaluate("""() => new Promise((done) => { const f = document.getElementById('f0');
+      Waves.change(f, { from: picture('#fff'), soft: true, swap: () => { f.style.background = '#00aa44'; let n = 0; const tick = () => { if (++n < 62) return requestAnimationFrame(tick); STEP = 0; done(f.querySelector('.wave').className); }; tick(); } }); })""")
+    assert kind == "wave"
+    page.wait_for_timeout(200)
+    shot = base64.b64encode(page.locator("#f0").screenshot()).decode()
+    assert page.evaluate("""async (b) => { const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode();
+      const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let k = 0; k < d.length; k += 4) if (d[k] === 0 && d[k + 1] === 170 && d[k + 2] === 68) n++;
+      return n; }""", shot) > 100
 
 
 def test_the_full_wave_draws_a_bounded_surface_on_a_huge_frame(page):

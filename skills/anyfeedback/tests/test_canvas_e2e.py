@@ -2846,6 +2846,16 @@ def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
     expect(page.locator(".full nav span")).to_have_text("1 of 2")
     page.keyboard.press("ArrowRight")
     expect(page.locator(".full nav b")).to_have_text("Version B")
+    bar, w = page.locator(".full nav"), page.viewport_size["width"]
+    page.wait_for_function("document.querySelector('.full nav').getAnimations().length === 0")
+    r = bar.bounding_box()
+    assert r["x"] + r["width"] == pytest.approx(w - 18, abs=1), "the bar starts in the bottom right corner"
+    page.mouse.move(r["x"] + 12, r["y"] + 22)
+    page.mouse.down()
+    page.mouse.move(140, 90, steps=6)
+    expect(page.locator(".full .bar-at.near")).to_have_count(1)
+    page.mouse.up()
+    page.wait_for_function("(() => { const r = document.querySelector('.full nav').getBoundingClientRect(); return Math.abs(r.x - 18) < 1 && Math.abs(r.y - 18) < 1; })()")
     page.keyboard.press("Escape")
     expect(page.locator(".full")).to_have_count(0)
 
@@ -3650,4 +3660,24 @@ def test_a_dropped_section_keeps_its_artboards_together_and_the_neighbour_makes_
         assert (now[n]["x"] - was[n]["x"], now[n]["y"] - was[n]["y"]) == pytest.approx((180, 30), abs=2), n
     a, b = now[1], now[2]
     assert b["x"] >= a["x"] + a["width"] or b["y"] >= a["y"] + a["height"] or b["y"] + b["height"] <= a["y"], now
+    page.close()
+
+
+def test_the_dots_keep_their_distance_and_the_pixels_show_from_four_times_the_size(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Grid", "chat_id": "chat-grid", "chat_label": "g"})["id"]
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A, "width": 390, "height": 844})
+    page = browser.new_page(viewport={"width": 1200, "height": 800})
+    page.goto(f"{base}/c/{c}?nogl")
+    _settle(page)
+    page.mouse.move(600, 400)
+    page.keyboard.down("Control")
+    seen = []
+    for step in [40] * 8 + [-60] * 12:
+        page.mouse.wheel(0, step)
+        page.wait_for_timeout(60)
+        seen.append(page.evaluate("[parseInt(document.getElementById('t-zoom').textContent), parseFloat(document.getElementById('stage').style.getPropertyValue('--gs')), !document.querySelector('.px-grid').hidden]"))
+    page.keyboard.up("Control")
+    assert all(16 <= gap < 32 for _, gap, _ in seen), seen
+    assert min(z for z, _, _ in seen) < 50 and max(z for z, _, _ in seen) >= 400, seen
+    assert all(on == (z >= 400) for z, _, on in seen if z not in (399, 400)), seen
     page.close()

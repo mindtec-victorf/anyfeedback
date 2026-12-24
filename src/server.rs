@@ -918,7 +918,7 @@ impl App {
 /// Answer one request on the computer itself (127.0.0.1 or localhost on the server port), local network access included:
 /// GET `/api/lan?path=<path>` tells whether the local network access is on and, when it is, the address of `<path>` for other
 /// devices, with its key, and that address as an SVG QR code; POST `/api/lan` `{"on": bool}` turns it on with a new key or off.
-/// Every other request goes to `serve`.
+/// `/api/app` goes to `in_app`, and every other request to `serve`.
 async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
     let nets = [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)];
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -935,6 +935,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
     }
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
     if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
+    if req.uri().path() == "/api/app" { return in_app(app, req, &nets).await; }
     serve(app, req, &nets).await
 }
 
@@ -975,6 +976,28 @@ async fn set_config(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
     let v: Value = serde_json::from_slice(&raw).unwrap_or_default();
     let Some(lang) = v["lang"].as_str().filter(|l| ["en", "pt-BR"].contains(l)) else { return fail(Error::Bad("lang must be en or pt-BR".into())) };
     match app.store.set_lang(lang) { Ok(()) => js(200, &json!({"lang": lang})), Err(e) => fail(e) }
+}
+
+/// Answer `/api/app` on this computer only, 403 for another Host: GET tells whether the desktop app is installed, {"app"}, and
+/// POST `{"canvas": <id>}`, from a page of this server (see `refused`), opens that canvas in the app, whose window comes
+/// forward, and answers {"opened": bool}; 404 for an unknown canvas. The address opened is always `/c/<id>` of this server.
+async fn in_app(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
+    let (parts, body) = req.into_parts();
+    let host = parts.headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !nets.iter().any(|n| n == host) { return js(403, &json!({"error": "bad host"})); }
+    if parts.method == Method::GET {
+        return js(200, &json!({"app": tokio::task::spawn_blocking(crate::cli::has_app).await.unwrap_or(false)}));
+    }
+    if parts.method != Method::POST { return js(404, &json!({"error": "not found"})); }
+    if let Some(no) = refused(&parts.headers, nets) { return no; }
+    let Ok(raw) = to_bytes(body, 1024).await else { return fail(Error::TooLarge) };
+    let v: Value = serde_json::from_slice(&raw).unwrap_or_default();
+    let path = format!("/c/{}", v["canvas"].as_str().unwrap_or(""));
+    let Some(id) = route("page", &path).map(|m| m[0].to_string()) else { return fail(Error::Bad("canvas must be the id of a canvas".into())) };
+    tokio::task::spawn_blocking(move || match app.store.get_canvas(&id) {
+        Ok(_) => js(200, &json!({"opened": crate::cli::in_app(&format!("http://127.0.0.1:{}{path}", app.port))})),
+        Err(e) => fail(e),
+    }).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())))
 }
 
 /// Return whether a write from page origin `o` (the Origin header) may reach the API: its host is one of `nets`, or `o` is
