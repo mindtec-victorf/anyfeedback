@@ -3548,6 +3548,25 @@ def test_the_app_keeps_the_canvas_loaded_behind_the_home_page(browser, base):
     page.close()
 
 
+def test_the_app_keeps_the_canvas_when_a_file_is_opened_before_the_home_page_ends_loading(browser, base):
+    ids = [api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-early", "chat_label": "p", "new_file": True})["id"] for t in ("Early one", "Early two")]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    seen = page.frame_locator("#page")
+    page.goto(f"{base}/app#/c/{ids[0]}")
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    page.evaluate("document.getElementById('page').contentWindow.kept = 1")
+    held = []
+    page.route("**/local.js*", lambda r: held.append(r))
+    seen.locator("#t-home").click()
+    card = seen.locator(".card", has_text="Early two").first
+    expect(card).to_be_visible(timeout=10000)
+    assert page.evaluate("document.getElementById('page').contentDocument.readyState") == "loading" and held
+    card.click(position={"x": 20, "y": 20})
+    expect(seen.locator("#title")).to_have_text("Early two", timeout=10000)
+    assert page.evaluate("document.getElementById('page').contentWindow.kept") == 1
+    page.close()
+
+
 def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Nothing", "chat_id": "chat-nothing", "chat_label": "p", "new_file": True})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
