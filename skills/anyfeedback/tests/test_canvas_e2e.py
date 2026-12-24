@@ -1757,7 +1757,7 @@ def test_the_left_menu_stays_when_the_mouse_gets_ahead_of_its_slide(setup):
     if "nav-open" in page.evaluate("document.body.className"):
         page.locator("#t-nav").click()
         page.wait_for_timeout(500)
-    page.add_style_tag(content="html:root { --t-move: 8s; }")
+    page.add_style_tag(content="html:root { --t-move: 2s; --ease: linear; }")
     page.mouse.move(2, 400)
     page.mouse.move(3, 401)
     page.wait_for_function("!document.getElementById('nav').hidden")
