@@ -8535,7 +8535,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Show the closed left menu over the canvas, which stays where it is, without changing the choice kept in this browser. It
-   * hides about 200 ms after the mouse leaves it and its button in the top bar, but not while one of its fields has the
+   * hides about 200 ms after the mouse leaves the place it slides to and its button in the top bar, but not while one of its fields has the
    * cursor or a menu opened from it shows. The button leaves it open (see `setNav`).
    * @returns {void}
    */
@@ -8552,7 +8552,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     Checks.load();
     peekTimer = setInterval(() => {
       const field = document.activeElement;
-      const held = [nav, $("t-nav"), navEdge].some((n) => n.matches(":hover")) || (field.tagName === "INPUT" && nav.contains(field)) || (ctx && ctx.fromNav);
+      const held = [nav, $("t-nav"), navEdge].some((n) => n.matches(":hover")) || (pointerAt && pointerAt.x < nav.offsetWidth) || (field.tagName === "INPUT" && nav.contains(field)) || (ctx && ctx.fromNav);
       out = held ? 0 : out + 1;
       if (out > 1) closePeek();
     }, 100);
