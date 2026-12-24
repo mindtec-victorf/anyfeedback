@@ -1020,10 +1020,11 @@ def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, b
     panel = page.locator("#brief")
     first = panel.locator("section.first")
     expect(panel.locator("section[data-level]")).to_have_count(2)
-    links_at = panel.locator("section .h").bounding_box()["y"]
+    heading_y = "document.querySelector('#brief section .h')?.getBoundingClientRect().y"
+    links_at = page.wait_for_function(heading_y).json_value()
     first.locator(".bt.none").click()
     expect(first.locator(".st")).to_have_text("0 of 800")
-    assert panel.locator("section .h").bounding_box()["y"] == links_at
+    assert page.wait_for_function(heading_y).json_value() == links_at
     first.locator("textarea").fill("<b>Fluxo de importação</b>")
     expect(first.locator(".st")).to_have_text("26 of 800 · Saved")
     first.locator("textarea").press("Escape")
