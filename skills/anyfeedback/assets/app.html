@@ -125,7 +125,7 @@
 
   addEventListener("message", (e) => {
     if (e.source !== page.contentWindow || e.origin !== location.origin || !e.data || !["computer", "capture"].includes(e.data.anyfeedback)) return;
-    if (window.chrome && chrome.webview) chrome.webview.postMessage(JSON.stringify(e.data));
+    if (window.chrome && chrome.webview) chrome.webview.postMessage(e.data);
   });
   if (window.chrome && chrome.webview) chrome.webview.addEventListener("message", (e) => {
     if (e.data && e.data.anyfeedback === "capture") page.contentWindow.postMessage(e.data, location.origin);

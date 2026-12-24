@@ -499,7 +499,7 @@ FAKE_APP = """if (window.top === window) {
     const heard = [];
     window.chrome = window.chrome || {};
     window.chrome.webview = { addEventListener: (t, f) => heard.push(f), postMessage: (s) => {
-        const m = JSON.parse(s), c = document.createElement('canvas');
+        const m = s, c = document.createElement('canvas');
         c.width = innerWidth; c.height = innerHeight;
         const g = c.getContext('2d'); g.fillStyle = '#c00'; g.fillRect(0, 0, c.width, c.height);
         window.__captures = (window.__captures || 0) + 1;
@@ -687,7 +687,7 @@ def test_reload_starts_its_wave_from_the_window_as_it_is_in_the_app_and_has_none
     app = browser.new_page(viewport={"width": 1400, "height": 900})
     app.add_init_script("""localStorage.setItem('anyfeedback.effects', 'light');
         if (window === top) { const w = new EventTarget(); w.postMessage = (t) => {
-            const m = JSON.parse(t); if (m.anyfeedback !== 'capture') return;
+            const m = t; if (m.anyfeedback !== 'capture') return;
             const k = Object.assign(document.createElement('canvas'), { width: innerWidth * 2, height: innerHeight * 2 }), g = k.getContext('2d');
             g.fillStyle = '#00ff00'; g.fillRect(0, 0, k.width, k.height);
             w.dispatchEvent(new MessageEvent('message', { data: { ...m, data: window.__late ? null : k.toDataURL('image/jpeg').split(',')[1] } })); };
@@ -2402,7 +2402,7 @@ def test_home_offers_the_settings_of_this_computer_only_inside_the_app(setup):
     expect(home.locator(".kb[data-id=next] kbd")).to_have_text("N")
     expect(home.locator(".sw")).to_have_count(0)
     page.add_init_script("""if (window === top) { window.chrome = window.chrome || {}; window.chrome.webview = { addEventListener: () => {}, postMessage: (s) => {
-        const op = JSON.parse(s).op; (window.asked = window.asked || []).push(op);
+        const op = s.op; (window.asked = window.asked || []).push(op);
         document.getElementById("page").contentWindow.postMessage({ anyfeedback: "computer", auto: window.asked.includes("autostart"), size: 2400000000 }, location.origin);
     } }; }""")
     page.reload()

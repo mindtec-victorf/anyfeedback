@@ -60,7 +60,7 @@ fn main() {
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
                      addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);
                      if (window === top) addEventListener('DOMContentLoaded', () => { const m = document.querySelector('meta[name=viewport]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })); if (!/maximum-scale=1/.test(m.content)) m.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'; });
-                     if (window === top && window.chrome && chrome.webview) visualViewport.addEventListener('resize', () => { if (visualViewport.scale !== 1) chrome.webview.postMessage(JSON.stringify({ anyfeedback: 'unpinch' })); });",
+                     if (window === top && window.chrome && chrome.webview) visualViewport.addEventListener('resize', () => { if (visualViewport.scale !== 1) chrome.webview.postMessage({ anyfeedback: 'unpinch' }); });",
                 )
                 .on_navigation(move |u| {
                     let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
@@ -91,11 +91,11 @@ fn main() {
         .expect("anyfeedback app");
 }
 
-/// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
+/// Answers the page's requests for a picture of the window: a web message holding the object `{"anyfeedback": "capture", "id": n}`
 /// gets back `{"anyfeedback": "capture", "id": n, "data": <base64 JPEG of the window as drawn>}` (data null when the capture
 /// fails), taken through the DevTools protocol of the webview without a debugging port; a web message holding
 /// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol; a web message holding
-/// `{"anyfeedback": "computer", "op": <operation>}` runs `computer`. Other web messages are left to Tauri.
+/// `{"anyfeedback": "computer", "op": <operation>}` runs `computer`. Other web messages, which are text, are left to Tauri, which in turn takes no object.
 #[cfg(windows)]
 fn capture(win: &tauri::WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
@@ -109,7 +109,7 @@ fn capture(win: &tauri::WebviewWindow) {
             &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut raw = PWSTR::null();
-                if args.TryGetWebMessageAsString(&mut raw).is_err() {
+                if args.WebMessageAsJson(&mut raw).is_err() {
                     return Ok(());
                 }
                 let msg: serde_json::Value = serde_json::from_str(&webview2_com::take_pwstr(raw)).unwrap_or_default();
