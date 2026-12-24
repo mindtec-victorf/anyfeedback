@@ -1005,7 +1005,7 @@ def test_wheel_pans_even_over_an_artboard(setup):
     box = page.locator(f'iframe[data-artboard="{a}"]').bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 40)
     page.mouse.wheel(250, 180)
-    page.wait_for_timeout(300)
+    _settle(page)
     x1, y1, s1 = _cam(page)
     assert abs((x0 - x1) - 250) < 2 and abs((y0 - y1) - 180) < 2 and s1 == s0
 
@@ -3674,7 +3674,7 @@ def test_the_dots_keep_their_distance_and_the_pixels_show_from_four_times_the_si
     page.mouse.move(600, 400)
     page.keyboard.down("Control")
     seen = []
-    for step in [40] * 8 + [-60] * 12:
+    for step in [40] * 8 + [-40] * 16:
         page.mouse.wheel(0, step)
         page.wait_for_timeout(60)
         seen.append(page.evaluate("[parseInt(document.getElementById('t-zoom').textContent), parseFloat(document.getElementById('stage').style.getPropertyValue('--gs')), !document.querySelector('.px-grid').hidden]"))

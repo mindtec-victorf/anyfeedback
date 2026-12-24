@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -245,8 +246,12 @@ def test_edge_label_shows_only_on_hover(page):
 def test_edges_use_right_angles(page):
     _flow(page, "[{id: 'a', width: 400, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300}]",
           "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}]")
-    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ab\"]').getAttribute('d')")
-    assert "C" not in corners and corners.count("Q") == 2
+    level, bent = page.evaluate("['ab', 'ac'].map((id) => document.querySelector(`.ac-edge[data-id=\"${id}\"]`).getAttribute('d'))")
+    assert re.fullmatch(r"M\S+ (\S+)L\S+ \1", level), level
+    assert "C" not in bent and bent.count("Q") == 2, bent
+    q = page.evaluate("document.querySelector('.ac-edge-hit[data-id=\"ac\"]').getAttribute('d')")[1:].split("L")
+    points = [tuple(map(float, p.split())) for p in q]
+    assert all(a[0] == b[0] or a[1] == b[1] for a, b in zip(points, points[1:])), points
 
 
 def _crosses(q, box):
