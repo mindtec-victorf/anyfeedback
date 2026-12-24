@@ -151,7 +151,8 @@ def until(read, ok=bool, timeout=5.0):
 
 
 def click_still(loc):
-    """Click the middle of an element that pulses, once the view stopped moving it: its place stayed the same for 400 ms.
+    """Click the middle of an element that pulses, once the view stopped moving it and drew it: its place stayed the same for
+    400 ms and the mouse over it reaches it, not the artboard page behind it, which gets the mouse until the browser draws the element.
 
     :param Locator loc: the element
     """
@@ -164,6 +165,7 @@ def click_still(loc):
         };
         requestAnimationFrame(look);
     })""")
+    until(lambda: loc.hover(force=True) or loc.evaluate("(e) => e.matches(':hover')"))
     loc.click(force=True)
 
 

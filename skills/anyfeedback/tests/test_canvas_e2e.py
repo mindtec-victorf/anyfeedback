@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import APIResponse, Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
-from conftest import api, live as _live, menu_still, open_canvas, until
+from conftest import api, click_still, live as _live, menu_still, open_canvas, until
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
@@ -325,7 +325,7 @@ def test_answer_in_thread_reopens(setup):
     page.keyboard.press("Escape")
     expect(page.locator(".thread")).to_have_count(0)
     _show_resolved(page)
-    page.locator(".pin.ok").click()
+    click_still(page.locator(".pin.ok"))
     ans = page.locator(".thread .answer textarea")
     ans.fill("almost, a bit more")
     ans.press("Control+Enter")
@@ -885,7 +885,7 @@ def test_the_card_names_the_state_and_solves_or_deletes_with_one_key(setup):
 def test_a_question_is_answered_with_its_number(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
-    page.locator(".pin.ask").click()
+    click_still(page.locator(".pin.ask"))
     expect(page.locator(".thread .opts kbd")).to_have_text(["1", "2"])
     page.keyboard.press("2")
     expect(page.locator(".thread .m .tx").last).to_have_text("Blue", timeout=3000)
