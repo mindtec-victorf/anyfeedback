@@ -1752,6 +1752,22 @@ def test_the_pin_of_a_verdict_follows_its_state_on_a_page_that_never_places_it(s
     expect(pin).not_to_have_class(re.compile(r"\bok\b"))
 
 
+def test_the_left_menu_stays_when_the_mouse_gets_ahead_of_its_slide(setup):
+    page, base, c, a = setup
+    if "nav-open" in page.evaluate("document.body.className"):
+        page.locator("#t-nav").click()
+        page.wait_for_timeout(500)
+    page.add_style_tag(content="html:root { --t-move: 8s; }")
+    page.mouse.move(2, 400)
+    page.mouse.move(3, 401)
+    page.wait_for_function("!document.getElementById('nav').hidden")
+    page.mouse.move(160, 400)
+    page.wait_for_timeout(500)
+    assert page.evaluate("[document.getElementById('nav').hidden, document.getElementById('nav').getBoundingClientRect().right < 160]") == [False, True]
+    page.mouse.move(700, 400)
+    page.wait_for_function("document.getElementById('nav').hidden")
+
+
 def test_the_closed_left_menu_shows_while_the_mouse_is_on_the_edge(setup):
     page, base, c, a = setup
     _settle(page)
