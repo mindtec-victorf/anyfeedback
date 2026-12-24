@@ -331,3 +331,5 @@ window.UI = (() => {
 
   return { icon, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear };
 })();
+
+if (parent !== window) parent.postMessage({ anyfeedback: "here" }, location.origin);
