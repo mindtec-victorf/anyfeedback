@@ -1019,21 +1019,43 @@ mod tests {
         assert_eq!(evaluate(&home, "data:text/html,<b id=m>old</b>", 300, 200, &look).unwrap(), "old");
     }
 
-    #[test]
-    fn a_sharp_picture_asked_as_the_page_opens_shows_its_entrance_finished_and_never_waits_for_one_without_end() {
-        if browser().is_none() { return; }
-        let home = std::env::temp_dir().join(format!("anyfeedback-sharp-{}", rand::random::<u64>()));
+    /// Serve on a new local port the pages of the sharp picture test, chosen by the path of the request line, and return the
+    /// port: `/a/entrance` has a 4 s entrance animation, `/a/endless` an animation without end and any other path one that
+    /// restarts whenever it finishes. Each connection is answered on its own thread.
+    fn pages() -> u16 {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = server.local_addr().unwrap().port();
         std::thread::spawn(move || for s in server.incoming() {
             let Ok(mut s) = s else { continue };
-            let mut line = String::new();
-            let _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(&s), &mut line);
-            let body = if line.contains("/a/entrance") { "<body style='margin:0;animation:x 4s linear forwards'><style>@keyframes x{from{background:#f00}to{background:#0f0}}</style>" }
-                else if line.contains("/a/endless") { "<body style='margin:0;background:#0f0'><style>@keyframes s{to{rotate:360deg}}</style><i style='position:fixed;right:0;bottom:0;width:9px;height:9px;animation:s 1s infinite'></i>" }
-                else { "<body style='margin:0;background:#0f0'><script>const go=()=>{document.body.animate([{opacity:1},{opacity:1}],60000).onfinish=go};go()</script>" };
-            let _ = std::io::Write::write_all(&mut s, format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                let _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(&s), &mut line);
+                let body = if line.contains("/a/entrance") { "<body style='margin:0;animation:x 4s linear forwards'><style>@keyframes x{from{background:#f00}to{background:#0f0}}</style>" }
+                    else if line.contains("/a/endless") { "<body style='margin:0;background:#0f0'><style>@keyframes s{to{rotate:360deg}}</style><i style='position:fixed;right:0;bottom:0;width:9px;height:9px;animation:s 1s infinite'></i>" }
+                    else { "<body style='margin:0;background:#0f0'><script>const go=()=>{document.body.animate([{opacity:1},{opacity:1}],60000).onfinish=go};go()</script>" };
+                let _ = std::io::Write::write_all(&mut s, format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            });
         });
+        port
+    }
+
+    #[test]
+    fn a_page_of_the_sharp_picture_test_is_served_while_another_connection_stays_silent() {
+        let port = pages();
+        let _silent = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        std::io::Write::write_all(&mut s, b"GET /a/warm HTTP/1.1\r\n\r\n").unwrap();
+        let mut got = String::new();
+        std::io::Read::read_to_string(&mut s, &mut got).unwrap();
+        assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+    }
+
+    #[test]
+    fn a_sharp_picture_asked_as_the_page_opens_shows_its_entrance_finished_and_never_waits_for_one_without_end() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-sharp-{}", rand::random::<u64>()));
+        let port = pages();
         render(&home, port, "/a/warm", 300, 200, None, 1.0, false).unwrap();
         for page in ["/a/entrance", "/a/endless", "/a/again"] {
             let start = Instant::now();

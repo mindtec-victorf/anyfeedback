@@ -3300,7 +3300,12 @@ def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_
     lost.get_by_role("button", name="Try again").click()
     expect(lost.locator(".out")).to_have_count(0)
     expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
-    sent = [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "lost in the network"]
+    end = time.time() + 10
+    while True:
+        sent = [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "lost in the network"]
+        if sent or time.time() >= end:
+            break
+        page.wait_for_timeout(50)
     assert len(sent) == 1 and len(sent[0]["images"]) == 1
 
 

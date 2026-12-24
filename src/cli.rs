@@ -69,6 +69,8 @@ pub struct FlowAt {
 #[derive(Subcommand)]
 pub enum Verb {
     Serve { #[arg(long)] port: Option<u16> },
+    #[command(hide = true, about = "Stop the running server after the requests in progress, for an installer.")]
+    Stop,
     #[command(about = "Create a canvas for this chat in a new file titled like it (a new topic), or in --file (another page of a topic), and return its id and URL.")]
     CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
                    #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
@@ -529,13 +531,28 @@ fn through_windows_app(exe: &str, state: &Path) -> Option<String> {
 }
 
 /// Return the port of the server recorded in server.json once it answers with the recorded pid, waiting for it while it is busy
-/// (see `server::answer`), so a slow server is never taken for a dead one; None when nothing listens on the recorded port or
-/// another pid or version answers there; Err when the recorded port accepts connections without an answer for 300 s.
+/// (see `server::answer`), so a slow server is never taken for a dead one; None when nothing listens on the recorded port, or
+/// another pid or an older version answers there; Err when the recorded port accepts connections without an answer for 300 s.
 fn settle() -> std::result::Result<Option<u16>, String> {
     let r = recorded();
     let Some(port) = r["port"].as_u64().map(|p| p as u16) else { return Ok(None) };
     let v = server::answer(port).map_err(|e| e.to_string())?;
-    Ok(v.filter(|v| v["pid"] == r["pid"] && v["version"] == server::VERSION).map(|_| port))
+    Ok(v.filter(|v| v["pid"] == r["pid"] && v["version"].as_str().is_some_and(|x| !server::is_newer(server::VERSION, x))).map(|_| port))
+}
+
+/// Return whether an install is under way for the state directory `dir`: its `installing` file was written less than 5 min ago.
+fn installing(dir: &Path) -> bool {
+    std::fs::metadata(dir.join("installing")).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < Duration::from_secs(300)))
+}
+
+/// Ask the server recorded in server.json to stop (see `server::quit`) and wait up to 15 s for it to stop answering; return
+/// whether one was asked and stopped.
+pub fn stop() -> bool {
+    let Some(port) = recorded()["port"].as_u64().map(|p| p as u16) else { return false };
+    if !server::quit(port) { return false; }
+    let t0 = Instant::now();
+    while server::probe(port).is_some() && t0.elapsed() < Duration::from_secs(15) { std::thread::sleep(Duration::from_millis(100)); }
+    server::probe(port).is_none()
 }
 
 /// Return the base URL of the running AnyFeedback server, ending the process with the message of `reach` when there is none.
@@ -547,9 +564,10 @@ pub fn ensure() -> String {
 /// ANYFEEDBACK_HOME set, that is always the app's server (see `through_windows_app`), so every command uses the one Windows
 /// database: a server of this program recorded in server.json is ignored, and this fails when the app does not answer within
 /// 60 s. Otherwise it is the server recorded in server.json, waited for while it is alive but busy (see `settle`), so a second
-/// server is never started next to it; else this program's own server started in the background (logging to server.log) under
-/// the lock server.lock, waiting up to 15 s for it to listen and then for its answer. Fails with a message when no server can
-/// be reached.
+/// server is never started next to it. While an install is under way (`installing` in the state directory, written less than
+/// 5 min ago) no server is started and this waits for one or for the install to end. Else this program's own server is started
+/// in the background (logging to server.log) under the lock server.lock, waiting up to 90 s for a server to answer and giving up
+/// at once when the started one fails. Fails with a message when no server can be reached.
 fn reach() -> std::result::Result<String, String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     if std::env::var_os("ANYFEEDBACK_HOME").filter(|v| !v.is_empty()).is_none() {
@@ -567,7 +585,10 @@ fn reach() -> std::result::Result<String, String> {
     let lock = std::fs::File::create(dir.join("server.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
-    let old = recorded()["pid"].as_u64();
+    while installing(&dir) {
+        std::thread::sleep(Duration::from_millis(500));
+        if let Some(p) = live() { return Ok(format!("http://127.0.0.1:{p}")); }
+    }
     let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("server.log")).map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(exe);
@@ -578,12 +599,11 @@ fn reach() -> std::result::Result<String, String> {
         keep_std_handles();
         cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
     }
-    cmd.spawn().map_err(|e| e.to_string())?;
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(15) {
-        if recorded()["pid"].as_u64().is_some_and(|p| Some(p) != old) {
-            if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
-        }
+    while t0.elapsed() < Duration::from_secs(90) {
+        if let Some(p) = live() { return Ok(format!("http://127.0.0.1:{p}")); }
+        if child.try_wait().map_err(|e| e.to_string())?.is_some_and(|s| !s.success()) { break; }
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(format!("server did not start; see {}", dir.join("server.log").display()))
@@ -1700,6 +1720,7 @@ pub fn run(cli: Cli) {
             print!("{}", guide(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "anyfeedback".into())));
             return;
         }
+        Verb::Stop => json!({"stopped": stop()}),
         Verb::Mcp => { crate::mcp::serve(); return; }
         Verb::HookSessionStart => {
             if let Some(v) = hook_session_start() { println!("{v}"); }
