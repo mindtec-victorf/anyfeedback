@@ -6745,7 +6745,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame; the screen never goes blank while it reloads.
+   * Fade the freshly loaded revision of artboard `id` in over the old one, then drop the old frame (see `takeOut`); the screen never goes blank while it reloads.
    * It comes with a wave where one runs (see `wave`), which in the app starts from what the old page shows at that moment (see `asSeen`), and
    * there is none when that picture does not come. In a browser it starts from the still of the old revision, and a page loaded again (see
    * `reloadScreen`), which no still shows as it is, changes without a wave. Without one, halfway the old revision dims to 65% over the white frame, so the change passes through a light white before the new one appears.
@@ -6773,7 +6773,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     const a = S.artboards.find((x) => x.id === id), has = !!f.still && !!a && f.shown.split(":")[0] === String(a.rev), prior = app ? seen : f.again ? null : has ? f.prior : f.still;
     f.prior = null;
     f.again = false;
-    const settle = () => { old.remove(); next.classList.remove("next"); next.style.opacity = "1"; };
+    const settle = () => { takeOut(old); next.classList.remove("next"); next.style.opacity = "1"; };
     if (prior && shows && wave(f, { from: prior, to: has ? f.still : nextStill(f), swap: settle, soft: true })) return;
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
     const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });

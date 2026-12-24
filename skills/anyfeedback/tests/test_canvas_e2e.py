@@ -2900,6 +2900,14 @@ def test_the_canvas_takes_the_keyboard_from_a_live_page_that_leaves_but_not_from
     page, base, c, a = setup
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').focus()
     assert page.evaluate("document.activeElement.tagName") == "IFRAME"
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"artboard_id": a, "label": "Version A", "html": PAGE_A.replace(">Export<", ">Export CSV<")})
+    expect(page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')).to_have_text("Export CSV")
+    expect(page.locator(f'.ab[data-id="{a}"] iframe')).to_have_count(1)
+    page.keyboard.press("KeyC")
+    expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("KeyV")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("body").evaluate("b => { b.tabIndex = 0; b.focus(); }")
+    assert page.evaluate("document.activeElement.tagName") == "IFRAME"
     api(base, "POST", f"/api/artboards/{a}/delete", {})
     expect(page.locator(f'iframe[data-artboard="{a}"]')).to_have_count(0)
     page.keyboard.press("KeyC")
