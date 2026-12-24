@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
   --f: Inter, "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  --bg: #0b0c0e; --s1: #111215; --s2: #17181c; --s3: #202227; --dots: #25272c;
+  --bg: #0b0c0e; --s1: #111215; --s2: #17181c; --s3: #202227; --dots: #4a4e58; --px-line: #7a808c55;
   --line: #25272d; --line2: #363941; --line3: #4a4e58; --line4: #8b909c;
   --t1: #f2f3f5; --t2: #b4b8c1; --t3: #8c919c; --t4: #6d727d;
   --sel: #5aa8ff; --ok: #58e0a0; --ask: #ffb13d; --bad: #ff7a75;

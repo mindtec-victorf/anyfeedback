@@ -319,7 +319,9 @@ body:has(.avs:not([hidden])) :is(.importing, #stage .past) { top: 62px; }
 .avs .b { margin-left: auto; flex: none; pointer-events: auto; }
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
-.stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
+.stage { inset: var(--top) 0 0; background: none; }
+.stage:not(.gl-on) { background: radial-gradient(var(--dots) 1px, transparent 1.3px) var(--gx, 0) var(--gy, 0) / var(--gs, 16px) var(--gs, 16px); }
+.px-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ab:hover > :is(.ab-lab, .ab-ft) { z-index: 5; }
 .ab-lab { position: relative; translate: 0 -8px; container-type: inline-size; width: calc(100% / 1.4); scale: 1.4; transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
 .ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
@@ -498,7 +500,7 @@ html, body { overscroll-behavior: none; }
 .touch .dock #t-q, .touch .dock #t-send { order: 5; }
 .touch .dock #t-pins .caret { display: none; }
 .phone .top, .phone #t-q b { display: none !important; }
-.phone .stage, .phone.bp-open .stage, .phone.nav-open .stage { inset: 0; background-position-x: 0; }
+.phone .stage, .phone.bp-open .stage, .phone.nav-open .stage { inset: 0; }
 .phone .dock { flex-wrap: wrap; padding-top: 0; }
 .grab { flex: 1 0 100% !important; height: 22px; display: grid; place-items: center; touch-action: none; cursor: grab; }
 .grab::before, .sheet .sh-grab::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .25; }
@@ -559,7 +561,7 @@ body.bp-open:not(.touch) :is(.avs, .empty) { --in-r: var(--bp-w, 348px); }
 }
 .warm { position: fixed; left: 0; bottom: 0; width: 40px; height: 20px; opacity: .01; pointer-events: none; }
 .nav { position: fixed; left: 0; top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
-.nav-open .stage { left: var(--nav-w, 264px); background-position-x: calc(var(--nav-w, 264px) * -1); }
+.nav-open .stage { left: var(--nav-w, 264px); }
 .nav.peek { box-shadow: 8px 0 24px var(--sh3); }
 .nav-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; z-index: 10; }
 body:is(.nav-open, .picking, .sectioning) .nav-edge { display: none; }
@@ -1617,6 +1619,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       void main() {
         vec2 p = vec2(gl_FragCoord.x, vp.y - gl_FragCoord.y);
         float d = box(p, page, 0.0), in_ = clamp(0.5 - d, 0.0, 1.0);
+        if (img == 3) {
+          vec2 n = floor((p - page.xy) / page.z + 0.5), q = abs(p - page.xy - n * page.z);
+          bool big = mod(n.x, 2.0) < 0.5 && mod(n.y, 2.0) < 0.5;
+          o = col * clamp((big ? 1.1 : 0.9) * rad + 0.5 - max(q.x, q.y), 0.0, 1.0) * (big ? 1.0 : page.w);
+          return;
+        }
         if (img == 2) { float sh = rad * 2.6; o = vec4(0.0, 0.0, 0.0, 1.0) * 0.45 * (1.0 - smoothstep(-sh * 0.3, sh, box(p - vec2(0.0, rad * 0.9), page, rad))) * (1.0 - in_); return; }
         vec4 c = img == 1 ? texture(tex, t) : col;
         if (img == 1 && mixed < 1.0) c = mix(t.y * wasH > 1.0 ? vec4(1.0) : texture(was, vec2(t.x, t.y * wasH)), c, mixed);
@@ -1795,7 +1803,46 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   const ENTER_MS = 420, ENTER_GAP = 45, ENTER_SPREAD = 500, ENTER_WAIT = 15000;
-  let entering = !!gl, enterAt = 0, plate = null;
+  let entering = !!gl, enterAt = 0, plate = null, dots = null;
+
+  const DOT_GAP = 16, PIXELS_FROM = 4;
+  const pxCv = el("canvas", "px-grid"), pxG = pxCv.getContext("2d");
+  let pxLine = "";
+  pxCv.hidden = true;
+  stage.append(pxCv);
+
+  /**
+   * Return the dots of the canvas at zoom `s`: they move and grow with the artboards, DOT_GAP to twice that apart on screen, and
+   * between those two one more dot fades in at each half way, so the zoom never makes them jump.
+   * @param {number} s zoom
+   * @returns {{gap: number, half: number}} screen px between dots, and how much the ones at half way show, from 0 to 1
+   */
+  const dotsAt = (s) => {
+    const gap = DOT_GAP * 2 ** (((Math.log2(s) % 1) + 1) % 1);
+    return { gap, half: gap / DOT_GAP - 1 };
+  };
+
+  /**
+   * Draw the lines between the pixels of the artboards, over them, from zoom PIXELS_FROM on: one square is one CSS px. Below it
+   * there is nothing on screen.
+   * @param {{x: number, y: number, s: number}} cam camera the world shows
+   * @returns {void}
+   */
+  const drawPixels = ({ x, y, s }) => {
+    const on = s > PIXELS_FROM - 0.01;
+    if (pxCv.hidden === on) pxCv.hidden = !on;
+    if (!on) return;
+    const d = devicePixelRatio || 1, w = Math.round(STAGE.w * d), h = Math.round(STAGE.h * d), step = s * d, line = Math.max(1, Math.round(d));
+    if (pxCv.width !== w || pxCv.height !== h) { pxCv.width = w; pxCv.height = h; }
+    pxLine = pxLine || getComputedStyle(stage).getPropertyValue("--px-line").trim();
+    pxG.clearRect(0, 0, w, h);
+    pxG.globalAlpha = Math.min(1, Math.max(0, s - PIXELS_FROM) / 1.5 + 0.35);
+    pxG.fillStyle = pxLine;
+    pxG.beginPath();
+    for (let q = (((x * d) % step) + step) % step; q < w; q += step) pxG.rect(Math.round(q), 0, line, h);
+    for (let q = (((y * d) % step) + step) % step; q < h; q += step) pxG.rect(0, Math.round(q), w, line);
+    pxG.fill();
+  };
 
   /**
    * Give frame `f` its place in the opening of the canvas and return how much of its picture shows now, from 0 (the plate that
@@ -1835,7 +1882,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Draw every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
+   * Draw the dots of the canvas (see `dotsAt`) and every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
    * page and shadow and so moves as one piece: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
    * part printed at the resolution of the zoom (`sharp`) where it has them, each at the page size it was printed for and cut to
@@ -1870,6 +1917,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(glU.vp, boardCv.width, boardCv.height);
+    if (!dots) dots = colorOf("--dots");
+    const { gap, half } = dotsAt(s), turn = 2 * gap;
+    gl.uniform1i(glU.img, 3);
+    gl.uniform4f(glU.r, 0, 0, boardCv.width, boardCv.height);
+    gl.uniform4f(glU.page, (((x % turn) + turn) % turn) * d, (((y % turn) + turn) % turn) * d, gap * d, half);
+    gl.uniform1f(glU.rad, d);
+    gl.uniform4f(glU.col, ...dots);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    drawPixels({ x, y, s });
     let settled = false;
     const now = performance.now();
     if (entering) { enter(now); kickBoard(); }
@@ -2659,6 +2715,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     put($("t-zoom"), "textContent", Math.round(cv.cam.s * 100) + "%");
     stage.classList.toggle("far", cv.cam.s < LIVE_ZOOM);
     kickBoard();
+    if (!gl) {
+      const gap = dotsAt(cv.cam.s).gap + "px";
+      for (const [k, v] of [["--gs", gap], ["--gx", `calc(${cv.cam.x}px - ${gap} / 2)`], ["--gy", `calc(${cv.cam.y}px - ${gap} / 2)`]]) stage.style.setProperty(k, v);
+      drawPixels(cv.cam);
+    }
     if (cv.cam.s !== zoomS) {
       zoomS = cv.cam.s;
       stage.classList.add("zooming");
