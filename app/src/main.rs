@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
+use anyfeedback::server::is_newer;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -11,6 +12,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 static PORT: AtomicU16 = AtomicU16::new(0);
+static ASKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window, always inside
@@ -22,25 +24,22 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 /// interface; Ctrl+wheel and Ctrl+plus, minus and zero are cancelled in every frame, and any pinch scale left on the page is
 /// set back to 100% (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
 /// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
-/// brings the window forward; links to other sites open in the default browser. Exits with a message when no server can be
-/// reached or started. An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/<path>`, as `anyfeedback
+/// brings the window forward; links to other sites open in the default browser. While no server can be reached or started, the
+/// window says it is starting and keeps trying (see `open_when_served`). An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/c/<id>`, as `anyfeedback
 /// open-canvas` passes it) opens that path of the server instead of the home page, also when the app already runs: the running
-/// window goes there and comes forward. On start the app records where it is installed in `app.json` of the state directory
+/// window goes there and comes forward; while it is still starting, the last address asked for is the one it opens. On start the app records where it is installed in `app.json` of the state directory
 /// (`{"exe": <path of this executable>}`), so the CLI can open canvases in it.
 fn main() {
-    match serve() {
-        Ok(p) => PORT.store(p, Ordering::Relaxed),
-        Err(e) => {
-            eprintln!("anyfeedback: the server did not start: {e}");
-            std::process::exit(1);
-        }
-    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
             show(app);
             if let (Some(p), Some(w)) = (target(&args), app.get_webview_window("main")) {
-                if let Ok(u) = format!("http://127.0.0.1:{}/app#{p}", PORT.load(Ordering::Relaxed)).parse() {
-                    let _ = w.navigate(u);
+                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+                match PORT.load(Ordering::Relaxed) {
+                    0 => *asked = Some(p),
+                    port => if let Ok(u) = format!("http://127.0.0.1:{port}/app#{p}").parse() {
+                        let _ = w.navigate(u);
+                    },
                 }
             }
         }))
@@ -48,13 +47,13 @@ fn main() {
         .setup(move |app| {
             record();
             let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
-            let url = format!("http://127.0.0.1:{}/app#{path}", PORT.load(Ordering::Relaxed)).parse()?;
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("AnyFeedback")
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse()?))
+                .title(format!("AnyFeedback {}", app.package_info().version))
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
                 .zoom_hotkeys_enabled(true)
+                .background_color(tauri::window::Color(11, 11, 15, 255))
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=viewportEnabled=true,viewportMetaEnabled=true")
                 .initialization_script_for_all_frames(
                     "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
@@ -67,9 +66,10 @@ fn main() {
                     if !local && matches!(u.scheme(), "http" | "https" | "mailto" | "claude") {
                         open_browser(u.as_str());
                     }
-                    local
+                    local || u.as_str() == "about:blank"
                 })
                 .build()?;
+            open_when_served(win.clone(), path);
             #[cfg(windows)]
             {
                 capture(&win);
@@ -89,6 +89,38 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("anyfeedback app");
+}
+
+/// Shows that AnyFeedback is starting in the window `win` while no server can be reached or started, writing it again every
+/// 500 ms and trying again 2 s after a failure (see `serve`), then opens there the path of the server last asked for by another
+/// start of the app, or else `path`.
+fn open_when_served(win: tauri::WebviewWindow, path: String) {
+    std::thread::spawn(move || loop {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || drop(tx.send(serve())));
+        let served = loop {
+            match rx.recv_timeout(Duration::from_millis(500)) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let _ = win.eval("document.documentElement.style.cssText = 'background:#0b0b0f;color:#c9c9d1;font:15px system-ui'; if (document.body) document.body.textContent = 'Starting AnyFeedback…'");
+                }
+                got => break got.unwrap_or_else(|e| Err(e.to_string())),
+            }
+        };
+        match served {
+            Ok(p) => {
+                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+                PORT.store(p, Ordering::Relaxed);
+                if let Ok(u) = format!("http://127.0.0.1:{p}/app#{}", asked.take().unwrap_or(path)).parse() {
+                    let _ = win.navigate(u);
+                }
+                return;
+            }
+            Err(e) => {
+                eprintln!("anyfeedback: the server did not start: {e}");
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        }
+    });
 }
 
 /// Answers the page's requests for a picture of the window: a web message holding the text `{"anyfeedback": "capture", "id": n}`
@@ -280,14 +312,16 @@ fn recover(win: &tauri::WebviewWindow) {
     });
 }
 
-/// Returns the path, query and fragment of the first argument that is an address of a local AnyFeedback server
-/// (`http://127.0.0.1:<port>/...`), or None when no argument is one.
+/// Returns the path and query of the first argument that is the address of a canvas on a local AnyFeedback server
+/// (`http://127.0.0.1:<port>/c/<id>`, where `<id>` has only lowercase letters and digits), or None when no argument is one.
 fn target(args: &[String]) -> Option<String> {
     args.iter().find_map(|a| {
         let rest = a.strip_prefix("http://127.0.0.1:")?;
         let i = rest.find('/')?;
         rest[..i].parse::<u16>().ok()?;
-        Some(rest[i..].to_string())
+        let path = rest[i..].split('#').next()?;
+        let id = path.strip_prefix("/c/")?.split('?').next()?;
+        (!id.is_empty() && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())).then(|| path.to_string())
     })
 }
 
@@ -308,10 +342,11 @@ fn live() -> Option<u16> {
 
 /// Returns the port of a running AnyFeedback server: the recorded one when it answers, else one started on a background thread
 /// of this process (see `anyfeedback::server::run`). Holds `server.lock` of the state directory while it decides, as the CLI
-/// does, so only one server starts. Fails with the reason when the server does not listen within 15 seconds.
+/// does, so only one server starts. Fails with the reason when the server does not listen within 90 seconds, which covers
+/// the wait for an older server to stop.
 fn serve() -> Result<u16, String> {
     let dir = anyfeedback::home();
-    let lock = std::fs::File::create(dir.join("server.lock")).map_err(|e| e.to_string())?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("server.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     if let Some(p) = live() {
         return Ok(p);
@@ -326,7 +361,7 @@ fn serve() -> Result<u16, String> {
         let r = rt.block_on(anyfeedback::server::run(None, move |p| drop(ready.send(Ok(p)))));
         let _ = tx.send(r.map_err(|e| e.to_string()));
     });
-    rx.recv_timeout(Duration::from_secs(15)).map_err(|e| e.to_string())?
+    rx.recv_timeout(Duration::from_secs(90)).map_err(|e| e.to_string())?
 }
 
 /// Opens `url`, a web address, an address of another app (such as `claude://`) or a folder, in the program the system has for
@@ -443,13 +478,6 @@ fn labels() -> [&'static str; 4] {
 const RELEASES: &str = "https://github.com/mindtec-victorf/anyfeedback/releases";
 const SETUP: &str = "AnyFeedback-x86_64-pc-windows-msvc-setup.exe";
 
-/// Returns whether release tag `tag` (`v2.1.14` or `2.1.14`) names a version above `current` (`2.1.13`), comparing the
-/// dot-separated numbers in order; a part that is not a number counts as 0.
-fn is_newer(tag: &str, current: &str) -> bool {
-    let parts = |v: &str| v.trim_start_matches('v').split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    parts(tag) > parts(current)
-}
-
 /// Fetches `url` with the system's curl (following redirects, failing on an HTTP error, at most 5 minutes) and returns the
 /// body, or writes it to `out` when given and returns nothing; fails with curl's message.
 fn fetch(url: &str, out: Option<&std::path::Path>) -> Result<Vec<u8>, String> {
@@ -502,6 +530,7 @@ fn install(app: &AppHandle, tag: &str) -> Result<(), String> {
             .spawn()
             .map_err(|e| e.to_string())?;
     }
+    anyfeedback::cli::stop();
     app.exit(0);
     Ok(())
 }
@@ -592,7 +621,10 @@ mod tests {
     #[test]
     fn canvas_address_in_the_arguments_becomes_the_path_to_open() {
         let a = |v: &[&str]| target(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(a(&["app.exe", "http://127.0.0.1:4795/c/abc?x=1#p"]), Some("/c/abc?x=1#p".into()));
+        assert_eq!(a(&["app.exe", "http://127.0.0.1:4795/c/abc?x=1#p"]), Some("/c/abc?x=1".into()));
+        for other in ["/", "/api/canvas/abc", "/c/", "/c/../a/abc", "/c/abc/x", "/c/%2e%2e"] {
+            assert_eq!(a(&["app.exe", &format!("http://127.0.0.1:4795{other}")]), None, "{other}");
+        }
         assert_eq!(a(&["app.exe", "--hidden"]), None);
         assert_eq!(a(&["app.exe", "http://example.com/c/abc"]), None);
     }

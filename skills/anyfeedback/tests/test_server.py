@@ -376,6 +376,22 @@ def test_the_chosen_language_is_kept_and_only_pages_of_this_computer_change_it(b
     assert api(base, "GET", "/api/config")["lang"] == "pt-BR"
 
 
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="only the Rust server opens the desktop app")
+def test_a_canvas_opens_in_the_app_only_from_a_page_of_this_computer(base):
+    from conftest import api
+    c = _canvas(base)
+    assert api(base, "GET", "/api/app") == {"app": False}
+    json_type = {"Content-Type": "application/json"}
+    for body, headers, status in (({"canvas": c}, {**json_type, "Origin": "https://example.com"}, 403), ({"canvas": c}, {**json_type, "Origin": "null"}, 403),
+                                  ({"canvas": c}, {**json_type, "Host": "example.com"}, 403), ({"canvas": c}, {"Content-Type": "text/plain"}, 415),
+                                  ({"canvas": "../a/abc"}, json_type, 400), ({"canvas": c + "?x=1"}, json_type, 400), ({}, json_type, 400), ({"canvas": "zzzzzzzz"}, json_type, 404)):
+        req = urllib.request.Request(base + "/api/app", data=json.dumps(body).encode(), method="POST", headers=headers)
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=10)
+        assert e.value.code == status, (body, headers)
+    assert api(base, "POST", "/api/app", {"canvas": c}) == {"opened": False}
+
+
 def test_a_release_is_refused_when_the_artboards_changed_since_the_plan(base):
     c = _canvas(base)
     a = _post(base, f"/api/canvas/{c}/artboards", {"label": "A", "html": "<p>x</p>"})["id"]

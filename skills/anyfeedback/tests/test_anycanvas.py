@@ -218,6 +218,13 @@ def test_edge_from_a_port_arrives_level_with_it(page):
     assert p1["y"] == p0["y"]
 
 
+def test_an_edge_that_starts_almost_level_with_a_diamond_runs_straight_into_it(page):
+    nodes = _n("a")[:-1] + ", {id: 'd', width: 160, height: 96, diamond: true, srcdoc: ''}]"
+    _flow(page, nodes, "[{id: 'ad', from: 'a', to: 'd'}]")
+    ends = page.evaluate("[159, 100].map((y) => { c.setPort('ad', {x: 100, y}); return [c.edgePoint('ad', 0).y, c.edgePoint('ad', 1).y]; })")
+    assert ends[0][0] == ends[0][1] and ends[1][1] - ends[1][0] == 50
+
+
 def _label_opacity(page):
     return page.evaluate("getComputedStyle(document.querySelector('.ac-edge-label[data-id=\"ab\"]')).opacity")
 
@@ -245,7 +252,7 @@ def test_edge_label_shows_only_on_hover(page):
 def test_edges_use_right_angles(page):
     _flow(page, "[{id: 'a', width: 400, height: 300}, {id: 'b', width: 400, height: 300}, {id: 'c', width: 400, height: 300}]",
           "[{id: 'ab', from: 'a', to: 'b'}, {id: 'ac', from: 'a', to: 'c'}]")
-    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ab\"]').getAttribute('d')")
+    corners = page.evaluate("document.querySelector('.ac-edge[data-id=\"ac\"]').getAttribute('d')")
     assert "C" not in corners and corners.count("Q") == 2
 
 
@@ -275,6 +282,12 @@ def test_back_edge_goes_around_the_screens_between(page):
     _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}, {id: 'ca', from: 'c', to: 'a'}]")
     b = page.evaluate("c.box('b')")
     assert not _crosses(_path(page, "ca"), b)
+
+
+def test_two_edges_going_back_run_on_lanes_of_their_own(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}, {id: 'cb', from: 'c', to: 'b'}, {id: 'ca', from: 'c', to: 'a'}]")
+    lows = [max(p["y"] for p in _path(page, e)) for e in ("cb", "ca")]
+    assert abs(lows[0] - lows[1]) == 40
 
 
 def test_drag_by_handle_moves_the_node_and_reports_it(page):
@@ -345,12 +358,24 @@ def test_touchpad_pinch_zooms_by_the_pinch_scale(page):
     assert abs(s1 / s0 - 1.5) < 0.01
 
 
-def test_crossing_edges_hop_over_and_cut_under(page):
-    under, over = page.evaluate("AnyCanvas.paths([[{x: 0, y: 100}, {x: 200, y: 100}], [{x: 100, y: 0}, {x: 100, y: 200}]])")
-    assert under == "M0 100L97 100M109 100L200 100"
-    assert over == "M100 0L100 94A6 6 0 0 1 100 106L100 200"
+def test_horizontal_edges_hop_over_vertical_ones(page):
+    flat, tall = page.evaluate("AnyCanvas.paths([[{x: 0, y: 100}, {x: 200, y: 100}], [{x: 100, y: 0}, {x: 100, y: 200}]])")
+    assert (flat["line"], flat["hop"], flat["over"]) == ("M0 100L76 100M124 100L200 100", "M76 100A24 24 0 0 1 124 100", "")
+    assert (tall["line"], tall["hop"]) == ("M100 0L100 200", "")
     near_end = page.evaluate("AnyCanvas.paths([[{x: 0, y: 100}, {x: 200, y: 100}], [{x: 190, y: 0}, {x: 190, y: 200}]])")
-    assert "M" not in near_end[0][1:] and "A" not in near_end[1]
+    assert near_end[0]["hop"] == ""
+    pair = page.evaluate("AnyCanvas.paths([[{x: 200, y: 100}, {x: 0, y: 100}], [{x: 90, y: 0}, {x: 90, y: 200}], [{x: 110, y: 0}, {x: 110, y: 200}]])")
+    assert pair[0]["hop"] == "M134 100A34 24 0 0 0 66 100"
+
+
+def test_an_edge_is_fainter_over_a_screen_and_its_label_stays_outside(page):
+    _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b', label: 'go'}]")
+    page.evaluate("c.setPort('ab', {x: 40, y: 50})")
+    a, b = page.evaluate("[c.box('a'), c.box('b')]")
+    y = a["y"] + 40 + 50
+    assert page.evaluate("document.querySelector('.ac-over').getAttribute('d')") == f"M{a['x'] + 40} {y}L{a['x'] + a['w']} {y}"
+    assert page.evaluate("getComputedStyle(document.querySelector('.ac-over')).opacity") == "0.4"
+    assert a["x"] + a["w"] < page.evaluate("parseFloat(document.querySelector('.ac-edge-label').style.left)") < b["x"]
 
 
 def test_an_edge_between_screens_of_one_tight_row_goes_around_instead_of_through(page):

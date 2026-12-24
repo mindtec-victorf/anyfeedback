@@ -86,7 +86,7 @@ def test_without_pieces_the_pictures_alone_find_a_nameless_difference(page, extr
     assert got["total"] == total and all(d["t"] == "look" and d["n"] == [] for d in got["list"])
 
 
-CHECKS = """<!doctype html><link rel="stylesheet" href="/style.css"><script src="/motion.js"></script><script src="/ui.js"></script><script src="/compare.js"></script><script src="/checks.js"></script><script>
+CHECKS = """<!doctype html><button id="nav-checks"></button><link rel="stylesheet" href="/style.css"><script src="/motion.js"></script><script src="/ui.js"></script><script src="/waves.js"></script><script src="/compare.js"></script><script src="/checks.js"></script><script>
 const list = ["Export", "Late"].map((n) => ({ t: "gone", k: "button", n: [n], a: [10, 10, 80, 30], b: [10, 10, 80, 30], off: "b" }));
 const S = { id: "c1", title: "Orders", comments: [], artboards: [{ id: "a1", label: "List", state: "approved", rev: 1, width: 1200, height: 800 }],
   checks: { a1: { at: "2026-01-02T10:00:00Z", approved_version: 1, pictures: true, found: { total: 2, list } } } };
@@ -144,3 +144,55 @@ def test_two_phones_are_compared_at_the_size_of_a_phone(browser, base):
     a, b = (sides.nth(n).bounding_box() for n in (0, 1))
     assert b["x"] - a["x"] - a["width"] < 60
     page.close()
+
+
+def test_the_wait_shows_both_screens_and_a_number_that_follows_the_work(page, base):
+    page.set_content(_screen())
+    shot = page.screenshot()
+    held = []
+    page.route("**/checks-only", lambda r: r.fulfill(content_type="text/html", body=CHECKS))
+    page.route("**/api/shot?*", lambda r: held.append(r))
+    page.goto(f"{base}/checks-only")
+    page.evaluate("""() => { S.artboards.push({ id: "a2", label: "Grid", rev: 1, width: 1200, height: 800 });
+        Checks.mount({ state: () => S, shot: (a) => `/api/shot?src=${a.id}&w=1200&h=800&s=1` }); Checks.compare(["a1", "a2"]); }""")
+    title = page.locator(".ck-q h1")
+    number = lambda: int(title.text_content().removeprefix("Comparing ").rstrip("%"))
+    expect(title).to_contain_text("Comparing ")
+    expect(page.locator(".ck-work .glow")).to_have_count(2)
+    first = number()
+    page.wait_for_timeout(600)
+    assert first < number() < 70, "the number moves on its own and stays under what is not done yet"
+    for r in [r for r in held if "src=a1" in r.request.url]:
+        r.fulfill(content_type="image/png", body=shot)
+    expect(page.locator(".ck-q p")).to_have_text("Picture of Grid")
+    page.wait_for_timeout(3000)
+    assert 60 < number() < 70
+    for r in [r for r in held if "src=a2" in r.request.url]:
+        r.fulfill(content_type="image/png", body=shot)
+    expect(page.locator(".ck-work")).to_have_count(0)
+    expect(title).to_have_text("Nothing differs")
+    expect(page.locator(".ck-pair .ck-lens")).to_have_count(2)
+    expect(page.locator(".ck-stage")).to_have_count(0)
+
+
+def test_a_word_changed_under_a_new_banner_is_marked_where_it_is_on_each_side(page):
+    shots = []
+    for banner, word in (("", "Customer 2"), ("<div style='height:72px;margin:8px;background:#e66a10'></div>", "Maria Lima")):
+        rows = "".join(f"<p style='margin:0;height:48px;padding-left:20px;border-bottom:1px solid #789'>Order {1000 + i}<b style='position:absolute;left:300px'>{word if i == 2 else f'Customer {i}'}</b></p>" for i in range(9))
+        page.set_content(f"<body style='margin:0;background:#264653;color:#fff;font:600 16px sans-serif'>{banner}{rows}</body>")
+        shots.append("data:image/png;base64," + base64.b64encode(page.screenshot()).decode())
+    page.add_script_tag(path=str(ASSETS / "compare.js"))
+    got = page.evaluate("async ([a, b]) => Compare.find({ img: a }, { img: b }, undefined, 1)", shots)
+    assert got["total"] == 2, got
+    was, now = next((d["a"], d["b"]) for d in got["list"] if d["b"][2] < 400)
+    assert 80 <= was[1] and was[1] + was[3] <= 160 and now[1] - was[1] == 88, got
+
+
+def test_one_changed_word_counts_between_two_artboards(page):
+    shots = []
+    for word in ("Save", "Send"):
+        page.set_content(f"<body style='margin:0;background:#264653'><b style='position:absolute;left:300px;top:36px;color:#fff;font:600 15px sans-serif'>{word}</b></body>")
+        shots.append("data:image/png;base64," + base64.b64encode(page.screenshot()).decode())
+    page.add_script_tag(path=str(ASSETS / "compare.js"))
+    totals = page.evaluate("async ([a, b]) => [(await Compare.find({ img: a }, { img: b }, undefined, 1)).total, (await Compare.find({ img: a }, { img: a }, undefined, 1)).total]", shots)
+    assert totals == [1, 0]

@@ -20,6 +20,7 @@ button { font: inherit; }
 .top .mk { margin-left: 4px; }
 .top .mk:focus-visible { outline: 2px solid var(--sel); outline-offset: 3px; }
 .title-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin-left: var(--g1); white-space: nowrap; }
+.top .title-wrap { min-width: 96px; }
 .title-wrap .in { font: 600 var(--fs-ui)/1.45 var(--f); overflow: hidden; text-overflow: ellipsis; }
 body:not(.touch) .in:not(:empty) + #title { display: none; }
 .names { display: flex; flex-direction: column; min-width: 0; }
@@ -28,8 +29,9 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .status { display: none; align-items: center; gap: 7px; min-width: 0; margin-left: var(--g2); font-size: var(--fs-help); color: var(--t2); }
 .status.note, .sheet .status { display: flex; }
 .status span { overflow: hidden; text-overflow: ellipsis; }
-.chip { display: flex; align-items: center; gap: var(--g2); height: 32px; padding: 0 var(--g2); border-radius: 6px; font: 550 var(--fs-help) var(--f); white-space: nowrap; }
+.chip { flex: 0 100 auto; min-width: 24px; overflow: hidden; display: flex; align-items: center; gap: var(--g2); height: 32px; padding: 0 var(--g2); border-radius: 6px; font: 550 var(--fs-help) var(--f); white-space: nowrap; }
 .chip .d { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.chip #chat { overflow: hidden; text-overflow: ellipsis; }
 .chip.off .d { background: var(--t3); }
 .chip.wait .d { background: var(--t1); animation: var(--m-dot); }
 .chip.recv .d { background: var(--t1); animation: var(--m-dot-fast); }
@@ -93,6 +95,8 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .ab-lab .step { font-style: normal; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: var(--text); color: var(--panel); font: 700 12px var(--f); }
 .ab-note { position: absolute; left: 4px; right: 4px; top: calc(100% + 10px); font: 400 18px/1.35 var(--f); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; pointer-events: none; }
 .focus-card { position: absolute; right: 16px; bottom: 16px; z-index: 30; min-width: 200px; max-width: 300px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px var(--sh1); font: 13px var(--f); color: var(--ink); }
+.bp-open .focus-card { bottom: 84px; }
+@media (max-width: 1280px) { .focus-card { bottom: 84px; } }
 .focus-card h6 { margin: 10px 0 4px; font: 500 12px var(--f); color: var(--muted); }
 .focus-card button { display: block; border: 0; background: none; padding: 2px 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
 .ab-lab .rev { font: 600 12px var(--mono); color: var(--muted); }
@@ -312,14 +316,16 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .avs { position: fixed; left: var(--in-l, 0px); right: var(--in-r, 0px); top: var(--top); height: 44px; z-index: 7; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #2a1617; border-bottom: 1px solid #ff767040; white-space: nowrap; overflow: hidden; pointer-events: none; animation: var(--m-fade); transition: left var(--t-move) var(--ease), right var(--t-move) var(--ease); }
 .avs[hidden] { display: none; }
 body:has(.avs:not([hidden])) .hint { top: calc(var(--top) + 56px); }
-body:has(.avs:not([hidden])) :is(.importing, #stage .past) { top: 62px; }
+body:has(.avs:not([hidden])) :is(.importing, #stage .past-bar) { top: 62px; }
 .avs i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .avs b { font-weight: 600; }
 .avs span { color: var(--t2); overflow: hidden; text-overflow: ellipsis; }
 .avs .b { margin-left: auto; flex: none; pointer-events: auto; }
 
 html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui); }
-.stage { inset: var(--top) 0 0; background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px; }
+.stage { inset: var(--top) 0 0; background: none; }
+.stage:not(.gl-on) { background: radial-gradient(var(--dots) 1px, transparent 1.3px) var(--gx, 0) var(--gy, 0) / var(--gs, 16px) var(--gs, 16px); }
+.px-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ab:hover > :is(.ab-lab, .ab-ft) { z-index: 5; }
 .ab-lab { position: relative; translate: 0 -8px; container-type: inline-size; width: calc(100% / 1.4); scale: 1.4; transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
 .ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
@@ -375,8 +381,15 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .full { position: fixed; inset: 0; z-index: 90; overflow: hidden; }
 .full .back { position: absolute; inset: 0; background: var(--bg); }
 .full iframe { position: relative; border: 0; transform-origin: 0 0; background: #fff; }
-.full nav { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px; border-radius: 22px; background: linear-gradient(180deg, rgb(34 36 43 / .94), rgb(17 18 22 / .96)); color: var(--t1); box-shadow: inset 0 1px 0 #ffffff38, 0 0 0 .5px #0009, 0 14px 36px #0005; font: 500 13px var(--f); white-space: nowrap; }
-.full nav b { margin-left: 4px; font-weight: 600; }
+.full nav { position: absolute; left: 0; top: 0; cursor: grab; touch-action: none; user-select: none; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px; border-radius: 22px; background: linear-gradient(180deg, rgb(34 36 43 / .94), rgb(17 18 22 / .96)); color: var(--t1); box-shadow: inset 0 1px 0 #ffffff38, 0 0 0 .5px #0009, 0 14px 36px #0005; font: 500 13px var(--f); white-space: nowrap; }
+.full nav.drag { cursor: grabbing; }
+.full nav.go { transition: translate var(--t-move) var(--ease); }
+.full.moving iframe { pointer-events: none; }
+.full nav .mover { display: grid; place-items: center; width: 24px; height: 32px; border-radius: 12px; color: var(--t3); }
+.full .bar-at { position: absolute; left: 0; top: 0; height: 44px; box-sizing: border-box; border: 1.5px dashed var(--line2); border-radius: 22px; opacity: 0; pointer-events: none; transition: opacity var(--t-in), border-color var(--t-out), background var(--t-out); }
+.full.moving .bar-at { opacity: 1; }
+.full .bar-at.near { border-color: var(--sel); background: var(--sel-soft); }
+.full nav b { margin-left: 2px; font-weight: 600; }
 .full nav span { margin-right: 4px; color: var(--t3); font: var(--fs-mono) var(--mono); }
 .full nav .sep2 { width: 1px; height: 20px; background: var(--hl2); }
 .full nav .i { width: 15px; height: 15px; }
@@ -492,7 +505,7 @@ html, body { overscroll-behavior: none; }
 .touch .dock #t-q, .touch .dock #t-send { order: 5; }
 .touch .dock #t-pins .caret { display: none; }
 .phone .top, .phone #t-q b { display: none !important; }
-.phone .stage, .phone.bp-open .stage, .phone.nav-open .stage { inset: 0; background-position-x: 0; }
+.phone .stage, .phone.bp-open .stage, .phone.nav-open .stage { inset: 0; }
 .phone .dock { flex-wrap: wrap; padding-top: 0; }
 .grab { flex: 1 0 100% !important; height: 22px; display: grid; place-items: center; touch-action: none; cursor: grab; }
 .grab::before, .sheet .sh-grab::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: currentColor; opacity: .25; }
@@ -553,7 +566,7 @@ body.bp-open:not(.touch) :is(.avs, .empty) { --in-r: var(--bp-w, 348px); }
 }
 .warm { position: fixed; left: 0; bottom: 0; width: 40px; height: 20px; opacity: .01; pointer-events: none; }
 .nav { position: fixed; left: 0; top: var(--top); bottom: 0; width: var(--nav-w, 264px); z-index: 56; display: flex; flex-direction: column; background: var(--s1); border-right: 1px solid var(--line); font: 400 var(--fs-ui)/1.45 var(--f); color: var(--t1); }
-.nav-open .stage { left: var(--nav-w, 264px); background-position-x: calc(var(--nav-w, 264px) * -1); }
+.nav-open .stage { left: var(--nav-w, 264px); }
 .nav.peek { box-shadow: 8px 0 24px var(--sh3); }
 .nav-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; z-index: 10; }
 body:is(.nav-open, .picking, .sectioning) .nav-edge { display: none; }
@@ -646,7 +659,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bn-r code { font: 11px ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bn-c { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--hover); font: 11px/16px ui-monospace, monospace; white-space: pre; overflow: hidden; }
 .bn.hot { box-shadow: 0 0 0 3px var(--accent), 0 8px 24px var(--sel-soft); }
-.ac-edge.hot { stroke: var(--accent) !important; stroke-width: 3px !important; }
+.ac-ln.hot { stroke: var(--accent) !important; stroke-width: calc(var(--ac-w) * 1.35) !important; opacity: 1; }
 .bp { position: fixed; top: var(--top); right: 0; bottom: 0; width: var(--bp-w, 348px); z-index: 50; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; font: 400 12px var(--f); color: var(--text); }
 .bp-open .stage { right: var(--bp-w, 348px); }
 .tl-open .stage { bottom: 232px; }
@@ -700,9 +713,9 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .tl-head span { position: absolute; left: 50%; top: 3px; transform: translateX(-50%); height: 20px; padding: 0 7px; border-radius: 5px; background: var(--t1); color: var(--on-t1); font: 600 11px/20px var(--mono); white-space: nowrap; }
 .tl-head:focus-visible { outline: 0; }
 .tl-head:focus-visible span { box-shadow: 0 0 0 3px var(--sel-soft); }
-.past { position: absolute; left: 50%; top: 18px; z-index: 31; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 5px 0 14px; border-radius: 9px; background: var(--s1); border: 1px solid var(--line2); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); white-space: nowrap; }
-.past[hidden] { display: none; }
-.past .b { height: 28px; padding: 0 12px; }
+.past-bar { position: absolute; left: 50%; top: 18px; z-index: 31; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 5px 0 14px; border-radius: 9px; background: var(--s1); border: 1px solid var(--line2); color: var(--t1); font: var(--fs-ui)/1.45 var(--f); white-space: nowrap; }
+.past-bar[hidden] { display: none; }
+.past-bar .b { height: 28px; padding: 0 12px; }
 .ab.unborn { visibility: hidden; }
 [data-later] { display: none !important; }
 .frame iframe.era { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; }
@@ -804,7 +817,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 .bp-steps .on { position: relative; overflow: hidden; color: var(--t1); }
 .bp-steps .on::before { background: linear-gradient(90deg, #2f7bff, #8a4dff, #ff5c86, #ffa127); }
 .bp-steps .on::after { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, transparent, #fff, transparent); animation: var(--m-step); }
-:root:is([data-effects="light"], [data-effects="off"]) .bp-steps .on::after { display: none; }
+:root[data-effects="off"] .bp-steps .on::after { display: none; }
 .bp-fold { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .bp-more { align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--t2); font: 550 var(--fs-help) var(--f); cursor: pointer; }
 .bp-more:hover { color: var(--t1); }
@@ -888,6 +901,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   <div class="roster" id="roster"></div>
   <div class="chip"><span class="d"></span><span id="chat"></span><small id="chat-note"></small></div>
   <button id="t-search" class="q" type="button" data-icon="search"></button>
+  <button id="t-app" class="b" type="button" data-icon="mon" hidden></button>
   <button id="t-phone" class="q" type="button" data-icon="pho" hidden></button>
   <span class="rel" id="rel" hidden>
     <button id="t-release" class="b go release" type="button" data-icon="rocket"><span class="rel-l"></span></button>
@@ -970,13 +984,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     en: { emptyTitle: "Nothing on this page yet", emptyText: "Tell the agent what you want to see, or bring in pages that already run.", askAgent: "Ask the agent", importPages: "Import pages", importAsk: "Import the pages of my running system.",
           notOpened: "The page did not open", askAgainText: "Try to import the page “{label}” again.", notAnswering: "The agent is not answering", savedOne: "Your comment is saved and goes out when it comes back.", savedMany: "Your {n} comments are saved and go out when it comes back.", openChat: "Open the chat",
           stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Nothing you wrote was lost.", tryAgain: "Try again", startAgain: "Start again", sawWhy: "See what happened", lastAnswer: "Last answer at {t}", noAnswer: "No answer within 8 seconds", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
-          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", waitAt: "{i} of {n}", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
+          placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", waitAt: "{i} of {n}", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", moveBar: "Drag to another place", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
           archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards", showArch: "Show archived artboards", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use", keepThis: "Keep this one", approveVar: "Approve this variation",
           sending: "Sending", notSent: "Not sent", notSentText: "Not sent. Your text is kept.", undone: "That change could not be saved, so it was taken back.", sendN: "Send", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
           copySel: "Copy selector", board: "Whole artboard", area: "area",
-          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", canvas: "Canvas", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start",
+          hint: "Click to pin · drag to mark an area · hold Shift to group · right-click for layers", canvas: "Canvas", edge: "Arrow", asking: "Question", answered: "Answered", close: "Close", canvases: "Pages", flowTag: "flow", rename: "Rename", toTrash: "Move to trash", trashed: "Page moved to the trash", arrange: "Auto-arrange", hintEsc: "{key} exits", tipComment: "Comment", tipMove: "Move", tipText: "Edit text", editText: "Text", rebind: "Press the new shortcut · Esc keeps the current one", eyeHide: "Hide all", eyeShow: "Show all", eyeArch: "Archived", eyeTime: "Timeline", center: "Center", touchPin: "Comment", touchArea: "Area", touchMulti: "Multiple", touchHint: "Tap to comment · hold the cursor for area or multiple", phone: "Open on the phone", phoneHint: "Phone on the same Wi-Fi: point its camera at the code. If Windows asks, allow private networks.", phoneOff: "Turn off access from the network", phoneFail: "The network access did not start", inApp: "Open in the app", inAppFail: "The app did not open",
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           since: "since {d}", nowTag: "now", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardStopped: "Stopped, artboard rejected", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
@@ -988,13 +1002,13 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     "pt-BR": { emptyTitle: "Nada nesta página ainda", emptyText: "Diga ao agente o que você quer ver, ou traga páginas que já funcionam.", askAgent: "Pedir ao agente", importPages: "Importar páginas", importAsk: "Importe as páginas do meu sistema em execução.",
           notOpened: "A página não abriu", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Nada do que você escreveu se perdeu.", tryAgain: "Tentar de novo", startAgain: "Iniciar de novo", sawWhy: "Ver o que aconteceu", lastAnswer: "Última resposta às {t}", noAnswer: "Sem resposta em 8 segundos", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
-          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", waitAt: "{i} de {n}", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
+          placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", waitAt: "{i} de {n}", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", moveBar: "Arraste para outro lugar", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
           archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas", showArch: "Mostrar pranchetas arquivadas", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
           sending: "Enviando", notSent: "Não enviado", notSentText: "Não enviado. Seu texto está guardado.", undone: "A mudança não foi salva e voltou ao que era.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
           copySel: "Copiar seletor", board: "Prancheta inteira", area: "área",
-          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", canvas: "Canvas", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu",
+          hint: "Clique para fixar · arraste para marcar uma área · segure Shift para agrupar · botão direito para camadas", canvas: "Canvas", edge: "Seta", asking: "Pergunta", answered: "Respondida", close: "Fechar", canvases: "Páginas", flowTag: "fluxo", rename: "Renomear", toTrash: "Mover para a lixeira", trashed: "Página na lixeira", arrange: "Organizar automaticamente", hintEsc: "{key} sai", tipComment: "Comentar", tipMove: "Mover", tipText: "Editar texto", editText: "Texto", rebind: "Pressione o novo atalho · Esc mantém o atual", eyeHide: "Esconder tudo", eyeShow: "Mostrar tudo", eyeArch: "Arquivados", eyeTime: "Linha do tempo", center: "Centralizar", touchPin: "Comentar", touchArea: "Área", touchMulti: "Vários", touchHint: "Toque para comentar · segure o cursor para área ou vários", phone: "Abrir no celular", phoneHint: "Celular no mesmo Wi-Fi: aponte a câmera para o código. Se o Windows perguntar, permita redes privadas.", phoneOff: "Desligar o acesso pela rede", phoneFail: "O acesso pela rede não abriu", inApp: "Abrir no app", inAppFail: "O app não abriu",
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           since: "desde {d}", nowTag: "agora", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardStopped: "Parado, prancheta recusada", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
@@ -1035,7 +1049,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
-  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span", busy: () => !!ctx, extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas").map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
@@ -1252,8 +1266,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return { x: w - ((w - c.x) / c.s) * OPEN_ZOOM, y: h - ((h - c.y) / c.s) * OPEN_ZOOM, s: OPEN_ZOOM };
   };
   let camSave = 0;
-  let camAt = 0, lateSwap = 0;
-  cv.on("camera", () => { camAt = performance.now(); });
+  let camAt = 0, lateSwap = 0, camGoes = 0;
+  cv.on("camera", () => { camAt = performance.now(); clearTimeout(camGoes); camGoes = setTimeout(() => { camGoes = setTimeout(() => { camGoes = 0; }, 150); }, 100); });
   cv.on("camera", (m) => { clearTimeout(camSave); camSave = setTimeout(() => setPref("anyfeedback.cam." + ID, JSON.stringify({ x: Math.round(m.x), y: Math.round(m.y), s: m.s })), 300); });
   let hideArchived = getPref("anyfeedback.hideArchived", "0") === "1", showSolved = getPref("anyfeedback.showResolved", "0") === "1";
   let hidePins = getPref("anyfeedback.hidePins", "0") === "1";
@@ -1315,7 +1329,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     };
     const swatch = (p) => {
       const w = el("span", "swatch");
-      for (const c of (PALETTES[p] || ["var(--ac-edge,#0d99ff)"]).slice(0, 6)) { const d = el("span"); d.style.background = c; w.append(d); }
+      for (const c of (PALETTES[p] || ["var(--ac-line,#0d99ff)"]).slice(0, 6)) { const d = el("span"); d.style.background = c; w.append(d); }
       return w;
     };
     group(L.readTitle, "story", "trail", [["trail", L.readTrail], ["story", L.readStory]]);
@@ -1573,12 +1587,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Run the wave that closes the agent's work on artboard `a` in frame `f`, over the page it left, once that page and its picture are both shown.
+   * In the app a live page keeps the picture of what it shows now (see `asSeen`), and there is no wave when that picture does not come.
    * @param {Object} f frame record
    * @param {Object} a artboard
-   * @returns {void}
+   * @returns {Promise<void>}
    */
-  const finish = (f, a) => {
-    if (f.finale && f.still && !f.next && !f.fresh && f.shown.split(":")[0] === String(a.rev) && (!f.iframe || f.rev0 === a.rev)) wave(f, { from: f.still });
+  const finish = async (f, a) => {
+    if (!f.finale || !f.still || f.next || f.fresh || f.shown.split(":")[0] !== String(a.rev) || (f.iframe && f.rev0 !== a.rev) || f.sec.classList.contains("working")) return;
+    f.finale = false;
+    const live = appWindow() && pageShows(f), from = live ? await asSeen(f) : f.still;
+    if (from && !f.next) wave(f, { from, soft: live });
   };
 
   /**
@@ -1611,6 +1629,12 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       void main() {
         vec2 p = vec2(gl_FragCoord.x, vp.y - gl_FragCoord.y);
         float d = box(p, page, 0.0), in_ = clamp(0.5 - d, 0.0, 1.0);
+        if (img == 3) {
+          vec2 n = floor((p - page.xy) / page.z + 0.5), q = abs(p - page.xy - n * page.z);
+          bool big = mod(n.x, 2.0) < 0.5 && mod(n.y, 2.0) < 0.5;
+          o = col * clamp((big ? 1.1 : 0.9) * rad + 0.5 - max(q.x, q.y), 0.0, 1.0) * (big ? 1.0 : page.w);
+          return;
+        }
         if (img == 2) { float sh = rad * 2.6; o = vec4(0.0, 0.0, 0.0, 1.0) * 0.45 * (1.0 - smoothstep(-sh * 0.3, sh, box(p - vec2(0.0, rad * 0.9), page, rad))) * (1.0 - in_); return; }
         vec4 c = img == 1 ? texture(tex, t) : col;
         if (img == 1 && mixed < 1.0) c = mix(t.y * wasH > 1.0 ? vec4(1.0) : texture(was, vec2(t.x, t.y * wasH)), c, mixed);
@@ -1789,7 +1813,46 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   const ENTER_MS = 420, ENTER_GAP = 45, ENTER_SPREAD = 500, ENTER_WAIT = 15000;
-  let entering = !!gl, enterAt = 0, plate = null;
+  let entering = !!gl, enterAt = 0, plate = null, dots = null;
+
+  const DOT_GAP = 16, PIXELS_FROM = 4;
+  const pxCv = el("canvas", "px-grid"), pxG = pxCv.getContext("2d");
+  let pxLine = "";
+  pxCv.hidden = true;
+  stage.append(pxCv);
+
+  /**
+   * Return the dots of the canvas at zoom `s`: they move and grow with the artboards, DOT_GAP to twice that apart on screen, and
+   * between those two one more dot fades in at each half way, so the zoom never makes them jump.
+   * @param {number} s zoom
+   * @returns {{gap: number, half: number}} screen px between dots, and how much the ones at half way show, from 0 to 1
+   */
+  const dotsAt = (s) => {
+    const gap = DOT_GAP * 2 ** (((Math.log2(s) % 1) + 1) % 1);
+    return { gap, half: gap / DOT_GAP - 1 };
+  };
+
+  /**
+   * Draw the lines between the pixels of the artboards, over them, from zoom PIXELS_FROM on: one square is one CSS px. Below it
+   * there is nothing on screen.
+   * @param {{x: number, y: number, s: number}} cam camera the world shows
+   * @returns {void}
+   */
+  const drawPixels = ({ x, y, s }) => {
+    const on = s > PIXELS_FROM - 0.01;
+    if (pxCv.hidden === on) pxCv.hidden = !on;
+    if (!on) return;
+    const d = devicePixelRatio || 1, w = Math.round(STAGE.w * d), h = Math.round(STAGE.h * d), step = s * d, line = Math.max(1, Math.round(d));
+    if (pxCv.width !== w || pxCv.height !== h) { pxCv.width = w; pxCv.height = h; }
+    pxLine = pxLine || getComputedStyle(stage).getPropertyValue("--px-line").trim();
+    pxG.clearRect(0, 0, w, h);
+    pxG.globalAlpha = Math.min(1, Math.max(0, s - PIXELS_FROM) / 1.5 + 0.35);
+    pxG.fillStyle = pxLine;
+    pxG.beginPath();
+    for (let q = (((x * d) % step) + step) % step; q < w; q += step) pxG.rect(Math.round(q), 0, line, h);
+    for (let q = (((y * d) % step) + step) % step; q < h; q += step) pxG.rect(0, Math.round(q), w, line);
+    pxG.fill();
+  };
 
   /**
    * Give frame `f` its place in the opening of the canvas and return how much of its picture shows now, from 0 (the plate that
@@ -1829,7 +1892,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Draw every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
+   * Draw the dots of the canvas (see `dotsAt`) and every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
    * page and shadow and so moves as one piece: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
    * part printed at the resolution of the zoom (`sharp`) where it has them, each at the page size it was printed for and cut to
@@ -1864,6 +1927,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(glU.vp, boardCv.width, boardCv.height);
+    if (!dots) dots = colorOf("--dots");
+    const { gap, half } = dotsAt(s), turn = 2 * gap;
+    gl.uniform1i(glU.img, 3);
+    gl.uniform4f(glU.r, 0, 0, boardCv.width, boardCv.height);
+    gl.uniform4f(glU.page, (((x % turn) + turn) % turn) * d, (((y % turn) + turn) % turn) * d, gap * d, half);
+    gl.uniform1f(glU.rad, d);
+    gl.uniform4f(glU.col, ...dots);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    drawPixels({ x, y, s });
     let settled = false;
     const now = performance.now();
     if (entering) { enter(now); kickBoard(); }
@@ -2251,7 +2323,8 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Fetch the picture at `url` (`/api/shot` or `/api/render`) for frame `f` and read it whole, with at most STILL_JOBS of these
-   * requests open at once: the others wait, and a free turn goes to the waiting frame first in `byRank`, so pictures keep the order of the
+   * requests open at once: the others wait, and a free turn goes to a question about a cached picture (`only=1`), answered at once, before a picture to
+   * take, so no frame stays blank behind the pictures of others, and then to the waiting frame first in `byRank`, so pictures keep the order of the
    * cascade. The browser opens six connections to one address and the live events hold one, so a comment or a page always
    * finds one free however many pictures are wanted. A response that is not a picture is read whole too, so its connection is free when its turn ends.
    * A request that ends hands its turn to the next one, so no other gets in between. One that `wanted` no longer answers true
@@ -2263,7 +2336,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * set on one the server took before the way it waits for a page changed
    */
   const shotFetch = async (url, f, wanted = () => true) => {
-    if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f }));
+    if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f, ask: url.endsWith("&only=1") }));
     else shotsOut++;
     try {
       if (!wanted()) return null;
@@ -2274,7 +2347,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     } finally {
       if (shotWait.length) {
         const rank = new Map(byRank().map((r, n) => [r.f, n]));
-        const at = (w) => rank.get(w.f) ?? Infinity;
+        const at = (w) => (rank.get(w.f) ?? rank.size) + (w.ask ? 0 : rank.size + 1);
         const next = shotWait.reduce((m, w, n) => (at(w) < at(shotWait[m]) ? n : m), 0);
         shotWait.splice(next, 1)[0].go();
       } else shotsOut--;
@@ -2283,15 +2356,16 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Note that the server has no picture cached for the wanted still `want` of frame `f`. When the frame has nothing to show yet, it waits behind a
-   * placeholder and comes in with the wave of an import (see `unveil`), unless it is the nearest the centre of the view, which shows as soon as it is ready.
+   * placeholder and comes in with the wave of an import (see `unveil`), unless it is the nearest the centre of the view and its page is opening (see `nearView`), which shows as soon as it is ready.
    * @param {Object} f frame record
    * @param {{a: Object, key: string, miss?: boolean}} want wanted still
    * @returns {void}
    */
   const missed = (f, want) => {
     want.miss = true;
+    keepCache.key = "";
     checkSoon();
-    if (f.still || pageShows(f) || byRank()[0].f === f) return;
+    if (f.still || pageShows(f) || (byRank()[0].f === f && nearView(want.a.id))) return;
     hold(f);
     drawArtboard(want.a, f.sec);
   };
@@ -2474,7 +2548,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   /**
    * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN or the artboard was touched and is
    * readable at that zoom, loaded or not, by mouse and finger alike; and it is among the LAZY_KEEP
-   * artboards nearest the centre of the view that the person touched (see `touch`), that have no still to show once the server answered it has none, or that something on them waits for (see `unplaced`), whose
+   * artboards, the one touched last first and then the nearest the centre of the view, that the person touched (see `touch`), that have no still to show once the server answered it has none, or that something on them waits for (see `unplaced`), whose
    * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
    * artboard shows its still on the board. Readable is
    * at least LAZY_MIN_W px wide for a page not loaded; a loaded page stays at any size (half that on a touch screen or below LIVE_MIN) and may
@@ -2498,7 +2572,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
         const close = s >= LIVE_MIN;
         if ((close || touched.includes(a.id)) && rr - l >= (k === 2 && close && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
-          near.push([Math.hypot((l + rr - w) / 2, (t + bb - h) / 2), a.id]);
+          near.push([a.id === touched[0] ? -1 : Math.hypot((l + rr - w) / 2, (t + bb - h) / 2), a.id]);
         }
       }
       keepCache = { key, ids: new Set(near.sort((u, v) => u[0] - v[0]).slice(0, LAZY_KEEP).map((n) => n[1])) };
@@ -2653,6 +2727,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     put($("t-zoom"), "textContent", Math.round(cv.cam.s * 100) + "%");
     stage.classList.toggle("far", cv.cam.s < LIVE_ZOOM);
     kickBoard();
+    if (!gl) {
+      const gap = dotsAt(cv.cam.s).gap + "px";
+      for (const [k, v] of [["--gs", gap], ["--gx", `calc(${cv.cam.x}px - ${gap} / 2)`], ["--gy", `calc(${cv.cam.y}px - ${gap} / 2)`]]) stage.style.setProperty(k, v);
+      drawPixels(cv.cam);
+    }
     if (cv.cam.s !== zoomS) {
       zoomS = cv.cam.s;
       stage.classList.add("zooming");
@@ -2984,7 +3063,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       })), { once: true });
       f.fr.prepend(f.iframe);
     }
-    if (f.rev0 !== a.rev && f.rev0 !== 0 && performance.now() - camAt < 250) {
+    if (f.rev0 !== a.rev && f.rev0 !== 0 && camGoes) {
       clearTimeout(lateSwap);
       lateSwap = setTimeout(render, 260);
     } else if (f.rev0 !== a.rev) {
@@ -3852,7 +3931,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     for (const n of document.querySelectorAll(".hot")) n.classList.remove("hot");
     if (!i || mode !== "backend" || !S.backend) return;
     for (const w of S.backend.wires.filter((x) => x.step === i)) {
-      for (const n of document.querySelectorAll(`.ac-edge[data-id="w:${CSS.escape(w.id)}"]`)) n.classList.add("hot");
+      for (const n of document.querySelectorAll(`.ac-ln[data-id="w:${CSS.escape(w.id)}"]`)) n.classList.add("hot");
       for (const id of [w.from, w.to]) { const n = cv.nodeEl("b:" + id); if (n) n.classList.add("hot"); }
     }
     const it = document.querySelector(`.bp-step[data-i="${i}"]`);
@@ -4941,12 +5020,15 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (foot) Motion.swap("foot", foot, !changed && !hadFoot);
     if (focus != null) { const t = p.querySelector(`textarea[data-id="${focus}"]`); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
   };
-  let full = null;
+  const BAR_GAP = 18;
+  let full = null, barAt = 5;
 
   /**
    * Show artboard `id`, or the first one, over the whole window: its page alive at its own width scaled to the window, with a bar
    * that names it, counts it and moves to the previous or next artboard (also the left and right arrows). Escape or × goes back
-   * to the canvas. Archived and generating artboards are left out; without any other, nothing opens.
+   * to the canvas. Archived and generating artboards are left out; without any other, nothing opens. The bar is dragged by any part that is
+   * not a button and goes to the nearest of six places: the corners and the middle of the top and bottom edges. Enter or Space on
+   * its handle takes it to the next one. It keeps its place from one opening to the next while the page lives.
    * @param {string} [id] artboard id
    * @returns {void}
    */
@@ -4977,7 +5059,56 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       letters.forEach((b, n) => b.setAttribute("aria-pressed", String(n === at)));
       count.textContent = `${at + 1} ${L.ofN} ${list.length}`;
       fit();
+      rest();
     };
+    const spots = Array.from({ length: 6 }, () => el("i", "bar-at"));
+    const places = () => {
+      const w = bar.offsetWidth, h = bar.offsetHeight, right = Math.max(0, innerWidth - w - BAR_GAP), low = innerHeight - h - BAR_GAP;
+      return [BAR_GAP, low].flatMap((y) => [Math.min(BAR_GAP, right), Math.max(0, (innerWidth - w) / 2), right].map((x) => ({ x, y })));
+    };
+    const rest = (glide = false) => {
+      const all = places();
+      bar.classList.toggle("go", glide);
+      spots.forEach((n, i) => Object.assign(n.style, { translate: `${all[i].x}px ${all[i].y}px`, width: bar.offsetWidth + "px" }));
+      bar.style.translate = `${all[barAt].x}px ${all[barAt].y}px`;
+    };
+    const settle = () => rest(!still());
+    const hold = el("i", "mover");
+    hold.innerHTML = '<svg class="i" viewBox="0 0 20 20" stroke-width="2.4" aria-hidden="true"><path d="M7 5v.01M7 10v.01M7 15v.01M13 5v.01M13 10v.01M13 15v.01"/></svg>';
+    hold.tabIndex = 0;
+    hold.title = L.moveBar;
+    hold.setAttribute("role", "button");
+    hold.setAttribute("aria-label", L.moveBar);
+    hold.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      barAt = (barAt + 1) % spots.length;
+      settle();
+    });
+    let grab = null;
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button || grab || e.target.closest("button")) return;
+      const r = bar.getBoundingClientRect();
+      grab = { x: e.clientX - r.x, y: e.clientY - r.y, id: e.pointerId, all: places() };
+      bar.setPointerCapture(e.pointerId);
+      bar.classList.add("drag");
+      box.classList.add("moving");
+      spots[barAt].classList.add("near");
+    });
+    bar.addEventListener("pointermove", (e) => {
+      if (!grab || e.pointerId !== grab.id) return;
+      const x = e.clientX - grab.x, y = e.clientY - grab.y, far = grab.all.map((s) => Math.hypot(s.x - x, s.y - y));
+      bar.style.translate = `${x}px ${y}px`;
+      barAt = far.indexOf(Math.min(...far));
+      spots.forEach((n, i) => n.classList.toggle("near", i === barAt));
+    });
+    bar.addEventListener("lostpointercapture", () => {
+      grab = null;
+      bar.classList.remove("drag");
+      box.classList.remove("moving");
+      spots.forEach((n) => n.classList.remove("near"));
+      settle();
+    });
     const btn = (icon, label, fn) => {
       const b = el("button");
       b.type = "button";
@@ -4987,7 +5118,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       b.addEventListener("click", fn);
       return b;
     };
-    bar.append(btn("no", L.backL, () => closeFull()), name, count, el("i", "sep2"), btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
+    bar.append(hold, btn("no", L.backL, () => closeFull()), name, count, el("i", "sep2"), btn("back", L.prevArt, () => show(at - 1)), btn("next", L.nextArt, () => show(at + 1)));
     if (vg) {
       const keep = el("button", "keep");
       keep.innerHTML = UI.icon("ok") + esc(L.keepThis);
@@ -4995,10 +5126,11 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       keep.addEventListener("click", () => { const v = list[at].id; closeFull(); keepVersion(v); });
       bar.append(...letters, keep);
     }
-    box.append(back, page, bar);
+    box.append(back, page, ...spots, bar);
     document.body.append(box);
-    full = { box, back, page, bar, fit, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
-    addEventListener("resize", fit);
+    const size = () => { fit(); rest(); };
+    full = { box, back, page, bar, size, step: (d) => show(at + d), opener: document.activeElement, id: () => list[at].id };
+    addEventListener("resize", size);
     show(at);
     fly(full, false);
     bar.querySelector("button").focus();
@@ -5028,7 +5160,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    */
   const closeFull = () => {
     if (!full) return;
-    removeEventListener("resize", full.fit);
+    removeEventListener("resize", full.size);
     const box = full.box;
     box.style.pointerEvents = "none";
     Motion.done(fly(full, true)).then(() => box.remove());
@@ -6011,7 +6143,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     return d.toLocaleString(L === STR.en ? "en" : "pt-BR", { ...(today && hour ? {} : { month: "short", day: "numeric" }), ...(hour ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}) });
   };
 
-  const past = el("div", "past");
+  const past = el("div", "past-bar");
   past.hidden = true;
   past.append(el("span"), el("button", "b", L.backNow));
   past.lastChild.type = "button";
@@ -6709,7 +6841,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     if (p.click) { p.click = false; const r = el("span", "ripple"); p.node.querySelector(".wob > div").append(r); setTimeout(() => r.remove(), 650); }
   };
 
-  const SEEN_MS = 700, SEEN_MAX = 4096, OVER = ".top, .nav, .bp, .dock, .avs, .past, .focus-card, .hint, .undo, .notice, .log > *, .ov > *, .clusters > *, .agents > *, .pin, .pin-sub, .pick-mark, .ab-hd i";
+  const SEEN_MS = 700, SEEN_MAX = 4096, OVER = ".top, .nav, .bp, .dock, .avs, .past-bar, .focus-card, .hint, .undo, .notice, .log > *, .ov > *, .clusters > *, .agents > *, .pin, .pin-sub, .pick-mark, .ab-hd i";
   let seenAsks = 0;
 
   /**
@@ -6802,7 +6934,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     f.prior = null;
     f.again = false;
     const settle = () => { takeOut(old); next.classList.remove("next"); next.style.opacity = "1"; };
-    if (prior && shows && wave(f, { from: prior, to: has ? f.still : nextStill(f), swap: settle, soft: true })) return;
+    if (prior && shows && wave(f, { from: prior, swap: settle, soft: true })) return;
     old.animate([{ opacity: 1, easing: "ease-in-out" }, { opacity: 0.65, offset: 0.45 }, { opacity: 0.65 }], { duration: 700, fill: "forwards" });
     const fade = next.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45, easing: "cubic-bezier(.4,0,.2,1)" }, { opacity: 1 }], { duration: 700, fill: "forwards" });
     fade.onfinish = () => { settle(); fade.cancel(); if (a) finish(f, a); };
@@ -8183,7 +8315,6 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const placeStage = (l, r) => {
     const own = l === stageGoal.l, by = stageNow.l - l;
     stage.style.left = own ? "" : l + "px";
-    stage.style.backgroundPositionX = own ? "" : -l + "px";
     stage.style.right = r === stageGoal.r ? "" : r + "px";
     stageNow = { l, r };
     if (by) cv.shift(by, 0);
@@ -8198,10 +8329,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     else placeStage(stageGoal.l, stageGoal.r);
   };
   const sides = new MutationObserver(() => {
-    const held = [stage.style.left, stage.style.right, stage.style.backgroundPositionX];
-    stage.style.left = stage.style.right = stage.style.backgroundPositionX = "";
+    const held = [stage.style.left, stage.style.right];
+    stage.style.left = stage.style.right = "";
     const goal = boxSides(), open = openSides();
-    if (goal.l === stageGoal.l && goal.r === stageGoal.r) { [stage.style.left, stage.style.right, stage.style.backgroundPositionX] = held; return; }
+    if (goal.l === stageGoal.l && goal.r === stageGoal.r) { [stage.style.left, stage.style.right] = held; return; }
     const slides = open !== stageOpen && !still() && !TOUCH;
     stageOpen = open;
     stageGoal = goal;
@@ -8408,7 +8539,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Show the closed left menu over the canvas, which stays where it is, without changing the choice kept in this browser. It
-   * hides about 200 ms after the mouse leaves it and its button in the top bar, but not while one of its fields has the
+   * hides about 200 ms after the mouse leaves it and its button in the top bar, but not while it still slides in, nor while one of its fields has the
    * cursor or a menu opened from it shows. The button leaves it open (see `setNav`).
    * @returns {void}
    */
@@ -8425,7 +8556,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     Checks.load();
     peekTimer = setInterval(() => {
       const field = document.activeElement;
-      const held = [nav, $("t-nav"), navEdge].some((n) => n.matches(":hover")) || (field.tagName === "INPUT" && nav.contains(field)) || (ctx && ctx.fromNav);
+      const held = [nav, $("t-nav"), navEdge].some((n) => n.matches(":hover")) || nav.getAnimations().some((a) => a.playState === "running") || (field.tagName === "INPUT" && nav.contains(field)) || (ctx && ctx.fromNav);
       out = held ? 0 : out + 1;
       if (out > 1) closePeek();
     }, 100);
@@ -8561,6 +8692,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   if (!TOUCH) UI.follow($("dock"), { reach: 90, lag: 260, fade: 380 });
   UI.follow($("t-release"), { reach: 110, lag: 90, fade: 90, pull: true });
   $("t-com").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!TOUCH) rebind("com", e.currentTarget); });
+  $("t-app").append(L.inApp);
+  $("t-app").onclick = () => fetch("/api/app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ canvas: ID }) })
+    .then((r) => r.ok ? r.json() : {}).catch(() => ({})).then((r) => { if (!r.opened) notice(L.inAppFail); });
+  if (!appWindow()) fetch("/api/app").then((r) => r.ok ? r.json() : {}).then((r) => { $("t-app").hidden = !r.app; }).catch(() => {});
   $("t-phone").title = L.phone;
   $("t-phone").onclick = phoneMenu;
   fetch("/api/lan").then((r) => { r.body?.cancel(); if (r.ok) $("t-phone").hidden = false; }).catch(() => {});

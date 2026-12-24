@@ -922,6 +922,17 @@ def test_server_of_this_version_is_reused(env, anyfeedback_home):
 
 
 @rust_only
+def test_two_opens_of_a_flow_at_once_succeed_with_the_state_directory_inside_it(env, anyfeedback_home, tmp_path):
+    from test_flow import write_flow
+    write_flow(tmp_path)
+    assert anyfeedback_home.parent == tmp_path
+    cli(env, "inbox", "--chat", "x")
+    run = [subprocess.Popen([*CMD, "open", "--flow", str(tmp_path), "--chat", "chat-x"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
+    got = [(p.communicate(timeout=60), p.returncode) for p in run]
+    assert all(code == 0 for _, code in got), got
+
+
+@rust_only
 def test_unrecorded_server_of_another_version_is_left_running(env, anyfeedback_home):
     port = int(env["ANYFEEDBACK_PORT"])
     old = _old_server(port)

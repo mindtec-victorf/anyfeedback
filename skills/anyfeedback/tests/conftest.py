@@ -128,6 +128,55 @@ def api(base, method, path, body=None):
         return json.loads(r.read())
 
 
+def until(read, ok=bool, timeout=5.0):
+    """Read again until what the page sent has reached the server: the page shows a change before the server has it.
+
+    :param Callable read: reads the value; an IndexError, a KeyError or a StopIteration means it is not there yet
+    :param Callable ok: tells whether the value read is the one waited for, any true value unless given
+    :param float timeout: seconds to go on reading
+    :returns Any: the first value `ok` accepts, or the last one read when the time ends
+    :raises IndexError, KeyError or StopIteration: the time ended and the value was never there
+    """
+    import time
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            got = read()
+            if ok(got) or time.monotonic() > end:
+                return got
+        except (IndexError, KeyError, StopIteration):
+            if time.monotonic() > end:
+                raise
+        time.sleep(0.05)
+
+
+def click_still(loc):
+    """Click the middle of an element that pulses, once the view stopped moving it and drew it: its place stayed the same for
+    400 ms and the mouse over it reaches it, not the artboard page behind it, which gets the mouse until the browser draws the element.
+
+    :param Locator loc: the element
+    """
+    loc.evaluate("""(e) => new Promise((done) => {
+        let at = "", since = 0;
+        const look = (now) => {
+            const r = e.getBoundingClientRect(), is = Math.round((r.left + r.right) / 4) + " " + Math.round((r.top + r.bottom) / 4);
+            if (is !== at) { at = is; since = now; }
+            if (now - since >= 400) done(); else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+    })""")
+    until(lambda: loc.hover(force=True) or loc.evaluate("(e) => e.matches(':hover')"))
+    loc.click(force=True)
+
+
+def menu_still(menu):
+    """Wait until an open menu ends its entrance: while it grows, its rows slide under a mouse that stands still, and leaving a row closes the submenu.
+
+    :param Locator menu: the menu
+    """
+    menu.evaluate("(m) => Promise.all(m.getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => 0))).then(() => 0)")
+
+
 def live(page, a):
     from playwright.sync_api import expect
     page.locator(f'.ab[data-id="{a}"] .frame').wait_for()

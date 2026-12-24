@@ -92,11 +92,15 @@ fn content(root: &Path) -> std::io::Result<Vec<(PathBuf, u128)>> {
 }
 
 /// Return (path, file) for every file under the flow folder `root` that an .anyc carries, sorted by path: `path` is relative to
-/// `root` with / separators, and files or folders whose name starts with a dot (the flow verbs' working files among them) and
-/// staged `*.tmp.html` screens are left out. Symlinks are not followed. Fail with the first folder that cannot be read.
+/// `root` with / separators, and files or folders whose name starts with a dot (the flow verbs' working files among them),
+/// staged `*.tmp.html` screens and the state directory (see `crate::home`) when it is inside `root` are left out. Symlinks are not followed. Fail with the first folder that cannot be read.
 pub fn files(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
+    let state = crate::home().canonicalize().ok().zip(root.canonicalize().ok())
+        .and_then(|(home, root)| home.strip_prefix(root).ok().map(Path::to_path_buf)).filter(|p| !p.as_os_str().is_empty());
     let mut out: Vec<(String, PathBuf)> = content(root)?.into_iter().filter_map(|(p, _)| {
-        let parts: Vec<String> = p.strip_prefix(root).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let rel = p.strip_prefix(root).ok()?;
+        if state.as_ref().is_some_and(|s| rel.starts_with(s)) { return None; }
+        let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         (!parts.iter().any(|c| c.starts_with('.'))).then(|| (parts.join("/"), p))
     }).collect();
     out.sort();

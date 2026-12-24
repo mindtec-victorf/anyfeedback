@@ -385,7 +385,7 @@ def make_server(store: Store, port: int, tick: float = 5.0, watch: float = 1.0) 
                 if p == "/api/shot":
                     one = lambda k, d="": qs.get(k, [d])[0]
                     try:
-                        png = shot.cached(home(), self.server.server_address[1], one("src"), one("r"), int(one("w", "1280")), int(one("h", "800")))
+                        png = shot.cached(home(), self.server.server_address[1], one("src"), one("r"), int(one("w", "1280")), int(one("h", "800")), only=one("only") == "1")
                     except FileNotFoundError as e:
                         return self._json(404, {"error": f"not found: {e}"})
                     except RuntimeError as e:
