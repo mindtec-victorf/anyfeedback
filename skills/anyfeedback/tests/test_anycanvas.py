@@ -218,6 +218,13 @@ def test_edge_from_a_port_arrives_level_with_it(page):
     assert p1["y"] == p0["y"]
 
 
+def test_an_edge_that_starts_almost_level_with_a_diamond_runs_straight_into_it(page):
+    nodes = _n("a")[:-1] + ", {id: 'd', width: 160, height: 96, diamond: true, srcdoc: ''}]"
+    _flow(page, nodes, "[{id: 'ad', from: 'a', to: 'd'}]")
+    ends = page.evaluate("[159, 100].map((y) => { c.setPort('ad', {x: 100, y}); return [c.edgePoint('ad', 0).y, c.edgePoint('ad', 1).y]; })")
+    assert ends[0][0] == ends[0][1] and ends[1][1] - ends[1][0] == 50
+
+
 def _label_opacity(page):
     return page.evaluate("getComputedStyle(document.querySelector('.ac-edge-label[data-id=\"ab\"]')).opacity")
 
