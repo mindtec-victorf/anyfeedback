@@ -246,7 +246,10 @@ window.Checks = (() => {
     };
     const whole = () => {
       mark.hidden = true;
-      move.style.transform = `scale(${Math.min(box.clientWidth / img.naturalWidth, box.clientHeight / img.naturalHeight)})`;
+      box.style.setProperty("--h", Math.ceil(box.clientWidth * img.naturalHeight / img.naturalWidth) + "px");
+      box.style.background = "none";
+      const s = Math.min(box.clientWidth / img.naturalWidth, box.clientHeight / img.naturalHeight);
+      move.style.transform = `translate(${(box.clientWidth - img.naturalWidth * s) / 2}px, 0) scale(${s})`;
     };
     const ready = img.decode().then(() => {
       const w = wideOf(img), h = Math.round(img.naturalHeight * w / img.naturalWidth);
