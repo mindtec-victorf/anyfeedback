@@ -2853,7 +2853,7 @@ def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
     page.mouse.move(r["x"] + 12, r["y"] + 22)
     page.mouse.down()
     page.mouse.move(140, 90, steps=6)
-    expect(page.locator(".full .spot.near")).to_have_count(1)
+    expect(page.locator(".full .bar-at.near")).to_have_count(1)
     page.mouse.up()
     page.wait_for_function("(() => { const r = document.querySelector('.full nav').getBoundingClientRect(); return Math.abs(r.x - 18) < 1 && Math.abs(r.y - 18) < 1; })()")
     page.keyboard.press("Escape")
