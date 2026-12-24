@@ -4272,10 +4272,10 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   };
 
   /**
-   * Return the name the agent goes by in the chat: the one it gave with its cursor, or "Agent".
+   * Return the name the agent goes by in the chat: the one it gave with its cursor, else the last one given on this canvas, else "Agent".
    * @returns {string} name
    */
-  const agentName = () => { const last = [...agents.values()].sort((a, b) => b.data.at - a.data.at)[0]; return last ? last.data.agent : L.agentName; };
+  const agentName = () => { const last = [...agents.values()].sort((a, b) => b.data.at - a.data.at)[0]; return (last ? last.data.agent : S.agent) || L.agentName; };
 
   /**
    * Return the artboards the agent published between a message and its answer `m`, or named in it, written as its label, at most three.
@@ -6598,7 +6598,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
   const ARROW = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M1.5 1.5 L1.5 21 L7 16 L10.5 24 L14 22.5 L10.5 14.5 L18 14.5 Z" fill="currentColor" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
   /**
-   * Load the agent cursors of this canvas, add new ones, update moved ones and fade out the ones that left.
+   * Load the agent cursors of this canvas, add new ones, whose name the chat keeps (see `agentName`), update moved ones and fade out the ones that left.
    * @returns {Promise<void>} resolves after the cursors were updated
    */
   const fetchAgents = async () => {
@@ -6621,6 +6621,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
         agentLayer.append(node);
         p = { node, sel: null, caret: null, data: d };
         agents.set(d.agent, p);
+        if (S) S.agent = d.agent;
       }
       const clicked = d.action === "click" && (p.data.at !== d.at);
       p.data = d;

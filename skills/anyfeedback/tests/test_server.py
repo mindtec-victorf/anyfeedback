@@ -241,6 +241,8 @@ def test_presence_post_get_and_leave(base):
     assert all(p["color"].startswith("#") for p in got)
     _post(base, f"/api/canvas/{c}/presence", {"agent": "Ada", "leave": True})
     assert [p["agent"] for p in json.loads(_get(base, f"/api/canvas/{c}/presence"))] == ["Linus"]
+    _post(base, f"/api/canvas/{c}/presence", {"agent": "Linus", "leave": True})
+    assert json.loads(_get(base, f"/api/canvas/{c}"))["agent"] == "Linus"
 
 
 def test_screen_revisions_are_cached_and_the_rest_is_not(base):
