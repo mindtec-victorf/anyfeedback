@@ -1361,15 +1361,14 @@ pub fn quit(port: u16) -> bool {
     agent.post(&format!("http://127.0.0.1:{port}/api/quit")).set("Content-Type", "application/json").send_string("{}").is_ok()
 }
 
-/// Who serves a state directory, as `claim` found it: this caller, which holds the lock for as long as it keeps the file, or
-/// another server, on the given port.
 pub enum Claim {
     Mine(std::fs::File),
     Theirs(u16),
 }
 
 /// Make the caller the only server of the state directory `dir`, by an exclusive lock on `engine.lock` that the system releases
-/// when the holding process ends; the holder writes its pid to `engine.pid`. A holder that server.json records and that is not
+/// when the holding process ends; the holder writes its pid to `engine.pid`. Returns `Claim::Mine` with the locked file, held
+/// for as long as the caller keeps it, or `Claim::Theirs` with the port of the server that keeps the place. A holder that server.json records and that is not
 /// older than this program keeps the place. An older one is asked to stop (see `quit`) and waited for. A holder that is still
 /// there after `bound` (older and not stopping, or not answering) has its process ended when it is another process and an
 /// AnyFeedback one (see `is_anyfeedback`). Fails with `Conflict` when the lock is still held 10 s after `bound`.
