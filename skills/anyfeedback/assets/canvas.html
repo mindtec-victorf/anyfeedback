@@ -7169,7 +7169,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
 
   /**
    * Follow a drag that started with pointer event `e` on `node`: `step(dx, dy)` runs with the distance in world px each time the
-   * pointer moves more than 3 px in all, and `done(dx, dy)` once on release after such a move.
+   * pointer moves more than 3 px in all, and `done(dx, dy)` once after such a move, on release or when the browser takes the pointer away.
    * @param {PointerEvent} e pointerdown event
    * @param {HTMLElement} node element that captures the pointer
    * @param {function(number, number): void} step called while moving
@@ -7189,20 +7189,22 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
       d = [(m.clientX - x0) / cv.cam.s, (m.clientY - y0) / cv.cam.s];
       step(d[0], d[1]);
     };
-    const up = () => {
+    const up = (u) => {
       node.removeEventListener("pointermove", move);
       node.removeEventListener("pointerup", up);
+      node.removeEventListener("pointercancel", up);
       if (!moving) return;
-      addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
+      if (u.type === "pointerup") addEventListener("click", (k) => k.stopPropagation(), { capture: true, once: true });
       done(d[0], d[1]);
     };
     node.addEventListener("pointermove", move);
     node.addEventListener("pointerup", up);
+    node.addEventListener("pointercancel", up);
   };
 
   /**
    * Build the element of shape `sh`: a text, moved by dragging it, or a section, moved by dragging its title together with the
-   * screens whose box lies inside it when the drag starts, and resized by its corner grip. A double click edits the text or the
+   * screens whose box lies inside it when the drag starts, the others making room (see `grab` in anycanvas.js), and resized by its corner grip. A double click edits the text or the
    * title (an emptied text is deleted, an emptied title becomes "Section"); right-click offers Delete.
    * @param {Object} sh shape
    * @returns {HTMLElement} the element
@@ -7225,17 +7227,20 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
     handle.addEventListener("pointerdown", (e) => {
       const c = cur();
       if (!c) return;
-      const inside = c.kind !== "section" ? [] : S.artboards.map((a) => [a, cv.box(a.id)])
-        .filter(([, b]) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h).map(([a, b]) => [a, b.x, b.y]);
-      let raf = 0;
+      const inside = c.kind !== "section" ? [] : S.artboards.map((a) => [a.id, cv.box(a.id)])
+        .filter(([, b]) => b && b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h).map(([id]) => id);
+      const drag = inside.length && cv.grab(inside);
       dragWorld(e, handle, (dx, dy) => {
         n.style.left = c.x + dx + "px";
         n.style.top = c.y + dy + "px";
-        for (const [a, x, y] of inside) Object.assign(a, { x: Math.round(x + dx), y: Math.round(y + dy) });
-        if (inside.length && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
+        if (!drag) return;
+        drag.move(dx, dy);
+        kick();
+        kickBoard();
+        moveClusters();
       }, (dx, dy) => {
         saveShape(Object.assign({}, c, { x: c.x + dx, y: c.y + dy }));
-        for (const [a] of inside) outbox.add({ kind: "place", scope: ID, on: "at:" + a.id, path: `/api/canvas/${ID}/positions`, body: { artboard_id: a.id, x: a.x, y: a.y }, data: { id: a.id, x: a.x, y: a.y } });
+        if (drag) drag.drop();
       });
     });
     if (sh.kind === "section") {
