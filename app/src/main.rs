@@ -50,7 +50,7 @@ fn main() {
             let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
             let url = format!("http://127.0.0.1:{}/app#{path}", PORT.load(Ordering::Relaxed)).parse()?;
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("AnyFeedback")
+                .title(format!("AnyFeedback {}", app.package_info().version))
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(800.0, 560.0)
                 .visible(!std::env::args().any(|a| a == "--hidden"))
