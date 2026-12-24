@@ -3318,9 +3318,11 @@ def test_layer_list_uses_the_element_name_and_the_compare_key_starts_comparing(s
 
 def test_the_panels_cover_the_canvas_without_moving_what_is_on_it(setup):
     page, base, c, a = setup
+    page.goto(f"{base}/c/{c}?nogl")
+    page.locator(f'.ab[data-id="{a}"]').wait_for()
     _settle(page)
-    watch = """(id) => { const at = () => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect(), s = getComputedStyle(document.getElementById('stage'));
-            const dots = (document.getElementById('stage').getBoundingClientRect().left + parseFloat(s.backgroundPositionX)) % 22; return [r.x, r.y, dots].map(Math.round).join(); };
+    watch = """(id) => { const at = () => { const r = document.querySelector(`.ab[data-id="${id}"] .frame`).getBoundingClientRect(), s = getComputedStyle(document.getElementById('stage')), gap = parseFloat(s.backgroundSize);
+            const turn = (document.getElementById('stage').getBoundingClientRect().left + parseFloat(s.backgroundPositionX)) / gap, dots = Math.sin(turn * 2 * Math.PI) * 100; return [r.x, r.y, dots].map(Math.round).join(); };
         window.__at = new Set([at()]); const step = () => { window.__at.add(at()); window.__raf = requestAnimationFrame(step); }; step(); }"""
     page.evaluate(watch, a)
     for key in ("#t-nav", "#t-q", "#t-nav", "#t-nav", "#t-q"):
