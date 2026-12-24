@@ -180,7 +180,7 @@ window.Compare = (() => {
   /**
    * Return the pixels of a picture.
    * @param {string} src its address
-   * @returns {Promise<ImageData>} its pixels at full size
+   * @returns {Promise<{width: number, height: number, data: Uint32Array}>} its pixels at full size, one number each
    */
   const pixels = async (src) => {
     const img = new Image();
@@ -191,14 +191,14 @@ window.Compare = (() => {
     c.height = img.naturalHeight;
     const g = c.getContext("2d", { willReadFrequently: true });
     g.drawImage(img, 0, 0);
-    return g.getImageData(0, 0, c.width, c.height);
+    return { width: c.width, height: c.height, data: new Uint32Array(g.getImageData(0, 0, c.width, c.height).data.buffer) };
   };
 
   /**
    * Return the distances, in rows, that parts of picture `a` moved down in picture `b`, the most common first, 0 always among
    * them: what a taller row or a new block pushes down is found again at one of them.
-   * @param {ImageData} a
-   * @param {ImageData} b
+   * @param {{width: number, height: number, data: Uint32Array}} a see `pixels`
+   * @param {{width: number, height: number, data: Uint32Array}} b
    * @returns {number[]} at most 32 distances
    */
   const pushes = (a, b) => {
@@ -208,7 +208,7 @@ window.Compare = (() => {
       for (let y = 0; y < m.height; y++) {
         let h = 0, first = -1, plain = true;
         for (let x = x0; x < x0 + strip; x++) {
-          const i = (y * m.width + x) * 4, v = ((m.data[i] >> 4) << 8) | ((m.data[i + 1] >> 4) << 4) | (m.data[i + 2] >> 4);
+          const v = m.data[y * m.width + x] & 0xf0f0f0;
           if (first < 0) first = v; else if (v !== first) plain = false;
           h = (Math.imul(h, 31) + v) | 0;
         }
@@ -226,8 +226,8 @@ window.Compare = (() => {
   /**
    * Return the parts of picture `a` that picture `b` shows nowhere in the same column, as joined boxes. The soft edges of letters
    * do not count: a 16 px square differs when half of it changed at all, or an eighth of it changed clearly.
-   * @param {ImageData} a
-   * @param {ImageData} b
+   * @param {{width: number, height: number, data: Uint32Array}} a see `pixels`
+   * @param {{width: number, height: number, data: Uint32Array}} b
    * @param {number[]} moves see `pushes`, negated when `a` is the built page
    * @param {number[][]} skip boxes of `a` not to look at
    * @returns {number[][]} boxes of at least six squares
@@ -238,12 +238,12 @@ window.Compare = (() => {
       if (y0 + dy < 0 || y0 + dy + BLOCK > b.height) return false;
       let any = 0, much = 0;
       for (let y = y0; y < y0 + BLOCK; y++) for (let x = x0; x < x0 + BLOCK; x++) {
-        const i = (y * a.width + x) * 4, j = ((y + dy) * b.width + x) * 4;
-        const v = Math.max(Math.abs(a.data[i] - b.data[j]), Math.abs(a.data[i + 1] - b.data[j + 1]), Math.abs(a.data[i + 2] - b.data[j + 2]));
-        if (v > 5) any++;
-        if (v > 64) much++;
+        const p = a.data[y * a.width + x], q = b.data[(y + dy) * b.width + x];
+        if (p === q) continue;
+        const v = Math.max(Math.abs((p & 255) - (q & 255)), Math.abs((p >> 8 & 255) - (q >> 8 & 255)), Math.abs((p >> 16 & 255) - (q >> 16 & 255)));
+        if ((v > 5 && ++any === 128) || (v > 64 && ++much === 32)) return false;
       }
-      return any < 128 && much < 32;
+      return true;
     };
     const grid = new Uint8Array(cols * Math.ceil(a.height / BLOCK));
     let last = 0;
