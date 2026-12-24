@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import socket
 import threading
@@ -176,6 +177,21 @@ def test_shot_takes_a_cached_png_of_a_local_page_with_the_installed_browser(base
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(base + "/api/shot?src=" + urllib.parse.quote(bad, safe=""), timeout=10)
         assert e.value.code == 400
+
+
+@pytest.mark.skipif(shot.browser() is None or not os.environ.get("ANYFEEDBACK_BIN"), reason="needs Chrome or Edge and the native server")
+def test_a_page_that_never_rests_is_waited_for_only_once(base: str, anyfeedback_home: Path) -> None:
+    """The first picture of a page that keeps changing marks it, and the one at another size comes without the full wait; a page that rests is not marked."""
+    c = _canvas(base)
+    took = {}
+    for name, body in (("still", "<p>still</p>"), ("moving", "<p id=n></p><script>let i=0;setInterval(() => { n.textContent = ++i; }, 16)</script>")):
+        a = _post(base, f"/api/canvas/{c}/artboards", {"label": name, "html": f"<html><body>{body}</body></html>"})
+        for scale in (0.25, 1):
+            t = time.time()
+            urllib.request.urlopen(base + f"/api/shot?src=/a/{a['id']}&r=1&w=320&h=200&s={scale}", timeout=60).read()
+            took[name, scale] = time.time() - t
+        assert len(list((anyfeedback_home / "shots").glob("*.moves"))) == (name == "moving")
+    assert took["moving", 1] < took["moving", 0.25] - 2, took
 
 
 def test_expired_claim_emits_comment_event(anyfeedback_home, clock):

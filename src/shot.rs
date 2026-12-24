@@ -111,7 +111,8 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
         let mut l = t.lines();
         let port = l.next()?.trim().parse().ok()?;
         let path = l.next()?.trim().to_string();
-        ureq::get(&format!("http://127.0.0.1:{port}/json/version")).timeout(Duration::from_secs(2)).call().ok()?;
+        ureq::AgentBuilder::new().timeout_connect(Duration::from_millis(200)).timeout(Duration::from_secs(2)).build()
+            .get(&format!("http://127.0.0.1:{port}/json/version")).call().ok()?;
         Some((port, path))
     };
     let (port, path) = match read() {
