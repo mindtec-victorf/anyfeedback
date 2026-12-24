@@ -109,6 +109,21 @@ fn ended(state: &str) -> bool {
     ["resolved", "delivered", "failed"].contains(&state)
 }
 
+const MAX_SHAPES: usize = 500;
+
+/// Return the shape described by `v` as {id, kind, x, y, w, h, text} with id `id`, its numbers rounded and its text trimmed; fail
+/// with `Bad` when `kind` is not "text" or "section", x or y is not a number, w or h is not a number from 1 to 100000 or the
+/// text is longer than 4000 characters.
+fn shape_of(v: &Value, id: String) -> Result<Value> {
+    let kind = v["kind"].as_str().filter(|k| *k == "text" || *k == "section").ok_or_else(|| Error::Bad("kind must be text or section".into()))?;
+    let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite()).ok_or_else(|| Error::Bad(format!("{k} must be a number")));
+    let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
+    if !(1.0..=100000.0).contains(&w) || !(1.0..=100000.0).contains(&h) { return Err(Error::Bad("w and h go from 1 to 100000".into())); }
+    let text = v["text"].as_str().unwrap_or("").trim();
+    if text.chars().count() > 4000 { return Err(Error::Bad("text holds at most 4000 characters".into())); }
+    Ok(json!({"id": id, "kind": kind, "x": x.round(), "y": y.round(), "w": w.round(), "h": h.round(), "text": text}))
+}
+
 /// Add a top-level comment (see `Store::add_comment_with`) inside the open transaction `tx` and return its id; fail with
 /// `NotFound` for an unknown canvas.
 #[allow(clippy::too_many_arguments)]
@@ -2098,18 +2113,11 @@ impl Store {
         match drop {
             Some(d) => out.retain(|x| x["id"].as_str() != Some(d)),
             None => {
-                let kind = shape["kind"].as_str().filter(|k| *k == "text" || *k == "section")
-                    .ok_or_else(|| Error::Bad("kind must be text or section".into()))?;
-                let n = |k: &str| shape[k].as_f64().filter(|v| v.is_finite()).ok_or_else(|| Error::Bad(format!("{k} must be a number")));
-                let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
-                if !(1.0..=100000.0).contains(&w) || !(1.0..=100000.0).contains(&h) { return Err(Error::Bad("w and h go from 1 to 100000".into())); }
-                let text = shape["text"].as_str().unwrap_or("").trim().to_string();
-                if text.chars().count() > 4000 { return Err(Error::Bad("text holds at most 4000 characters".into())); }
                 let id = shape["id"].as_str().filter(|i| out.iter().any(|x| x["id"].as_str() == Some(i))).map(str::to_string);
-                let item = json!({"id": id.clone().unwrap_or_else(new_id), "kind": kind, "x": x.round(), "y": y.round(), "w": w.round(), "h": h.round(), "text": text});
+                let item = shape_of(shape, id.clone().unwrap_or_else(new_id))?;
                 match id.and_then(|i| out.iter().position(|x| x["id"].as_str() == Some(&i))) {
                     Some(p) => out[p] = item,
-                    None if out.len() >= 500 => return Err(Error::Bad("a canvas holds at most 500 shapes".into())),
+                    None if out.len() >= MAX_SHAPES => return Err(Error::Bad(format!("a canvas holds at most {MAX_SHAPES} shapes"))),
                     None => out.push(item),
                 }
             }
@@ -2695,6 +2703,12 @@ impl Store {
         if !images.is_empty() { meta.insert("comment_images".into(), Value::Object(images)); }
         let notes = self.notes_of(file_id, &ids, &q)?;
         if !notes.is_empty() { meta.insert("briefs".into(), Value::Object(notes)); }
+        let mut shapes = Map::new();
+        for c in &canvases {
+            let list = self.shapes(&s(c, "id"))?;
+            if list.as_array().is_some_and(|l| !l.is_empty()) { shapes.insert(s(c, "id"), list); }
+        }
+        if !shapes.is_empty() { meta.insert("shapes".into(), Value::Object(shapes)); }
         Ok((title.clone(), anyc::pack(&meta, &canvases, &artboards, &links, &comments, &assets, &flow_files)?))
     }
 
@@ -2704,7 +2718,8 @@ impl Store {
     /// {canvas} for those canvases. Any other canvas has no folder: the folder path a version 1 or 2 file was saved
     /// with is ignored, and `warnings` names each canvas that came without its flow folder that way. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
     /// their SHA-256 are stored too, each artboard's `refs` are the blobs its HTML names, and each comment gets back the images
-    /// the file lists for it under the meta key `comment_images`. Fail with `Bad` when `data` is not
+    /// the file lists for it under the meta key `comment_images`. The texts and sections of each canvas come back too, `warnings` telling
+    /// how many were refused (see `restore_shapes`). Fail with `Bad` when `data` is not
     /// a valid .anyc file or one of its flow files has a path refused by [`flow::check_rel`], appears twice in its canvas, belongs
     /// to no canvas of the file or has no matching asset, or the file holds more than [`MAX_FLOW_FILES`] flow files, writing
     /// nothing then; with the `Limit` of [`crate::check_page`] when one of its canvases fails it, and with a `Limit` of kind
@@ -2773,9 +2788,25 @@ impl Store {
         let notes: Map<String, Value> = d.meta.get("briefs").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         self.restore_notes(&fid, &notes, &cmap, &amap)?;
         let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; tree.contains_key(cid).then(|| json!({"canvas": cid})) }).collect();
-        let warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
+        let mut warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
             .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {} --flow <folder>", cmap[&s(c, "id")], cmap[&s(c, "id")])).collect();
+        warnings.extend(self.restore_shapes(&d, &cmap)?);
         Ok(json!({"id": fid, "title": title, "canvases": cmap.len(), "flows": flows, "warnings": warnings}))
+    }
+
+    /// Write the texts and sections of the unpacked .anyc `d`, kept under its meta key `shapes` as {canvas id: [shape]}, onto the
+    /// imported canvases (old to new ids in `cmap`), each with a new id. The ones `shape_of` refuses and those past MAX_SHAPES of
+    /// a canvas are left out, and so are canvases the file does not hold; return one warning per canvas that lost any.
+    fn restore_shapes(&self, d: &anyc::Unpacked, cmap: &HashMap<String, String>) -> Result<Vec<String>> {
+        let shapes: Map<String, Value> = d.meta.get("shapes").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+        let mut warnings = Vec::new();
+        for (old, list) in &shapes {
+            let (Some(cid), Some(list)) = (cmap.get(old), list.as_array()) else { continue };
+            let kept: Vec<Value> = list.iter().filter_map(|v| shape_of(v, new_id()).ok()).take(MAX_SHAPES).collect();
+            if kept.len() < list.len() { warnings.push(format!("canvas {cid}: {} texts or sections of the file are not valid and were left out", list.len() - kept.len())); }
+            if !kept.is_empty() { self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("shapes:{cid}"), Value::Array(kept).to_string()])?; }
+        }
+        Ok(warnings)
     }
 
     /// Return the briefs of file `file_id`, of its canvases (`ids`, bound to the placeholders `q`) and of their stored artboards
@@ -3500,6 +3531,37 @@ mod tests {
         assert_eq!(st.archive_file(&fid, true).unwrap()["archived_at"], first);
         assert_eq!(st.list_files("", false).unwrap()[0]["archived_at"], first);
         assert!(st.archive_file(&fid, false).unwrap()["archived_at"].is_null());
+    }
+
+    #[test]
+    fn texts_and_sections_travel_inside_the_anyc_and_bad_ones_are_left_out() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-shapepack-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("t", "chat", "", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        let bare = st.export_file(&fid).unwrap().1;
+        st.shape(&cid, &json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "Login"}), None).unwrap();
+        st.shape(&cid, &json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"}), None).unwrap();
+        let packed = st.export_file(&fid).unwrap().1;
+        let import = |data: &[u8]| -> (Vec<Value>, usize) {
+            let r = st.import_file(data, "", "").unwrap();
+            let new = s(&st.all("SELECT id FROM canvases WHERE file_id=?", params![r["id"].as_str()]).unwrap()[0], "id");
+            assert_ne!(new, cid);
+            let list = st.shapes(&new).unwrap().as_array().unwrap().iter().cloned().map(|mut x| { assert!(x["id"].is_string()); x["id"] = Value::Null; x }).collect();
+            (list, r["warnings"].as_array().unwrap().len())
+        };
+        let mut want = st.shapes(&cid).unwrap().as_array().unwrap().clone();
+        want.iter_mut().for_each(|x| x["id"] = Value::Null);
+        assert_eq!(import(&packed), (want, 0));
+        assert_eq!(import(&bare), (vec![], 0));
+        let ok = json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"});
+        let with = |k: &str, v: Value| { let mut o = ok.clone(); o[k] = v; o };
+        let swap = |list: Value| edited(&packed, &format!("UPDATE meta SET v='{}' WHERE k='shapes'", json!({cid.as_str(): list, "other": [ok]})));
+        let (kept, warned) = import(&swap(json!([ok, with("kind", json!("script")), with("w", json!(0)), with("x", json!("1")), with("text", json!("x".repeat(4001))), 7])));
+        assert_eq!((kept.len(), warned), (1, 1));
+        assert_eq!(import(&swap(json!(vec![ok.clone(); 501]))).0.len(), 500);
+        assert_eq!(import(&edited(&packed, "UPDATE meta SET v='[broken' WHERE k='shapes'")), (vec![], 0));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn flow_rows(packed: &[u8]) -> Vec<(String, String)> {
