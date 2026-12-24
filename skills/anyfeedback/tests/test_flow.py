@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api, live, open_canvas
+from conftest import api, click_still, live, open_canvas, until
 import flow
 import shot
 from test_canvas_e2e import _board_pixels
@@ -463,7 +463,7 @@ def test_comment_on_an_edge_pins_on_the_arrow_and_follows_it(browser, base, flow
     page.locator(".composer textarea").press("Control+Enter")
     expect = page.locator(".canvas-pin")
     expect.wait_for(timeout=5000)
-    com = api(base, "GET", f"/api/canvas/{c}")["comments"][0]
+    com = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"][0])
     assert com["artboard_id"] is None and com["anchor"]["kind"] == "edge" and com["anchor"]["edge"] == "list-new"
     assert (com["anchor"]["from"], com["anchor"]["to"]) == ("list", "new") and 0 < com["anchor"]["t"] < 1
     x0 = page.evaluate("parseFloat(document.querySelector('.canvas-pin').style.left)")
@@ -481,13 +481,13 @@ def test_agent_question_shows_as_a_question_pin_and_takes_an_answer(browser, bas
     pin = page.locator('.ab[data-id="list"] .pin.ask')
     pin.wait_for(timeout=10000)
     assert pin.text_content() == "?"
-    pin.click(force=True)
+    click_still(pin)
     page.locator(".thread").wait_for()
     assert page.locator(".thread .m .who b").first.text_content() == "Agent"
     page.locator(".thread .answer textarea").fill("Yes, managers only")
     page.locator(".thread .answer textarea").press("Control+Enter")
     page.wait_for_function("!document.querySelector('.pin.ask')", timeout=10000)
-    after = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"])
+    after = until(lambda: next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"]), lambda x: x["state"] == "open")
     assert after["state"] == "open"
     page.close()
 
@@ -1054,7 +1054,7 @@ def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, b
     panel.locator(".add input.l").fill("Cartão")
     panel.locator(".add button").click()
     expect(panel.locator(".lk")).to_have_count(2)
-    saved = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][0]
+    saved = until(lambda: json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))["screens"][0], lambda x: len(x.get("links", [])) == 2)
     assert saved["brief"] == "Lista do agente" and saved["links"][1] == {"url": "https://trello.com/c/abc", "label": "Cartão"}
     panel.locator(".lk button").first.click()
     expect(panel.locator(".lk")).to_have_count(1)

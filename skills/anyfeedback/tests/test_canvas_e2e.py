@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import APIResponse, Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
-from conftest import api, live as _live, open_canvas
+from conftest import api, live as _live, open_canvas, until
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
@@ -83,7 +83,7 @@ def test_reply_and_republish_update_live(setup):
     page, base, c, a = setup
     _comment_on_button(page, a, "Change the label")
     expect(page.locator(".pin")).to_have_count(1)
-    m = api(base, "GET", "/api/inbox?chat=chat-x")[0]
+    m = _inbox(base)[0]
     api(base, "POST", f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
     api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing", "artboards": [a]})
     expect(page.locator("#title")).to_have_class("thinking", timeout=2000)
@@ -204,7 +204,7 @@ def test_pin_on_an_element_below_the_fold_lands_on_it_and_the_artboard_keeps_its
     expect(page.locator(".pin")).to_have_count(1, timeout=3000)
     time.sleep(1.5)
     frame_h = page.evaluate(f"document.querySelector('.ab[data-id=\\'{a}\\'] .frame').offsetHeight")
-    anchor = api(base, "GET", f"/api/canvas/{c}")["comments"][0]["anchor"]
+    anchor = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"][0]["anchor"])
     page.close()
     assert frame_h < 1800 and anchor["tag"] == "button"
 
@@ -225,7 +225,7 @@ def test_a_comment_the_server_refuses_shows_at_once_keeps_its_text_and_goes_out_
     thread.locator(".out.failed").get_by_role("button", name="Try again").click()
     expect(thread.locator(".out")).to_have_count(0)
     expect(thread).to_contain_text("keeps it")
-    assert [x["text"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]] == ["keeps it"]
+    assert [x["text"] for x in until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"])] == ["keeps it"]
 
 
 def _inbox(base, n=1, timeout=4):
@@ -626,7 +626,7 @@ def test_reject_is_one_click_with_undo_and_takes_the_open_requests_out_of_the_qu
     ab.locator(".frame").hover()
     ab.locator(".vd .no").click()
     expect(page.locator(".undo")).to_have_count(0, timeout=8000)
-    got = api(base, "GET", f"/api/canvas/{c}")["comments"]
+    got = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], lambda x: any(m["anchor"].get("verdict") == "rejected" for m in x))
     if __import__("os").environ.get("ANYFEEDBACK_BIN"):
         assert [m["state"] for m in got if m["text"] == "bigger"] == ["resolved"]
     assert any(m["anchor"].get("verdict") == "rejected" for m in got)
@@ -904,7 +904,7 @@ def test_a_finished_change_is_cleared_or_sent_back_from_the_panel(setup):
     box.fill("Too big now")
     box.press("Enter")
     expect(cards).to_have_count(1, timeout=5000)
-    assert any(r["text"] == "Too big now" for m in api(base, "GET", f"/api/canvas/{c}")["comments"] for r in m["replies"])
+    assert until(lambda: any(r["text"] == "Too big now" for m in api(base, "GET", f"/api/canvas/{c}")["comments"] for r in m["replies"]))
     page.locator("#bp .bp-clear").click()
     expect(cards).to_have_count(0)
 
@@ -1818,7 +1818,7 @@ def test_escape_keeps_the_text_as_a_draft_then_closes_the_thread(setup):
     expect(page.locator(".pin.held")).to_have_count(1, timeout=3000)
     page.keyboard.press("Escape")
     expect(page.locator("#t-com")).to_have_attribute("aria-pressed", "true")
-    held = api(base, "GET", f"/api/canvas/{c}")["comments"][0]
+    held = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"][0])
     assert held["state"] == "held" and held["text"] == "draft text"
     page.keyboard.press("KeyV")
     expect(page.locator("#t-move")).to_have_attribute("aria-pressed", "true")
@@ -1930,7 +1930,7 @@ def test_trash_removes_the_comment_after_5s_unless_undone(setup):
     assert len(api(base, "GET", f"/api/canvas/{c}")["comments"]) == 1
     expect(page.locator(".undo")).to_have_count(0, timeout=7000)
     expect(page.locator(".pin")).to_have_count(0)
-    assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []
+    assert until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], lambda x: x == []) == []
 
 
 def test_arrange_can_be_undone_before_it_is_saved(setup):
@@ -1977,7 +1977,7 @@ def test_home_lists_files_searches_and_opens_a_canvas(setup):
     proto.locator(".st").click()
     page.locator("#menu button", has_text="Approved").click()
     expect(proto.locator(".st.approved")).to_have_text("Approved")
-    assert next(f for f in api(base, "GET", "/api/files") if f["title"] == "proto")["status"] == "approved"
+    assert until(lambda: next(f for f in api(base, "GET", "/api/files") if f["title"] == "proto")["status"], lambda x: x == "approved") == "approved"
     page.keyboard.press("Control+k")
     expect(page.locator("#q")).to_be_focused()
     page.keyboard.type("shop")
@@ -2511,7 +2511,7 @@ def test_agent_question_is_answered_in_the_for_you_tab(setup):
     card.locator("textarea").fill("Yes")
     card.locator("textarea").press("Enter")
     expect(card).to_have_count(0, timeout=4000)
-    assert api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"] == "Yes"
+    assert until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"][0]["replies"][-1]["text"]) == "Yes"
 
 
 def test_pending_comment_is_resolved_in_the_queue_of_for_you(setup):
@@ -2524,7 +2524,7 @@ def test_pending_comment_is_resolved_in_the_queue_of_for_you(setup):
     expect(rows).to_have_count(2)
     rows.first.locator("button.th-ok").click()
     expect(rows).to_have_count(1, timeout=4000)
-    assert [x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == ids[0]] == ["resolved"]
+    assert until(lambda: [x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == ids[0]], lambda x: x == ["resolved"]) == ["resolved"]
 
 
 def test_canvas_shows_the_picture_the_agent_chose(setup):
@@ -2609,7 +2609,7 @@ def test_home_folders_hold_files_moved_by_menu_or_drag(setup):
     expect(page.locator("#toast")).to_contain_text("went to Drafts")
     expect(page.locator("#h")).to_have_text("Drafts")
     expect(cards).to_have_count(2)
-    assert [f["folder_id"] for f in api(base, "GET", "/api/files")] == [None, None]
+    assert until(lambda: [f["folder_id"] for f in api(base, "GET", "/api/files")], lambda x: x == [None, None]) == [None, None]
 
 
 def test_home_folder_shows_one_button_and_the_same_menu_on_the_right_click(setup):
@@ -2694,7 +2694,7 @@ def test_send_on_one_canvas_releases_the_held_comments_of_the_whole_file(setup):
     expect(page.locator("#t-send b")).to_have_text("2", timeout=4000)
     page.locator("#t-send").click()
     expect(page.locator("#t-send")).to_be_hidden(timeout=4000)
-    assert [x["state"] for x in api(base, "GET", f"/api/canvas/{other}")["comments"]] == ["open"]
+    assert until(lambda: [x["state"] for x in api(base, "GET", f"/api/canvas/{other}")["comments"]], lambda x: x == ["open"]) == ["open"]
 
 
 def test_ctrl_enter_outside_a_text_field_sends_every_held_comment(setup):
@@ -2705,7 +2705,7 @@ def test_ctrl_enter_outside_a_text_field_sends_every_held_comment(setup):
     expect(page.locator("#t-send")).to_have_attribute("data-tip", "Send  Ctrl+Enter")
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator("body").press("Control+Enter")
     expect(page.locator("#t-send")).to_be_hidden(timeout=4000)
-    assert {x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]} == {"open"}
+    assert until(lambda: {x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]}, lambda x: x == {"open"}) == {"open"}
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "three", "author": "V", "held": True})
     expect(page.locator("#t-send")).to_be_visible(timeout=4000)
     page.locator("body").press("Control+Enter")
@@ -2736,7 +2736,7 @@ def test_text_tool_edits_in_place_and_holds_a_suggestion(setup):
     page.keyboard.type("Download")
     page.keyboard.press("Enter")
     expect(page.locator("#t-send")).to_contain_text("1")
-    got = api(base, "GET", f"/api/canvas/{c}")["comments"]
+    got = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"])
     assert [(x["state"], x["meta"]["edit"], x["anchor"]["selector"]) for x in got] == [("held", {"before": "Export", "after": "Download"}, '[data-testid="export"]')]
     btn = fr.locator('[data-testid="export"]')
     expect(btn).to_have_attribute("data-rf-sug", "")
@@ -2786,7 +2786,7 @@ def test_left_menu_orders_renames_and_trashes_canvases(browser, base):
     page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]').click(button="right")
     page.locator('.ctx:not(.closing) button[data-act="trash"]').click()
     expect(page.locator(f'.nav a[data-id="{ids["Screen 2"]}"]')).to_have_count(0, timeout=9000)
-    assert ids["Screen 2"] in [c["id"] for c in api(base, "GET", "/api/canvases/trash")]
+    assert until(lambda: ids["Screen 2"] in [c["id"] for c in api(base, "GET", "/api/canvases/trash")])
     page.goto(base + "/")
     page.locator("#trash-tab").click()
     card = page.locator(f'.card[data-id="{ids["Screen 2"]}"]')
@@ -2796,7 +2796,7 @@ def test_left_menu_orders_renames_and_trashes_canvases(browser, base):
     page.locator("#menu button", has_text="Restore").click()
     expect(card).to_have_count(0)
     expect(page.locator("#toast")).to_contain_text("restored", timeout=15000)
-    assert ids["Screen 2"] not in [c["id"] for c in api(base, "GET", "/api/canvases/trash")]
+    assert until(lambda: ids["Screen 2"] not in [c["id"] for c in api(base, "GET", "/api/canvases/trash")])
     page.close()
 
 
@@ -2963,7 +2963,7 @@ def test_side_panel_has_a_chat_with_the_agent_and_a_queue_of_what_waits_for_it(s
     box.fill("is the header final?")
     box.press("Enter")
     expect(page.locator(".bp-chat .msg.me")).to_contain_text("is the header final?")
-    sent = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "is the header final?")
+    sent = until(lambda: next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "is the header final?"))
     assert sent["anchor"]["kind"] == "canvas" and sent["state"] == "open"
     api(base, "POST", f"/api/comments/{sent['id']}/claim", {"chat_id": "chat-x"})
     api(base, "POST", f"/api/comments/{sent['id']}/reply", {"text": "Not yet, v2 tomorrow", "files": []})
@@ -3073,7 +3073,7 @@ def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_windo
     expect(page.locator(f'.ab[data-id="{a}"]')).to_have_count(0)
     expect(page.get_by_text("Artboard deleted")).to_be_visible()
     page.wait_for_timeout(5800)
-    st = api(base, "GET", f"/api/canvas/{c}")
+    st = until(lambda: api(base, "GET", f"/api/canvas/{c}"), lambda x: x["artboards"] == [] and x["comments"] == [])
     assert st["artboards"] == [] and st["comments"] == []
 
 
@@ -3138,7 +3138,7 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     page.mouse.click(fb["x"] - 60, fb["y"] + fb["height"] - 20, button="right")
     page.locator(".ctx button", has_text="New section").click()
     expect(page.locator(".shape.section")).to_have_count(1)
-    sec = api(base, "GET", f"/api/canvas/{c}")["shapes"][1]
+    sec = until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][1])
     api(base, "POST", f"/api/canvas/{c}/shapes", {"shape": dict(sec, x=-200, y=-200, w=4000, h=3000)})
     page.wait_for_function("(s => s && s.style.left === '-200px' && s.style.width === '4000px')(document.querySelector('.shape.section'))", timeout=5000)
     for _ in range(4):
@@ -3189,13 +3189,13 @@ def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     page.mouse.up()
     expect(page.locator(".shape.section:not(.draft)")).to_have_count(1)
     expect(page.locator("#t-sec")).to_have_attribute("aria-pressed", "false")
-    sh = api(base, "GET", f"/api/canvas/{c}")["shapes"][0]
+    sh = until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][0])
     z = page.evaluate("() => { const m = new DOMMatrix(getComputedStyle(document.getElementById('world')).transform); return m.a; }")
     assert sh["kind"] == "section" and abs(sh["w"] * z - 150) < 3 and abs(sh["h"] * z - 100) < 3
     page.keyboard.press("Shift+KeyS")
     page.mouse.click(x, fb["y"] + fb["height"] - 20)
     expect(page.locator(".shape.section:not(.draft)")).to_have_count(2)
-    assert api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["w"] == 1600
+    assert until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["w"]) == 1600
 
 
 @pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="stopping the agent and the order of its queue are in the Rust engine")
@@ -3289,7 +3289,7 @@ def test_an_image_pasted_in_the_side_panel_chat_reaches_the_agent_and_shows_in_t
     box.press("Enter")
     box.press("Enter")
     expect(page.locator(".bp-chat .msg.me .imgs button")).to_have_count(1, timeout=5000)
-    assert [x["text"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]].count("like this print") == 1
+    assert until(lambda: [x["text"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]].count("like this print")) == 1
     expect(page.locator(".bp-send .att img")).to_have_count(0)
     m = next(x for x in _inbox(base) if x["text"] == "like this print")
     assert m["images"][0]["mime"] == "image/webp" and os.path.getsize(m["images"][0]["path"]) > 0

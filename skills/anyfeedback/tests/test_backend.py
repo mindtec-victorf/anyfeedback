@@ -3,7 +3,7 @@ import json
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api, open_canvas
+from conftest import api, click_still, open_canvas, until
 from test_flow import write_flow
 import flow
 
@@ -149,17 +149,17 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     assert page.locator("#t-q b").text_content() == "1"
     page.locator('.bp-tabs button[data-tab="you"]').click()
     assert page.locator(".bp-q .opts button.sug").text_content().startswith("SQLite")
-    page.locator(".canvas-pin.ask").click(force=True)
+    click_still(page.locator(".canvas-pin.ask"))
     page.locator(".thread .opts button", has_text="Postgres").click()
     page.wait_for_function("!document.querySelector('.canvas-pin.ask')", timeout=10000)
-    after = next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"])
+    after = until(lambda: next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"]), lambda x: x["replies"])
     assert after["state"] == "open" and after["replies"][-1]["text"] == "Postgres"
     page.locator("#t-com").click()
     page.locator('.bn[data-id="b:api"] .bn-b').click()
     page.locator(".composer textarea").fill("Rate limit here")
     page.locator(".composer .send").click()
     page.wait_for_function("document.querySelectorAll('.canvas-pin').length === 2", timeout=10000)
-    mine = [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "Rate limit here"][0]
+    mine = until(lambda: [x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["text"] == "Rate limit here"][0])
     assert mine["anchor"]["kind"] == "node" and mine["anchor"]["node"] == "api" and mine["meta"]["via"] == "node"
     page.close()
 
