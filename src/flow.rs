@@ -2044,7 +2044,7 @@ pub fn check(folder: &Path) -> Result<Value> {
         let Some(html) = fl.files.get(from).and_then(|p| built.get(p)) else { continue };
         if sel.is_empty() { if !id.starts_with("d:") && e["back"] != true { bare.push(id); } continue; }
         if crate::node::shown(html, sel) == Some(false) {
-            warnings.push(format!("arrow: {id} leaves {sel:?}, which screen {from} does not show: give from_selector the button the person clicks (flow-file --path flow.json)"));
+            warnings.push(format!("arrow: {id} leaves {sel:?}, which screen {from} does not show or has disabled: give from_selector the button the person clicks (flow-file --path flow.json)"));
         }
     }
     if !bare.is_empty() { warnings.push(format!("arrow: {} leave no button ({}): give each its from_selector in flow.json, or add it with flow-add-edge --selector", bare.len(), bare.join(", "))); }

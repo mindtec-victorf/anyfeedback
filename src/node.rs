@@ -136,13 +136,15 @@ fn elements(frag: &str) -> usize {
     v
 }
 
-/// Return whether `html` shows an element `sel` matches: false when it has none, or when the first one or an element around it is hidden in the page itself
+/// Return whether `html` shows an element `sel` matches: false when it has none, or when the first one or an element around it is hidden or disabled in the page itself
 /// (`hidden`, `display:none` in its style, a template or a closed dialog); a style sheet that hides it is not seen. None when
 /// `sel` cannot be looked for (see `find`).
 pub fn shown(html: &str, sel: &str) -> Option<bool> {
     static OFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)^<[^>]*?\s(?:hidden(?:[\s=>/])|style\s*=\s*["'][^"']*display\s*:\s*none)"#).unwrap());
+    static DISABLED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)^<[^>]*?\s(?:disabled(?:[\s=>/])|aria-disabled\s*=\s*["']?true)"#).unwrap());
     let at = match find(html, sel) { Ok(f) => f, Err(Error::NotFound(_)) => return Some(false), Err(_) => return None };
     let around = ["[hidden]", "[style*='display:none']", "[style*='display: none']", "template:not([shadowrootmode])", "dialog:not([open])"];
+    if DISABLED.is_match(&html[at.start..at.end]) { return Some(false); }
     let within = !sel.contains(',') && around.iter().any(|a| find(html, &format!("{a} {sel}")).is_ok_and(|f| f.start == at.start));
     Some(!OFF.is_match(&html[at.start..at.end]) && !within)
 }

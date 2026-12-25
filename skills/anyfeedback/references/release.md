@@ -4,7 +4,7 @@
 
 ## From the release to its end
 
-`kind=release` covers everything in `anchor.pages`: one entry per canvas, with its `canvas_id` and `artboards`, named with their ids in the text. All of them are approved, also the ones the person had not approved before. One line covers the whole release, even when it spans pages.
+`kind=release` covers everything in `anchor.pages`: one entry per canvas, with its `canvas_id` and `artboards`, which `start` lists with their ids. All of them are approved, also the ones the person had not approved before. One line covers the whole release, even when it spans pages.
 
 1. **Answer the pin** with `reply`. If the project or the scope is unclear, ask on it before building.
 2. **Record it:** `$RF note --canvas <canvas> --text "Approved and released: <artboard ids and labels>"`, and `$RF file-status --canvas <canvas> --status approved` when it covers the whole file.
@@ -16,7 +16,7 @@
 
 **What does not close it:** delivering every artboard, an answer, `--review`, and `state --state delivered`, which refuses a comment off any artboard. Only `finish`, `resolve` or `fail` ends a release. Before you leave the work, check:
 
-- Every artboard shows `verified` or `divergence_accepted` in `$RF coverage --canvas <canvas>`: `finish` the release. `coverage` does not list an open release, so nothing reminds you. When the person replies on it, it comes back to your inbox: `start` it again.
+- Every artboard shows `verified` or `divergence_accepted` in `$RF coverage --canvas <canvas>`: `finish` the release. `coverage` does not list an open release, so nothing reminds you. When the person replies on it, it comes back to your inbox: `start` it again. Once you answered it, it is not announced again until then.
 - An artboard was rejected meanwhile: leave it out, name it in the summary and `finish` with the others.
 - Something waits for the person: keep the release started and say on its pin what waits.
 - The build was given up: `$RF fail --comment <release id> --reason "<why>"`.

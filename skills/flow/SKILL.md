@@ -63,7 +63,7 @@ $RF flow-add-decision --canvas <canvas> --id valid --label "File valid?" --from 
 $RF flow-add-variant --canvas <canvas> --screen new --id new-upload --label "Upload first" --file drafts/new-upload.html
 ```
 
-`--selector` is the element the arrow leaves from; `--logic` is the condition, shown on hover. Without `--id`, a short id is made from the label. Add a decision only where the flow really branches, then one `flow-add-edge` per branch from it. People choose a variant on the canvas.
+`--selector` is the element the arrow leaves from; `--selector "text=Send"` picks the button by what it says, also inside a web component; of several matches the visible one counts, so one arrow serves the phone and the desktop. `--logic` is the condition, shown on hover. Without `--id`, a short id is made from the label. Add a decision only where the flow really branches, then one `flow-add-edge` per branch from it. People choose a variant on the canvas.
 
 ## 6. Back end (optional)
 
