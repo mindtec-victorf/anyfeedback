@@ -297,7 +297,8 @@ pub enum Verb {
         #[arg(long, default_value = "point", value_parser = ["point", "click", "select", "type"])] action: String, #[arg(long, default_value = "")] text: String,
         #[arg(long)] leave: bool,
     },
-    Watch { #[arg(long)] chat: String },
+    #[command(about = "Print one line per comment that arrives for this chat, until stopped. With --once, say nothing of the comments an agent already received and end as soon as a new one arrives: run in the background with no time limit, its end is the only thing that wakes you.")]
+    Watch { #[arg(long)] chat: String, #[arg(long)] once: bool },
     #[command(about = "Block until comments arrive for this chat and return them as JSON ([] after the timeout: call again).")]
     Wait { #[arg(long)] chat: String, #[arg(long, default_value_t = 600)] timeout: u64, #[arg(long, help = "every field of each comment, briefs included")] json: bool },
     AgentGuide,
@@ -749,8 +750,9 @@ pub fn line(item: &Value) -> String {
 /// (start time in nanoseconds and process id), and when the server answers that a newer watch took over, this one prints
 /// "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and exits with code 0. A failed request or a server
 /// that cannot be reached never ends the watch: the reason goes to stderr and it tries again after a pause that doubles each
-/// time (1 s up to 30 s, back to 1 s after an answer), keeping the last sequence number printed so no comment is printed twice.
-fn watch(chat: &str) -> ! {
+/// time (1 s up to 30 s, back to 1 s after an answer), keeping the last sequence number printed so no comment is printed twice. With `once`, a comment an agent already received is not printed
+/// and the process ends with code 0 after the first ones printed; there is no time limit.
+fn watch(chat: &str, once: bool) -> ! {
     let me = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
     let mut since = 0i64;
     let mut pause = 1;
@@ -768,10 +770,14 @@ fn watch(chat: &str) -> ! {
         match items {
             Ok(items) => {
                 pause = 1;
+                let mut told = false;
                 for it in items {
-                    println!("{}", line(&it));
                     since = since.max(it["seq"].as_i64().unwrap_or(0));
+                    if once && it["redelivered"] == true { continue; }
+                    println!("{}", line(&it));
+                    told = true;
                 }
+                if once && told { std::process::exit(0); }
             }
             Err(e) => {
                 eprintln!("anyfeedback: {e}; trying again in {pause} s");
@@ -1866,7 +1872,7 @@ pub fn run(cli: Cli) {
             if let Err(e) = rt.block_on(server::run(port, |_| {})) { die(e); }
             return;
         }
-        Verb::Watch { chat } => watch(&chat),
+        Verb::Watch { chat, once } => watch(&chat, once),
         Verb::AgentGuide => {
             print!("{}", guide(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "anyfeedback".into())));
             return;

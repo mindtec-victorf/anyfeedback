@@ -2078,3 +2078,18 @@ def test_republishing_by_id_without_a_label_keeps_name_size_and_place(env, anyfe
     assert "Two" in cli(env, "get-node", "--canvas", c, "--artboard", a, "--selector", "h1")["html"]
     r = subprocess.run([*CMD, "publish", "--canvas", c, "--file", str(page)], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
     assert r.returncode == 1 and "--label" in json.loads(r.stdout)["message"]
+
+
+def test_watch_once_waits_for_a_comment_no_agent_received_and_ends_with_it(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+    _post_comment(env, anyfeedback_home, c, "old")
+    cli(env, "wait", "--chat", "chat-x", "--timeout", "5")
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x", "--once"], env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        time.sleep(1.5)
+        assert p.poll() is None
+        _post_comment(env, anyfeedback_home, c, "new")
+        out, _ = p.communicate(timeout=10)
+    finally:
+        p.kill()
+    assert p.returncode == 0 and out.strip().endswith(":: new") and "old" not in out

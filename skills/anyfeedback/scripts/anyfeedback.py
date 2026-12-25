@@ -142,8 +142,8 @@ def _line(item: dict) -> str:
     return f'ANYFEEDBACK comment={item["id"]} canvas={item["canvas_id"]} n={item["number"]} artboard="{label}"{extra} :: {text}'
 
 
-def watch(chat: str) -> None:
-    """Print one line per comment that becomes open for `chat` (new, expired claim or adopted), restarting the server whenever it stops answering, until a newer watch of the same chat starts: each poll carries this process's watcher token (start time in nanoseconds and process id), and when the server answers that a newer watch took over, this one prints "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and returns."""
+def watch(chat: str, once: bool = False) -> None:
+    """With `once`, skip the comments an agent already received and return after the first new ones. Print one line per comment that becomes open for `chat` (new, expired claim or adopted), restarting the server whenever it stops answering, until a newer watch of the same chat starts: each poll carries this process's watcher token (start time in nanoseconds and process id), and when the server answers that a newer watch took over, this one prints "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and returns."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     me = f"{time.time_ns()}-{os.getpid()}"
@@ -160,9 +160,12 @@ def watch(chat: str) -> None:
         except OSError:
             time.sleep(1)
             continue
-        for it in items:
+        fresh = [it for it in items if not (once and it.get("redelivered"))]
+        since = max([since, *(it["seq"] for it in items)])
+        for it in fresh:
             print(_line(it), flush=True)
-            since = max(since, it["seq"])
+        if once and fresh:
+            return
 
 
 def wait(chat: str, timeout: int) -> list:
@@ -395,7 +398,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("cursor", help="show this agent's named cursor on an element of an artboard, or remove it with --leave")
     s.add_argument("--canvas", required=True); s.add_argument("--agent", required=True); s.add_argument("--artboard", default=""); s.add_argument("--selector", default="")
     s.add_argument("--action", default="point", choices=["point", "click", "select", "type"]); s.add_argument("--text", default=""); s.add_argument("--leave", action="store_true")
-    s = sub.add_parser("watch"); s.add_argument("--chat", required=True)
+    s = sub.add_parser("watch"); s.add_argument("--chat", required=True); s.add_argument("--once", action="store_true", help="end as soon as a comment no agent received arrives")
     s = sub.add_parser("wait", help="block until comments arrive for this chat and return them as JSON ([] after the timeout: call again)"); s.add_argument("--chat", required=True); s.add_argument("--timeout", type=int, default=600); s.add_argument("--json", action="store_true", help="every field of each comment, as this script always prints")
     sub.add_parser("agent-guide")
     sub.add_parser("mcp", help="serve the verbs of this CLI as MCP tools over stdio, for any agent that speaks MCP")
@@ -413,7 +416,7 @@ def main(argv: list[str] | None = None) -> None:
         server.run(a.port)
         return
     if a.verb == "watch":
-        return watch(a.chat)
+        return watch(a.chat, a.once)
     if a.verb == "mcp":
         return mcp(sub)
     if a.verb == "agent-guide":
