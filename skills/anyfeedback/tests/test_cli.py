@@ -2093,3 +2093,26 @@ def test_watch_once_waits_for_a_comment_no_agent_received_and_ends_with_it(env, 
     finally:
         p.kill()
     assert p.returncode == 0 and out.strip().endswith(":: new") and "old" not in out
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine closes an approval on delivery")
+def test_an_approval_reaches_the_agent_once_and_the_file_says_what_is_left(env, anyfeedback_home, tmp_path):
+    page = tmp_path / "a.html"
+    page.write_text("<p>a</p>", encoding="utf-8")
+    made = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")
+    c = made["id"]
+    ids = [cli(env, "publish", "--canvas", c, "--label", n, "--file", str(page))["id"] for n in ("One", "Two", "Three")]
+    say = lambda a, anchor, text: _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": anchor, "text": text, "author": "V"})["id"]
+    say(ids[1], {"selector": "p"}, "bigger")
+    cli(env, "wait", "--chat", "chat-x", "--timeout", "5")
+    say(ids[0], {"kind": "verdict", "verdict": "approved"}, "Approved")
+    r = subprocess.run([*CMD, "watch", "--chat", "chat-x", "--once"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
+    assert 'kind=verdict verdict=approved approved=1/3 left="Two, Three"' in r.stdout
+    assert [i["text"] for i in cli(env, "inbox", "--chat", "chat-x")] == ["bigger"]
+    r = subprocess.run([*CMD, "coverage", "--file", made["file_id"]], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
+    p = json.loads(r.stdout)["pages"][0]
+    assert r.returncode == 1 and [[a["label"] for a in p[k]] for k in ("approved", "commented", "to_see", "rejected")] == [["One"], ["Two"], ["Three"], []]
+    assert p["commented"][0]["open"] == 1
+    say(ids[2], {"kind": "verdict", "verdict": "rejected"}, "Rejected")
+    cli(env, "wait", "--chat", "chat-x", "--timeout", "5")
+    assert [i["text"] for i in cli(env, "inbox", "--chat", "chat-x")] == ["bigger", "Rejected"]

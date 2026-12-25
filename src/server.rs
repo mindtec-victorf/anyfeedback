@@ -307,11 +307,20 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
 
 /// Give each comment of `items` that sits on an element of an artboard its `element`, as the artboard has it now: {selector, text: what
 /// it says, cut to 120 characters, null when it cannot be read, gone: true when the artboard no longer has it}. A comment on
-/// an area gets the element that fills most of it.
+/// an area gets the element that fills most of it, and a decision of the person `page`: {approved, of, left}, how many artboards of its page are approved, out of how
+/// many, and the labels of the others.
 fn with_elements(st: &Store, items: &mut [Value]) {
     let mut flows: HashMap<String, Option<(std::path::PathBuf, Value)>> = HashMap::new();
     let mut pages: HashMap<(String, String), Option<String>> = HashMap::new();
     for it in items {
+        if it["anchor"]["kind"] == "verdict" {
+            let Ok(c) = st.get_canvas(&text(it, "canvas_id")) else { continue };
+            let r = crate::store::review(&c);
+            let of = |k: &str| r[k].as_array().cloned().unwrap_or_default();
+            let left: Vec<Value> = ["rejected", "commented", "to_see"].into_iter().flat_map(of).map(|a| a["label"].clone()).collect();
+            it["page"] = json!({"approved": of("approved").len(), "of": of("approved").len() + left.len(), "left": left});
+            continue;
+        }
         let sel = it["anchor"]["selector"].as_str().or(it["anchor"]["base"]["selector"].as_str()).unwrap_or("").to_string();
         let at = (text(it, "canvas_id"), text(it, "artboard_id"));
         if sel.is_empty() || sel == "body" || at.1.is_empty() { continue; }

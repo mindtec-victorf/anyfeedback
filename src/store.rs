@@ -153,6 +153,29 @@ fn reopen_rows(tx: &Connection, where_: &str, args: Vec<Sql>) -> Result<Vec<(i64
     Ok(rows)
 }
 
+/// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
+/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the chosen, developing and delivered ones too, commented the ones with a
+/// comment of the person and no decision (with `open`, how many still wait), and to_see the ones with neither.
+pub fn review(canvas: &Value) -> Value {
+    let mut out = json!({"approved": [], "rejected": [], "commented": [], "to_see": []});
+    for a in canvas["artboards"].as_array().into_iter().flatten().filter(|a| a["state"] != "archived") {
+        let said: Vec<&Value> = canvas["comments"].as_array().into_iter().flatten()
+            .filter(|c| c["artboard_id"] == a["id"] && c["author"] != "agent" && c["anchor"]["kind"] != "verdict" && c["anchor"]["kind"] != "release").collect();
+        let mut one = json!({"id": a["id"], "label": a["label"]});
+        let at = match a["state"].as_str().unwrap_or("") {
+            "approved" | "chosen" | "developing" | "delivered" => "approved",
+            "rejected" => "rejected",
+            _ if said.is_empty() => "to_see",
+            _ => {
+                one["open"] = json!(said.iter().filter(|c| !["resolved", "answered", "delivered"].contains(&c["state"].as_str().unwrap_or(""))).count());
+                "commented"
+            }
+        };
+        if let Some(l) = out[at].as_array_mut() { l.push(one); }
+    }
+    out
+}
+
 /// Take out of the agent's queue the requests of the rejected artboard `artboard_id` of canvas `canvas_id`: each one held, sent, being
 /// worked on or asked by the agent becomes "resolved" with the state it had in `meta.rejected`, and keeps its replies. The comment
 /// `verdict` that rejects it stays, and so does a request that also names other artboards in `meta.targets`. An earlier verdict closes for
@@ -1702,7 +1725,7 @@ impl Store {
     }
 
     /// Mark the open comments `ids` as received by the agent now (first delivery only) and return the ids of the canvases that
-    /// changed.
+    /// changed. An approval, or a decision undone, asks for no work: received, it is resolved, unless someone wrote on its thread.
     pub fn deliver(&self, ids: &[i64]) -> Result<Vec<String>> {
         if ids.is_empty() { return Ok(Vec::new()); }
         let q = vec!["?"; ids.len()].join(",");
@@ -1710,6 +1733,8 @@ impl Store {
         let mut args: Vec<Sql> = vec![Sql::Real(now())];
         args.extend(ids.iter().map(|i| Sql::Integer(*i)));
         self.write(&format!("UPDATE comments SET delivered_at=? WHERE id IN ({q}) AND delivered_at IS NULL"), params_from_iter(args))?;
+        self.write(&format!("UPDATE comments SET state='resolved' WHERE id IN ({q}) AND state='open' AND json_extract(anchor, '$.kind')='verdict' AND json_extract(anchor, '$.verdict')<>'rejected' \
+                             AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id=comments.id)"), params_from_iter(ids.iter()))?;
         Ok(rows.iter().map(|r| s(r, "canvas_id")).collect())
     }
 

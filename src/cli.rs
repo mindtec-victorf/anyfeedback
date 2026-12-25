@@ -206,8 +206,8 @@ pub enum Verb {
     #[command(about = "Return what the person released for development: the rule, and each artboard with its layout contract and the address it is checked at. With --card, also add to that AnyBoard card one reference per artboard, check:anyfeedback verify ..., so the card is delivered only when each page passes; needs devboard on the PATH, or its path in DEVBOARD_BINARY.")]
     Release { #[arg(long)] canvas: String, #[arg(long, help = "<board>/<card id>")] card: Option<String>,
               #[arg(long, help = "<artboard id>=<address of the real page> (repeatable; default: the address it was frozen from)")] url: Vec<String> },
-    #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open.")]
-    Coverage { #[arg(long)] canvas: String },
+    #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open. With --file, tell instead where the person stands on each artboard of every page of the file: approved, rejected, commented (open: how many still wait) or to_see; exit 0 only when all are approved.")]
+    Coverage { #[arg(long, required_unless_present = "file", conflicts_with = "file")] canvas: Option<String>, #[arg(long, help = "file id")] file: Option<String> },
     #[command(about = "Mark an artboard as chosen, approved, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
     Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>,
            #[arg(long, help = "for developing: the chat that builds it, whose own verify does not count (default: this Claude session)")] chat: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
@@ -672,6 +672,20 @@ fn csv(v: &str) -> Vec<String> {
     v.split(',').filter(|x| !x.is_empty()).map(str::to_string).collect()
 }
 
+/// Return where the person stands on the file `file`: {ok, file, pages}, each page as `crate::store::review` tells it with its
+/// `canvas` id and `title`; `ok` is true when every artboard is approved.
+fn review(file: &str) -> Value {
+    let f = call("GET", &format!("/api/files/{}", enc(file)), None, 15);
+    let pages: Vec<Value> = f["canvases"].as_array().into_iter().flatten().map(|c| {
+        let mut r = crate::store::review(&call("GET", &format!("/api/canvas/{}", c["id"].as_str().unwrap_or("")), None, 15));
+        r["canvas"] = c["id"].clone();
+        r["title"] = c["title"].clone();
+        r
+    }).collect();
+    let ok = pages.iter().all(|p| ["rejected", "commented", "to_see"].iter().all(|k| p[*k] == json!([])));
+    json!({"ok": ok, "file": f["title"], "pages": pages})
+}
+
 /// Return `list`, comments as the server sends them, as it is when `whole`, else each one as `short` tells it.
 fn told(list: Value, whole: bool) -> Value {
     if whole { list } else { Value::Array(list.as_array().into_iter().flatten().map(short).collect()) }
@@ -701,7 +715,7 @@ fn short(item: &Value) -> Value {
 
 /// Format one inbox item as the single watcher line read by the agent: ids, kind, the arrow (edge=from→to) of a comment on an
 /// edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, number of targets, chosen layer),
-/// `target=board` for a pin on the whole artboard,
+/// `target=board` for a pin on the whole artboard, the person's decision (verdict=approved) with how many artboards of the page are approved (approved=2/5) and the labels of the others (left="..."),
 /// whether it is a new answer from a person, whether it reached an agent before (redelivered=1), the files of the images attached to that message (images=path,path), the briefs
 /// still empty (brief=missing:artboard,page,file), the element it sits on (at="selector") with what that says now (now="text", or now=gone when the artboard no longer has it), both
 /// quoted and escaped as in JSON because the page wrote them, then the latest human message on one line, cut to 300 characters. A comment the person
@@ -727,6 +741,14 @@ pub fn line(item: &Value) -> String {
     let mut extra = format!(" kind={kind}");
     if kind == "edge" || kind == "wire" { extra += &format!(" {kind}={}→{}", s(&item["anchor"]["from"]), s(&item["anchor"]["to"])); }
     if kind == "node" || kind == "shape" { extra += &format!(" {kind}={}", s(&item["anchor"][kind])); }
+    if kind == "verdict" {
+        extra += &format!(" verdict={}", s(&item["anchor"]["verdict"]));
+        if item["page"].is_object() {
+            let left: Vec<&str> = item["page"]["left"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            extra += &format!(" approved={}/{}", item["page"]["approved"], item["page"]["of"]);
+            if !left.is_empty() { extra += &format!(" left={}", json!(crate::node::cut(&left.join(", "), 200))); }
+        }
+    }
     if let Some(v) = meta["via"].as_str().filter(|v| !v.is_empty()) { extra += &format!(" via={v}"); }
     if let Some(t) = meta["targets"].as_array() { extra += &format!(" targets={}", t.len()); }
     if let Some(l) = meta["layer"].as_str().filter(|v| !v.is_empty()) { extra += &format!(" layer={l}"); }
@@ -2209,8 +2231,8 @@ pub fn run(cli: Cli) {
             _ => mark(&artboard, &state, &this_chat(chat)),
         },
         Verb::Release { canvas, card, url } => release(&canvas, card.as_deref(), &url),
-        Verb::Coverage { canvas } => {
-            let v = coverage(&canvas);
+        Verb::Coverage { canvas, file } => {
+            let v = file.map_or_else(|| coverage(canvas.as_deref().unwrap_or_default()), |f| review(&f));
             println!("{v}");
             std::process::exit(if v["ok"] == json!(true) { 0 } else { 1 });
         }
