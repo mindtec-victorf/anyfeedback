@@ -305,7 +305,7 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
     Ok((html, src))
 }
 
-/// Give each comment of `items` that sits on an element of an artboard its `element`, as the artboard has it now: {selector, text: what
+/// Give each comment of `items` on an artboard of a flow its `artboard_label`, and each that sits on an element of an artboard its `element`, as the artboard has it now: {selector, text: what
 /// it says, cut to 120 characters, null when it cannot be read, gone: true when the artboard no longer has it}. A comment on
 /// an area gets the element that fills most of it, and a decision of the person `page`: {approved, of, left}, how many artboards of its page are approved, out of how
 /// many, and the labels of the others.
@@ -313,6 +313,13 @@ fn with_elements(st: &Store, items: &mut [Value]) {
     let mut flows: HashMap<String, Option<(std::path::PathBuf, Value)>> = HashMap::new();
     let mut pages: HashMap<(String, String), Option<String>> = HashMap::new();
     for it in items {
+        let at = (text(it, "canvas_id"), text(it, "artboard_id"));
+        if it["artboard_label"].is_null() && !at.1.is_empty() {
+            let flow = flows.entry(at.0.clone()).or_insert_with(|| st.flow_data(&at.0).ok().flatten());
+            let of = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+            let screens = flow.iter().flat_map(|(_, d)| of(d, "screens"));
+            if let Some(s) = screens.flat_map(|s| of(&s, "variants").into_iter().chain([s])).find(|s| s["id"] == at.1) { it["artboard_label"] = s["label"].clone(); }
+        }
         if it["anchor"]["kind"] == "verdict" {
             let Ok(c) = st.get_canvas(&text(it, "canvas_id")) else { continue };
             let r = crate::store::review(&c);
@@ -322,7 +329,6 @@ fn with_elements(st: &Store, items: &mut [Value]) {
             continue;
         }
         let sel = it["anchor"]["selector"].as_str().or(it["anchor"]["base"]["selector"].as_str()).unwrap_or("").to_string();
-        let at = (text(it, "canvas_id"), text(it, "artboard_id"));
         if sel.is_empty() || sel == "body" || at.1.is_empty() { continue; }
         let flow = flows.entry(at.0.clone()).or_insert_with(|| st.flow_data(&at.0).ok().flatten());
         let Some(html) = pages.entry(at.clone()).or_insert_with(|| {

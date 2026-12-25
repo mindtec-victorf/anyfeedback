@@ -2096,10 +2096,11 @@ def test_watch_once_waits_for_a_comment_no_agent_received_and_ends_with_it(env, 
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine closes an approval on delivery")
-def test_an_approval_reaches_the_agent_once_and_the_file_says_what_is_left(env, anyfeedback_home, tmp_path):
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_an_approval_reaches_the_agent_once_and_the_file_says_what_is_left(env, anyfeedback_home, tmp_path, start):
     page = tmp_path / "a.html"
     page.write_text("<p>a</p>", encoding="utf-8")
-    made = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")
+    made = cli(env, start, "--title", "T", "--chat", "chat-x")
     c = made["id"]
     ids = [cli(env, "publish", "--canvas", c, "--label", n, "--file", str(page))["id"] for n in ("One", "Two", "Three")]
     say = lambda a, anchor, text: _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": anchor, "text": text, "author": "V"})["id"]
@@ -2107,7 +2108,7 @@ def test_an_approval_reaches_the_agent_once_and_the_file_says_what_is_left(env, 
     cli(env, "wait", "--chat", "chat-x", "--timeout", "5")
     say(ids[0], {"kind": "verdict", "verdict": "approved"}, "Approved")
     r = subprocess.run([*CMD, "watch", "--chat", "chat-x", "--once"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
-    assert 'kind=verdict verdict=approved approved=1/3 left="Two, Three"' in r.stdout
+    assert 'artboard="One"' in r.stdout and 'kind=verdict verdict=approved approved=1/3 left="Two, Three"' in r.stdout
     assert [i["text"] for i in cli(env, "inbox", "--chat", "chat-x")] == ["bigger"]
     r = subprocess.run([*CMD, "coverage", "--file", made["file_id"]], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
     p = json.loads(r.stdout)["pages"][0]
@@ -2167,7 +2168,7 @@ def test_a_canvas_asked_twice_is_one_and_a_failure_says_what_was_saved(env, anyf
     page = tmp_path / "a.html"
     page.write_text("<p>a</p>", encoding="utf-8")
     one = cli(env, start, "--title", "Same", "--chat", "chat-x")
-    assert cli(env, start, "--title", "Same", "--chat", "chat-x") | {"existing": None} == one | {"existing": None}
+    assert cli(env, start, "--title", "Same", "--chat", "chat-x") | {"existing": None, "imported": None} == one | {"existing": None, "imported": None}
     assert cli(env, start, "--title", "Same", "--chat", "chat-y")["id"] != one["id"]
     a = cli(env, "publish", "--canvas", one["id"], "--label", "A", "--file", str(page))["id"]
     assert cli(env, start, "--title", "Same", "--chat", "chat-x")["id"] != one["id"]
