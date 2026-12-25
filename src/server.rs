@@ -467,9 +467,10 @@ impl App {
             }
         };
         self.emit(cid, "artboard");
-        let c = st.get_canvas(cid)?;
-        let arts = c["artboards"].as_array().map(Vec::as_slice).unwrap_or_default();
-        if c["edges"].as_array().into_iter().flatten().any(|e| !text(e, "from_selector").is_empty() && crate::store::lead(arts, e["from"].as_str().unwrap_or("")) == aid) { let _ = self.cuts.send((cid.to_string(), aid.clone())); }
+        let f = st.flow_data(cid)?.map(|f| f.1).unwrap_or_default();
+        let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+        let from = list(&f, "screens").iter().find(|s| s["id"] == aid || list(s, "variants").iter().any(|v| v["id"] == aid)).map(|s| s["id"].clone());
+        if from.is_some_and(|id| list(&f, "edges").iter().any(|e| e["from"] == id && !text(e, "from_selector").is_empty())) { let _ = self.cuts.send((cid.to_string(), aid.clone())); }
         Ok(json!({"artboard": aid, "file": file, "matches": n, "bytes_before": old.len(), "bytes_after": new.len()}))
     }
 

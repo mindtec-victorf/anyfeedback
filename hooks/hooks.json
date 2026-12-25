@@ -7,6 +7,9 @@
     "Stop": [
       {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.sh\" hook-listen; [ $? -eq 7 ] && exit 2; exit 0", "asyncRewake": true, "timeout": 604800}]}
     ],
+    "SessionEnd": [
+      {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.sh\" hook-listen 2>/dev/null; exit 0"}]}
+    ],
     "UserPromptSubmit": [
       {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.sh\" hook-user-prompt 2>/dev/null || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/user_prompt.py\""}]}
     ]

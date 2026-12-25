@@ -446,15 +446,15 @@ def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(e
                     '<body><div style="height:50dvh">x</div></body></html>', encoding="utf-8")
     a = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--width", "1440", "--height", "900")
     assert (a["width"], a["height"]) == (1440, 900)
-    assert any("could not be inlined (http://localhost:4500/a.css)" in w for w in a["warnings"]) and any("900 px (844" in w for w in a["warnings"])
+    assert any("could not be inlined (http://localhost:4500/a.css)" in w for w in a["warnings"]) and not any(w.startswith("vh:") for w in a["warnings"])
     b = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--viewport-height", "800")
     assert (b["width"], b["height"], b["view_h"]) == (1440, 900, 800)
-    assert any("800 px viewport" in w for w in b["warnings"])
+    assert any("window 800 px tall" in w for w in b["warnings"])
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
     assert "min-height:800px" in html and "height:400px" in html
     k = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--keep-vh")
-    assert k["view_h"] == 0 and any("--keep-vh is on" in w for w in k["warnings"])
+    assert k["view_h"] == 0 and not any(w.startswith("vh:") for w in k["warnings"])
     html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
     assert "min-height:100vh" in html
 
@@ -1874,7 +1874,8 @@ def test_release_with_a_card_writes_one_check_per_artboard_and_devboard_verify_f
     page = root / "s.html"
     page.write_text(PANEL, encoding="utf-8")
     code, got = run_json(env, "release", "--canvas", c, "--card", "acme/settings", "--url", f"{a}={base}/s.html", "--url", f"{b}={base}/s.html")
-    assert code == 0 and got["refs"] == [f"check:anyfeedback verify --canvas {c} --artboard {i} --url {base}/s.html" for i in (a, b)]
+    assert code == 0, got
+    assert got["refs"] == [f"check:anyfeedback verify --canvas {c} --artboard {i} --url {base}/s.html" for i in (a, b)]
     assert [(x["id"], x["contract"]["container"]["kind"], x["url"]) for x in got["artboards"]] == [(i, "modal", f"{base}/s.html") for i in (a, b)]
     shown = board("show", "settings", "--board", "acme", "--json").stdout
     assert all(r in shown for r in got["refs"]), shown
@@ -1975,7 +1976,7 @@ def test_viewport_height_and_keep_vh_work_on_a_flow_canvas_and_stay_in_its_anyc(
     c = cli(env, "open", "--title", "Heights", "--chat", "designer", "--label", "h")
     size = ("--width", "800", "--height", "1000")
     a = cli(env, "publish", "--canvas", c["id"], "--label", "File", "--file", file, *size, "--viewport-height", "800")
-    assert a["view_h"] == 800 and any("800 px viewport" in w for w in a["warnings"])
+    assert a["view_h"] == 800 and any("window 800 px tall" in w for w in a["warnings"])
     b = _run(env, "publish", "--canvas", c["id"], "--label", "Page", "--url", url, *size, "--keep-vh")
     tall = lambda i: green(env, c["id"], i, tmp_path / "x.png")[1]
     assert (tall(a["id"]), tall(b["id"])) == (400, 500)
@@ -2267,7 +2268,9 @@ def test_the_hook_ends_with_a_new_comment_and_lets_the_watch_of_the_agent_go_fir
     p.stdin = None
     time.sleep(3)
     assert p.poll() is None and delivered() == [True, True]
-    p.kill()
+    end = hook("chat-x")
+    end.communicate(json.dumps({"session_id": "chat-x", "hook_event_name": "SessionEnd"}), timeout=10)
+    assert end.returncode == 0 and p.wait(5) == 0
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine tells a release answered from one that waits")

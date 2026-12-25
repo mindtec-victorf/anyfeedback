@@ -5,7 +5,7 @@ use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use regex::Regex;
 use std::collections::HashMap;
-use std::io::{BufRead, Read};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use crate::flow::Import;
@@ -740,7 +740,7 @@ fn told(list: Value, whole: bool) -> Value {
 }
 
 /// Return the comment `item` with only what its agent acts on, every kept field under its own name: null, false and empty values,
-/// the bookkeeping fields and the pin's geometry are left out, a release says how many artboards it has instead of which (see `release_line`), and `briefs` becomes `brief_missing`, the levels still empty.
+/// the bookkeeping fields and the pin's geometry are left out, a release that lists its artboards says how many it has instead (see `release_line`), and `briefs` becomes `brief_missing`, the levels still empty.
 fn short(item: &Value) -> Value {
     fn trim(v: &Value) -> Option<Value> {
         let out = match v {
@@ -756,10 +756,18 @@ fn short(item: &Value) -> Value {
     for k in ["briefs", "seq", "rank", "number", "parent_id", "chat_id", "created_at", "claimed_at", "claimed_by", "delivered_at", "sent", "step"] { o.remove(k); }
     if o.get("state").is_some_and(|s| s == "open") { o.remove("state"); }
     if !missing.is_empty() { o.insert("brief_missing".into(), json!(missing)); }
-    if item["anchor"]["kind"] == "release" { o.insert("text".into(), json!(release_line(&item["anchor"]))); o.insert("anchor".into(), json!({"kind": "release"})); }
+    if lists(item) { o.insert("text".into(), json!(release_line(&item["anchor"]))); }
+    if item["anchor"]["kind"] == "release" { o.insert("anchor".into(), json!({"kind": "release"})); }
     if let Some(a) = o.get_mut("anchor").and_then(Value::as_object_mut) { for k in ["rel", "rect", "trail", "text", "tag"] { a.remove(k); } }
     if let Some(Value::Array(thread)) = o.get_mut("thread") { thread.iter_mut().filter_map(Value::as_object_mut).for_each(|t| { t.remove("files"); }); }
     out
+}
+
+/// Tell whether `item` is a release whose text is the list of its artboards, naming one of them by id, and not words of the person.
+fn lists(item: &Value) -> bool {
+    let (anchor, text) = (&item["anchor"], item["text"].as_str().unwrap_or(""));
+    let pages = anchor["pages"].as_array().into_iter().flatten().map(|p| &p["artboards"]);
+    anchor["kind"] == "release" && pages.chain([&anchor["artboards"]]).filter_map(Value::as_array).flatten().filter_map(Value::as_str).any(|id| text.contains(id))
 }
 
 /// Return what the release `anchor` is, without the list of its artboards, which `start` gives.
@@ -790,7 +798,7 @@ pub fn line(item: &Value) -> String {
     let answer = last.is_some_and(|l| l["author"] != "agent");
     let raw = if answer { last.unwrap()["text"].as_str().unwrap_or("") } else { item["text"].as_str().unwrap_or("") };
     let mut text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !answer && item["anchor"]["kind"] == "release" { text = release_line(&item["anchor"]); }
+    if !answer && lists(item) { text = release_line(&item["anchor"]); }
     if text.chars().count() > 300 { text = text.chars().take(299).collect::<String>() + "…"; }
     let meta = &item["meta"];
     let label = item["artboard_label"].as_str().or_else(|| meta["targets"][0]["artboard_label"].as_str()).unwrap_or("").replace('"', "'");
@@ -831,13 +839,14 @@ pub fn line(item: &Value) -> String {
 /// that cannot be reached never ends the watch: the reason goes to stderr and it tries again after a pause that doubles each
 /// time (1 s up to 30 s, back to 1 s after an answer), keeping the last sequence number printed so no comment is printed twice. With `once`, a comment an agent already received is not printed
 /// and the process ends with code 0 after the first ones printed; there is no time limit. With `hook`, "heard" or "lost" (see `crate::server::inbox`), it is the watch of the session hook (see `hook_listen`): it marks nothing as received, starts no server, lets a watch the
-/// agent runs itself go first, and ends with code 7 after printing the new comments on stderr.
+/// agent runs itself go first, ends with code 0 within 30 s of the end of the session, seen in its stdout, where it writes an empty line at each turn and which nobody reads any more, and ends with code 7 after printing the new comments on stderr.
 fn watch(chat: &str, once: bool, hook: &str) -> ! {
-    let me = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
+    let me = watcher();
     let (hook, mut first) = (!hook.is_empty(), hook);
     let mut since = 0i64;
     let mut pause = 1;
     loop {
+        if hook && writeln!(std::io::stdout()).and_then(|_| std::io::stdout().flush()).is_err() { std::process::exit(0); }
         let base = if hook { live().map(|p| format!("http://127.0.0.1:{p}")).ok_or_else(String::new) } else { reach() };
         let items = base.and_then(|base| {
             let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&cuts=1&watcher={me}{}", enc(chat), if !hook { "&mark=1".into() } else if first.is_empty() { "&hook=1".into() } else { format!("&hook=1&{first}=1") });
@@ -1624,13 +1633,18 @@ fn hook_session_start() -> Option<Value> {
     Some(json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": lines.join("\n")}}))
 }
 
+/// Return who this process is for the inbox long-poll: when it asks, in nanoseconds, and its process id; of two, the later one wins.
+fn watcher() -> String {
+    format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id())
+}
+
 /// Return what a hook tells the agent about the new comments `lines` (see `line`).
 fn news(lines: &[String]) -> String {
     format!("AnyFeedback: {} new comment(s) from the canvas for this chat. Handle them with the anyfeedback skill (start, then finish each one):\n{}", lines.len(), lines.join("\n"))
 }
 
 /// Listen for the chat of the hook input on stdin, in the background of its session, and end when a comment no agent received comes (code 7, the comments on stderr, which the hook turns into the
-/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. A chat with no canvas ends at once with code 0.
+/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. At the end of the session (SessionEnd) it only takes the place of the one that listens, which ends at once, so the session does not wait for it. A chat with no canvas ends at once with code 0.
 fn hook_listen() {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
@@ -1639,6 +1653,12 @@ fn hook_listen() {
     if sid.is_empty() { return; }
     let db = home().join("anyfeedback.db");
     if !db.exists() || !Store::open(&db).and_then(|s| s.canvases_for_chat(&sid)).is_ok_and(|l| l.as_array().is_some_and(|l| !l.is_empty())) { return; }
+    if given["hook_event_name"] == "SessionEnd" {
+        if let Some(p) = live() {
+            let _ = agent(2).get(&format!("http://127.0.0.1:{p}/api/inbox?chat={}&wait=0&hook=1&watcher={}", enc(&sid), watcher())).call();
+        }
+        return;
+    }
     watch(&sid, true, if given["hook_event_name"] == "Stop" { "heard" } else { "lost" })
 }
 
