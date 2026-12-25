@@ -875,7 +875,7 @@ impl App {
             if r["anchor"]["kind"] == "release" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
             return Ok(r);
         }
-        let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
+        let Some(m) = route("cv", path) else { return Err(Error::NotFound(path.into())) };
         let (id, verb) = (m[0], m[1]);
         if verb == "patch" { return self.patch_node(id, b); }
         if verb == "parts" { return self.change_part(id, b); }
