@@ -816,6 +816,41 @@ def test_republishing_from_a_file_clears_the_saved_freeze_source(env, anyfeedbac
     assert r.returncode != 0 and "not frozen from a page" in r.stderr
 
 
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="a folder is published by the Rust engine")
+@pytest.mark.parametrize("start", [["create-canvas"], ["open"]])
+def test_publishing_a_folder_sends_only_what_changed_and_keeps_canvas_edits(env, tmp_path, start):
+    c = cli(env, *start, "--title", "Dir", "--chat", "chat-dir")["id"]
+    d = tmp_path / "screens"
+    d.mkdir()
+    for n in "abc":
+        (d / f"{n}.html").write_text(f"<title>Page {n}</title><link rel=stylesheet href=app.css><body><h1>{n} one</h1></body>", encoding="utf-8")
+    (d / "app.css").write_text("h1{color:red}", encoding="utf-8")
+    (d / "broken.html").write_bytes(b"\xff\xfe\xff")
+
+    def send(code=0):
+        r = subprocess.run([*CMD, "publish", "--canvas", c, "--dir", str(d)], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert r.returncode == code, r.stderr
+        return json.loads(r.stdout)
+
+    first = send(1)
+    assert [p["label"] for p in first["published"]] == ["Page a", "Page b", "Page c"]
+    assert [f["file"] for f in first["failed"]] == ["broken.html"]
+    ids = {p["file"]: p["id"] for p in first["published"]}
+    (d / "broken.html").unlink()
+    assert send() == {"published": [], "unchanged": 3, "conflicts": [], "failed": []}
+    cli(env, "patch", "--canvas", c, "--artboard", ids["a.html"], "--selector", "h1", "--text", "by hand")
+    (d / "b.html").write_text((d / "b.html").read_text(encoding="utf-8").replace("one", "two"), encoding="utf-8")
+    again = send()
+    assert ([p["id"] for p in again["published"]], again["unchanged"], again["conflicts"]) == ([ids["b.html"]], 2, [])
+    (d / "app.css").write_text("h1{color:blue}", encoding="utf-8")
+    styled = send()
+    assert [p["file"] for p in styled["published"]] == ["b.html", "c.html"]
+    assert [(x["file"], x["id"]) for x in styled["conflicts"]] == [("a.html", ids["a.html"])]
+    assert "by hand" in cli(env, "get-node", "--canvas", c, "--artboard", ids["a.html"], "--selector", "h1")["html"]
+    cli(env, "publish", "--canvas", c, "--artboard", ids["a.html"], "--label", "Page a", "--file", str(d / "a.html"))
+    assert send()["unchanged"] == 3
+
+
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine names each page's snapshot by its index")
 def test_publish_many_names_pages_by_index_so_repeated_labels_keep_their_own_content(env, anyfeedback_home, tmp_path):
     c = cli(env, "create-canvas", "--title", "Dup", "--chat", "chat-dup")["id"]

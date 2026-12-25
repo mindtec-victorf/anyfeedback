@@ -609,6 +609,7 @@ impl App {
             if m[1] == "changes" { return Ok(js(200, &self.read_changes(m[0], &param(q, "artboard"))?)); }
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
+            if m[1] == "sent" { return Ok(js(200, &self.store.sent(m[0])?)); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
             if m[1] == "handover" {
                 let plan = |scope: &str| self.store.handover_plan(m[0], scope);
@@ -820,6 +821,7 @@ impl App {
                 let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
                 let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
                                        num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
+                if let (Some(f), Some(h), Some(aid)) = (some(b, "file"), &html, r["id"].as_str()) { st.set_sent(id, &f, aid, h)?; }
                 r["warnings"] = json!(warnings);
                 (r, "artboard")
             }

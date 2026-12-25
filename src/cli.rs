@@ -87,10 +87,12 @@ pub enum Verb {
     Export { #[arg(long)] file: String, #[arg(long)] out: PathBuf },
     #[command(about = "Load an .anyc file as a new file.")]
     Import { #[arg(long)] path: PathBuf, #[arg(long, default_value = "")] chat: String, #[arg(long, default_value = "")] title: String },
-    #[command(about = "Publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url); read the warnings.")]
+    #[command(about = "Publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url), or every .html of a folder (--dir), sending only what changed; read the warnings.")]
     Publish {
         #[arg(long)] canvas: String, #[arg(long, help = "name of the artboard; required for a new one")] label: Option<String>,
         #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
+        #[arg(long, group = "src", conflicts_with_all = ["label", "artboard", "x", "y", "before", "state", "click", "fill", "select", "clip", "wait"],
+              help = "publish each .html right inside this folder as an artboard, sending only the ones that changed since; prints {published, unchanged, conflicts, failed}")] dir: Option<PathBuf>,
         #[arg(long)] artboard: Option<String>, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Vec<String>,
@@ -840,6 +842,80 @@ fn parse_semver(s: &str) -> Option<(u64, u64, u64)> {
 fn folder(file: &Path) -> String {
     let f = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
     f.parent().map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or_default()
+}
+
+/// Return how a canvas remembers the file `file` it shows: its folder and name, as `screens/a.html`, so it stays the same file when
+/// the project moves.
+fn sent_as(file: &Path) -> String {
+    let dir = folder(file);
+    format!("{}/{}", Path::new(&dir).file_name().unwrap_or_default().to_string_lossy(), file.file_name().unwrap_or_default().to_string_lossy())
+}
+
+/// Return the text of the first <title> of `html` on one line, or None when it has none or it is empty.
+fn title_of(html: &str) -> Option<String> {
+    static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<title\b[^>]*>(.*?)</title>").unwrap());
+    let t = crate::node::squash(&TITLE.captures(html)?[1]);
+    Some(t).filter(|t| !t.is_empty())
+}
+
+/// What `publish_dir` does with a file.
+#[derive(Debug, PartialEq)]
+enum Turn { New, Again, Same, Conflict(&'static str) }
+
+/// Return what to do with a file whose self-contained HTML has the SHA-256 `sha`, given `was`, what the canvas knows of it (see
+/// `crate::store::Store::sent`), null for a new one: nothing when it did not change since it was sent, and a conflict when it did but its
+/// artboard was edited on the canvas or is gone, so the work of the person is never overwritten nor a deleted artboard brought back.
+fn turn(was: &Value, sha: &str) -> Turn {
+    if was.is_null() { return Turn::New; }
+    if was["sha"] == sha { return Turn::Same; }
+    if was["label"].is_null() { return Turn::Conflict("its artboard was removed from the canvas; publish --file --label brings it back"); }
+    if was["edited"] == true { return Turn::Conflict("edited on the canvas since; publish --file --artboard <id> replaces that edit"); }
+    Turn::Again
+}
+
+/// Publish each .html or .htm file right inside `dir` on `canvas`, in name order, sending only those whose content, with the stylesheets,
+/// scripts and images it links, changed since they were last sent from a folder of that name. A new one is labelled with its title,
+/// or its file name, and is `width` px wide (1440 when None) and `height` px tall (the viewport `view_h`, or its default, when
+/// None); one already there keeps its label, size and place. Return {published: [{file, id, label, warnings}], unchanged: how many,
+/// conflicts: [{file, id, why}] (see `turn`), failed: [{file, error}]}: a file that fails does not stop the others. End the process
+/// when `dir` cannot be read or has no such file.
+fn publish_dir(canvas: &str, dir: &Path, width: Option<i64>, height: Option<i64>, view_h: Option<f64>) -> Value {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).unwrap_or_else(|e| die(format!("{}: {e}", dir.display()))).flatten().map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))).collect();
+    if files.is_empty() { die(format!("no .html file in {}", dir.display())); }
+    files.sort();
+    let known = call("GET", &format!("/api/canvas/{}/sent", enc(canvas)), None, 60);
+    let (mut published, mut unchanged, mut conflicts, mut failed) = (Vec::new(), 0, Vec::new(), Vec::new());
+    for f in &files {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let html = match std::fs::read_to_string(f) { Ok(h) => h, Err(e) => { failed.push(json!({"file": name, "error": e.to_string()})); continue; } };
+        let (key, base) = (sent_as(f), folder(f));
+        let was = &known[&key];
+        let body = match turn(was, &shelf::sha(crate::freeze::freeze(&html, &base).0.as_bytes())) {
+            Turn::Same => { unchanged += 1; continue; }
+            Turn::Conflict(why) => { conflicts.push(json!({"file": name, "id": was["artboard"], "why": why})); continue; }
+            Turn::Again => json!({"label": was["label"], "artboard_id": was["artboard"], "viewport_height": view_h}),
+            Turn::New => {
+                let w = width.unwrap_or(1440);
+                let tall = crate::flow::window_height(view_h.filter(|v| *v > 0.0), w).round() as i64;
+                let label = title_of(&html).unwrap_or_else(|| f.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+                json!({"label": label, "width": w, "height": height.unwrap_or(tall), "viewport_height": view_h})
+            }
+        };
+        let mut body = body;
+        body["html"] = json!(html);
+        body["base"] = json!(base);
+        body["file"] = json!(key);
+        match try_call("POST", &format!("/api/canvas/{}/artboards", enc(canvas)), Some(body), 60) {
+            Ok(r) => {
+                let mut warn = r["warnings"].as_array().cloned().unwrap_or_default();
+                warn.extend(warnings(&html, "", 0, r["view_h"].as_f64()).into_iter().map(Value::String));
+                published.push(json!({"file": name, "id": r["id"], "label": r["label"], "warnings": warn}));
+            }
+            Err(e) => failed.push(json!({"file": name, "error": e})),
+        }
+    }
+    json!({"published": published, "unchanged": unchanged, "conflicts": conflicts, "failed": failed})
 }
 
 /// Return what can make the screen `html` look wrong on the canvas, one sentence each, starting with its code and ": ": `localhost` when `url` names the host localhost (it can
@@ -1783,9 +1859,11 @@ pub fn run(cli: Cli) {
                     file = PathBuf::from(snap["file"].as_str().unwrap_or(""));
                 }
                 let html = read(&file);
-                let base = if path.starts_with("http://") || path.starts_with("https://") { path.to_string() } else { folder(Path::new(path)) };
+                let live = path.starts_with("http://") || path.starts_with("https://");
+                let base = if live { path.to_string() } else { folder(Path::new(path)) };
+                let sent = (!live).then(|| sent_as(Path::new(path)));
                 let mut r = call("POST", &format!("/api/canvas/{cid}/artboards"),
-                                 Some(json!({"label": art["label"], "artboard_id": aid, "html": html, "width": art["width"], "height": height, "viewport_height": view_h, "base": base})), 60);
+                                 Some(json!({"label": art["label"], "artboard_id": aid, "html": html, "width": art["width"], "height": height, "viewport_height": view_h, "base": base, "file": sent})), 60);
                 let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
                 w.extend(snap_warnings(&snap, &html, path, r["view_h"].as_f64()).into_iter().map(Value::String));
                 r["warnings"] = json!(w);
@@ -1929,6 +2007,12 @@ pub fn run(cli: Cli) {
             r["warnings"] = json!(snap_warnings(&r, &html, &url, None));
             r
         }
+        Verb::Publish { canvas, dir: Some(dir), width, height, viewport_height, keep_vh, .. } => {
+            let mut out = publish_dir(&canvas, &dir, width, height, if keep_vh { Some(0.0) } else { viewport_height });
+            sift(&mut out, &ignore, true, &mut Default::default());
+            println!("{out}");
+            std::process::exit(if out["failed"].as_array().is_some_and(|f| !f.is_empty()) { 1 } else { 0 });
+        }
         Verb::Publish { canvas, label, file: None, url, generating: false, artboard, width, height, x, y, viewport_height, keep_vh, before, state, clip, .. } if is_flow(&canvas) => {
             if !clip.is_empty() { die("--clip goes to snapshot: record the page with snapshot --clip --out page.html, then publish --file page.html"); }
             let w = width.unwrap_or(1440);
@@ -1966,6 +2050,7 @@ pub fn run(cli: Cli) {
             let clip_seconds = clip_seconds.or(src["clip_seconds"].as_u64().map(|n| n as u32));
             let (mut w, mut h, mut snap) = (width, height, json!({}));
             let base = url.clone().unwrap_or_else(|| file.as_deref().map(folder).unwrap_or_default());
+            let sent = file.as_deref().filter(|_| url.is_none()).map(sent_as);
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
                 snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None);
@@ -1979,7 +2064,7 @@ pub fn run(cli: Cli) {
             };
             let mut r = call("POST", &format!("/api/canvas/{canvas}/artboards"),
                              Some(json!({"label": label, "html": html, "artboard_id": artboard, "width": w, "height": h, "x": x, "y": y,
-                                         "viewport_height": if keep_vh { Some(0.0) } else { viewport_height }, "base": base})), 60);
+                                         "viewport_height": if keep_vh { Some(0.0) } else { viewport_height }, "base": base, "file": sent})), 60);
             let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
             w.extend(snap_warnings(&snap, html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), r["view_h"].as_f64()).into_iter().map(Value::String));
             r["warnings"] = json!(w);

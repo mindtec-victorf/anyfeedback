@@ -1439,6 +1439,29 @@ impl Store {
         Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
     }
 
+    /// Keep that artboard `artboard_id` of canvas `canvas_id` shows the file `file` (its folder and name, as `screens/a.html`), whose
+    /// self-contained HTML is `html`, with the HTML the artboard has now, so `sent` tells a later change made on the canvas.
+    pub fn set_sent(&self, canvas_id: &str, file: &str, artboard_id: &str, html: &str) -> Result<()> {
+        let kept = shelf::sha(self.artboard_source(canvas_id, artboard_id)?.0.as_bytes());
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("sent:{canvas_id}/{file}"),
+            json!({"artboard": artboard_id, "sha": shelf::sha(html.as_bytes()), "kept": kept}).to_string()])?;
+        Ok(())
+    }
+
+    /// Return the files published on canvas `canvas_id` (see `set_sent`) by their folder and name, each {artboard, sha: the SHA-256 of
+    /// its self-contained HTML, label: that of the artboard, null when the canvas no longer has it, edited: whether the HTML of
+    /// the artboard changed since}.
+    pub fn sent(&self, canvas_id: &str) -> Result<Value> {
+        let head = format!("sent:{canvas_id}/");
+        let rows = self.all("SELECT k, v FROM meta WHERE substr(k, 1, ?) = ?", params![head.len() as i64, head])?;
+        Ok(Value::Object(rows.iter().map(|r| {
+            let v = decoded(r, "v", json!({}));
+            let now = self.artboard_source(canvas_id, v["artboard"].as_str().unwrap_or("")).ok();
+            let edited = now.as_ref().is_some_and(|n| v["kept"] != shelf::sha(n.0.as_bytes()));
+            (s(r, "k")[head.len()..].to_string(), json!({"artboard": v["artboard"], "sha": v["sha"], "label": now.map(|n| n.1), "edited": edited}))
+        }).collect()))
+    }
+
     /// Return the latest verify kept for artboard `artboard_id` by `record_verify`, or null when there is none.
     pub fn last_verify(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("verify:{artboard_id}")])?;
@@ -2391,6 +2414,7 @@ impl Store {
         tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
+        tx.execute("DELETE FROM meta WHERE substr(k, 1, length(?1) + 6) = 'sent:' || ?1 || '/'", params![canvas_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
         Ok(json!({"id": canvas_id}))
