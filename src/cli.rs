@@ -4,6 +4,7 @@ use base64::Engine;
 use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use regex::Regex;
+use std::collections::HashMap;
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -934,7 +935,7 @@ fn publish_dir(canvas: &str, dir: &Path, width: Option<i64>, height: Option<i64>
         match try_call("POST", &format!("/api/canvas/{}/artboards", enc(canvas)), Some(body), 60) {
             Ok(r) => {
                 let mut warn = r["warnings"].as_array().cloned().unwrap_or_default();
-                warn.extend(warnings(&html, "", 0, r["view_h"].as_f64()).into_iter().map(Value::String));
+                warn.extend(warnings(&html, "", 0, r["view_h"].as_f64(), frame(&r)).into_iter().map(Value::String));
                 published.push(json!({"file": name, "id": r["id"], "label": r["label"], "warnings": warn}));
             }
             Err(e) => failed.push(json!({"file": name, "error": e})),
@@ -943,12 +944,17 @@ fn publish_dir(canvas: &str, dir: &Path, width: Option<i64>, height: Option<i64>
     json!({"published": published, "unchanged": unchanged, "conflicts": conflicts, "failed": failed})
 }
 
+/// Return the (width, height) of the artboard `r` the server answered, or None when it gives neither.
+fn frame(r: &Value) -> Option<(i64, i64)> {
+    Some((r["width"].as_i64()?, r["height"].as_i64()?))
+}
+
 /// Return what can make the screen `html` look wrong on the canvas, one sentence each, starting with its code and ": ": `localhost` when `url` names the host localhost (it can
 /// resolve to ::1 and miss a server listening on IPv4 only, so styles are not inlined); viewport-height lengths in its CSS (shown
-/// as pixels of a `view_h`-pixel viewport, 900 or 844 below 768 px wide when None, and left as `vh` when `view_h` is 0, so they grow with the frame) for `vh`;
+/// as pixels of a `view_h`-pixel viewport, 900 or 844 below 768 px wide when None) for `vh`, left out when `view_h` is 0 or equals the height of the artboard, whose (width, height) is `frame`;
 /// `network` for the http(s) addresses a page frozen from `url` still loads (see [`crate::flow::remote`]; counted, the first named); `height-cap` for a page
 /// `height` at AnySnap's 12000 px cap (the bottom is cut).
-pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<String> {
+pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>, frame: Option<(i64, i64)>) -> Vec<String> {
     let mut out = Vec::new();
     static LOCAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://localhost(?:[:/]|$)").unwrap());
     static STYLES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<style\b[^>]*>(.*?)</style>|\sstyle\s*=\s*("[^"]*"|'[^']*')"#).unwrap());
@@ -957,12 +963,15 @@ pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<
         out.push("localhost: the URL uses localhost; use 127.0.0.1, since localhost can resolve to ::1 and miss a server that listens on IPv4 only, leaving the styles out".to_string());
     }
     let css: String = STYLES.captures_iter(html).map(|c| c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_string()).collect::<Vec<_>>().join(" ");
-    if TALL.is_match(&css) {
-        out.push(match view_h {
-            Some(v) if v == 0.0 => "vh: the page uses vh and --keep-vh is on: vh follows the frame on the canvas, which grows with the page".to_string(),
-            v => format!("vh: the page uses vh; the canvas shows it with a {} viewport (--viewport-height to change it, --keep-vh to leave vh)",
-                         v.map_or("900 px (844 px below 768 px wide)".to_string(), |v| format!("{v} px"))),
-        });
+    if view_h != Some(0.0) && TALL.is_match(&css) {
+        match frame {
+            Some((w, h)) => {
+                let window = crate::flow::window_height(view_h, w);
+                if window != h as f64 { out.push(format!("vh: the page uses vh, shown for a window {window} px tall, but the artboard is {h} px: publish it again with --viewport-height {h}")); }
+            }
+            None => out.push(format!("vh: the page uses vh; the canvas shows it with a {} viewport (--viewport-height to change it, --keep-vh to leave vh)",
+                                     view_h.map_or("900 px (844 px below 768 px wide)".to_string(), |v| format!("{v} px")))),
+        }
     }
     let left = crate::flow::remote(html);
     if let Some(first) = left.first().filter(|_| !url.is_empty()) {
@@ -974,22 +983,36 @@ pub fn warnings(html: &str, url: &str, height: i64, view_h: Option<f64>) -> Vec<
 
 /// Return the warnings of a page frozen into `html` from `url`: AnySnap's in `report` ({code, message} each) as "<code>: <message>",
 /// then those of `warnings` with the page height of `report` and the viewport `view_h`.
-pub(crate) fn snap_warnings(report: &Value, html: &str, url: &str, view_h: Option<f64>) -> Vec<String> {
+pub(crate) fn snap_warnings(report: &Value, html: &str, url: &str, view_h: Option<f64>, frame: Option<(i64, i64)>) -> Vec<String> {
     let mut out: Vec<String> = report["warnings"].as_array().into_iter().flatten()
         .filter_map(|w| Some(format!("{}: {}", w["code"].as_str()?, w["message"].as_str().unwrap_or_default()))).collect();
-    out.extend(warnings(html, url, report["height"].as_i64().unwrap_or(0), view_h));
+    out.extend(warnings(html, url, report["height"].as_i64().unwrap_or(0), view_h, frame));
     out
+}
+
+/// Count in `seen` each text of every `warnings` list in `out`, at any depth.
+fn tally(out: &Value, seen: &mut HashMap<String, usize>) {
+    match out {
+        Value::Array(a) => a.iter().for_each(|x| tally(x, seen)),
+        Value::Object(m) => for (k, x) in m {
+            if k == "warnings" { x.as_array().into_iter().flatten().filter_map(Value::as_str).for_each(|t| *seen.entry(t.to_string()).or_default() += 1); }
+            tally(x, seen);
+        },
+        _ => {}
+    }
 }
 
 /// Drop from every `warnings` list in `out`, at any depth and in order, each text warning whose code (the text before its first
 /// ':') is in `ignore` and, with `once`, each one equal to a warning kept before it in `out`, so a round of pages names a shared
-/// problem on the first page only. `seen` holds the warnings kept so far.
-fn sift(out: &mut Value, ignore: &[String], once: bool, seen: &mut std::collections::HashSet<String>) {
+/// problem on the first page only, followed by on how many more it is. `seen` holds how many times each warning still comes, the kept ones at 0.
+fn sift(out: &mut Value, ignore: &[String], once: bool, seen: &mut HashMap<String, usize>) {
+    if once && seen.is_empty() { tally(out, seen); }
     match out {
         Value::Array(a) => for x in a { sift(x, ignore, once, seen) },
         Value::Object(m) => for (k, x) in m.iter_mut() {
             if let (true, Value::Array(a)) = (k == "warnings", &mut *x) {
-                a.retain(|w| w.as_str().is_none_or(|t| !ignore.iter().any(|c| t.split(':').next() == Some(c.as_str())) && (!once || seen.insert(t.to_string()))));
+                a.retain(|w| w.as_str().is_none_or(|t| !ignore.iter().any(|c| t.split(':').next() == Some(c.as_str())) && (!once || seen.get(t) != Some(&0))));
+                if once { a.iter_mut().for_each(|w| if let Some(n) = w.as_str().and_then(|t| seen.insert(t.to_string(), 0)).filter(|n| *n > 1) { *w = json!(format!("{} (the same on {} more)", w.as_str().unwrap_or_default(), n - 1)); }); }
             }
             sift(x, ignore, once, seen);
         },
@@ -1147,7 +1170,7 @@ fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&s
             "artboard_id": p["artboard"], "width": w, "height": h, "base": p["url"]})), 60) {
             Ok(mut r) => {
                 let mut warn: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
-                warn.extend(snap_warnings(&rep, &html, p["url"].as_str().unwrap_or(""), r["view_h"].as_f64()).into_iter().map(Value::String));
+                warn.extend(snap_warnings(&rep, &html, p["url"].as_str().unwrap_or(""), r["view_h"].as_f64(), frame(&r)).into_iter().map(Value::String));
                 r["warnings"] = json!(warn);
                 r["label"] = p["label"].clone();
                 r
@@ -1898,7 +1921,7 @@ pub fn run(cli: Cli) {
                 let mut r = call("POST", &format!("/api/canvas/{cid}/artboards"),
                                  Some(json!({"label": art["label"], "artboard_id": aid, "html": html, "width": art["width"], "height": height, "viewport_height": view_h, "base": base, "file": sent})), 60);
                 let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
-                w.extend(snap_warnings(&snap, &html, path, r["view_h"].as_f64()).into_iter().map(Value::String));
+                w.extend(snap_warnings(&snap, &html, path, r["view_h"].as_f64(), frame(&r)).into_iter().map(Value::String));
                 r["warnings"] = json!(w);
                 published.push(r);
                 if files.is_empty() { touched.push(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()); }
@@ -2037,7 +2060,7 @@ pub fn run(cli: Cli) {
         Verb::Snapshot { url, out, width, before, state, clip, clip_seconds, css_dir, .. } => {
             let mut r = snapshot(&url, &out, width, &steps, &before, state.as_deref(), &clip, clip_seconds, css_dir.as_deref());
             let html = std::fs::read_to_string(r["file"].as_str().unwrap_or("")).unwrap_or_default();
-            r["warnings"] = json!(snap_warnings(&r, &html, &url, None));
+            r["warnings"] = json!(snap_warnings(&r, &html, &url, None, None));
             r
         }
         Verb::Publish { canvas, dir: Some(dir), width, height, viewport_height, keep_vh, .. } => {
@@ -2104,7 +2127,7 @@ pub fn run(cli: Cli) {
                              Some(json!({"label": label, "html": html, "artboard_id": artboard, "width": w, "height": h, "x": x, "y": y,
                                          "viewport_height": if keep_vh { Some(0.0) } else { viewport_height }, "base": base, "file": sent})), 60);
             let mut w: Vec<Value> = r["warnings"].as_array().cloned().unwrap_or_default();
-            w.extend(snap_warnings(&snap, html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), r["view_h"].as_f64()).into_iter().map(Value::String));
+            w.extend(snap_warnings(&snap, html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), r["view_h"].as_f64(), frame(&r)).into_iter().map(Value::String));
             r["warnings"] = json!(w);
             if let (Some(u), Some(id)) = (&url, r["id"].as_str()) {
                 call("POST", &format!("/api/artboards/{id}/source"), Some(json!({"label": r["label"], "url": u, "width": width.or(Some(1100)), "height": height,
@@ -2267,11 +2290,19 @@ mod codes {
     use super::{sift, size, warnings};
     use serde_json::json;
 
+    /// The `vh` warning comes only when the window the page is shown for is not as tall as the artboard, and names the height to give.
+    #[test]
+    fn vh_is_named_only_when_the_window_and_the_artboard_differ() {
+        let of = |view: Option<f64>, frame: (i64, i64)| warnings("<style>main{height:100vh}</style>", "", 0, view, Some(frame));
+        assert!(of(None, (1440, 900)).is_empty() && of(None, (390, 844)).is_empty() && of(Some(700.0), (1200, 700)).is_empty() && of(Some(0.0), (1200, 700)).is_empty());
+        assert!(of(None, (1200, 700))[0].ends_with("--viewport-height 700"));
+    }
+
     /// Every warning of `warnings` starts with its code, and `sift` drops an ignored code and, with `once`, a repeated warning.
     #[test]
     fn warnings_start_with_their_code_and_sift_drops_ignored_and_repeated_ones() {
         let html = "<style>.hero{min-height:100vh}</style><img src=\"http://127.0.0.1:9/a.png\">";
-        let got = warnings(html, "http://localhost:3000/", 12000, None);
+        let got = warnings(html, "http://localhost:3000/", 12000, None, None);
         let codes: Vec<&str> = got.iter().map(|w| w.split(": ").next().unwrap()).collect();
         assert_eq!(codes, ["localhost", "vh", "network", "height-cap"]);
         let mut out = json!([{"warnings": got.clone()}, {"warnings": got.clone()}]);
@@ -2279,6 +2310,7 @@ mod codes {
         assert_eq!(out[0]["warnings"].as_array().unwrap().len(), 3);
         assert!(out[0]["warnings"].as_array().unwrap().iter().all(|w| !w.as_str().unwrap().starts_with("vh:")));
         assert_eq!(out[1]["warnings"], json!([]));
+        assert_eq!(out[0]["warnings"][0], json!(format!("{} (the same on 1 more)", got[0])));
         let mut again = json!([{"warnings": got.clone()}, {"warnings": got}]);
         sift(&mut again, &[], false, &mut Default::default());
         assert_eq!(again[1]["warnings"].as_array().unwrap().len(), 4);

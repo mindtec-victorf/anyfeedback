@@ -1206,7 +1206,7 @@ pub fn steps_of(v: &Value) -> Vec<Value> {
 /// relative path, and return in order the warnings of a page frozen into its out file (see `crate::cli::snap_warnings`, read
 /// from the page and the stylesheets AnySnap wrote for it) or why the page was refused or failed, whose out file is removed. Fail with `Bad`, freezing nothing, when shared/ or shared/assets/ is a symbolic link or resolves
 /// outside `root`. `each` is called with the index in `jobs` and the answer of each page as soon as AnySnap reports it.
-fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)], each: &mut dyn FnMut(usize, &std::result::Result<Vec<String>, String>)) -> Result<Vec<std::result::Result<Vec<String>, String>>> {
+fn freeze(root: &Path, jobs: &[(&Value, PathBuf, (Option<f64>, i64))], each: &mut dyn FnMut(usize, &std::result::Result<Vec<String>, String>)) -> Result<Vec<std::result::Result<Vec<String>, String>>> {
     let shared = root.join("shared");
     for (d, name) in [(shared.clone(), "shared"), (shared.join("assets"), "shared/assets")] {
         if is_link(&d) { return Err(Error::Bad(format!("{name} is a symbolic link"))); }
@@ -1228,7 +1228,7 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, Option<f64>)], each: &mut dyn F
                 for c in r["css"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     text += &format!("<style>{}</style>", std::fs::read_to_string(c).unwrap_or_default());
                 }
-                Ok(crate::cli::snap_warnings(r, &text, jobs[i].0["url"].as_str().unwrap_or(""), jobs[i].2))
+                Ok(crate::cli::snap_warnings(r, &text, jobs[i].0["url"].as_str().unwrap_or(""), jobs[i].2.0, Some((jobs[i].0["width"].as_i64().unwrap_or(1440), jobs[i].2.1))))
             };
             each(i, &out[i]);
         });
@@ -1279,7 +1279,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     let mut warned = None;
     let filled = match &html {
         Html::File(f) => std::fs::copy(f, &tmp).map(|_| ()).map_err(Error::from),
-        Html::Url(src) => match freeze(&root, &[(src, tmp.clone(), view_h)], &mut |_, _| {}) {
+        Html::Url(src) => match freeze(&root, &[(src, tmp.clone(), (view_h, size.1))], &mut |_, _| {}) {
             Ok(r) => match r.into_iter().next().unwrap_or(Ok(Vec::new())) { Err(e) => Err(Error::Bad(e)), Ok(w) => { entry["source"] = src.clone(); warned = Some(w); Ok(()) } },
             Err(e) => Err(e),
         },
@@ -1357,16 +1357,16 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     let entries: Vec<Value> = list.iter().map(|p| {
         let w = p["width"].as_i64().filter(|n| *n > 0).unwrap_or(1440);
         let mut e = json!({"id": p["id"], "label": p["label"], "file": format!("screens/{}.html", p["id"].as_str().unwrap_or("")), "width": w,
-               "height": p["height"].as_i64().filter(|n| *n > 0).unwrap_or(900),
+               "height": p["height"].as_i64().filter(|n| *n > 0).unwrap_or(window_height(None, w) as i64),
                "source": source(p["url"].as_str().unwrap_or(""), w, before, &steps_of(p), state)});
         if p["x"].is_number() && p["y"].is_number() { e["x"] = p["x"].clone(); e["y"] = p["y"].clone(); }
         e
     }).collect();
     let dests: Vec<PathBuf> = entries.iter().map(|e| target(&root, e["file"].as_str().unwrap_or(""))).collect::<Result<_>>()?;
-    let mut jobs: Vec<(&Value, PathBuf, Option<f64>)> = Vec::new();
+    let mut jobs: Vec<(&Value, PathBuf, (Option<f64>, i64))> = Vec::new();
     for (e, d) in entries.iter().zip(&dests) {
         match staged(d) {
-            Ok(t) => jobs.push((&e["source"], t, None)),
+            Ok(t) => jobs.push((&e["source"], t, (None, e["height"].as_i64().unwrap_or(900)))),
             Err(x) => { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
         }
     }
@@ -1597,8 +1597,8 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
             Some((id, session(&root, src, state), fl.files.get(id)?))
         }).collect();
     if let Some(o) = only.filter(|_| todo.is_empty()) { return Err(Error::Bad(format!("no version '{o}' taken from a URL"))); }
-    let mut jobs: Vec<(&Value, PathBuf, Option<f64>)> = Vec::new();
-    let view = |id: &str| fl.data["screens"].as_array().into_iter().flatten().find(|s| s["id"] == id).and_then(|s| s["view_h"].as_f64());
+    let mut jobs: Vec<(&Value, PathBuf, (Option<f64>, i64))> = Vec::new();
+    let view = |id: &str| fl.data["screens"].as_array().into_iter().flatten().find(|s| s["id"] == id).map_or((None, 900), |s| (s["view_h"].as_f64(), s["height"].as_i64().unwrap_or(900)));
     for (id, s, dest) in &todo {
         if let Ok(s) = s {
             match staged(dest) {
@@ -1996,7 +1996,7 @@ pub fn extract_parts(folder: &Path) -> Result<Value> {
 }
 
 /// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, warnings}: the count
-/// of screens and variants, the count of arrows (with the one into each decision), and one "network: <file>: <url>" for each http(s)
+/// of screens and variants, the count of arrows (with the one into each decision), and one "network: <files>: <url>" for each http(s)
 /// address that a screen's HTML (with its parts placed, see `assemble`) or a stylesheet of the folder still loads (see
 /// `remote`), which the screen misses when that server is off or the folder travels, and one "repeated: …" for each
 /// `<header>`, `<nav>`, `<aside>`, `<footer>` or `<dialog>` block that two or more screens still repeat without a part (see
@@ -2018,15 +2018,16 @@ pub fn check(folder: &Path) -> Result<Value> {
     }
     let css = shelf::list(&root).unwrap_or_default().into_iter().map(|(p, _)| p).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) && !p.starts_with(root.join("base")));
     let files: std::collections::BTreeSet<PathBuf> = fl.files.values().cloned().chain(css).collect();
-    let mut warnings = Vec::new();
+    let mut loads: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in files {
         let rel = rel_of(&p);
         let text = built.remove(&p).unwrap_or_else(|| std::fs::read_to_string(&p).unwrap_or_default());
         let mut urls = remote(&text);
         urls.sort();
         urls.dedup();
-        warnings.extend(urls.into_iter().map(|u| format!("network: {rel}: {u}")));
+        for u in urls { loads.entry(u).or_default().push(rel.clone()); }
     }
+    let mut warnings: Vec<String> = loads.into_iter().map(|(u, at)| format!("network: {}: {u}", at.join(", "))).collect();
     let (_, screens, groups) = repeated(&root)?;
     for (tag, _, members) in &groups {
         let mut ids: Vec<&str> = Vec::new();

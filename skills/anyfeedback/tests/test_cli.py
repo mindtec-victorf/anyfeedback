@@ -1389,11 +1389,11 @@ def test_flow_import_names_a_warning_shared_by_its_pages_once(env, tmp_path, sit
     flow = tmp_path / "flow"
     _run(env, "flow-init", "--flow", str(flow), "--title", "Vh")
     spec = tmp_path / "pages.json"
-    spec.write_text(json.dumps([{"id": n, "label": n, "url": f"{base}/{n}.html"} for n in ("a", "b", "c")]), encoding="utf-8")
+    spec.write_text(json.dumps([{"id": n, "label": n, "url": f"{base}/{n}.html", "height": 700} for n in ("a", "b", "c")]), encoding="utf-8")
     out = _run(env, "flow-import", "--flow", str(flow), "--pages", str(spec))
     assert [e["id"] for e in out["imported"]] == ["a", "b", "c"]
     vh = [w for e in out["imported"] for w in e["warnings"] if w.startswith("vh:")]
-    assert len(vh) == 1 and out["imported"][0]["warnings"] == vh
+    assert len(vh) == 1 and out["imported"][0]["warnings"] == vh and vh[0].endswith("(the same on 2 more)")
     assert "warnings" not in json.loads((flow / "flow.json").read_text())["screens"][0]
 
 
