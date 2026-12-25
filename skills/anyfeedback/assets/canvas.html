@@ -417,7 +417,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 @media (prefers-reduced-motion: reduce) { .ab-pile button { transition: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
-.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / 1.4); height: 30px; margin-top: 8px; scale: 1.4; transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
+.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / 1.4); height: 30px; margin-top: 8px; scale: 1.4; transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; contain: layout style; }
 .ab-ft button[hidden], .ab > .ab-ft[hidden] { display: none; }
 .ab-ft::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
 .ab:has(> .ab-ft:not([hidden])) > .ab-note { top: calc(100% + 58px); }
@@ -435,7 +435,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-ft .ft-nav:empty { display: none; }
 .ab-ft .ft-nav button { margin-left: 0; }
 .ab-ft .ft-nav button:active { scale: .97; }
-@container (max-width: 220px) { .ab-ft button, .ab-ft em { display: none; } }
+.ab-ft.tight :is(button, em) { display: none; }
 .ab-ft em { font-style: normal; }
 .full { position: fixed; inset: 0; z-index: 90; overflow: hidden; }
 .full .back { position: absolute; inset: 0; background: var(--bg); }
@@ -6000,6 +6000,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     const stacked = vg && !isOpen(vg[0]), told = mark, letter = letterOf(a.id, vg);
     foot.classList.toggle("opens", Boolean(told && (told.changed || !(check && check.can))));
     f.sec.classList.toggle("chg", Boolean(told && told.changed));
+    foot.classList.toggle("tight", widthOf(a) <= 308);
     put(foot.querySelector(".ft-by"), "textContent", told ? told.side : "");
     const at = stacked ? vg[1].findIndex((x) => x.id === a.id) : 0;
     put(foot.children[1], "innerHTML", (cls ? esc(text) : esc(text).replace(/, .*/, "<em>$&</em>")) + (letter && !(told && told.changed) ? ", " + letter : ""));
