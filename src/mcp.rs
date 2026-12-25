@@ -4,7 +4,7 @@ use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 use std::process::Command;
 
-const SKIP: [&str; 8] = ["stop", "serve", "watch", "edit", "agent-guide", "hook-session-start", "hook-user-prompt", "mcp"];
+const SKIP: [&str; 9] = ["stop", "serve", "watch", "edit", "agent-guide", "hook-session-start", "hook-user-prompt", "hook-listen", "mcp"];
 
 /// Return the MCP tools of this binary: one per CLI verb except the server, the endless watcher, the editor, the hooks, the guide and
 /// `mcp` itself, named like the verb with `_` for `-`. Each argument is the verb's flag of the same name with `_` for `-`:

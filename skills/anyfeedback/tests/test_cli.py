@@ -2113,7 +2113,7 @@ def test_an_approval_reaches_the_agent_once_and_the_file_says_what_is_left(env, 
     r = subprocess.run([*CMD, "coverage", "--file", made["file_id"]], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
     p = json.loads(r.stdout)["pages"][0]
     assert r.returncode == 1 and [[a["label"] for a in p[k]] for k in ("approved", "commented", "to_see", "rejected")] == [["One"], ["Two"], ["Three"], []]
-    assert p["commented"][0]["open"] == 1
+    assert [r["text"] for r in p["commented"][0]["requests"]] == ["bigger"]
     say(ids[2], {"kind": "verdict", "verdict": "rejected"}, "Rejected")
     cli(env, "wait", "--chat", "chat-x", "--timeout", "5")
     assert [i["text"] for i in cli(env, "inbox", "--chat", "chat-x")] == ["bigger", "Rejected"]
@@ -2198,3 +2198,80 @@ def test_flow_check_names_the_arrows_that_leave_no_button_and_ids_come_from_the_
     got = [w for w in cli(env, "flow-check", "--canvas", c)["warnings"] if w.startswith("arrow:")]
     assert len(got) == 3 and gone + " leaves" in got[0] and off + " leaves" in got[1] and f"1 leave no button ({bare})" in got[2]
     assert not any(good + " " in w for w in got)
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine keeps what it knows of the page")
+def test_outline_of_a_canvas_names_overlap_and_arrows_without_a_picture(env, tmp_path):
+    page = tmp_path / "a.html"
+    page.write_text("<body><button id=go>Go</button></body>", encoding="utf-8")
+    c = cli(env, "open", "--title", "T", "--chat", "chat-x")["id"]
+    a, b = (cli(env, "publish", "--canvas", c, "--label", n, "--file", str(page), "--width", "1440", "--height", "900")["id"] for n in ("List", "New"))
+    cli(env, "move", "--canvas", c, "--artboard", a, "--x", "0", "--y", "0")
+    cli(env, "move", "--canvas", c, "--artboard", b, "--x", "100", "--y", "0")
+    e = cli(env, "flow-add-edge", "--canvas", c, "--from", a, "--to", b, "--label", "Opens")["id"]
+    got = cli(env, "outline", "--canvas", c)
+    assert got["artboards"] == [f"{a} 0,0 1440x900 List", f"{b} 100,0 1440x900 New"]
+    assert got["overlap"] == [f'{a} "List" and {b} "New"'] and got["arrows"][0].startswith(e + ": has no from_selector")
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine moves the pins")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_the_pins_follow_an_artboard_replaced_on_another_page(env, anyfeedback_home, tmp_path, start):
+    page = tmp_path / "a.html"
+    page.write_text("<p>a</p>", encoding="utf-8")
+    one, two = (cli(env, start, "--title", n, "--chat", "chat-x")["id"] for n in ("One", "Two"))
+    old = cli(env, "publish", "--canvas", one, "--label", "A", "--file", str(page))["id"]
+    say = lambda a, anchor, text: _api(anyfeedback_home, "POST", f"/api/canvas/{one}/comments", {"artboard_id": a, "anchor": anchor, "text": text, "author": "V"})["id"]
+    n = say(old, {"selector": "p"}, "bigger")
+    say(old, {"kind": "verdict", "verdict": "approved"}, "Approved")
+    cli(env, "reply", "--comment", str(n), "--text", "On it")
+    new = cli(env, "publish", "--canvas", two, "--label", "B", "--file", str(page), "--replaces", f"{one}/{old}")
+    assert new["replaced"] == {"id": new["id"], "pins": 1, "archived": old}
+    there = _api(anyfeedback_home, "GET", f"/api/canvas/{two}", {})["comments"]
+    assert [(c["text"], c["artboard_id"], c["number"], [r["text"] for r in c["replies"]]) for c in there] == [("bigger", new["id"], 1, ["On it"])]
+    left = _api(anyfeedback_home, "GET", f"/api/canvas/{one}", {})
+    assert [c["text"] for c in left["comments"]] == ["Approved"] and left["artboards"][0]["state"] == "archived"
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine listens for the session hook")
+def test_the_hook_ends_with_a_new_comment_and_lets_the_watch_of_the_agent_go_first(env, anyfeedback_home):
+    hook = lambda sid: subprocess.Popen([*CMD, "hook-listen"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    p = hook("none")
+    assert p.communicate(json.dumps({"session_id": "none"}), timeout=10)[1] == "" and p.returncode == 0
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+    p = hook("chat-x")
+    p.stdin.write(json.dumps({"session_id": "chat-x"}))
+    p.stdin.close()
+    p.stdin = None
+    time.sleep(1.5)
+    assert p.poll() is None
+    own = subprocess.Popen([*CMD, "watch", "--chat", "chat-x", "--once"], env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    time.sleep(1.5)
+    _post_comment(env, anyfeedback_home, c, "first")
+    assert "first" in own.communicate(timeout=20)[0]
+    p.kill()
+    p = hook("chat-x")
+    p.stdin.write(json.dumps({"session_id": "chat-x"}))
+    p.stdin.close()
+    p.stdin = None
+    time.sleep(7)
+    _post_comment(env, anyfeedback_home, c, "second")
+    err = p.communicate(timeout=30)[1]
+    assert p.returncode == 7 and "second" in err and "first" not in err
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine tells a release answered from one that waits")
+def test_a_release_answered_is_not_news_and_names_no_artboard(env, anyfeedback_home, tmp_path):
+    page = tmp_path / "a.html"
+    page.write_text("<p>a</p>", encoding="utf-8")
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+    a = cli(env, "publish", "--canvas", c, "--label", "Orders", "--file", str(page))["id"]
+    plan = _api(anyfeedback_home, "GET", f"/api/canvas/{c}/handover", {})["page"]["pages"]
+    n = _api(anyfeedback_home, "POST", f"/api/canvas/{c}/handover", {"scope": "page", "pages": plan, "text": f"Released: Orders ({a})", "author": "V"})["id"]
+    said = subprocess.run([*CMD, "watch", "--chat", "chat-x", "--once"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20).stdout
+    assert "Released for development: 1 artboard(s) on 1 page(s)" in said and "Orders" not in said
+    cli(env, "reply", "--comment", str(n), "--text", "Building")
+    assert cli(env, "wait", "--chat", "chat-x", "--timeout", "2") == []
+    assert [i["id"] for i in cli(env, "inbox", "--chat", "chat-x")] == [n]
+    _api(anyfeedback_home, "POST", f"/api/comments/{n}/answer", {"text": "How long?", "author": "V"})
+    assert [i["id"] for i in cli(env, "wait", "--chat", "chat-x", "--timeout", "5")] == [n]

@@ -2670,10 +2670,17 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Put the edges of a canvas just opened where this browser last saw their elements, so no page loads again for that.
+   * Put the edges where the server read their elements, whatever is on view, and those of a canvas just opened where this browser last saw them, so no page loads again for that.
    * @returns {void}
    */
   const recallPorts = () => {
+    for (const e of S.edges || []) {
+      const p = e.port;
+      if (p == null || (ported.get(e.id) || [])[0] === portKey(e)) continue;
+      const at = p && !p.hidden ? [portKey(e), p.x, p.y] : [portKey(e)];
+      ported.set(e.id, at);
+      cv.setPort(e.id, at.length > 1 ? { x: p.x, y: p.y } : null);
+    }
     if (portsOf === ID) return;
     portsOf = ID;
     let kept = {};

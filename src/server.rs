@@ -40,6 +40,8 @@ pub struct App {
     lan: Mutex<Option<Lan>>,
     views: Mutex<HashMap<String, usize>>,
     watchers: Mutex<HashMap<String, (u128, u32)>>,
+    hooked: Mutex<HashMap<String, (u128, u32)>>,
+    own: Mutex<HashMap<String, std::time::Instant>>,
     kept: Mutex<std::collections::VecDeque<(String, String)>>,
     quit: Notify,
     cuts: std::sync::mpsc::Sender<(String, String)>,
@@ -464,6 +466,9 @@ impl App {
             }
         };
         self.emit(cid, "artboard");
+        let c = st.get_canvas(cid)?;
+        let arts = c["artboards"].as_array().map(Vec::as_slice).unwrap_or_default();
+        if c["edges"].as_array().into_iter().flatten().any(|e| !text(e, "from_selector").is_empty() && crate::store::lead(arts, e["from"].as_str().unwrap_or("")) == aid) { let _ = self.cuts.send((cid.to_string(), aid.clone())); }
         Ok(json!({"artboard": aid, "file": file, "matches": n, "bytes_before": old.len(), "bytes_after": new.len()}))
     }
 
@@ -549,6 +554,19 @@ impl App {
         if watcher < *newest { return false; }
         if watcher > *newest { *newest = watcher; self.chat.notify_waiters(); }
         true
+    }
+
+    /// Tell what a watch of the session hook, `watcher`, of `chat` does (see `current_watch`): "" to listen, "busy" while a watch the agent started itself
+    /// polled in the last 5 s, and "over" when a newer watch of the hook, or one the agent started later, took its place. It never takes the place of one the agent started.
+    fn hook_watch(&self, chat: &str, watcher: (u128, u32)) -> &'static str {
+        {
+            let mut h = self.hooked.lock().unwrap_or_else(|e| e.into_inner());
+            let newest = h.entry(chat.to_string()).or_insert(watcher);
+            if watcher < *newest { return "over"; }
+            *newest = watcher;
+        }
+        if self.own.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| t.elapsed() < Duration::from_secs(5)) { return "busy"; }
+        if self.current_watch(chat, watcher) { "" } else { "over" }
     }
 
     /// Return true when the chat `chat` runs `watch` (or `wait`) now; see `Store::listening`.
@@ -662,6 +680,11 @@ impl App {
             if m[1] == "cuts" {
                 self.store.drop_cuts(m[0], &param(q, "new"))?;
                 return Ok(js(200, &json!(self.missed_cuts(m[0])?)));
+            }
+            if m[1] == "page" {
+                let r = self.store.page_report(m[0])?;
+                for a in r["reading"].as_array().into_iter().flatten().filter_map(Value::as_str) { let _ = self.cuts.send((m[0].to_string(), a.to_string())); }
+                return Ok(js(200, &r));
             }
             if m[1] == "sent" { return Ok(js(200, &self.store.sent(m[0])?)); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
@@ -899,6 +922,12 @@ impl App {
                 if ["screens", "failed", "error", "done", "stop", "unfrozen", "settled"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
                 (r, "artboard")
             }
+            "pins" => {
+                let of = text(b, "from_canvas");
+                let r = st.take_pins(id, &need(b, "artboard_id")?, if of.is_empty() { id } else { &of }, &need(b, "from")?)?;
+                if !of.is_empty() && of != id { self.emit(&of, "artboard"); }
+                (r, "artboard")
+            }
             "capture" => (self.capture(id, &need(b, "artboard_id")?)?, "artboard"),
             "arrange" => (st.arrange(id)?, "artboard"),
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
@@ -974,7 +1003,12 @@ impl App {
             "files" => {
                 let files = sent_files(b.get("files").ok_or_else(|| Error::Bad("missing files".into()))?)?;
                 for (rel, _) in files.iter().filter(|(rel, d)| d.is_some() && rel.ends_with(".html")) { let _ = self.cuts.send((id.to_string(), format!("/{rel}"))); }
-                (if b["app"] == true { st.into_app(id, files)? } else { st.apply_files(id, &b["base"], &b["flow"], files)? }, "artboard")
+                let r = if b["app"] == true { st.into_app(id, files)? } else { st.apply_files(id, &b["base"], &b["flow"], files)? };
+                let c = st.get_canvas(id)?;
+                let arts = c["artboards"].as_array().map(Vec::as_slice).unwrap_or_default();
+                let new: HashSet<String> = c["edges"].as_array().into_iter().flatten().filter(|e| e["port"].is_null() && !text(e, "from_selector").is_empty()).map(|e| crate::store::lead(arts, e["from"].as_str().unwrap_or(""))).collect();
+                for a in new { let _ = self.cuts.send((id.to_string(), a)); }
+                (r, "artboard")
             }
             "relink" => (st.relink_flow(id, &need(b, "dir")?)?, "artboard"),
             "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
@@ -1157,15 +1191,16 @@ async fn events(app: Arc<App>, canvas_id: String) -> Resp {
 }
 
 /// Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (30 at most);
-/// each comment on an element carries it (see `with_elements`), and with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event. With cuts=1 the cut texts nobody told of come too, after the comments (see `Store::take_cuts`). With
+/// each comment on an element carries it (see `with_elements`), and with mark=1 a release its agent answered does not come back (see `crate::store::answered_release`) and the returned comments are marked as received by the agent and their canvases get a live comment event. With cuts=1 the cut texts nobody told of come too, after the comments (see `Store::take_cuts`). With
 /// `watcher=<start time in nanoseconds>-<process id>` the poll belongs to that watch process: the newest watcher seen for the
-/// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing.
+/// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing. With hook=1 the watch is the one
+/// of the session hook, which also gets 410 {error: "busy", superseded: false} while the agent runs one of its own (see `App::hook_watch`).
 async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let chat = param(q, "chat");
     let watcher = param(q, "watcher").split_once('-').and_then(|(t, p)| Some((t.parse::<u128>().ok()?, p.parse::<u32>().ok()?)));
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
-    let (mark, cuts) = (param(q, "mark") == "1", param(q, "cuts") == "1");
+    let (mark, cuts, hook) = (param(q, "mark") == "1", param(q, "cuts") == "1", param(q, "hook") == "1");
     if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || a.hear(&c)).await; }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
@@ -1174,10 +1209,14 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
         notified.as_mut().enable();
         let (a, c) = (app.clone(), chat.clone());
         let items = match tokio::task::spawn_blocking(move || a.store.inbox(&c, since)).await {
-            Ok(Ok(i)) => i,
+            Ok(Ok(mut i)) => { if mark { i.retain(|c| !crate::store::answered_release(c)); } i }
             Ok(Err(e)) => return fail(e),
             Err(e) => return fail(Error::Internal(e.to_string())),
         };
+        if let Some(w) = watcher.filter(|_| hook) {
+            let state = app.hook_watch(&chat, w);
+            if !state.is_empty() { return js(410, &json!({"error": state, "superseded": state == "over"})); }
+        } else if watcher.is_some() { app.own.lock().unwrap_or_else(|e| e.into_inner()).insert(chat.clone(), std::time::Instant::now()); }
         if watcher.is_some_and(|w| !app.current_watch(&chat, w)) {
             return js(410, &json!({"error": format!("a newer watch of chat {chat} took over"), "superseded": true}));
         }
@@ -1350,7 +1389,7 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
     Err(last.unwrap_or_else(|| std::io::Error::other("no free port")))
 }
 
-/// Read the cut texts (see `crate::cuts::measure`) of each artboard just published, named by `due` as its canvas and its id, or the
+/// Read the cut texts and where the arrows leave from (see `crate::cuts::measure`) of each artboard just published or whose arrows changed, named by `due` as its canvas and its id, or the
 /// end of its page's address, one page at a time once the publishing rests (see CUTS), and wake the watch of its chat when there are new
 /// ones. A page that cannot be read, or a computer with no browser, gives no warning.
 fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
@@ -1364,11 +1403,16 @@ fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
         }
         for (cid, at) in now {
             let Ok(c) = app.store.get_canvas(&cid) else { continue };
-            for a in c["artboards"].as_array().into_iter().flatten() {
+            let arts = c["artboards"].as_array().map(Vec::as_slice).unwrap_or_default();
+            for a in arts {
                 let (id, src) = (text(a, "id"), text(a, "src"));
                 if src.is_empty() || !at.iter().any(|k| *k == id || (k.starts_with('/') && src.ends_with(k.as_str()))) { continue; }
                 let url = format!("http://127.0.0.1:{}{src}?r={}", app.port, text(a, "rev"));
-                let Ok(cuts) = crate::cuts::measure(&home(), &url, a["width"].as_i64().unwrap_or(1440)) else { continue };
+                let mut leave: Vec<String> = c["edges"].as_array().into_iter().flatten().filter(|e| crate::store::lead(arts, e["from"].as_str().unwrap_or("")) == id).map(|e| text(e, "from_selector")).filter(|s| !s.is_empty()).collect();
+                leave.sort();
+                leave.dedup();
+                let Ok(cuts) = crate::cuts::measure(&home(), &url, a["width"].as_i64().unwrap_or(1440), a["height"].as_i64().unwrap_or(900), &leave) else { continue };
+                if app.store.set_read(&cid, &id, &a["rev"], &cuts["ports"]).unwrap_or(false) && !leave.is_empty() { app.emit(&cid, "artboard"); }
                 if app.store.set_cuts(&cid, &id, &cuts).unwrap_or(false) { app.chat.notify_waiters(); }
             }
         }
@@ -1599,7 +1643,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
     let (cuts, due) = std::sync::mpsc::channel();
-    let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
+    let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), hooked: Mutex::default(), own: Mutex::default(), kept: Mutex::default(), quit: Notify::new() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone(), due);
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

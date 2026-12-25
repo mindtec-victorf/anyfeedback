@@ -56,3 +56,32 @@ const cutTexts = () => {
   const sheets = [...document.styleSheets].some((s) => { try { return /width/.test(s.media.mediaText) || adapts(s.cssRules); } catch (e) { return true; } });
   return { responsive: !!document.querySelector("meta[name=viewport i]") && sheets, found: [...found.values()] };
 };
+
+/**
+ * Find the element an arrow leaves from: the first visible one `sel` picks in the page or in an open shadow root, else the first one
+ * hidden; `text=<words>` picks by what it says, a button or link first, whole text before part of it, whatever the case.
+ * @param {string} sel CSS selector or text=<words>
+ * @returns {(Element|null)} the element, or null when there is none
+ */
+const seek = (sel) => {
+  const roots = [document], all = [];
+  for (let i = 0; i < roots.length; i++) for (const n of roots[i].querySelectorAll("*")) { all.push(n); if (n.shadowRoot) roots.push(n.shadowRoot); }
+  const seen = (l) => l.find((n) => n.checkVisibility({ visibilityProperty: true }) && n.getClientRects().length) || l[0] || null;
+  if (!sel.startsWith("text=")) { try { return seen(roots.flatMap((r) => [...r.querySelectorAll(sel)])); } catch (e) { return null; } }
+  const want = sel.slice(5).replace(/\s+/g, " ").trim().toLowerCase(), says = (n) => (n.value && n.matches("input") ? n.value : n.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!want) return null;
+  const keys = all.filter((n) => n.matches("a, button, summary, label, input[type=submit], input[type=button], [role=button], [role=link], [role=tab], [role=menuitem], [onclick]"));
+  const texts = all.filter((n) => !n.matches("html, head, head *, body, script, style, template") && ![...n.children].some((c) => says(c) === want));
+  return seen(keys.filter((n) => says(n) === want)) || seen(texts.filter((n) => says(n) === want)) || seen(keys.filter((n) => says(n).includes(want)));
+};
+
+/**
+ * Return where the arrows that leave from the elements `sels` pick (see `seek`) start.
+ * @param {string[]} sels selectors
+ * @returns {Object<string, ({x: number, y: number, off: boolean, hidden: boolean}|null)>} by selector, the middle of the right side of its element in px,
+ *   whether it is disabled and whether it does not show; null when the page has none
+ */
+const ports = (sels) => Object.fromEntries(sels.map((s) => {
+  const el = seek(s), r = el && el.getBoundingClientRect();
+  return [s, el ? { x: Math.round(r.right), y: Math.round(r.top + r.height / 2), off: el.matches(":disabled, [aria-disabled=true]"), hidden: !r.width || !el.checkVisibility({ visibilityProperty: true }) } : null];
+}));

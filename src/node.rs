@@ -142,7 +142,7 @@ fn elements(frag: &str) -> usize {
 pub fn shown(html: &str, sel: &str) -> Option<bool> {
     static OFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)^<[^>]*?\s(?:hidden(?:[\s=>/])|style\s*=\s*["'][^"']*display\s*:\s*none)"#).unwrap());
     let at = match find(html, sel) { Ok(f) => f, Err(Error::NotFound(_)) => return Some(false), Err(_) => return None };
-    let around = ["[hidden]", "[style*='display:none']", "[style*='display: none']", "template", "dialog:not([open])"];
+    let around = ["[hidden]", "[style*='display:none']", "[style*='display: none']", "template:not([shadowrootmode])", "dialog:not([open])"];
     let within = !sel.contains(',') && around.iter().any(|a| find(html, &format!("{a} {sel}")).is_ok_and(|f| f.start == at.start));
     Some(!OFF.is_match(&html[at.start..at.end]) && !within)
 }
