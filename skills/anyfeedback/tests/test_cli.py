@@ -366,7 +366,7 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/comments/{q['id']}/answer", method="POST",
                                  data=json.dumps({"text": "yes, managers only", "author": "Ana"}).encode(), headers={"Content-Type": "application/json"})
     urllib.request.urlopen(req, timeout=10).read()
-    items = cli(env, "inbox", "--chat", "chat-q")
+    items = cli(env, "inbox", "--chat", "chat-q", "--json")
     assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"author": "Ana", "text": "yes, managers only", "files": [], "images": []}
     import anyfeedback
     assert "via=agent answer=yes brief=missing:artboard,page,file :: yes, managers only" in anyfeedback._line(items[0])

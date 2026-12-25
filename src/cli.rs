@@ -211,8 +211,8 @@ pub enum Verb {
     #[command(about = "Mark an artboard as chosen, approved, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
     Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>,
            #[arg(long, help = "for developing: the chat that builds it, whose own verify does not count (default: this Claude session)")] chat: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
-    #[command(about = "List the pending comments of this chat without waiting.")]
-    Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64 },
+    #[command(about = "List the pending comments of this chat without waiting, each with only what says something: id, artboard, element, text, and thread, images or anchor when they matter; --json lists every field.")]
+    Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64, #[arg(long, help = "every field of each comment, briefs included")] json: bool },
     #[command(about = "Claim a comment so no other agent works on it (409 when someone else has it).")]
     Claim { #[arg(long)] comment: i64, #[arg(long)] chat: String },
     #[command(about = "Show or clear (empty --text) the live status the people see on the canvas; with --comment, also say what you are doing on that comment now (its pin shows it).")]
@@ -283,8 +283,8 @@ pub enum Verb {
     #[command(about = "Show the versions of a screen of a flow canvas stacked, only the top one loaded until a click, or side by side: stack to choose one at a time, side to compare them at a glance.")]
     Layout { #[arg(long)] canvas: String, #[arg(long, help = "the screen or any of its variants")] artboard: String,
              #[arg(long, value_parser = ["stack", "side"])] mode: String },
-    #[command(about = "Claim a comment and show the live status in one call.")]
-    Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String },
+    #[command(about = "Claim a comment and show the live status in one call; prints the comment as inbox does, with its element's HTML.")]
+    Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String, #[arg(long, help = "every field of the comment")] json: bool },
     #[command(about = "Republish artboards, reply, resolve and clear the status in one call.")]
     Finish {
         #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
@@ -299,7 +299,7 @@ pub enum Verb {
     },
     Watch { #[arg(long)] chat: String },
     #[command(about = "Block until comments arrive for this chat and return them as JSON ([] after the timeout: call again).")]
-    Wait { #[arg(long)] chat: String, #[arg(long, default_value_t = 600)] timeout: u64 },
+    Wait { #[arg(long)] chat: String, #[arg(long, default_value_t = 600)] timeout: u64, #[arg(long, help = "every field of each comment, briefs included")] json: bool },
     AgentGuide,
     #[command(about = "Serve the verbs of this CLI as MCP tools over stdio, for any agent that speaks MCP.")]
     Mcp,
@@ -669,6 +669,33 @@ fn data_url(p: &Path) -> String {
 /// Return the comma-separated items of `v`, empty ones dropped.
 fn csv(v: &str) -> Vec<String> {
     v.split(',').filter(|x| !x.is_empty()).map(str::to_string).collect()
+}
+
+/// Return `list`, comments as the server sends them, as it is when `whole`, else each one as `short` tells it.
+fn told(list: Value, whole: bool) -> Value {
+    if whole { list } else { Value::Array(list.as_array().into_iter().flatten().map(short).collect()) }
+}
+
+/// Return the comment `item` with only what its agent acts on, every kept field under its own name: null, false and empty values,
+/// the bookkeeping fields and the pin's geometry are left out, and `briefs` becomes `brief_missing`, the levels still empty.
+fn short(item: &Value) -> Value {
+    fn trim(v: &Value) -> Option<Value> {
+        let out = match v {
+            Value::Object(m) => Value::Object(m.iter().filter_map(|(k, x)| Some((k.clone(), trim(x)?))).collect()),
+            Value::Array(a) => Value::Array(a.iter().filter_map(trim).collect()),
+            x => x.clone(),
+        };
+        (![json!(null), json!(false), json!(""), json!([]), json!({})].contains(&out)).then_some(out)
+    }
+    let mut out = trim(item).unwrap_or_else(|| json!({}));
+    let missing: Vec<&String> = item["briefs"].as_object().into_iter().flatten().filter(|(_, v)| v.as_str().unwrap_or("").is_empty()).map(|(k, _)| k).collect();
+    let Some(o) = out.as_object_mut() else { return out };
+    for k in ["briefs", "seq", "rank", "number", "parent_id", "chat_id", "created_at", "claimed_at", "claimed_by", "delivered_at", "sent", "step"] { o.remove(k); }
+    if o.get("state").is_some_and(|s| s == "open") { o.remove("state"); }
+    if !missing.is_empty() { o.insert("brief_missing".into(), json!(missing)); }
+    if let Some(a) = o.get_mut("anchor").and_then(Value::as_object_mut) { for k in ["rel", "rect", "trail", "text", "tag"] { a.remove(k); } }
+    if let Some(Value::Array(thread)) = o.get_mut("thread") { thread.iter_mut().filter_map(Value::as_object_mut).for_each(|t| { t.remove("files"); }); }
+    out
 }
 
 /// Format one inbox item as the single watcher line read by the agent: ids, kind, the arrow (edge=from→to) of a comment on an
@@ -1854,8 +1881,8 @@ pub fn run(cli: Cli) {
             if let Some(v) = hook_user_prompt() { println!("{v}"); }
             return;
         }
-        Verb::Wait { chat, timeout } => wait(&chat, timeout),
-        Verb::Start { comment, chat, text, artboards } => {
+        Verb::Wait { chat, timeout, json } => told(wait(&chat, timeout), json),
+        Verb::Start { comment, chat, text, artboards, json } => {
             let got = call("POST", &format!("/api/comments/{comment}/claim"), Some(json!({"chat_id": chat})), 15);
             let mut boards: Vec<Value> = got["artboard_id"].as_str().filter(|a| !a.is_empty()).map(|a| vec![json!(a)]).unwrap_or_default();
             for t in got["meta"]["targets"].as_array().cloned().unwrap_or_default() {
@@ -1884,6 +1911,11 @@ pub fn run(cli: Cli) {
                     for a in got["artboards"].as_array_mut().into_iter().flatten() { a["canvas"] = p["canvas_id"].clone(); list.push(a.take()); }
                 }
                 out["release"] = json!({"rule": crate::contract::RULE, "artboards": list});
+            }
+            if !json {
+                out["comment"] = short(&out["comment"]);
+                out["status"] = json!({"text": out["status"]["text"], "artboards": out["status"]["artboards"]});
+                if out["warnings"] == json!([]) { out.as_object_mut().map(|o| o.remove("warnings")); }
             }
             out
         }
@@ -2192,7 +2224,7 @@ pub fn run(cli: Cli) {
             println!("{v}");
             std::process::exit(if v["ok"] == json!(true) { 0 } else { 1 });
         }
-        Verb::Inbox { chat, since } => call("GET", &format!("/api/inbox?chat={}&since={since}", enc(&chat)), None, 15),
+        Verb::Inbox { chat, since, json } => told(call("GET", &format!("/api/inbox?chat={}&since={since}", enc(&chat)), None, 15), json),
         Verb::Claim { comment, chat } => call("POST", &format!("/api/comments/{comment}/claim"), Some(json!({"chat_id": chat})), 15),
         Verb::Status { comment, canvas, text, artboards, ttl } => {
             let canvas = if comment.is_empty() { canvas } else {
@@ -2287,8 +2319,18 @@ pub fn run(cli: Cli) {
 
 #[cfg(test)]
 mod codes {
-    use super::{sift, size, warnings};
+    use super::{short, sift, size, warnings};
     use serde_json::json;
+
+    /// The short form keeps ids, element, text and what the person attached, and drops empty and bookkeeping fields and the briefs.
+    #[test]
+    fn short_keeps_what_the_agent_acts_on() {
+        let whole = json!({"id": 7, "canvas_id": "c", "artboard_id": "a", "artboard_label": "List", "text": "bigger", "state": "open", "seq": 3, "created_at": 1.5, "reason": null,
+            "anchor": {"selector": "#go", "rel": {"x": 0.5}, "trail": ["main"]}, "images": [], "meta": {"via": "click"}, "redelivered": false, "stopped": false, "thread": [],
+            "briefs": {"artboard": "", "page": "a long brief"}});
+        assert_eq!(short(&whole), json!({"id": 7, "canvas_id": "c", "artboard_id": "a", "artboard_label": "List", "text": "bigger", "anchor": {"selector": "#go"},
+            "meta": {"via": "click"}, "brief_missing": ["artboard"]}));
+    }
 
     /// The `vh` warning comes only when the window the page is shown for is not as tall as the artboard, and names the height to give.
     #[test]
