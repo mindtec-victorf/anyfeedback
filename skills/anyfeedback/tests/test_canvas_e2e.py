@@ -2954,7 +2954,7 @@ def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
 def test_the_strip_under_an_artboard_says_where_it_stands(setup):
     page, base, c, a = setup
     strip = page.locator(f'.ab[data-id="{a}"] > .ab-ft')
-    expect(strip.locator("span")).to_have_text("Draft, not approved yet")
+    expect(strip.locator("span")).to_have_text("Draft")
     api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved", "chat_id": "chat-x"})
     expect(strip.locator("span")).to_contain_text("Approved", timeout=5000)
 

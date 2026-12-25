@@ -21,7 +21,7 @@ window.Review = (() => {
   const many = (pair, n, v) => fill(pair[n === 1 ? 0 : 1], { n, ...v });
   const iconed = (tag, cls, icon, text) => { const b = el(tag, cls); if (tag === "button") b.type = "button"; b.innerHTML = UI.icon(icon); if (text) b.append(text); return b; };
   const tab = (id) => (host.pref("anyfeedback.tab." + id) === "review" ? "review" : "files");
-  const who = (by) => (!by || by === host.author() ? T.you : by);
+  const who = (by) => (!by || by === host.author() || /^(you|você)$/i.test(by) ? T.you : by);
   const quoted = (text) => `“${text}”`;
 
   /**

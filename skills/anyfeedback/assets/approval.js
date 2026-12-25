@@ -31,7 +31,7 @@ window.Approval = (() => {
   const hour = (at) => new Date(at * 1000).toLocaleTimeString(lang(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const isToday = (at) => new Date(at * 1000).toDateString() === new Date().toDateString();
   const day = (at) => new Date(at * 1000).toLocaleDateString(lang(), { month: "short", day: "numeric" });
-  const who = (by) => (by === host.author() ? T.you : by);
+  const who = (by) => (by === host.author() || /^(you|você)$/i.test(by) ? T.you : by);
   const boardOf = (id) => host.state().artboards.find((a) => a.id === id);
 
   /**
