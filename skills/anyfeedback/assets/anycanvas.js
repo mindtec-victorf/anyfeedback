@@ -622,7 +622,7 @@
      * Return the corner points of edge `e`: its plain route (see `direct`) when it runs forward and crosses no screen other than
      * its two ends, else a route that leaves its own screen the same way, goes around every screen (see `avoid`) and enters the
      * target the same way; the plain route when no way around exists. Each edge routed around takes the next lane of the
-     * current drawing: the first keeps GAP away from the screens and each next one LANE further. Beside and above the screens a lane
+     * current drawing: the first keeps GAP away from the screens and each next one LANE further, or 30 card units and as much again for an edge with `how`, whose label always shows. Beside and above the screens a lane
      * is never more than half the `gap` between them less 8 px and never less than 4 px, so it always fits between two neighbours;
      * under them it keeps its own distance, so no two lanes run over each other, unless there is no way through there.
      * @param {{id: string, from: string, to: string}} e edge
@@ -635,7 +635,7 @@
       const others = [...boxes.entries()].filter(([id]) => !ends.has(id)).map(([, x]) => ({ l: x.x - GAP, t: x.y - GAP, r: x.x + x.w + GAP, b: x.y + labelHeight + x.h + GAP }));
       const back = q[1].x === q[0].x && q[1].y > q[0].y;
       if (!back && !q.slice(1).some((p, i) => crosses(q[i], p, others))) return q;
-      const far = GAP + LANE * lane++, near = Math.max(4, Math.min(far, gap / 2 - 8));
+      const far = e.how ? 30 * unit * ++lane : GAP + LANE * lane++, near = Math.max(4, Math.min(far, gap / 2 - 8));
       const around = (all) => {
         const out = (p, toward) => {
           const dx = Math.sign(toward.x - p.x), dy = Math.sign(toward.y - p.y);
@@ -1063,7 +1063,10 @@
 
     /**
      * Fit the camera so every node and its label is visible with 60 px side margins and 55 px top and bottom
-     * margins, never above 100%, animating the move and dropping what a mouse wheel glide still owed.
+     * margins, never above 100%, animating the move and dropping what a mouse wheel glide still owed. What `opts.panel` returns, the px
+     * from the left and from the top of the stage where a panel in its bottom left corner ends, stays clear of nodes and edges: the
+     * camera takes the free side that shows them larger, and `opts.fold` is asked to shrink the panel when both show them under 70% of
+     * the size they would have without it.
      * @param {boolean} [still] place the camera at once, without the move
      * @returns {void}
      */
@@ -1074,8 +1077,26 @@
       const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
       const w = Math.max(...all.map((b) => b.x + b.w)) - x0, h = Math.max(...all.map((b) => b.y + b.h + labelHeight)) - y0;
       const W = stage.clientWidth, H = stage.clientHeight;
-      const s = Math.min((W - 120) / w, (H - 110) / h, 1);
-      c.cam = { x: (W - w * s) / 2 - x0 * s, y: (H - h * s) / 2 - y0 * s, s };
+      const under = Math.max(0, ...[...curves.values()].flat().map((p) => p.y - y0 - h));
+      const within = (l, b, low = 0) => {
+        const s = Math.min((W - l - 60) / w, (H - 110 - b) / (h + low), 1);
+        return { x: (W + l - 60 - w * s) / 2 - x0 * s, y: (H - b - (h + low) * s) / 2 - y0 * s, s };
+      };
+      const clearOf = (m, p) => {
+        const l = (-m.x) / m.s, r = (p.r + 16 - m.x) / m.s, t = (p.t - 16 - m.y) / m.s, b = (H - m.y) / m.s;
+        return !all.some((n) => n.x < r && n.x + n.w > l && n.y + n.h + labelHeight > t && n.y < b)
+          && ![...curves.values()].some((q) => q.slice(1).some((v, i) => crosses(q[i], v, [{ l, r, t, b }])));
+      };
+      const choose = (p) => {
+        const whole = within(60, 0);
+        if (!p || clearOf(whole, p)) return whole;
+        const beside = within(p.r + 24, 0), above = within(60, Math.max(0, H - p.t - 24), under);
+        return beside.s >= above.s ? beside : above;
+      };
+      const panel = () => (opts.panel ? opts.panel() : null);
+      let cam = choose(panel());
+      if (cam.s < within(60, 0).s * 0.7 && opts.fold && opts.fold()) cam = choose(panel());
+      c.cam = cam;
       apply(still !== true);
     };
 

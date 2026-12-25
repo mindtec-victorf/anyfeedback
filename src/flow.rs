@@ -417,7 +417,7 @@ fn backend(data: Option<&Value>) -> Result<Value> {
         };
         let rows: Vec<Value> = rows.iter().take(40).map(|p| json!([text(p.get(0), 80), text(p.get(1), 200)])).collect();
         let title: String = str_or(n, "title", &nid).chars().take(120).collect();
-        nodes.push(json!({"id": nid, "kind": kind, "title": title, "line": text(n.get("line"), 120), "rows": rows, "code": text(n.get("code"), 2000),
+        nodes.push(json!({"id": nid, "kind": kind, "icon": crate::shapes::one_of(n, "icon", &crate::shapes::ICONS).map_err(|e| Error::Bad(format!("{owner} {e}")))?, "title": title, "line": text(n.get("line"), 120), "rows": rows, "code": text(n.get("code"), 2000),
                           "join": choice(n, "join", &owner, &EACH)?, "fork": choice(n, "fork", &owner, &EACH)?, "in": n.get("in").cloned().unwrap_or(Value::Null),
                           "gets": text(n.get("gets"), 200), "does": text(n.get("does"), 200), "gives": text(n.get("gives"), 200),
                           "source": text(n.get("source"), 200), "change": choice(n, "change", &owner, &CHANGE)?, "x": coord(n.get("x"))?, "y": coord(n.get("y"))?}));

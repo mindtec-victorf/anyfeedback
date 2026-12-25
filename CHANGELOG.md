@@ -4,6 +4,7 @@
 
 - **The agent writes on the page:** sections, texts, lists, items to tick, questions, notes and arrows that point at a part of an
   artboard, all with one command, `write`. You move, edit, comment on and delete each one; a tick or an answer reaches the agent.
+  What you moved, edited or ticked stays when the agent writes the same list again.
 - **Back-end diagrams with levels, on the page:** a card opens its summary and goes inside with a double click; AND and OR show where lines
   part and meet, the steps play in order and **What changed** marks what came in, changed and left. The Wireframes | Back-end switch is gone.
 - **Walk a path:** the camera goes from artboard to artboard along the arrows, saying what the person clicks at each stop. A click on an arrow

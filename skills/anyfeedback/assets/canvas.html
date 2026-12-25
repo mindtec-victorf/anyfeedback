@@ -317,7 +317,8 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .shape.check input:checked::after { content: ""; width: calc(9 * var(--u)); height: calc(5 * var(--u)); border: solid #06281a; border-width: 0 0 calc(2 * var(--u)) calc(2 * var(--u)); transform: rotate(-45deg) translate(var(--u), calc(-1 * var(--u))); }
 .shape.check input:checked + span { color: var(--t3); text-decoration: line-through; }
 .shape.question .op { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); padding: calc(10 * var(--u)) calc(4 * var(--u)) 0 calc(8 * var(--u)); }
-.shape.question .op button { flex: 1; min-height: calc(32 * var(--u)); padding: 0 calc(12 * var(--u)); border: var(--u) solid var(--line2); border-radius: calc(6 * var(--u)); background: var(--s2); color: var(--t1); font: 550 calc(13 * var(--u))/1.45 var(--f); cursor: pointer; }
+.shape.question .op button { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-height: calc(32 * var(--u)); padding: 0 calc(12 * var(--u)); border: var(--u) solid var(--line2); border-radius: calc(6 * var(--u)); background: var(--s2); color: var(--t1); font: 550 calc(13 * var(--u))/1.45 var(--f); cursor: pointer; }
+.shape.question .op button .i { width: calc(14 * var(--u)); height: calc(14 * var(--u)); margin-right: calc(7 * var(--u)); flex: none; }
 .shape.question .op button:hover { background: var(--s3); border-color: var(--line3); }
 .shape.question .op button.on { border-color: var(--ok); color: var(--ok); }
 .shape.note { border: var(--u) solid var(--line2); background: var(--s2); }
@@ -711,8 +712,11 @@ body.be #t-width, body.be #t-arch { display: none; }
 .be-ch, .be-play { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--t1); font: 550 var(--fs-ui) var(--f); white-space: nowrap; cursor: pointer; }
 .be-ch:hover, .be-play:hover { background: var(--s3); }
 .be-ch[aria-pressed="true"] { border-color: var(--sel); background: #5aa7ff22; }
-.be-dock { position: absolute; z-index: 5; left: 60px; bottom: 24px; display: flex; flex-direction: column; gap: 12px; width: min(440px, calc(100% - 120px)); max-height: calc(100% - 100px); pointer-events: none; }
+.be-dock { position: absolute; z-index: 5; left: 60px; bottom: 24px; display: flex; flex-direction: column; gap: 12px; width: min(440px, calc(100% - 120px)); max-height: calc(100% - 160px); pointer-events: none; }
 .be-steps { overflow: auto; pointer-events: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); font: 400 var(--fs-ui) var(--f); }
+.be-fold { align-self: stretch; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.be-steps.folded .p { display: none; }
+.be-steps.folded .hd { border-bottom: 0; }
 .be-steps .hd { display: flex; align-items: center; height: 44px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .be-play { justify-content: center; width: 112px; height: 28px; margin-left: auto; font-size: 12px; }
 .be-play .i { width: 13px; height: 13px; }
@@ -1138,7 +1142,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
-  const cv = AnyCanvas.mount(stage, { unit: 1 / 0.26, invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span, .sh-wires, .shape.sl", busy: () => !!ctx, extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas" && levelOf(c) === level).map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })).concat(level ? levelFrame() : [...shapeEls.values()].map((n) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight - 40 }))), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { unit: 1 / 0.26, invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span, .sh-wires, .shape.sl", busy: () => !!ctx, panel: () => dockEnd(), fold: () => foldSteps(), extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas" && levelOf(c) === level).map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })).concat(level ? levelFrame() : [...shapeEls.values()].map((n) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight - 40 }))), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
@@ -1346,16 +1350,20 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   const OPEN_ZOOM = 0.7, GO_ZOOM = 0.55;
+  let leftCam = null;
 
   /**
    * Return the camera a canvas opens with: OPEN_ZOOM, centred on the point that was at the centre of the view when this canvas
-   * was last left in this browser, or with the first screen at the top left when there is no such camera or it is unreadable.
+   * was last left in this browser, or with the first screen at the top left when there is no such camera or it is unreadable. The
+   * camera it was left with is kept in `leftCam`, null when there is none (see `openWhole`).
    * @returns {{x: number, y: number, s: number}} camera
    */
   const savedCam = () => {
     let c = null;
+    leftCam = null;
     try { c = JSON.parse(getPref("anyfeedback.cam." + ID, "null")); } catch (e) { c = null; }
     if (!(c && [c.x, c.y, c.s].every(Number.isFinite) && c.s > 0)) return { x: 60, y: 100, s: OPEN_ZOOM };
+    leftCam = c;
     const w = STAGE.w / 2, h = STAGE.h / 2;
     return { x: w - ((w - c.x) / c.s) * OPEN_ZOOM, y: h - ((h - c.y) / c.s) * OPEN_ZOOM, s: OPEN_ZOOM };
   };
@@ -1987,7 +1995,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Draw the dots of the canvas (see `dotsAt`) and every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
+   * Draw the dots of the canvas (see `dotsAt`), faint inside the sections with a color so they do not cross what is written there, and every artboard in view into the GPU canvas under the world, except those that still have a placeholder, whose frame shows its own
    * page and shadow and so moves as one piece: a soft shadow, a white page with rounded corners (14 px
    * at 100%), then its still (`base`) and, over it, the
    * part printed at the resolution of the zoom (`sharp`) where it has them, each at the page size it was printed for and cut to
@@ -2030,6 +2038,18 @@ body.be #t-width, body.be #t-arch { display: none; }
     gl.uniform1f(glU.rad, d);
     gl.uniform4f(glU.col, ...dots);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (!shade) shade = colorOf("--bg");
+    for (const n of level ? [] : shapeEls.values()) {
+      if (!n.dataset.color) continue;
+      const at = (k) => parseFloat(n.style[k]) * s * d, sx = x * d + at("left"), sy = y * d + at("top"), sw = at("width"), sh = at("height");
+      gl.uniform1i(glU.img, 0);
+      gl.uniform1f(glU.dim, 0);
+      gl.uniform4f(glU.page, sx, sy, sw, sh);
+      gl.uniform1f(glU.rad, Math.min(12 * CARD_U * s * d, sw / 2, sh / 2));
+      gl.uniform4f(glU.r, sx, sy, sw, sh);
+      gl.uniform4f(glU.col, ...shade.slice(0, 3).map((v) => v * 0.8), 0.8);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
     drawPixels({ x, y, s });
     let settled = false;
     const now = performance.now();
@@ -4060,12 +4080,20 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Light what the pointer is on, or the step chosen in the list when it is on nothing; a walk and an open comment keep what they show.
+   * Tell whether the page explains how things run, with paths or a back end: only there an arrow opens its summary at a click and what the
+   * pointer is on lights up; elsewhere an arrow opens a comment in comment mode alone.
+   * @returns {boolean} whether it has either
+   */
+  const explains = () => !!S && (!!S.backend || (S.paths || []).length > 0);
+
+  /**
+   * Light what the pointer is on, or the step chosen in the list when it is on nothing; a walk and an open comment keep what they show. Only
+   * a page with paths or a back end lights up.
    * @param {({ids: string[], also: string[]}|null)} over edges and nodes under the pointer
    * @returns {void}
    */
   const lightUp = (over) => {
-    if (walkTimer || composer || walking) return;
+    if (walkTimer || composer || walking || !explains()) return;
     cv.light(over || stepLight(hotStep));
     kickBoard();
   };
@@ -4079,7 +4107,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {void}
    */
   const drawNode = (b, sec) => {
-    const [color, path] = KIND[b.kind] || KIND.service, inside = nodesIn(b.id).length, talk = inside ? talkIn(b.id) : 0, first = b.rows[0];
+    const [color, own] = KIND[b.kind] || KIND.service, path = UI.path(b.icon) || own, inside = nodesIn(b.id).length, talk = inside ? talkIn(b.id) : 0, first = b.rows[0];
     sec.className = "ac-node ac-card" + (sec.classList.contains("sl") ? " sl" : "");
     sec.style.setProperty("--c", color);
     const box = el("div", "nd ac-handle" + (inside ? " deep" : "")), ti = el("span", "ti"), tx = el("span", "nd-tx");
@@ -4288,7 +4316,36 @@ body.be #t-width, body.be #t-arch { display: none; }
   backSteps.hidden = pathList.hidden = true;
   for (const n of [backBar, backDock, pathNow]) { n.hidden = n !== backDock; n.addEventListener("pointerdown", (e) => e.stopPropagation()); n.addEventListener("click", (e) => e.stopPropagation()); stage.append(n); }
 
-  let walking = null;
+  let walking = null, folded = false;
+
+  /**
+   * Put the panel of the steps and paths in the bottom left corner, above the toolbar where the window is too narrow for both side by side.
+   * @returns {void}
+   */
+  const placeBackDock = () => {
+    backDock.style.bottom = "";
+    if (document.body.classList.contains("phone") || !backDock.offsetHeight) return;
+    const bar = $("dock").getBoundingClientRect(), me = backDock.getBoundingClientRect();
+    if (me.right > bar.left && me.left < bar.right && me.bottom > bar.top) backDock.style.bottom = Math.round(stage.getBoundingClientRect().bottom - bar.top + 12) + "px";
+  };
+  new ResizeObserver(placeBackDock).observe(stage);
+
+  /**
+   * Return where the panel of the steps and paths ends, in px from the left and from the top of the stage, or null when it is empty.
+   * @returns {({r: number, t: number}|null)} right and top edges
+   */
+  const dockEnd = () => (placeBackDock(), backDock.offsetHeight ? { r: backDock.offsetLeft + backDock.offsetWidth, t: backDock.offsetTop } : null);
+
+  /**
+   * Reduce the steps of the back end to their title and Play.
+   * @returns {boolean} whether that changed the panel
+   */
+  const foldSteps = () => {
+    if (folded || backSteps.hidden) return false;
+    folded = true;
+    drawBack();
+    return true;
+  };
 
   /**
    * Return the name of an end of a flow arrow: a screen, a decision or a back-end node.
@@ -4409,7 +4466,12 @@ body.be #t-width, body.be #t-arch { display: none; }
       backBar.append(ch);
     }
     if (backSteps.hidden) return;
-    const hd = el("div", "hd", b.title || L.steps), play = el("button", "be-play");
+    const hd = el("div", "hd"), name = el("button", "be-fold", b.title || L.steps), play = el("button", "be-play");
+    name.type = "button";
+    name.setAttribute("aria-expanded", String(!folded));
+    name.addEventListener("click", () => { folded = !folded; drawBack(); });
+    backSteps.classList.toggle("folded", folded);
+    hd.append(name);
     play.type = "button";
     play.innerHTML = UI.icon(walkTimer ? "stop" : "play");
     play.append(walkTimer ? L.stop : L.playSteps);
@@ -8050,7 +8112,8 @@ body.be #t-width, body.be #t-arch { display: none; }
       }
       dragWorld(e, handle, (dx, dy) => {
         for (const [k, x, y] of moved) { const m = shapeEls.get(k); if (m) Object.assign(m.style, { left: x + dx + "px", top: y + dy + "px" }); }
-        if (drag) { drag.move(dx, dy); kickBoard(); moveClusters(); }
+        if (drag) { drag.move(dx, dy); moveClusters(); }
+        kickBoard();
         kick();
         drawWires();
         drawPins();
@@ -8064,7 +8127,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       grip.addEventListener("pointerdown", (e) => {
         const c = shapeOf(id);
         if (!c) return;
-        dragWorld(e, grip, (dx, dy) => { n.style.width = Math.max(200, c.w + dx) + "px"; n.style.height = Math.max(120, c.h + dy) + "px"; },
+        dragWorld(e, grip, (dx, dy) => { n.style.width = Math.max(200, c.w + dx) + "px"; n.style.height = Math.max(120, c.h + dy) + "px"; kickBoard(); },
           (dx, dy) => saveShapes([{ id, w: Math.max(200, c.w + dx), h: Math.max(120, c.h + dy) }]));
       });
       n.append(grip);
@@ -8106,7 +8169,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     tx.textContent = sh.text;
     if (sh.kind === "check") delete tx.dataset.f;
     const said = ask && (ask.replies || []).filter((r) => r.author !== "agent").map((r) => r.text).reverse().find((x) => ask.meta.options.includes(x));
-    const key = JSON.stringify([sh.items, sh.detail, ask && ask.meta.options, said]);
+    const key = JSON.stringify([sh.items, sh.detail, ask && [ask.meta.options, ask.meta.icons], said]);
     if (n.dataset.key === key) return;
     n.dataset.key = key;
     for (const x of [...n.children]) if (x !== tx && !x.classList.contains("grip")) x.remove();
@@ -8133,6 +8196,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       ask.meta.options.forEach((o, i) => {
         const b = el("button", o === said ? "on" : "", o);
         b.type = "button";
+        if (ask.meta.icons && UI.path(ask.meta.icons[i])) b.insertAdjacentHTML("afterbegin", UI.icon(ask.meta.icons[i]));
         b.setAttribute("aria-pressed", String(o === said));
         if (ask.meta.suggest === i + 1) b.title = L.suggested;
         b.addEventListener("click", (e) => { e.stopPropagation(); if (o !== said) answerWith(ask, o); });
@@ -8144,6 +8208,15 @@ body.be #t-width, body.be #t-arch { display: none; }
       d.dataset.f = "detail";
       n.append(d);
     }
+  };
+
+  /**
+   * Open a page that explains (see `explains`) with everything in view, clear of the panel of steps, or exactly as it was last left.
+   * @returns {void}
+   */
+  const openWhole = () => {
+    if (leftCam) cv.look(leftCam);
+    else cv.fit(true);
   };
 
   /**
@@ -8166,7 +8239,9 @@ body.be #t-width, body.be #t-arch { display: none; }
       Object.assign(n.style, { left: sh.x + "px", top: sh.y + "px", width: sh.w + "px", height: sh.kind === "section" ? sh.h + "px" : "" });
     }
     drawWires();
-    if (first && list.length && !S.artboards.length && !cv.userCam) cv.fit();
+    kickBoard();
+    if (first && explains()) openWhole();
+    else if (first && list.length && !S.artboards.length && !cv.userCam) cv.fit();
     if (fresh.length) writeOut(fresh);
   };
 
@@ -9212,6 +9287,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     for (const k of savedExpanded()) expanded.add(k);
     level = "";
     pageCam = null;
+    folded = false;
     diff = false;
     hotStep = 0;
     cv.look(savedCam());
@@ -9526,13 +9602,13 @@ body.be #t-width, body.be #t-arch { display: none; }
       return;
     }
     const e = (S.edges || []).find((x) => x.id === m.id), p = cv.edgePoint(m.id, m.t);
-    if (!e || !p) return;
+    if (!e || !p || (!explains() && (!picking || composer))) return;
     walk(false);
     const label = L.fromTo.replace("{a}", endName(e.from)).replace("{b}", endName(e.to)), more = el("div", "nd-sum"), dl = el("dl");
     for (const [k, v] of [[L.how, e.how || e.label], [L.when, e.logic]]) if (v) dl.append(el("dt", "", k), el("dd", "", v));
     if (dl.childNodes.length) more.append(dl);
     openComposer(null, { kind: "edge", anchor: { kind: "edge", edge: e.id, t: Math.round(m.t * 1000) / 1000, from: e.from, to: e.to, x: p.x, y: p.y }, x: p.x, y: p.y, label, more, sub: L.connection });
-    cv.light({ ids: [e.id], also: [] });
+    if (explains()) cv.light({ ids: [e.id], also: [] });
     kickBoard();
   });
 

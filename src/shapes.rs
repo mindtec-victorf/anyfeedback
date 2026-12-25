@@ -6,6 +6,9 @@ pub const MAX_SHAPES: usize = 500;
 const MAX_ITEMS: usize = 50;
 const KINDS: [&str; 7] = ["section", "text", "list", "check", "question", "note", "arrow"];
 const COLORS: [&str; 4] = ["blue", "violet", "amber", "green"];
+/// Icons an answer of a question or a back-end node may show, each a name of `PATHS` in assets/ui.js.
+pub const ICONS: [&str; 30] = ["box", "card", "clip", "clock", "cloud", "com", "doc", "eye", "folder", "gear", "grid", "inbox", "lap", "left", "link",
+    "mon", "ok", "page", "pen", "people", "pho", "right", "rocket", "save", "search", "send", "shield", "stack", "up", "warn"];
 
 /// Return `id` when it is a name a shape or an item may have: 1 to 64 letters, digits, "-" or "_".
 fn slug(id: &str) -> Option<&str> {
@@ -20,7 +23,7 @@ fn text_of(v: &Value, k: &str, max: usize) -> Result<String> {
 }
 
 /// Return `v[k]` when it is one of `allowed`, None when missing; fail with `Bad` for any other value.
-fn one_of<'a>(v: &'a Value, k: &str, allowed: &[&str]) -> Result<Option<&'a str>> {
+pub fn one_of<'a>(v: &'a Value, k: &str, allowed: &[&str]) -> Result<Option<&'a str>> {
     if v[k].is_null() { return Ok(None); }
     v[k].as_str().filter(|x| allowed.contains(x)).map(Some).ok_or_else(|| Error::Bad(format!("{k} must be one of {}", allowed.join(", "))))
 }
@@ -109,6 +112,56 @@ pub fn merged(old: &Value, new: &Value) -> Result<Value> {
     shape_of(&Value::Object(out), old["id"].as_str().unwrap_or("").into())
 }
 
+/// Tell whether `a` and `b` say the same: numbers once rounded, texts once trimmed, anything else when equal.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a.as_f64(), b.as_f64(), a.as_str(), b.as_str()) {
+        (Some(x), Some(y), _, _) => x.round() == y.round(),
+        (_, _, Some(x), Some(y)) => x.trim() == y.trim(),
+        _ => a == b,
+    }
+}
+
+/// Return what the agent had written in the fields a person changed: `was` of the shape `old`, with the value `old` has in each field
+/// that `new` changes and `was` does not hold yet.
+pub fn remember(old: &Value, new: &Value) -> Value {
+    let mut was = old["was"].as_object().cloned().unwrap_or_default();
+    for (k, v) in new.as_object().into_iter().flatten().filter(|(k, _)| !["id", "kind", "by", "ask", "was"].contains(&k.as_str())) {
+        if old[k] != *v && !was.contains_key(k) { was.insert(k.clone(), old[k].clone()); }
+    }
+    Value::Object(was)
+}
+
+/// Return the fields of `new`, written by the agent, that apply to the shape `old`, and the `was` it keeps (see `remember`). A field sent
+/// with the value the agent had written before a person changed it is left out, so writing the same again undoes nothing; any other value
+/// applies. In `items` this goes item by item, for the text and for the tick, matched by id, or by text when sent without one.
+pub fn respecting(old: &Value, new: &Value) -> (Value, Value) {
+    let (mut put, mut was) = (new.clone(), old["was"].as_object().cloned().unwrap_or_default());
+    for (k, v) in new.as_object().into_iter().flatten().filter(|(k, _)| *k != "items") {
+        match was.get(k) {
+            Some(w) if same(v, w) => { put.as_object_mut().map(|o| o.remove(k)); }
+            Some(_) => { was.remove(k); }
+            None => {}
+        }
+    }
+    if let (Some(before), Some(list)) = (was.get("items").and_then(Value::as_array).cloned(), new["items"].as_array()) {
+        let (mut sent, mut keep) = (Vec::new(), Vec::new());
+        for i in list {
+            let text = i.as_str().or(i["text"].as_str()).unwrap_or("").trim();
+            let Some(w) = before.iter().find(|w| if i["id"].is_null() { w["text"] == text } else { w["id"] == i["id"] }) else {
+                sent.push(i.clone());
+                continue;
+            };
+            let now = old["items"].as_array().into_iter().flatten().find(|n| n["id"] == w["id"]).unwrap_or(w);
+            let done = if i["done"].is_null() { &w["done"] } else { &i["done"] };
+            keep.push(json!({"id": w["id"], "text": text, "done": done}));
+            sent.push(json!({"id": w["id"], "text": if w["text"] == text { now["text"].clone() } else { json!(text) }, "done": if *done == w["done"] { &now["done"] } else { done }}));
+        }
+        put["items"] = Value::Array(sent);
+        was.insert("items".into(), Value::Array(keep));
+    }
+    (put, Value::Object(was))
+}
+
 /// Return the id a new shape takes: the one it was sent with, or `fresh` when it has none; fail with `Bad` for an id that is not 1
 /// to 64 letters, digits, "-" or "_".
 pub fn id_of(v: &Value, fresh: impl Fn() -> String) -> Result<String> {
@@ -136,10 +189,16 @@ pub fn read(text: &str) -> Result<Vec<Value>> {
     list.as_array().filter(|l| l.iter().all(Value::is_object)).cloned().ok_or_else(|| Error::Bad("expected a list of shapes".into()))
 }
 
-/// Return the fields of a question that go to its comment, {options, suggest?}; fail with `Bad` unless `v` has 2 to 6 options of at
-/// most 200 characters and `suggest`, when sent, is the 1-based number of one of them.
+/// Return the fields of a question that go to its comment, {options, icons, suggest?}. An option is its text or {text, icon}; `icons` has
+/// the icon of each option, "" for none, and is null when no option has one. Fail with `Bad` unless `v` has 2 to 6 options of at most 200
+/// characters, each icon is one of ICONS and `suggest`, when sent, is the 1-based number of one of them.
 pub fn options(v: &Value) -> Result<Map<String, Value>> {
-    let opts: Vec<&str> = v["options"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|o| !o.is_empty() && o.chars().count() <= 200).collect();
+    let (mut opts, mut icons) = (Vec::new(), Vec::new());
+    for o in v["options"].as_array().into_iter().flatten() {
+        let Some(text) = o.as_str().or(o["text"].as_str()).map(str::trim).filter(|t| !t.is_empty() && t.chars().count() <= 200) else { continue };
+        opts.push(text);
+        icons.push(one_of(o, "icon", &ICONS)?.unwrap_or(""));
+    }
     if !(2..=6).contains(&opts.len()) { return Err(Error::Bad("a question needs 2 to 6 options of at most 200 characters".into())); }
     let mut out = Map::new();
     if !v["suggest"].is_null() {
@@ -147,5 +206,20 @@ pub fn options(v: &Value) -> Result<Map<String, Value>> {
         out.insert("suggest".into(), json!(n));
     }
     out.insert("options".into(), json!(opts));
+    out.insert("icons".into(), if icons.iter().any(|i| !i.is_empty()) { json!(icons) } else { Value::Null });
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_drawn_by_the_interface_and_an_unknown_one_is_refused() {
+        let ui = include_str!("../skills/anyfeedback/assets/ui.js");
+        for i in ICONS { assert!(ui.contains(&format!(" {i}: \"")), "{i}"); }
+        let ask = |icon: &str| options(&json!({"options": ["On top", {"text": "On the right", "icon": icon}]}));
+        assert_eq!(ask("right").unwrap()["icons"], json!(["", "right"]));
+        assert!(ask("nope").unwrap_err().to_string().contains("icon must be one of"));
+    }
 }

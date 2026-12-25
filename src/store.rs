@@ -2097,7 +2097,8 @@ impl Store {
     /// `shapes::options`), so the person can answer it from the page or from the panel; while it waits, a new text or new options change that
     /// comment, and removing the question resolves it. When a person (`author`) ticks a check, its state (see `shapes::ticks`) goes to the
     /// agent's inbox as a comment on the shape; until the agent receives it, the next ticks change that same comment. Removing a shape
-    /// removes the arrows that end on it.
+    /// removes the arrows that end on it. What a person moved, edited or ticked stays when the agent writes the same shape again as it was
+    /// before (see `shapes::respecting`); the agent changes it by sending another value.
     ///
     /// Fail with `NotFound` for an unknown canvas, or an arrow that ends on a shape or artboard that does not exist, and `Bad` for a
     /// shape outside the bounds of `shapes::shape_of`.
@@ -2117,7 +2118,13 @@ impl Store {
         for v in put {
             let at = v["id"].as_str().and_then(|i| out.iter().position(|x| x["id"] == i));
             let mut item = match at {
-                Some(p) => shapes::merged(&out[p], v)?,
+                Some(p) => {
+                    let (put, was) = if by == "agent" { shapes::respecting(&out[p], v) } else { (v.clone(), Value::Null) };
+                    let mut x = shapes::merged(&out[p], &put)?;
+                    let was = if by == "agent" { was } else { shapes::remember(&out[p], &x) };
+                    if was.as_object().is_some_and(|w| !w.is_empty()) { x["was"] = was; }
+                    x
+                }
                 None if out.len() >= MAX_SHAPES => return Err(Error::Bad(format!("a canvas holds at most {MAX_SHAPES} shapes"))),
                 None => {
                     let mut x = shapes::shape_of(v, shapes::id_of(v, new_id)?)?;
@@ -2140,6 +2147,7 @@ impl Store {
                     }
                     None => {
                         let mut meta = shapes::options(v)?;
+                        meta.retain(|_, x| !x.is_null());
                         meta.insert("via".into(), json!("agent"));
                         let q = insert_comment(&tx, canvas_id, None, &anchor, text, "agent", false, &Value::Object(meta), None)?;
                         tx.execute("UPDATE comments SET state='asking' WHERE id=?", params![q])?;
@@ -3332,6 +3340,15 @@ mod tests {
 
         write(&page, "agent").unwrap();
         assert_eq!(st.shapes(&cid).unwrap().as_array().unwrap().len(), 6);
+        assert_eq!(get("n").unwrap()["x"], json!(500.0));
+        write(&[json!({"id": "c", "items": [{"id": "i1", "text": "Keep three blocks", "done": true}, {"id": "i2", "text": "Late in red", "done": true}]})], "person").unwrap();
+        let mut again = page[2].clone();
+        again["items"] = json!(["Keep the blocks", {"text": "Late in red", "done": false}, "One more"]);
+        write(&[again.clone(), json!({"id": "n", "x": 700})], "agent").unwrap();
+        write(&[again], "agent").unwrap();
+        let items = get("c").unwrap()["items"].clone();
+        assert_eq!(items.as_array().unwrap().iter().map(|i| (i["text"].as_str().unwrap(), i["done"] == true)).collect::<Vec<_>>(), vec![("Keep three blocks", true), ("Late in red", true), ("One more", false)]);
+        assert_eq!(get("n").unwrap()["x"], json!(700.0));
         assert_eq!(get("c").unwrap()["items"][1]["done"], json!(true));
         let ask = get("q").unwrap()["ask"].as_i64().unwrap();
         assert_eq!((st.comment(ask).unwrap()["state"].clone(), st.comment(ask).unwrap()["meta"]["options"].clone()), (json!("asking"), json!(["Right", "Top"])));

@@ -21,7 +21,17 @@ window.UI = (() => {
     play: "M6 4l10 6-10 6z", both: "M3 3h9v9H3zM8 8h9v9H8z", dl: "M10 3v10M6 9l4 4 4-4M3 13v4h14v-4",
   };
 
+  Object.assign(PATHS, {
+    shield: "M10 2.500l6 2.500v5c0 4-3 6-6 7.500-3-1.500-6-3.500-6-7.500V5z", card: "M3 5h14v10H3zM3 8.500h14",
+  });
   PATHS.copy = "M7 7h10v10H7zM13 7V3H3v10h4";
+
+  /**
+   * Return the drawing of the line icon `name`, or "" when there is none.
+   * @param {string} name icon name
+   * @returns {string} SVG path data
+   */
+  const path = (name) => PATHS[name] || "";
 
   /**
    * Return the markup of the line icon `name`, drawn on a 20 × 20 grid in the text color and sized by the `.i` rule.
@@ -329,5 +339,5 @@ window.UI = (() => {
     input.addEventListener("blur", () => finish(true));
   };
 
-  return { icon, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear };
+  return { icon, path, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear };
 })();

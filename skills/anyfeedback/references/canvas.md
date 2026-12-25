@@ -72,6 +72,8 @@ $RF write --canvas <canvas> --drop n1 --drop q1   # remove, with their arrows
  {"id": "a1", "kind": "arrow", "from": {"shape": "n1"}, "to": {"artboard": "<id>", "selector": ".late"}}]
 ```
 
-- To change one, send its id and only the fields that change: the person may have moved it. `write` prints what is on the page.
+- To change one, send its id and only the fields that change. What the person moved, edited or ticked stays when you write the same value again; another value replaces it. A shape they deleted comes back if you write it again: read the page first.
+- An option may be `{"text": "On the right", "icon": "right"}`; an unknown icon is refused with the names there are.
+- `write` prints what is on the page.
 - Ticks arrive as a comment `kind=shape via=ticks` with the whole list; an answer arrives as a reply to the question.
 - Heights are automatic, except a section's. Open the page and look: nothing may cover an artboard or its name.
