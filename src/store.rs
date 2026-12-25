@@ -1426,6 +1426,82 @@ impl Store {
         Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
     }
 
+    /// Return the folder and the flow.json of the flow canvas `canvas_id` shows, for `page`; None when it shows none.
+    pub(crate) fn flow_data(&self, canvas_id: &str) -> Result<Option<(PathBuf, Value)>> {
+        let Some(dir) = self.flow_dir(canvas_id)?.map(PathBuf::from) else { return Ok(None) };
+        let data = flow::read(&dir)?;
+        Ok(Some((dir, data)))
+    }
+
+    /// Return the HTML and the label of artboard `aid` of canvas `canvas_id`, whose `flow_data` is `flow`, reading only its file, so many can
+    /// be read in a row; fail with `NotFound` when it is not there.
+    pub(crate) fn page(&self, canvas_id: &str, flow: &Option<(PathBuf, Value)>, aid: &str) -> Result<(String, String)> {
+        if let Some((dir, data)) = flow { return flow::page(dir, data, aid); }
+        let a = self.artboard_source(canvas_id, aid)?;
+        Ok((a.0, a.1))
+    }
+
+    /// Keep `cuts`, the texts artboard `artboard_id` of canvas `canvas_id` shows cut (see `crate::cuts::measure`, null for none), and
+    /// return whether the agent has yet to hear of them: once it heard, the same texts cut at the same widths are not news.
+    pub fn set_cuts(&self, canvas_id: &str, artboard_id: &str, cuts: &Value) -> Result<bool> {
+        let key = format!("cuts:{canvas_id}/{artboard_id}");
+        if cuts.is_null() { self.write("DELETE FROM meta WHERE k=?", params![key])?; return Ok(false); }
+        let old = self.all("SELECT v FROM meta WHERE k=?", params![key])?.first().map(|r| decoded(r, "v", json!({}))).unwrap_or(Value::Null);
+        let texts = |v: &Value| v["found"].as_array().into_iter().flatten().map(|f| (f["width"].clone(), f["text"].clone())).collect::<Vec<_>>();
+        let told = old["told"] == true && texts(&old) == texts(cuts) && old["more"] == cuts["more"];
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, json!({"found": cuts["found"], "more": cuts["more"], "told": told}).to_string()])?;
+        Ok(!told)
+    }
+
+    /// Forget the cut texts of artboard `artboard_id` of canvas `canvas_id` the agent has not heard of, as when a new page takes its place.
+    pub fn drop_cuts(&self, canvas_id: &str, artboard_id: &str) -> Result<()> {
+        let key = format!("cuts:{canvas_id}/{artboard_id}");
+        if !self.all("SELECT 1 FROM meta WHERE k=? AND json_extract(v, '$.told')=0", params![key])?.is_empty() { self.write("DELETE FROM meta WHERE k=?", params![key])?; }
+        Ok(())
+    }
+
+    /// Return the cut texts (see `set_cuts`) the agent has not heard of on canvas `canvas_id`, or on every canvas of the chat `chat`,
+    /// as {canvas_id, artboard_id, label, found, more}, which count as heard from now on. Those of an
+    /// artboard that is gone are forgotten.
+    pub fn take_cuts(&self, canvas_id: &str, chat: &str) -> Result<Vec<Value>> {
+        let rows = self.all("SELECT m.k, m.v, v.id FROM meta m JOIN canvases v ON v.id=substr(m.k, 6, instr(m.k, '/') - 6) \
+                             WHERE m.k >= 'cuts:' AND m.k < 'cuts;' AND json_extract(m.v, '$.told')=0 AND (v.id=?1 OR (?2<>'' AND v.chat_id=?2)) ORDER BY m.k", params![canvas_id, chat])?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (key, cid, mut v) = (s(&r, "k"), s(&r, "id"), decoded(&r, "v", json!({})));
+            let aid = key.split_once('/').map_or("", |k| k.1);
+            let Ok((_, label)) = self.flow_data(&cid).and_then(|f| self.page(&cid, &f, aid)) else { self.write("DELETE FROM meta WHERE k=?", params![key])?; continue };
+            v["told"] = json!(true);
+            self.write("UPDATE meta SET v=? WHERE k=?", params![v.to_string(), key])?;
+            out.push(json!({"canvas_id": cid, "artboard_id": aid, "label": label, "found": v["found"], "more": v["more"]}));
+        }
+        Ok(out)
+    }
+
+    /// Keep that artboard `artboard_id` of canvas `canvas_id` shows the file `file` (its folder and name, as `screens/a.html`), whose
+    /// self-contained HTML is `html`, with the HTML the artboard has now, so `sent` tells a later change made on the canvas.
+    pub fn set_sent(&self, canvas_id: &str, file: &str, artboard_id: &str, html: &str) -> Result<()> {
+        let kept = shelf::sha(self.page(canvas_id, &self.flow_data(canvas_id)?, artboard_id)?.0.as_bytes());
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("sent:{canvas_id}/{file}"),
+            json!({"artboard": artboard_id, "sha": shelf::sha(html.as_bytes()), "kept": kept}).to_string()])?;
+        Ok(())
+    }
+
+    /// Return the files published on canvas `canvas_id` (see `set_sent`) by their folder and name, each {artboard, sha: the SHA-256 of
+    /// its self-contained HTML, label: that of the artboard, null when the canvas no longer has it, edited: whether the HTML of
+    /// the artboard changed since}.
+    pub fn sent(&self, canvas_id: &str) -> Result<Value> {
+        let head = format!("sent:{canvas_id}/");
+        let flow = self.flow_data(canvas_id)?;
+        let rows = self.all("SELECT k, v FROM meta WHERE k >= ? AND k < ?", params![head, format!("sent:{canvas_id}0")])?;
+        Ok(Value::Object(rows.iter().map(|r| {
+            let v = decoded(r, "v", json!({}));
+            let now = self.page(canvas_id, &flow, v["artboard"].as_str().unwrap_or("")).ok();
+            let edited = now.as_ref().is_some_and(|n| v["kept"] != shelf::sha(n.0.as_bytes()));
+            (s(r, "k")[head.len()..].to_string(), json!({"artboard": v["artboard"], "sha": v["sha"], "label": now.map(|n| n.1), "edited": edited}))
+        }).collect()))
+    }
+
     /// Return the latest verify kept for artboard `artboard_id` by `record_verify`, or null when there is none.
     pub fn last_verify(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("verify:{artboard_id}")])?;
@@ -2442,6 +2518,7 @@ impl Store {
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
         tx.execute("DELETE FROM meta WHERE k='shapes:'||?1", params![canvas_id])?;
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
+        for kind in ["sent", "cuts"] { tx.execute("DELETE FROM meta WHERE k >= ?1 AND k < ?2", params![format!("{kind}:{canvas_id}/"), format!("{kind}:{canvas_id}0")])?; }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
         Ok(json!({"id": canvas_id}))

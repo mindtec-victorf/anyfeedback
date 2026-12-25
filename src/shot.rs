@@ -596,23 +596,33 @@ const STYLE_PROPS: [&str; 26] = ["display", "position", "box-sizing", "width", "
     "justify-content", "align-items", "grid-template-columns", "color", "background-color", "background-image", "font-family", "font-size",
     "font-weight", "line-height", "letter-spacing", "text-align", "border", "border-radius", "box-shadow", "opacity"];
 
-/// Evaluate the JavaScript expression `expr` in the page `url`, opened with a `w`×`h` px viewport (each clamped to 100–20000)
-/// in a new tab of the browser kept for `render` that is closed afterwards, and return its value as JSON, or that of the
+/// Evaluate the JavaScript expression `expr` in the page `url` with a `w`×`h` px viewport and return its value; see `evaluate_at`.
+pub fn evaluate(home: &Path, url: &str, w: u32, h: u32, expr: &str) -> Result<Value> {
+    Ok(evaluate_at(home, url, &[(w, h)], expr)?.remove(0))
+}
+
+/// Evaluate the JavaScript expression `expr` in the page `url`, opened with a viewport of each of `sizes` in px in turn (each side clamped to 100–20000)
+/// in one new tab of the browser kept for `render` that is closed afterwards, and return its value at each as JSON, or that of the
 /// promise it gives. A first attempt that fails on a DevTools error or timeout is made once more in a new tab. Fails with
 /// NotFound when no browser is installed and Internal when both attempts fail or the expression throws.
-pub fn evaluate(home: &Path, url: &str, w: u32, h: u32, expr: &str) -> Result<Value> {
+pub fn evaluate_at(home: &Path, url: &str, sizes: &[(u32, u32)], expr: &str) -> Result<Vec<Value>> {
+    let sizes: Vec<(u32, u32)> = sizes.iter().map(|(w, h)| ((*w).clamp(100, 20000), (*h).clamp(100, 20000))).collect();
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
-    let attempt = || -> Result<Value> {
-        let mut t = open_tab(&exe, home, url, w.clamp(100, 20000), h.clamp(100, 20000), false)?;
-        let got = t.call("Runtime.evaluate", json!({"expression": expr, "returnByValue": true, "awaitPromise": true}));
+    let attempt = || -> Result<Vec<Value>> {
+        let mut t = open_tab(&exe, home, url, sizes[0].0, sizes[0].1, false)?;
+        let got = sizes.iter().enumerate().map(|(i, (w, h))| {
+            if i > 0 { t.call("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}))?; }
+            t.call("Runtime.evaluate", json!({"expression": expr, "returnByValue": true, "awaitPromise": true}))
+        }).collect();
         if let Ok((bport, _)) = live_browser(&exe, home, false) {
             let _ = ureq::get(&format!("http://127.0.0.1:{bport}/json/close/{}", t.id)).timeout(Duration::from_secs(5)).call();
         }
         got
     };
-    let got = attempt().or_else(|_| attempt())?;
-    if !got["exceptionDetails"].is_null() { return Err(Error::Internal(got["exceptionDetails"]["exception"]["description"].as_str().unwrap_or("the page threw").into())); }
-    Ok(got["result"]["value"].clone())
+    attempt().or_else(|_| attempt())?.into_iter().map(|got| {
+        if !got["exceptionDetails"].is_null() { return Err(Error::Internal(got["exceptionDetails"]["exception"]["description"].as_str().unwrap_or("the page threw").into())); }
+        Ok(got["result"]["value"].clone())
+    }).collect()
 }
 
 /// Computed style of the element `selector` picks in the local page `src` (a path starting with /a/ or /f/), as Chrome draws

@@ -178,6 +178,79 @@ def test_wait_returns_when_comment_arrives(env, anyfeedback_home):
     assert [i["text"] for i in json.loads(out)] == ["hi codex"]
 
 
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the element comes from the Rust engine")
+def test_a_sent_comment_arrives_at_once_and_the_pending_ones_together_with_their_elements(env, anyfeedback_home, tmp_path):
+    c = cli(env, "open", "--title", "T", "--chat", "codex-g")["id"]
+    page = tmp_path / "a.html"
+    page.write_text("<body><h1>Orders</h1><button id=save>Save</button></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
+
+    def say(text, sel, held=False):
+        return _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": sel}, "text": text, "author": "V", "held": held})
+
+    first = say("bigger", "#save", held=True)
+    say("gone?", "#lost", held=True)
+    p = subprocess.Popen([*CMD, "wait", "--chat", "codex-g", "--timeout", "20"], env=env, stdout=subprocess.PIPE, text=True)
+    time.sleep(1.5)
+    assert p.poll() is None
+    cli(env, "patch", "--canvas", c, "--artboard", a, "--selector", "#save", "--text", 'Keep "it"')
+    sent = time.time()
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c}/release", {})
+    got = json.loads(p.communicate(timeout=15)[0])
+    assert time.time() - sent < 3
+    assert [i["text"] for i in got] == ["bigger", "gone?"]
+    assert got[0]["element"] == {"selector": "#save", "text": 'Keep "it"'} and got[1]["element"]["gone"] is True
+    started = cli(env, "start", "--comment", str(first["id"]), "--chat", "codex-g", "--text", "Resizing")
+    assert started["element"]["html"] == '<button id=save>Keep "it"</button>'
+    say("while busy", "h1")
+    w = subprocess.Popen([*CMD, "watch", "--chat", "codex-g"], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert "gone?" in w.stdout.readline()
+        since = time.time()
+        assert "while busy" in w.stdout.readline() and time.time() - since < 0.2
+    finally:
+        w.kill()
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN") or __import__("shot").browser() is None, reason="cut text is read by the Rust engine in a browser")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_cut_text_reaches_the_watch_once_or_else_the_next_publish(env, tmp_path, start):
+    c = cli(env, start, "--title", "T", "--chat", "codex-cut")["id"]
+    page, other = tmp_path / "a.html", tmp_path / "b.html"
+
+    def write(text):
+        page.write_text(f"<body><h1 id=t style='width:90px;white-space:nowrap;overflow:hidden'>{text}</h1></body>", encoding="utf-8")
+
+    write("Monthly report of orders")
+    other.write_text("<p>fine</p>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "List", "--file", str(page))
+    assert a["warnings"] == []
+    said, told = f'cut-text: artboard {a["id"]} "List": 1440px at="#t" "Monthly report of orders"', []
+    for _ in range(12):
+        time.sleep(2.5)
+        told = cli(env, "publish", "--canvas", c, "--label", "Other", "--file", str(other))["warnings"]
+        if told:
+            break
+    assert told == [said]
+    p = subprocess.Popen([*CMD, "watch", "--chat", "codex-cut"], env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        time.sleep(0.5)
+        cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))
+        time.sleep(6)
+        write("Yearly report of orders")
+        cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))
+        assert p.stdout.readline().strip() == f'ANYFEEDBACK warning=cut-text canvas={c} artboard={a["id"]} label="List" :: 1440px at="#t" "Yearly report of orders"'
+    finally:
+        p.kill()
+    write("Weekly report of orders")
+    time.sleep(3)
+    cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))
+    time.sleep(6)
+    page.write_text("<body><h1 id=t>Fits</h1></body>", encoding="utf-8")
+    assert cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))["warnings"] == []
+    assert cli(env, "publish", "--canvas", c, "--label", "Last", "--file", str(other))["warnings"] == []
+
+
 def test_wait_times_out_with_empty_list(env, anyfeedback_home):
     cli(env, "create-canvas", "--title", "T", "--chat", "cursor-x", "--label", "l")
     assert cli(env, "wait", "--chat", "cursor-x", "--timeout", "1") == []
@@ -814,6 +887,41 @@ def test_republishing_from_a_file_clears_the_saved_freeze_source(env, anyfeedbac
     assert "handwritten" in urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a}", timeout=10).read().decode()
     r = subprocess.run([*CMD, "publish", "--canvas", c, "--artboard", a], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode != 0 and "not frozen from a page" in r.stderr
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="a folder is published by the Rust engine")
+@pytest.mark.parametrize("start", [["create-canvas"], ["open"]])
+def test_publishing_a_folder_sends_only_what_changed_and_keeps_canvas_edits(env, tmp_path, start):
+    c = cli(env, *start, "--title", "Dir", "--chat", "chat-dir")["id"]
+    d = tmp_path / "screens"
+    d.mkdir()
+    for n in "abc":
+        (d / f"{n}.html").write_text(f"<title>Page {n}</title><link rel=stylesheet href=app.css><body><h1>{n} one</h1></body>", encoding="utf-8")
+    (d / "app.css").write_text("h1{color:red}", encoding="utf-8")
+    (d / "broken.html").write_bytes(b"\xff\xfe\xff")
+
+    def send(code=0):
+        r = subprocess.run([*CMD, "publish", "--canvas", c, "--dir", str(d)], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert r.returncode == code, r.stderr
+        return json.loads(r.stdout)
+
+    first = send(1)
+    assert [p["label"] for p in first["published"]] == ["Page a", "Page b", "Page c"]
+    assert [f["file"] for f in first["failed"]] == ["broken.html"]
+    ids = {p["file"]: p["id"] for p in first["published"]}
+    (d / "broken.html").unlink()
+    assert send() == {"published": [], "unchanged": 3, "conflicts": [], "failed": []}
+    cli(env, "patch", "--canvas", c, "--artboard", ids["a.html"], "--selector", "h1", "--text", "by hand")
+    (d / "b.html").write_text((d / "b.html").read_text(encoding="utf-8").replace("one", "two"), encoding="utf-8")
+    again = send()
+    assert ([p["id"] for p in again["published"]], again["unchanged"], again["conflicts"]) == ([ids["b.html"]], 2, [])
+    (d / "app.css").write_text("h1{color:blue}", encoding="utf-8")
+    styled = send()
+    assert [p["file"] for p in styled["published"]] == ["b.html", "c.html"]
+    assert [(x["file"], x["id"]) for x in styled["conflicts"]] == [("a.html", ids["a.html"])]
+    assert "by hand" in cli(env, "get-node", "--canvas", c, "--artboard", ids["a.html"], "--selector", "h1")["html"]
+    cli(env, "publish", "--canvas", c, "--artboard", ids["a.html"], "--label", "Page a", "--file", str(d / "a.html"))
+    assert send()["unchanged"] == 3
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine names each page's snapshot by its index")

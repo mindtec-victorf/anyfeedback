@@ -83,7 +83,7 @@
   };
 
   /**
-   * Take in a page that finished loading in a frame: its links are followed by `visit`. When the frame seen loads again, by itself
+   * Take in a page that finished loading in a frame. When the frame seen loads again, by itself
    * or because the language changed, the frame left behind is dropped, so it is never older than the one seen. The blank page a new frame
    * starts with is ignored.
    * @param {Event} e load of a frame
@@ -92,7 +92,6 @@
   const arrived = (e) => {
     const f = e.target;
     if (!pathOf(f)) return;
-    try { f.contentDocument.addEventListener("click", visit); } catch {}
     if (f === page) {
       if (loaded.has(f)) drop();
       follow();
@@ -124,6 +123,10 @@
   };
 
   addEventListener("message", (e) => {
+    if (e.origin === location.origin && e.data && e.data.anyfeedback === "here") {
+      for (const f of document.querySelectorAll("iframe")) if (f.contentWindow === e.source) f.contentDocument.addEventListener("click", visit);
+      return;
+    }
     if (e.source !== page.contentWindow || e.origin !== location.origin || !e.data || !["computer", "capture"].includes(e.data.anyfeedback)) return;
     if (window.chrome && chrome.webview) chrome.webview.postMessage(JSON.stringify(e.data));
   });

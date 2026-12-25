@@ -42,7 +42,11 @@ pub struct App {
     watchers: Mutex<HashMap<String, (u128, u32)>>,
     kept: Mutex<std::collections::VecDeque<(String, String)>>,
     quit: Notify,
+    cuts: std::sync::mpsc::Sender<(String, String)>,
 }
+
+/// How long the reading of cut texts waits after a publish for another one, and at most, so it never runs beside a round of them.
+const CUTS: (Duration, Duration) = (Duration::from_millis(1500), Duration::from_secs(20));
 
 /// How many pages left by the person the server holds for their pictures, and the most bytes each may have.
 const KEPT: usize = 16;
@@ -301,6 +305,29 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
     Ok((html, src))
 }
 
+/// Give each comment of `items` that sits on an element of an artboard its `element`, as the artboard has it now: {selector, text: what
+/// it says, cut to 120 characters, null when it cannot be read, gone: true when the artboard no longer has it}. A comment on
+/// an area gets the element that fills most of it.
+fn with_elements(st: &Store, items: &mut [Value]) {
+    let mut flows: HashMap<String, Option<(std::path::PathBuf, Value)>> = HashMap::new();
+    let mut pages: HashMap<(String, String), Option<String>> = HashMap::new();
+    for it in items {
+        let sel = it["anchor"]["selector"].as_str().or(it["anchor"]["base"]["selector"].as_str()).unwrap_or("").to_string();
+        let at = (text(it, "canvas_id"), text(it, "artboard_id"));
+        if sel.is_empty() || sel == "body" || at.1.is_empty() { continue; }
+        let flow = flows.entry(at.0.clone()).or_insert_with(|| st.flow_data(&at.0).ok().flatten());
+        let Some(html) = pages.entry(at.clone()).or_insert_with(|| {
+            let html = st.page(&at.0, flow, &at.1).ok()?.0;
+            Some(match flow { Some((dir, _)) => flow::assemble(dir, &html).0, None => html })
+        }) else { continue };
+        it["element"] = match crate::node::get(html, &sel, true) {
+            Ok((h, _)) => json!({"selector": sel, "text": crate::node::cut(&crate::node::text_of(&h), 120)}),
+            Err(Error::NotFound(_)) => json!({"selector": sel, "text": null, "gone": true}),
+            Err(_) => json!({"selector": sel, "text": null}),
+        };
+    }
+}
+
 /// Return the files of the JSON object `v`, {path: base64 bytes, or null for a deleted file}, as changes of a flow; fail with
 /// `Bad` when one is not base64.
 fn sent_files(v: &Value) -> Result<Vec<shelf::Change>> {
@@ -458,6 +485,13 @@ impl App {
         Ok(json!({"id": aid}))
     }
 
+    /// Return as warnings (`cut-text: ...`) the cut texts of canvas `cid` its agent has not heard of, which count as heard from now on, so
+    /// a watch and a publish never tell the same one twice.
+    fn missed_cuts(&self, cid: &str) -> Result<Vec<Value>> {
+        Ok(self.store.take_cuts(cid, "")?.iter()
+            .map(|c| json!(format!("cut-text: artboard {} {}: {}", text(c, "artboard_id"), c["label"], crate::cuts::said(c)))).collect())
+    }
+
     /// Send `event` to every live page of canvas `canvas_id` and wake every inbox long-poll.
     pub fn emit(&self, canvas_id: &str, event: &str) {
         let _ = self.events.send((canvas_id.to_string(), event.to_string()));
@@ -609,6 +643,11 @@ impl App {
             if m[1] == "changes" { return Ok(js(200, &self.read_changes(m[0], &param(q, "artboard"))?)); }
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
+            if m[1] == "cuts" {
+                self.store.drop_cuts(m[0], &param(q, "new"))?;
+                return Ok(js(200, &json!(self.missed_cuts(m[0])?)));
+            }
+            if m[1] == "sent" { return Ok(js(200, &self.store.sent(m[0])?)); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
             if m[1] == "handover" {
                 let plan = |scope: &str| self.store.handover_plan(m[0], scope);
@@ -820,6 +859,12 @@ impl App {
                 let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
                 let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
                                        num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
+                if let (Some(f), Some(h), Some(aid)) = (some(b, "file"), &html, r["id"].as_str()) { st.set_sent(id, &f, aid, h)?; }
+                let aid = text(&r, "id");
+                let mut warnings: Vec<Value> = warnings.into_iter().map(Value::String).collect();
+                if html.is_some() { st.drop_cuts(id, &aid)?; }
+                warnings.extend(self.missed_cuts(id)?);
+                if html.is_some() { let _ = self.cuts.send((id.to_string(), aid)); }
                 r["warnings"] = json!(warnings);
                 (r, "artboard")
             }
@@ -908,6 +953,7 @@ impl App {
             "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
             "files" => {
                 let files = sent_files(b.get("files").ok_or_else(|| Error::Bad("missing files".into()))?)?;
+                for (rel, _) in files.iter().filter(|(rel, d)| d.is_some() && rel.ends_with(".html")) { let _ = self.cuts.send((id.to_string(), format!("/{rel}"))); }
                 (if b["app"] == true { st.into_app(id, files)? } else { st.apply_files(id, &b["base"], &b["flow"], files)? }, "artboard")
             }
             "relink" => (st.relink_flow(id, &need(b, "dir")?)?, "artboard"),
@@ -1091,7 +1137,7 @@ async fn events(app: Arc<App>, canvas_id: String) -> Resp {
 }
 
 /// Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (30 at most);
-/// with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event. With
+/// each comment on an element carries it (see `with_elements`), and with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event. With cuts=1 the cut texts nobody told of come too, after the comments (see `Store::take_cuts`). With
 /// `watcher=<start time in nanoseconds>-<process id>` the poll belongs to that watch process: the newest watcher seen for the
 /// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing.
 async fn inbox(app: Arc<App>, q: &str) -> Resp {
@@ -1099,7 +1145,7 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let watcher = param(q, "watcher").split_once('-').and_then(|(t, p)| Some((t.parse::<u128>().ok()?, p.parse::<u32>().ok()?)));
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
-    let mark = param(q, "mark") == "1";
+    let (mark, cuts) = (param(q, "mark") == "1", param(q, "cuts") == "1");
     if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || a.hear(&c)).await; }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
@@ -1115,8 +1161,13 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
         if watcher.is_some_and(|w| !app.current_watch(&chat, w)) {
             return js(410, &json!({"error": format!("a newer watch of chat {chat} took over"), "superseded": true}));
         }
+        let mut news = Vec::new();
+        if cuts {
+            let (a, c) = (app.clone(), chat.clone());
+            if let Ok(Ok(l)) = tokio::task::spawn_blocking(move || a.store.take_cuts("", &c)).await { news = l; }
+        }
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if !items.is_empty() || left.is_zero() {
+        if !items.is_empty() || !news.is_empty() || left.is_zero() {
             if mark && !items.is_empty() {
                 let ids: Vec<i64> = items.iter().filter_map(|i| i["id"].as_i64()).collect();
                 let a = app.clone();
@@ -1124,6 +1175,8 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
                     for c in changed { app.emit(&c, "comment"); }
                 }
             }
+            let a = app.clone();
+            let items = tokio::task::spawn_blocking(move || { let mut items = items; with_elements(&a.store, &mut items); items.extend(news); items }).await.unwrap_or_default();
             return js(200, &Value::Array(items));
         }
         let _ = tokio::time::timeout(left.min(Duration::from_secs(1)), notified).await;
@@ -1277,11 +1330,38 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
     Err(last.unwrap_or_else(|| std::io::Error::other("no free port")))
 }
 
-/// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event,
+/// Read the cut texts (see `crate::cuts::measure`) of each artboard just published, named by `due` as its canvas and its id, or the
+/// end of its page's address, one page at a time once the publishing rests (see CUTS), and wake the watch of its chat when there are new
+/// ones. A page that cannot be read, or a computer with no browser, gives no warning.
+fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
+    while let Ok(one) = due.recv() {
+        let start = std::time::Instant::now();
+        let mut now: std::collections::BTreeMap<String, HashSet<String>> = std::collections::BTreeMap::new();
+        now.entry(one.0).or_default().insert(one.1);
+        while start.elapsed() < CUTS.1 {
+            let Ok((cid, at)) = due.recv_timeout(CUTS.0) else { break };
+            now.entry(cid).or_default().insert(at);
+        }
+        for (cid, at) in now {
+            let Ok(c) = app.store.get_canvas(&cid) else { continue };
+            for a in c["artboards"].as_array().into_iter().flatten() {
+                let (id, src) = (text(a, "id"), text(a, "src"));
+                if src.is_empty() || !at.iter().any(|k| *k == id || (k.starts_with('/') && src.ends_with(k.as_str()))) { continue; }
+                let url = format!("http://127.0.0.1:{}{src}?r={}", app.port, text(a, "rev"));
+                let Ok(cuts) = crate::cuts::measure(&home(), &url, a["width"].as_i64().unwrap_or(1440)) else { continue };
+                if app.store.set_cuts(&cid, &id, &cuts).unwrap_or(false) { app.chat.notify_waiters(); }
+            }
+        }
+    }
+}
+
+/// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s expired claims reopen and their canvases get a live comment event,
 /// the screens of an import that went silent stop waiting and their canvases get a live artboard event, and every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
 /// first time while watched) gets a live artboard event; a canvas no page watches is not walked.
-fn background(app: Arc<App>) {
+fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
+    let a = app.clone();
+    std::thread::spawn(move || read_cuts(&a, &due));
     let a = app.clone();
     tokio::spawn(async move {
         loop {
@@ -1498,9 +1578,10 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
+    let (cuts, due) = std::sync::mpsc::channel();
+    let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
-    background(app.clone());
+    background(app.clone(), due);
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     if saved["on"] == true {
         let _ = lan_start(&app, saved["key"].as_str().map(str::to_string)).await;

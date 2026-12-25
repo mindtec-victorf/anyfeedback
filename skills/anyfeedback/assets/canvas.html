@@ -2746,6 +2746,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {void}
    */
   const lazyCheck = () => {
+    if (!S) return;
     pumpStills();
     sharpen();
     renewStills();

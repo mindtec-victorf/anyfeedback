@@ -919,6 +919,10 @@
          "height": {
           "type": "integer"
          },
+         "file": {
+          "type": "string",
+          "description": "folder and name of the file it comes from, so publishing the folder again skips it while unchanged"
+         },
          "x": {
           "type": "number"
          },
@@ -1844,6 +1848,64 @@
       }
      }
     }
+   }
+  },
+  "/api/canvas/{id}/sent": {
+   "get": {
+    "summary": "The files published by name on a canvas: {file: {artboard, sha, label, edited}}.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/cuts": {
+   "get": {
+    "summary": "The cut texts of a canvas its agent has not heard of, as warnings; they count as heard from then on. `new` names an artboard just published, whose old warning is forgotten.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    }
   },
   "/api/canvas/{id}/notes": {

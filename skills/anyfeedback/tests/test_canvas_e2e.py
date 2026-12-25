@@ -3548,6 +3548,25 @@ def test_the_app_keeps_the_canvas_loaded_behind_the_home_page(browser, base):
     page.close()
 
 
+def test_the_app_keeps_the_canvas_when_a_file_is_opened_before_the_home_page_ends_loading(browser, base):
+    ids = [api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-early", "chat_label": "p", "new_file": True})["id"] for t in ("Early one", "Early two")]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    seen = page.frame_locator("#page")
+    page.goto(f"{base}/app#/c/{ids[0]}")
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    page.evaluate("document.getElementById('page').contentWindow.kept = 1")
+    held = []
+    page.route("**/local.js*", lambda r: held.append(r))
+    seen.locator("#t-home").click()
+    card = seen.locator(".card", has_text="Early two").first
+    expect(card).to_be_visible(timeout=10000)
+    assert page.evaluate("document.getElementById('page').contentDocument.readyState") == "loading" and held
+    card.click(position={"x": 20, "y": 20})
+    expect(seen.locator("#title")).to_have_text("Early two", timeout=10000)
+    assert page.evaluate("document.getElementById('page').contentWindow.kept") == 1
+    page.close()
+
+
 def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Nothing", "chat_id": "chat-nothing", "chat_label": "p", "new_file": True})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
@@ -3589,6 +3608,24 @@ def test_a_canvas_from_an_engine_without_releases_opens(setup):
     page.reload()
     expect(page.locator(f'.ab[data-id="{a}"]')).to_be_visible(timeout=10000)
     expect(page.locator("#loader")).to_be_hidden()
+    assert errors == []
+
+
+def test_moving_the_canvas_before_its_state_arrives_raises_no_error(setup):
+    page, base, c, a = setup
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    held = []
+    page.route(f"**/api/canvas/{c}", lambda route: held.append(route) if len(held) < 1 else route.continue_())
+    page.reload()
+    page.wait_for_function("document.readyState === 'complete'")
+    page.mouse.move(700, 400)
+    page.mouse.wheel(0, 200)
+    page.wait_for_timeout(400)
+    for route in held:
+        route.continue_()
+    page.unroute(f"**/api/canvas/{c}")
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_be_visible(timeout=10000)
     assert errors == []
 
 

@@ -20,10 +20,10 @@ prev=
 for a do
   shift
   case $prev in
-    --flow|--state|--file|--pages|--path|--out|--css-dir) case $a in /*) a=$(wslpath -w "$a") ;; esac ;;
+    --flow|--state|--file|--dir|--pages|--path|--out|--css-dir) case $a in /*) a=$(wslpath -w "$a") ;; esac ;;
   esac
   case $a in
-    --flow=/*|--state=/*|--file=/*|--pages=/*|--path=/*|--out=/*|--css-dir=/*) a="${a%%=*}=$(wslpath -w "${a#*=}")" ;;
+    --flow=/*|--state=/*|--file=/*|--dir=/*|--pages=/*|--path=/*|--out=/*|--css-dir=/*) a="${a%%=*}=$(wslpath -w "${a#*=}")" ;;
   esac
   set -- "$@" "$a"
   prev=$a
