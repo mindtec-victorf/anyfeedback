@@ -3611,6 +3611,24 @@ def test_a_canvas_from_an_engine_without_releases_opens(setup):
     assert errors == []
 
 
+def test_moving_the_canvas_before_its_state_arrives_raises_no_error(setup):
+    page, base, c, a = setup
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    held = []
+    page.route(f"**/api/canvas/{c}", lambda route: held.append(route) if len(held) < 1 else route.continue_())
+    page.reload()
+    page.wait_for_function("document.readyState === 'complete'")
+    page.mouse.move(700, 400)
+    page.mouse.wheel(0, 200)
+    page.wait_for_timeout(400)
+    for route in held:
+        route.continue_()
+    page.unroute(f"**/api/canvas/{c}")
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_be_visible(timeout=10000)
+    assert errors == []
+
+
 def test_a_stage_scrolled_by_the_browser_moves_the_camera_instead(setup):
     page, base, c, a = setup
     page.evaluate("document.getElementById('world').append(Object.assign(document.createElement('i'), { style: 'position:absolute;left:0;top:9000px;width:1px;height:1px' }))")

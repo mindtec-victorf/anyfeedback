@@ -2589,6 +2589,7 @@ body.be .ac-edge-label { opacity: 1; pointer-events: auto; font-weight: 700; }
    * @returns {void}
    */
   const lazyCheck = () => {
+    if (!S) return;
     pumpStills();
     sharpen();
     renewStills();
