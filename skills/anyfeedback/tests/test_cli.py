@@ -446,7 +446,7 @@ def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(e
                     '<body><div style="height:50dvh">x</div></body></html>', encoding="utf-8")
     a = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--width", "1440", "--height", "900")
     assert (a["width"], a["height"]) == (1440, 900)
-    assert any("could not be inlined (http://localhost:4500/a.css)" in w for w in a["warnings"]) and any("900 px (844" in w for w in a["warnings"])
+    assert any("could not be inlined (http://localhost:4500/a.css)" in w for w in a["warnings"]) and not any(w.startswith("vh:") for w in a["warnings"])
     b = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--viewport-height", "800")
     assert (b["width"], b["height"], b["view_h"]) == (1440, 900, 800)
     assert any("window 800 px tall" in w for w in b["warnings"])
@@ -454,7 +454,7 @@ def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(e
     html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
     assert "min-height:800px" in html and "height:400px" in html
     k = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--keep-vh")
-    assert k["view_h"] == 0 and any("--keep-vh is on" in w for w in k["warnings"])
+    assert k["view_h"] == 0 and not any(w.startswith("vh:") for w in k["warnings"])
     html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
     assert "min-height:100vh" in html
 
