@@ -2659,11 +2659,15 @@ body.be #t-width, body.be #t-arch { display: none; }
   const portKey = (e) => `${e.from_selector} ${(S.artboards.find((a) => a.id === leadOf(e.from)) || {}).rev}`;
 
   /**
-   * Return the artboards whose page has to load once, at any zoom, to tell where an edge leaves from: those with an edge whose element was
-   * not found yet in their current revision. `ported` keeps [key, x, y] by edge, without x and y for an element the page does not have.
+   * Return the artboards whose page has to load once, at any zoom, to tell where an edge leaves from or what an arrow of the page points
+   * at (see `wireEnds`): those with such an element not looked for yet in their current revision. `ported` keeps [key, x, y] by edge, without x and y for an element the page does not have.
    * @returns {Set<string>} artboard ids
    */
-  const portless = () => new Set((S.edges || []).filter((e) => e.from_selector && (ported.get(e.id) || [])[0] !== portKey(e)).map((e) => leadOf(e.from)));
+  const portless = () => {
+    const ids = new Set((S.edges || []).filter((e) => e.from_selector && (ported.get(e.id) || [])[0] !== portKey(e)).map((e) => leadOf(e.from)));
+    for (const e of wireEnds()) { const a = S.artboards.find((x) => x.id === e.artboard), at = spots.get(e.artboard + "|" + e.selector); if (a && (!at || at.rev !== a.rev)) ids.add(a.id); }
+    return ids;
+  };
 
   /**
    * Put the edges of a canvas just opened where this browser last saw their elements, so no page loads again for that.
@@ -2696,7 +2700,6 @@ body.be #t-width, body.be #t-arch { display: none; }
       ((c.meta && c.meta.targets) || []).forEach((g, n) => { if (n > 0 && g.anchor && !subPos.has(`t:${c.id}:${n}`)) ids.add(g.artboard_id); });
     }
     for (const id of portless()) ids.add(id);
-    for (const e of wireEnds()) { const a = S.artboards.find((x) => x.id === e.artboard), at = spots.get(e.artboard + "|" + e.selector); if (a && (!at || at.rev !== a.rev)) ids.add(a.id); }
     for (const p of agents.values()) if (p.data.selector) ids.add(p.data.artboard);
     return ids;
   };
@@ -4320,16 +4323,18 @@ body.be #t-width, body.be #t-arch { display: none; }
   let walking = null, folded = false;
 
   /**
-   * Put the panel of the steps and paths in the bottom left corner, above the toolbar where the window is too narrow for both side by side.
+   * Put the panel of the steps and paths in the bottom left corner, above the toolbar where the window is too narrow for both side by side, with room for the button the toolbar gets once there are comments.
    * @returns {void}
    */
   const placeBackDock = () => {
     backDock.style.bottom = "";
     if (document.body.classList.contains("phone") || !backDock.offsetHeight) return;
     const bar = $("dock").getBoundingClientRect(), me = backDock.getBoundingClientRect();
-    if (me.right > bar.left && me.left < bar.right && me.bottom > bar.top) backDock.style.bottom = Math.round(stage.getBoundingClientRect().bottom - bar.top + 12) + "px";
+    if (me.right + 24 > bar.left && me.left < bar.right && me.bottom > bar.top) backDock.style.bottom = Math.round(stage.getBoundingClientRect().bottom - bar.top + 12) + "px";
   };
-  new ResizeObserver(placeBackDock).observe(stage);
+  const dockSizes = new ResizeObserver(placeBackDock);
+  dockSizes.observe(stage);
+  dockSizes.observe($("dock"));
 
   /**
    * Return where the panel of the steps and paths ends, in px from the left and from the top of the stage, or null when it is empty.
@@ -8212,7 +8217,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Open a page that explains (see `explains`) with everything in view, clear of the panel of steps, or exactly as it was last left.
+   * Open a page that explains (see `explains`), or where the agent wrote, with everything in view, clear of the panel of steps, or exactly as it was last left.
    * @returns {void}
    */
   const openWhole = () => {
@@ -8241,7 +8246,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     }
     drawWires();
     kickBoard();
-    if (first && explains()) openWhole();
+    if (first && (explains() || list.some((x) => x.by === "agent"))) openWhole();
     else if (first && list.length && !S.artboards.length && !cv.userCam) cv.fit();
     if (fresh.length) writeOut(fresh);
   };
@@ -9290,8 +9295,11 @@ body.be #t-width, body.be #t-arch { display: none; }
     pageCam = null;
     folded = false;
     diff = false;
-    hotStep = 0;
-    cv.look(savedCam());
+    clearInterval(walkTimer);
+    walkTimer = hotStep = 0;
+    walking = null;
+    cv.light(null);
+    cv.travel(savedCam(), 0);
     if (push) history.pushState(null, "", "/c/" + id);
     listen();
     for (const a of $("nav").querySelectorAll("a[data-id]")) a.classList.toggle("on", a.dataset.id === id);

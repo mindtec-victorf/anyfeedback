@@ -2924,7 +2924,7 @@ impl Store {
     }
 
     /// Write the shapes of the unpacked .anyc `d`, kept under its meta key `shapes` as {canvas id: [shape]}, onto the imported canvases
-    /// (old to new ids in `cmap`), with the same ids: arrows end on the new ids of the artboards (`amap`) and questions name the new id of their
+    /// (old to new ids in `cmap`), with the same ids and what a person had changed in them (see `shapes::was_of`): arrows end on the new ids of the artboards (`amap`) and questions name the new id of their
     /// comment (`mmap`). The ones `shapes::shape_of` refuses, those with the id of another and those past MAX_SHAPES of a canvas are left out, and so are
     /// arrows that lost an end and canvases the file does not hold; return one warning per canvas that lost any.
     fn restore_shapes(&self, d: &anyc::Unpacked, cmap: &HashMap<String, String>, amap: &HashMap<String, String>, mmap: &HashMap<i64, i64>) -> Result<Vec<String>> {
@@ -2935,6 +2935,7 @@ impl Store {
             let mut ids = HashSet::new();
             let mut kept: Vec<Value> = list.iter().filter_map(|v| {
                 let mut x = shapes::shape_of(v, shapes::id_of(v, new_id).ok()?).ok()?;
+                if let Some(w) = shapes::was_of(&x, v) { x["was"] = w; }
                 for k in ["from", "to"] { if let Some(a) = x[k]["artboard"].as_str().and_then(|a| amap.get(a)) { x[k]["artboard"] = json!(a); } }
                 if x["kind"] == "question" { x["ask"] = json!(mmap.get(&x["ask"].as_i64()?)?); }
                 ids.insert(s(x.as_object()?, "id")).then_some(x)

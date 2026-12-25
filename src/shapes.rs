@@ -131,6 +131,14 @@ pub fn remember(old: &Value, new: &Value) -> Value {
     Value::Object(was)
 }
 
+/// Return the `was` (see `remember`) that `v`, a shape read from a file, brings for the valid shape `x`: its fields as `shape_of` keeps
+/// them, or None when it has none or they do not make a valid shape.
+pub fn was_of(x: &Value, v: &Value) -> Option<Value> {
+    let sent = v["was"].as_object().filter(|w| !w.is_empty())?;
+    let whole = merged(x, &v["was"]).ok()?;
+    Some(Value::Object(sent.keys().filter(|k| !whole[k.as_str()].is_null()).map(|k| (k.clone(), whole[k.as_str()].clone())).collect()))
+}
+
 /// Return the fields of `new`, written by the agent, that apply to the shape `old`, and the `was` it keeps (see `remember`). A field sent
 /// with the value the agent had written before a person changed it is left out, so writing the same again undoes nothing; any other value
 /// applies. In `items` this goes item by item, for the text and for the tick, matched by id, or by text when sent without one.
@@ -221,5 +229,19 @@ mod tests {
         let ask = |icon: &str| options(&json!({"options": ["On top", {"text": "On the right", "icon": icon}]}));
         assert_eq!(ask("right").unwrap()["icons"], json!(["", "right"]));
         assert!(ask("nope").unwrap_err().to_string().contains("icon must be one of"));
+    }
+
+    #[test]
+    fn a_shape_read_from_a_file_keeps_what_the_person_changed_and_drops_a_bad_record() {
+        let file = |was: Value| json!({"id": "c", "kind": "check", "x": 1, "y": 2, "w": 90, "items": [{"id": "i1", "text": "Ship", "done": true}], "was": was});
+        let read = |v: &Value| shape_of(v, "c".into()).unwrap();
+        let v = file(json!({"items": [{"id": "i1", "text": "Ship", "done": false}], "nope": 1}));
+        let mut x = read(&v);
+        x["was"] = was_of(&x, &v).unwrap();
+        assert_eq!(x["was"].as_object().unwrap().len(), 1);
+        let (put, _) = respecting(&x, &json!({"id": "c", "items": ["Ship"]}));
+        assert_eq!(merged(&x, &put).unwrap()["items"][0]["done"], json!(true));
+        let bad = file(json!({"w": -5}));
+        assert!(was_of(&read(&bad), &bad).is_none());
     }
 }
