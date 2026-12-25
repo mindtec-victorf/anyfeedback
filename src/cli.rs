@@ -837,7 +837,7 @@ pub fn line(item: &Value) -> String {
 /// and the process ends with code 0 after the first ones printed; there is no time limit. With `hook`, "heard" or "lost" (see `crate::server::inbox`), it is the watch of the session hook (see `hook_listen`): it marks nothing as received, starts no server, lets a watch the
 /// agent runs itself go first, ends with code 0 within 30 s of the end of the session, seen in its stdout, where it writes an empty line at each turn and which nobody reads any more, and ends with code 7 after printing the new comments on stderr.
 fn watch(chat: &str, once: bool, hook: &str) -> ! {
-    let me = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
+    let me = watcher();
     let (hook, mut first) = (!hook.is_empty(), hook);
     let mut since = 0i64;
     let mut pause = 1;
@@ -1629,13 +1629,18 @@ fn hook_session_start() -> Option<Value> {
     Some(json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": lines.join("\n")}}))
 }
 
+/// Return who this process is for the inbox long-poll: when it asks, in nanoseconds, and its process id; of two, the later one wins.
+fn watcher() -> String {
+    format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id())
+}
+
 /// Return what a hook tells the agent about the new comments `lines` (see `line`).
 fn news(lines: &[String]) -> String {
     format!("AnyFeedback: {} new comment(s) from the canvas for this chat. Handle them with the anyfeedback skill (start, then finish each one):\n{}", lines.len(), lines.join("\n"))
 }
 
 /// Listen for the chat of the hook input on stdin, in the background of its session, and end when a comment no agent received comes (code 7, the comments on stderr, which the hook turns into the
-/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. A chat with no canvas ends at once with code 0.
+/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. At the end of the session (SessionEnd) it only takes the place of the one that listens, which ends at once, so the session does not wait for it. A chat with no canvas ends at once with code 0.
 fn hook_listen() {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
@@ -1644,6 +1649,12 @@ fn hook_listen() {
     if sid.is_empty() { return; }
     let db = home().join("anyfeedback.db");
     if !db.exists() || !Store::open(&db).and_then(|s| s.canvases_for_chat(&sid)).is_ok_and(|l| l.as_array().is_some_and(|l| !l.is_empty())) { return; }
+    if given["hook_event_name"] == "SessionEnd" {
+        if let Some(p) = live() {
+            let _ = agent(2).get(&format!("http://127.0.0.1:{p}/api/inbox?chat={}&wait=0&hook=1&watcher={}", enc(&sid), watcher())).call();
+        }
+        return;
+    }
     watch(&sid, true, if given["hook_event_name"] == "Stop" { "heard" } else { "lost" })
 }
 

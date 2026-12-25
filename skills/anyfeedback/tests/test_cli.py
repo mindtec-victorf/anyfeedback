@@ -1874,7 +1874,8 @@ def test_release_with_a_card_writes_one_check_per_artboard_and_devboard_verify_f
     page = root / "s.html"
     page.write_text(PANEL, encoding="utf-8")
     code, got = run_json(env, "release", "--canvas", c, "--card", "acme/settings", "--url", f"{a}={base}/s.html", "--url", f"{b}={base}/s.html")
-    assert code == 0 and got["refs"] == [f"check:anyfeedback verify --canvas {c} --artboard {i} --url {base}/s.html" for i in (a, b)]
+    assert code == 0, got
+    assert got["refs"] == [f"check:anyfeedback verify --canvas {c} --artboard {i} --url {base}/s.html" for i in (a, b)]
     assert [(x["id"], x["contract"]["container"]["kind"], x["url"]) for x in got["artboards"]] == [(i, "modal", f"{base}/s.html") for i in (a, b)]
     shown = board("show", "settings", "--board", "acme", "--json").stdout
     assert all(r in shown for r in got["refs"]), shown
@@ -2267,7 +2268,9 @@ def test_the_hook_ends_with_a_new_comment_and_lets_the_watch_of_the_agent_go_fir
     p.stdin = None
     time.sleep(3)
     assert p.poll() is None and delivered() == [True, True]
-    p.kill()
+    end = hook("chat-x")
+    end.communicate(json.dumps({"session_id": "chat-x", "hook_event_name": "SessionEnd"}), timeout=10)
+    assert end.returncode == 0 and p.wait(5) == 0
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine tells a release answered from one that waits")
