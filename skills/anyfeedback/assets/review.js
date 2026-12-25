@@ -1,13 +1,13 @@
 window.Review = (() => {
   const TEXT = {
     en: {
-      files: "Files", review: "Review", view: "View", next: "Next to see", all: "Pages in review order", to_see: "To see", commented: "Commented", approved: "Approved", open: "Open", drag: "Drag to change the review order, or use the up and down arrows",
+      files: "Files", review: "Review", view: "View", next: "Next to see", all: "Pages in review order", to_see: "To see", commented: "Commented", approved: "Approved", one: { to_see: "To see", commented: "Commented", approved: "Approved" }, open: "Open", drag: "Drag to change the review order, or use the up and down arrows",
       changed: "{label} changed after the approval.", changedBy: "{label} changed after {who}'s approval.", changedYou: "{label} changed after your approval.", fromTo: "{label} changed after {who}'s approval: {a} to {b}.", fromToYou: "{label} changed after your approval: {a} to {b}.", fresh: "New since your last visit.", waits: "Waiting for your review.", button: "Approved with the button.", empty: "No artboards yet.",
       more: "and {n} more", ofBoards: ["{a} of 1 artboard approved", "{a} of {n} artboards approved"], boards: ["{a} of 1 artboard", "{a} of {n} artboards"], withAgent: ["1 comment with {who}", "{n} comments with {who}"], agent: "the agent", you: "you",
       none: "No pages to review", noneText: "Move a file to this folder and its pages show up here.", noneHere: "No page here now.", failed: "Could not read the pages of this folder.", again: "Try again",
     },
     "pt-BR": {
-      files: "Arquivos", review: "Revisão", view: "Visão", next: "Próxima por ver", all: "Páginas em ordem de revisão", to_see: "Por ver", commented: "Comentadas", approved: "Aprovadas", open: "Abrir", drag: "Arraste para mudar a ordem de revisão ou use as setas para cima e para baixo",
+      files: "Arquivos", review: "Revisão", view: "Visão", next: "Próxima por ver", all: "Páginas em ordem de revisão", to_see: "Por ver", commented: "Comentadas", approved: "Aprovadas", one: { to_see: "Por ver", commented: "Comentada", approved: "Aprovada" }, open: "Abrir", drag: "Arraste para mudar a ordem de revisão ou use as setas para cima e para baixo",
       changed: "{label} mudou depois da aprovação.", changedBy: "{label} mudou depois da aprovação de {who}.", changedYou: "{label} mudou depois da sua aprovação.", fromTo: "{label} mudou depois da aprovação de {who}: {a} para {b}.", fromToYou: "{label} mudou depois da sua aprovação: {a} para {b}.", fresh: "Novidade desde a sua última visita.", waits: "À espera da sua revisão.", button: "Aprovada pelo botão.", empty: "Nenhuma prancheta ainda.",
       more: "e mais {n}", ofBoards: ["{a} de 1 prancheta aprovada", "{a} de {n} pranchetas aprovadas"], boards: ["{a} de 1 prancheta", "{a} de {n} pranchetas"], withAgent: ["1 comentário com {who}", "{n} comentários com {who}"], agent: "o agente", you: "você",
       none: "Nenhuma página para revisar", noneText: "Mova um arquivo para esta pasta e as páginas dele aparecem aqui.", noneHere: "Nenhuma página aqui agora.", failed: "Não foi possível ler as páginas desta pasta.", again: "Tentar de novo",
@@ -81,7 +81,7 @@ window.Review = (() => {
     const line = el("p", "el", say);
     line.title = say;
     info.append(name, line);
-    at.append(el("i", "dot"), T[p.state]);
+    at.append(el("i", "dot"), T.one[p.state]);
     stand.append(at, el("small", "el", facts));
     const go = iconed("a", "b w1 s", "next", T.open);
     go.href = `/c/${p.id}`;
