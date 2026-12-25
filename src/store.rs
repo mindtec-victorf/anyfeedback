@@ -1454,6 +1454,43 @@ impl Store {
         Ok((a.0, a.1))
     }
 
+    /// Keep `cuts`, the texts artboard `artboard_id` of canvas `canvas_id` shows cut (see `crate::cuts::measure`, null for none), and
+    /// return whether the agent has yet to hear of them: once it heard, the same texts cut at the same widths are not news.
+    pub fn set_cuts(&self, canvas_id: &str, artboard_id: &str, cuts: &Value) -> Result<bool> {
+        let key = format!("cuts:{canvas_id}/{artboard_id}");
+        if cuts.is_null() { self.write("DELETE FROM meta WHERE k=?", params![key])?; return Ok(false); }
+        let old = self.all("SELECT v FROM meta WHERE k=?", params![key])?.first().map(|r| decoded(r, "v", json!({}))).unwrap_or(Value::Null);
+        let texts = |v: &Value| v["found"].as_array().into_iter().flatten().map(|f| (f["width"].clone(), f["text"].clone())).collect::<Vec<_>>();
+        let told = old["told"] == true && texts(&old) == texts(cuts) && old["more"] == cuts["more"];
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, json!({"found": cuts["found"], "more": cuts["more"], "told": told}).to_string()])?;
+        Ok(!told)
+    }
+
+    /// Forget the cut texts of artboard `artboard_id` of canvas `canvas_id` the agent has not heard of, as when a new page takes its place.
+    pub fn drop_cuts(&self, canvas_id: &str, artboard_id: &str) -> Result<()> {
+        let key = format!("cuts:{canvas_id}/{artboard_id}");
+        if !self.all("SELECT 1 FROM meta WHERE k=? AND json_extract(v, '$.told')=0", params![key])?.is_empty() { self.write("DELETE FROM meta WHERE k=?", params![key])?; }
+        Ok(())
+    }
+
+    /// Return the cut texts (see `set_cuts`) the agent has not heard of on canvas `canvas_id`, or on every canvas of the chat `chat`,
+    /// as {canvas_id, artboard_id, label, found, more}, which count as heard from now on. Those of an
+    /// artboard that is gone are forgotten.
+    pub fn take_cuts(&self, canvas_id: &str, chat: &str) -> Result<Vec<Value>> {
+        let rows = self.all("SELECT m.k, m.v, v.id FROM meta m JOIN canvases v ON v.id=substr(m.k, 6, instr(m.k, '/') - 6) \
+                             WHERE m.k >= 'cuts:' AND m.k < 'cuts;' AND json_extract(m.v, '$.told')=0 AND (v.id=?1 OR (?2<>'' AND v.chat_id=?2)) ORDER BY m.k", params![canvas_id, chat])?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (key, cid, mut v) = (s(&r, "k"), s(&r, "id"), decoded(&r, "v", json!({})));
+            let aid = key.split_once('/').map_or("", |k| k.1);
+            let Ok((_, label)) = self.flow_data(&cid).and_then(|f| self.page(&cid, &f, aid)) else { self.write("DELETE FROM meta WHERE k=?", params![key])?; continue };
+            v["told"] = json!(true);
+            self.write("UPDATE meta SET v=? WHERE k=?", params![v.to_string(), key])?;
+            out.push(json!({"canvas_id": cid, "artboard_id": aid, "label": label, "found": v["found"], "more": v["more"]}));
+        }
+        Ok(out)
+    }
+
     /// Keep that artboard `artboard_id` of canvas `canvas_id` shows the file `file` (its folder and name, as `screens/a.html`), whose
     /// self-contained HTML is `html`, with the HTML the artboard has now, so `sent` tells a later change made on the canvas.
     pub fn set_sent(&self, canvas_id: &str, file: &str, artboard_id: &str, html: &str) -> Result<()> {
@@ -2430,7 +2467,7 @@ impl Store {
         tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
-        tx.execute("DELETE FROM meta WHERE substr(k, 1, length(?1) + 6) = 'sent:' || ?1 || '/'", params![canvas_id])?;
+        for kind in ["sent", "cuts"] { tx.execute("DELETE FROM meta WHERE k >= ?1 AND k < ?2", params![format!("{kind}:{canvas_id}/"), format!("{kind}:{canvas_id}0")])?; }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
         Ok(json!({"id": canvas_id}))

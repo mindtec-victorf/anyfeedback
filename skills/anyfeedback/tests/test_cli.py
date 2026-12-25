@@ -212,6 +212,45 @@ def test_a_sent_comment_arrives_at_once_and_the_pending_ones_together_with_their
         w.kill()
 
 
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN") or __import__("shot").browser() is None, reason="cut text is read by the Rust engine in a browser")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_cut_text_reaches_the_watch_once_or_else_the_next_publish(env, tmp_path, start):
+    c = cli(env, start, "--title", "T", "--chat", "codex-cut")["id"]
+    page, other = tmp_path / "a.html", tmp_path / "b.html"
+
+    def write(text):
+        page.write_text(f"<body><h1 id=t style='width:90px;white-space:nowrap;overflow:hidden'>{text}</h1></body>", encoding="utf-8")
+
+    write("Monthly report of orders")
+    other.write_text("<p>fine</p>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "List", "--file", str(page))
+    assert a["warnings"] == []
+    said, told = f'cut-text: artboard {a["id"]} "List": 1440px at="#t" "Monthly report of orders"', []
+    for _ in range(12):
+        time.sleep(2.5)
+        told = cli(env, "publish", "--canvas", c, "--label", "Other", "--file", str(other))["warnings"]
+        if told:
+            break
+    assert told == [said]
+    p = subprocess.Popen([*CMD, "watch", "--chat", "codex-cut"], env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        time.sleep(0.5)
+        cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))
+        time.sleep(6)
+        write("Yearly report of orders")
+        cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))
+        assert p.stdout.readline().strip() == f'ANYFEEDBACK warning=cut-text canvas={c} artboard={a["id"]} label="List" :: 1440px at="#t" "Yearly report of orders"'
+    finally:
+        p.kill()
+    write("Weekly report of orders")
+    time.sleep(3)
+    cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))
+    time.sleep(6)
+    page.write_text("<body><h1 id=t>Fits</h1></body>", encoding="utf-8")
+    assert cli(env, "publish", "--canvas", c, "--artboard", a["id"], "--label", "List", "--file", str(page))["warnings"] == []
+    assert cli(env, "publish", "--canvas", c, "--label", "Last", "--file", str(other))["warnings"] == []
+
+
 def test_wait_times_out_with_empty_list(env, anyfeedback_home):
     cli(env, "create-canvas", "--title", "T", "--chat", "cursor-x", "--label", "l")
     assert cli(env, "wait", "--chat", "cursor-x", "--timeout", "1") == []
