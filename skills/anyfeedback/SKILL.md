@@ -47,10 +47,10 @@ $RF finish --comment <id> --text "<what changed>"                               
 
 **5. In doubt,** `$RF ask --canvas <canvas> --artboard <id> --selector "<sel>" --text "<question>" --option "<A>" --option "<B>" --suggest 1`, and go on with the rest. **Cannot do it:** `$RF fail --comment <id> --reason "<why>"`. Settled in this chat: `$RF resolve --comment <id>`. Every request you started ends in one of these or in `finish`.
 
-**Feedback the person gives in this chat,** typed or dictated, on an open canvas: pin it before you work, one pin per request, in their exact words.
+**Feedback the person gives in this chat,** typed or dictated, on an open canvas: pin it before you work, in their exact words. One entry per thing asked: a sentence that asks two makes two, each on its element.
 
 ```bash
-$RF pin --canvas <canvas> --pins '[{"quote": "<piece of the message>", "artboard": "<id>", "selector": "<sel>"}]'
+$RF pin --canvas <canvas> --pins '[{"quote": "<piece of the message>", "artboard": "<id>", "selector": "<sel>"}, {"quote": "<another piece>", ...}]'
 ```
 
 Unsure of the element? Leave `selector` out and say the doubt in a `reply`. Then `start` and `finish` each pin.
