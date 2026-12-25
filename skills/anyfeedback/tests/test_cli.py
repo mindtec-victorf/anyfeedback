@@ -178,6 +178,40 @@ def test_wait_returns_when_comment_arrives(env, anyfeedback_home):
     assert [i["text"] for i in json.loads(out)] == ["hi codex"]
 
 
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the element comes from the Rust engine")
+def test_a_sent_comment_arrives_at_once_and_the_pending_ones_together_with_their_elements(env, anyfeedback_home, tmp_path):
+    c = cli(env, "open", "--title", "T", "--chat", "codex-g")["id"]
+    page = tmp_path / "a.html"
+    page.write_text("<body><h1>Orders</h1><button id=save>Save</button></body>", encoding="utf-8")
+    a = cli(env, "publish", "--canvas", c, "--label", "A", "--file", str(page))["id"]
+
+    def say(text, sel, held=False):
+        return _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": sel}, "text": text, "author": "V", "held": held})
+
+    first = say("bigger", "#save", held=True)
+    say("gone?", "#lost", held=True)
+    p = subprocess.Popen([*CMD, "wait", "--chat", "codex-g", "--timeout", "20"], env=env, stdout=subprocess.PIPE, text=True)
+    time.sleep(1.5)
+    assert p.poll() is None
+    cli(env, "patch", "--canvas", c, "--artboard", a, "--selector", "#save", "--text", 'Keep "it"')
+    sent = time.time()
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c}/release", {})
+    got = json.loads(p.communicate(timeout=15)[0])
+    assert time.time() - sent < 3
+    assert [i["text"] for i in got] == ["bigger", "gone?"]
+    assert got[0]["element"] == {"selector": "#save", "text": 'Keep "it"'} and got[1]["element"]["gone"] is True
+    started = cli(env, "start", "--comment", str(first["id"]), "--chat", "codex-g", "--text", "Resizing")
+    assert started["element"]["html"] == '<button id=save>Keep "it"</button>'
+    say("while busy", "h1")
+    w = subprocess.Popen([*CMD, "watch", "--chat", "codex-g"], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert "gone?" in w.stdout.readline()
+        since = time.time()
+        assert "while busy" in w.stdout.readline() and time.time() - since < 0.2
+    finally:
+        w.kill()
+
+
 def test_wait_times_out_with_empty_list(env, anyfeedback_home):
     cli(env, "create-canvas", "--title", "T", "--chat", "cursor-x", "--label", "l")
     assert cli(env, "wait", "--chat", "cursor-x", "--timeout", "1") == []
