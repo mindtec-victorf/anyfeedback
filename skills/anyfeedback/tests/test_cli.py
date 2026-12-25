@@ -449,7 +449,7 @@ def test_publish_file_keeps_the_size_and_warns_about_vh_and_server_stylesheets(e
     assert any("could not be inlined (http://localhost:4500/a.css)" in w for w in a["warnings"]) and any("900 px (844" in w for w in a["warnings"])
     b = cli(env, "publish", "--canvas", c, "--label", "LP", "--file", str(page), "--artboard", a["id"], "--viewport-height", "800")
     assert (b["width"], b["height"], b["view_h"]) == (1440, 900, 800)
-    assert any("800 px viewport" in w for w in b["warnings"])
+    assert any("window 800 px tall" in w for w in b["warnings"])
     port = json.loads((anyfeedback_home / "server.json").read_text())["port"]
     html = urllib.request.urlopen(f"http://127.0.0.1:{port}/a/{a['id']}", timeout=10).read().decode()
     assert "min-height:800px" in html and "height:400px" in html
@@ -1975,7 +1975,7 @@ def test_viewport_height_and_keep_vh_work_on_a_flow_canvas_and_stay_in_its_anyc(
     c = cli(env, "open", "--title", "Heights", "--chat", "designer", "--label", "h")
     size = ("--width", "800", "--height", "1000")
     a = cli(env, "publish", "--canvas", c["id"], "--label", "File", "--file", file, *size, "--viewport-height", "800")
-    assert a["view_h"] == 800 and any("800 px viewport" in w for w in a["warnings"])
+    assert a["view_h"] == 800 and any("window 800 px tall" in w for w in a["warnings"])
     b = _run(env, "publish", "--canvas", c["id"], "--label", "Page", "--url", url, *size, "--keep-vh")
     tall = lambda i: green(env, c["id"], i, tmp_path / "x.png")[1]
     assert (tall(a["id"]), tall(b["id"])) == (400, 500)

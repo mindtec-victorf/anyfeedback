@@ -18,7 +18,7 @@ canvases, artboards and comments. The left menu of a canvas lists only the canva
 - `$RF files --q "<text>" --places` finds a text in the artboards (names and what they show) and in the comments, and prints
   `{places, more}`: each with `file`, `canvas`, `artboard`, `label`, the words around it and, in a comment, its number.
 - `$RF coverage --file <file id>` gives the person's decision in one call: each artboard of every page under `approved`, `rejected`,
-  `commented` or `to_see`, with its waiting `requests`. `choose` names versions of one artboard that are both approved: ask which one stays.
+  `commented` or `to_see`, with its waiting `requests` and `changed` when it changed after the approval. `choose` names versions of one artboard that are both approved: ask which one stays.
   It exits 0 only when all are approved.
 - `$RF files [--q <text>]` lists the files; `$RF export --file <file id> --out <name>.anyc` saves one as `.anyc`;
   `$RF import --path <name>.anyc [--chat <chat-id>]` loads one as a new file. People do the same from the home page
