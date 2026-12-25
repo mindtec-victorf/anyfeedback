@@ -10,6 +10,9 @@
 - **Walk a path:** the camera goes from artboard to artboard along the arrows, saying what the person clicks at each stop. A click on an arrow
   shows how and when, arrows that return are dashed, and an arrow can join an artboard to a back-end node.
 - An arrow leaves from its button at any zoom, and follows it when the artboard is republished.
+- **For agents:** a whole folder is published at once and only what changed goes up again; a comment arrives with its element and the text it
+  has now, and those waiting arrive together; publishing warns when text is cut.
+- Opening a file before the home page loads keeps the canvas open, and moving the canvas while it loads no longer fails.
 
 ## 2.9.3
 

@@ -92,7 +92,7 @@ $RF open-canvas --canvas <canvas>                                               
 1. Everything lives in the app, not on disk. A new capture (`publish --artboard <id>`, `flow-refresh`) replaces an edited page: run it only when the person asks, or to show what was built (release.md).
 2. Read `warnings` in every `publish`, `finish`, `snapshot` and `flow-*` result, and fix them before showing the artboard: [references/capture.md](references/capture.md).
 3. Give a new file, page and artboard its brief as you create it. Read the briefs before you work on a file: every inbox comment carries them in `briefs`.
-4. Show a new canvas with `open-canvas` and link its `url` in the chat. Tell the person how to comment in the app: **C**, click pins, drag marks an area, **Enter** saves, **Ctrl+Enter** sends.
+4. Show a new canvas with `open-canvas` and link its `url`. Tell the person how to comment: **C**, click pins, drag marks an area, **Enter** saves, **Ctrl+Enter** sends.
 5. Arm the watcher with **Monitor**, writing out `RF` (it has its own shell): `<value of $RF> watch --chat <chat-id>`. Each comment wakes you. A chat keeps one watch: rearm it once when it expires, never a second one while one runs. Without it, waiting comments come with the person's next message as `AnyFeedback: N new comment(s) from the canvas`. Handle them before the message.
 
 **Resuming:** when the session context says `AnyFeedback: N pending comment(s)`, run `$RF notes --canvas <canvas>` and `$RF inbox --chat <chat-id>`, handle those comments before anything else, then arm the watcher.
@@ -109,7 +109,7 @@ $RF open-canvas --canvas <canvas>                                               
 | Before you | Read |
 |---|---|
 | handle a comment on an area, an arrow, the back end or the empty canvas, a text the person edited, a variation or a group, or ask on one of those places | [references/comments.md](references/comments.md) |
-| write on the page (sections, lists, items to tick, questions, notes, arrows), open an existing flow or `.anyc`, write briefs, show the canvas on a phone, add or compare versions, make a part, place artboards, run parallel builds, take over a canvas or leave notes | [references/canvas.md](references/canvas.md) |
+| write on the page (text, checks, questions, arrows), open an existing flow or `.anyc`, write briefs, show the canvas on a phone, add or compare versions, make a part, place artboards, run parallel builds, take over a canvas or leave notes | [references/canvas.md](references/canvas.md) |
 | freeze a page of a running system, reach a state behind a click or a login, record an animation, or fix a warning | [references/capture.md](references/capture.md) |
 | start a `kind=release`, build an approved artboard, or run `verify`, `diverge`, `mark` or `coverage` | [references/release.md](references/release.md) |
 | write `flow.json` by hand: arrows, decisions, notes, or the back-end view | [references/flow.md](references/flow.md) (verbs: the flow skill) |
