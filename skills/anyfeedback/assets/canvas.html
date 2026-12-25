@@ -338,7 +338,7 @@ body.picking .shape.section:hover { box-shadow: 0 0 0 calc(1.5px * var(--inv, 1)
 .shape.note small { display: block; color: var(--t3); font-size: calc(12 * var(--u)); line-height: 1.45; }
 .shape.vai, .sh-wires .vai { opacity: 0; }
 .sh-wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 3; }
-.sh-wires path { fill: none; stroke: var(--sel); stroke-width: max(4px, calc(2px * var(--inv, 1))); }
+.sh-wires path { fill: none; stroke: var(--sel); stroke-width: calc(2px * var(--inv, 1)); }
 .sh-wires text { fill: var(--t1); stroke: var(--bg); stroke-width: 12px; paint-order: stroke; font: 550 46px var(--f); text-anchor: middle; dominant-baseline: central; }
 .be .sh-wires, .hide-arrows .sh-wires { display: none; }
 .sh-bar { position: absolute; left: 0; top: 0; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 9px; background: var(--s1); box-shadow: 0 8px 24px var(--sh3); pointer-events: auto; }
@@ -377,8 +377,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .stage:not(.gl-on) { background: radial-gradient(var(--dots) 1px, transparent 1.3px) var(--gx, 0) var(--gy, 0) / var(--gs, 16px) var(--gs, 16px); }
 .px-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ab:hover > :is(.ab-lab, .ab-ft) { z-index: 5; }
-.ab > :is(.ab-lab, .ab-ft, .ab-note) { --far: clamp(1.4, var(--inv, 1), 3.6); }
-.ab-lab { position: relative; translate: 0 -8px; container-type: inline-size; width: calc(100% / var(--far, 1.4)); scale: var(--far, 1.4); transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
+.ab-lab { position: relative; translate: 0 -8px; container-type: inline-size; width: calc(100% / 1.4); scale: 1.4; transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
 .ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
 .ab-lab b[contenteditable="plaintext-only"] { outline: 0; box-shadow: 0 1.5px 0 var(--sel); cursor: text; }
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
@@ -416,10 +415,10 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 @media (prefers-reduced-motion: reduce) { .ab-pile button { transition: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
-.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / var(--far)); height: 30px; margin-top: 8px; scale: var(--far); transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
+.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / 1.4); height: 30px; margin-top: 8px; scale: 1.4; transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
 .ab-ft button[hidden], .ab > .ab-ft[hidden] { display: none; }
 .ab-ft::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
-.ab:has(> .ab-ft:not([hidden])) > .ab-note { top: calc(100% + 16px + 30px * var(--far)); }
+.ab:has(> .ab-ft:not([hidden])) > .ab-note { top: calc(100% + 58px); }
 .ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
 .ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); } .ab-ft i.ask { background: var(--ask); }
 .ab.chg > .ab-ft { border-color: color-mix(in srgb, var(--ask) 40%, transparent); color: var(--t1); }
