@@ -91,7 +91,7 @@ pub enum Verb {
     Import { #[arg(long)] path: PathBuf, #[arg(long, default_value = "")] chat: String, #[arg(long, default_value = "")] title: String },
     #[command(about = "Publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url), or every .html of a folder (--dir), sending only what changed; read the warnings.")]
     Publish {
-        #[arg(long)] canvas: String, #[arg(long, help = "name of the artboard; required for a new one")] label: Option<String>,
+        #[arg(long)] canvas: String, #[arg(long, help = "name of the artboard; needed for a new one, kept when --artboard republishes one without it")] label: Option<String>,
         #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
         #[arg(long, group = "src", conflicts_with_all = ["label", "artboard", "x", "y", "before", "state", "click", "fill", "select", "clip", "wait"],
               help = "publish each .html right inside this folder as an artboard, sending only the ones that changed since; prints {published, unchanged, conflicts, failed}")] dir: Option<PathBuf>,
@@ -863,6 +863,11 @@ fn folder(file: &Path) -> String {
 fn sent_as(file: &Path) -> String {
     let dir = folder(file);
     format!("{}/{}", Path::new(&dir).file_name().unwrap_or_default().to_string_lossy(), file.file_name().unwrap_or_default().to_string_lossy())
+}
+
+/// Return artboard `id` of canvas `canvas` as the server lists it, or null when the canvas has none with that id.
+fn artboard_of(canvas: &str, id: &str) -> Value {
+    call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15)["artboards"].as_array().and_then(|l| l.iter().find(|a| a["id"] == id)).cloned().unwrap_or_default()
 }
 
 /// Return the text of the first <title> of `html` on one line, or None when it has none or it is empty.
@@ -2047,7 +2052,7 @@ pub fn run(cli: Cli) {
             let src = url.map(|u| crate::flow::source(&u, w, &before, &steps, state.as_deref()));
             let view_h = if keep_vh { Some(0.0) } else { viewport_height };
             let tall = crate::flow::window_height(viewport_height.filter(|v| *v > 0.0), w).round() as i64;
-            if artboard.is_none() && (src.is_none() || label.is_none()) { die("publish needs --label and --file or --url, or --artboard of an artboard frozen from a page"); }
+            if artboard.is_none() && (src.is_none() || label.is_none()) { die("a new artboard needs --label and --file or --url; --artboard <id> republishes one and keeps its name, size and place"); }
             let out = with_flow(&FlowAt { canvas: Some(canvas.clone()), flow: None }, |f| match artboard {
                 Some(id) => crate::flow::recapture(f, &id, src.as_ref(), view_h, state.as_deref()),
                 None => {
@@ -2072,9 +2077,10 @@ pub fn run(cli: Cli) {
             } else { Value::Null };
             let strs = |k: &str| -> Vec<String> { src[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
             let or_vec = |v: Vec<String>, k: &str| if v.is_empty() { strs(k) } else { v };
-            let label = label.or_else(|| src["label"].as_str().map(str::to_string)).unwrap_or_else(|| die("publish needs --label"));
+            if label.is_none() && artboard.is_none() { die("a new artboard needs --label; --artboard <id> republishes one and keeps its name, size and place"); }
             let url = url.or_else(|| src["url"].as_str().map(str::to_string));
-            let (width, height) = (width.or(src["width"].as_i64()), height.or(src["height"].as_i64()));
+            let width = width.or(src["width"].as_i64()).or_else(|| artboard.as_deref().filter(|_| url.is_some()).and_then(|id| artboard_of(&canvas, id)["width"].as_i64()));
+            let height = height.or(src["height"].as_i64());
             let viewport_height = viewport_height.or(src["viewport_height"].as_f64());
             let (before, clip) = (or_vec(before, "before"), or_vec(clip, "clip"));
             let steps = if steps.is_empty() { crate::flow::steps_of(&src) } else { steps };
@@ -2085,7 +2091,7 @@ pub fn run(cli: Cli) {
             let sent = file.as_deref().filter(|_| url.is_none()).map(sent_as);
             let html = if let Some(u) = &url {
                 w = Some(width.unwrap_or(1100));
-                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(&label))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None);
+                snap = snapshot(u, &home().join("snapshots").join(&canvas).join(format!("{}.html", slug(label.as_deref().or(artboard.as_deref()).unwrap_or_default()))), w.unwrap_or(1100), &steps, &before, state.as_deref(), &clip, clip_seconds, None);
                 let view = crate::flow::window_height(viewport_height.filter(|v| *v > 0.0), w.unwrap_or(1100)).round() as i64;
                 h = height.or(if artboard.is_some() { None } else { Some(view) });
                 Value::String(read(Path::new(snap["file"].as_str().unwrap_or(""))))
@@ -2101,7 +2107,7 @@ pub fn run(cli: Cli) {
             w.extend(snap_warnings(&snap, html.as_str().unwrap_or(""), url.as_deref().unwrap_or(""), r["view_h"].as_f64()).into_iter().map(Value::String));
             r["warnings"] = json!(w);
             if let (Some(u), Some(id)) = (&url, r["id"].as_str()) {
-                call("POST", &format!("/api/artboards/{id}/source"), Some(json!({"label": label, "url": u, "width": width.or(Some(1100)), "height": height,
+                call("POST", &format!("/api/artboards/{id}/source"), Some(json!({"label": r["label"], "url": u, "width": width.or(Some(1100)), "height": height,
                     "viewport_height": viewport_height, "steps": steps, "before": before, "state": state, "clip": clip, "clip_seconds": clip_seconds})), 15);
             }
             r

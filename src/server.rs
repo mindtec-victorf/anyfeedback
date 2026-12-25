@@ -857,7 +857,8 @@ impl App {
                 };
                 if html.as_ref().is_some_and(|h| h.len() > MAX_HTML) { return Err(Error::TooLarge); }
                 let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
-                let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
+                if some(b, "artboard_id").is_none() { need(b, "label")?; }
+                let mut r = st.publish(id, &text(b, "label"), html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
                                        num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
                 if let (Some(f), Some(h), Some(aid)) = (some(b, "file"), &html, r["id"].as_str()) { st.set_sent(id, &f, aid, h)?; }
                 let aid = text(&r, "id");

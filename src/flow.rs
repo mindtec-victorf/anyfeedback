@@ -672,7 +672,7 @@ pub fn free_id(folder: &Path, label: &str, seen: &mut HashSet<String>) -> Result
     Ok(id)
 }
 
-/// Write `html` as version `id` of the flow at `root`, giving it `label` and the parts of `size` (width, height) and the viewport
+/// Write `html` as version `id` of the flow at `root`, giving it `label` (its own kept when empty) and the parts of `size` (width, height) and the viewport
 /// height `view_h` (see `window_height`) that are not None, or as a new screen when `id` is None, labelled `label` with an id made from it (see `free_id`) and 1440 x 900 unless
 /// `size` says otherwise, and return the id. Every other field of the version is kept, its source and its base among them. Fail
 /// with `NotFound` when the flow has no version `id`.
@@ -681,7 +681,7 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
     edit(root, |data| {
         let file = if id.is_some() {
             let v = version(data, &new)?;
-            v["label"] = json!(label);
+            if !label.is_empty() { v["label"] = json!(label); }
             if let Some(w) = size.0 { v["width"] = json!(w); }
             if let Some(h) = size.1 { v["height"] = json!(h); }
             if let Some(h) = view_h { v["viewport_height"] = json!(h); }

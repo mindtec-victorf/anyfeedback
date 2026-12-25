@@ -2062,3 +2062,19 @@ def test_a_page_with_its_own_font_a_vh_class_a_phone_and_images_looks_the_same_o
     copy = _run(env, "import", "--path", str(packed), "--title", "copy")["id"]
     files = json.loads(urllib.request.urlopen(f"{server}/api/files", timeout=10).read())
     assert differs(next(f["first_canvas"] for f in files if f["id"] == copy), "home") == 0
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine keeps the label of a republished artboard")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_republishing_by_id_without_a_label_keeps_name_size_and_place(env, anyfeedback_home, tmp_path, start):
+    page = tmp_path / "list.html"
+    page.write_text("<body><h1>One</h1></body>", encoding="utf-8")
+    c = cli(env, start, "--title", "T", "--chat", "chat-x")["id"]
+    a = cli(env, "publish", "--canvas", c, "--label", "Customers", "--file", str(page), "--width", "1200", "--height", "700", "--x", "50", "--y", "60")["id"]
+    page.write_text("<body><h1>Two</h1></body>", encoding="utf-8")
+    cli(env, "publish", "--canvas", c, "--artboard", a, "--file", str(page))
+    got = next(x for x in _api(anyfeedback_home, "GET", f"/api/canvas/{c}", {})["artboards"] if x["id"] == a)
+    assert [got[k] for k in ("label", "width", "height", "x", "y")] == ["Customers", 1200, 700, 50, 60]
+    assert "Two" in cli(env, "get-node", "--canvas", c, "--artboard", a, "--selector", "h1")["html"]
+    r = subprocess.run([*CMD, "publish", "--canvas", c, "--file", str(page)], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
+    assert r.returncode == 1 and "--label" in json.loads(r.stdout)["message"]
