@@ -736,7 +736,7 @@ fn told(list: Value, whole: bool) -> Value {
 }
 
 /// Return the comment `item` with only what its agent acts on, every kept field under its own name: null, false and empty values,
-/// the bookkeeping fields and the pin's geometry are left out, a release says how many artboards it has instead of which (see `released`), and `briefs` becomes `brief_missing`, the levels still empty.
+/// the bookkeeping fields and the pin's geometry are left out, a release says how many artboards it has instead of which (see `release_line`), and `briefs` becomes `brief_missing`, the levels still empty.
 fn short(item: &Value) -> Value {
     fn trim(v: &Value) -> Option<Value> {
         let out = match v {
@@ -752,14 +752,14 @@ fn short(item: &Value) -> Value {
     for k in ["briefs", "seq", "rank", "number", "parent_id", "chat_id", "created_at", "claimed_at", "claimed_by", "delivered_at", "sent", "step"] { o.remove(k); }
     if o.get("state").is_some_and(|s| s == "open") { o.remove("state"); }
     if !missing.is_empty() { o.insert("brief_missing".into(), json!(missing)); }
-    if item["anchor"]["kind"] == "release" { o.insert("text".into(), json!(released(&item["anchor"]))); o.insert("anchor".into(), json!({"kind": "release"})); }
+    if item["anchor"]["kind"] == "release" { o.insert("text".into(), json!(release_line(&item["anchor"]))); o.insert("anchor".into(), json!({"kind": "release"})); }
     if let Some(a) = o.get_mut("anchor").and_then(Value::as_object_mut) { for k in ["rel", "rect", "trail", "text", "tag"] { a.remove(k); } }
     if let Some(Value::Array(thread)) = o.get_mut("thread") { thread.iter_mut().filter_map(Value::as_object_mut).for_each(|t| { t.remove("files"); }); }
     out
 }
 
 /// Return what the release `anchor` is, without the list of its artboards, which `start` gives.
-fn released(anchor: &Value) -> String {
+fn release_line(anchor: &Value) -> String {
     let count = |v: &Value| v.as_array().map_or(0, Vec::len);
     let pages = anchor["pages"].as_array().map(|p| p.iter().map(|p| count(&p["artboards"])).collect::<Vec<_>>()).unwrap_or_else(|| vec![count(&anchor["artboards"])]);
     format!("Released for development: {} artboard(s) on {} page(s); start lists them", pages.iter().sum::<usize>(), pages.len())
@@ -786,7 +786,7 @@ pub fn line(item: &Value) -> String {
     let answer = last.is_some_and(|l| l["author"] != "agent");
     let raw = if answer { last.unwrap()["text"].as_str().unwrap_or("") } else { item["text"].as_str().unwrap_or("") };
     let mut text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !answer && item["anchor"]["kind"] == "release" { text = released(&item["anchor"]); }
+    if !answer && item["anchor"]["kind"] == "release" { text = release_line(&item["anchor"]); }
     if text.chars().count() > 300 { text = text.chars().take(299).collect::<String>() + "…"; }
     let meta = &item["meta"];
     let label = item["artboard_label"].as_str().or_else(|| meta["targets"][0]["artboard_label"].as_str()).unwrap_or("").replace('"', "'");
