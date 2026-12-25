@@ -816,19 +816,20 @@ pub fn line(item: &Value) -> String {
 /// "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and exits with code 0. A failed request or a server
 /// that cannot be reached never ends the watch: the reason goes to stderr and it tries again after a pause that doubles each
 /// time (1 s up to 30 s, back to 1 s after an answer), keeping the last sequence number printed so no comment is printed twice. With `once`, a comment an agent already received is not printed
-/// and the process ends with code 0 after the first ones printed; there is no time limit. With `hook` it is the watch of the session hook (see `hook_listen`): it starts no server, lets a watch the
+/// and the process ends with code 0 after the first ones printed; there is no time limit. With `hook`, "heard" or "lost" (see `crate::server::inbox`), it is the watch of the session hook (see `hook_listen`): it marks nothing as received, starts no server, lets a watch the
 /// agent runs itself go first, and ends with code 7 after printing the new comments on stderr.
-fn watch(chat: &str, once: bool, hook: bool) -> ! {
+fn watch(chat: &str, once: bool, hook: &str) -> ! {
     let me = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
+    let (hook, mut first) = (!hook.is_empty(), hook);
     let mut since = 0i64;
     let mut pause = 1;
     loop {
         let base = if hook { live().map(|p| format!("http://127.0.0.1:{p}")).ok_or_else(String::new) } else { reach() };
         let items = base.and_then(|base| {
-            let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&mark=1&cuts=1&watcher={me}{}", enc(chat), if hook { "&hook=1" } else { "" });
+            let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&cuts=1&watcher={me}{}", enc(chat), if !hook { "&mark=1".into() } else if first.is_empty() { "&hook=1".into() } else { format!("&hook=1&{first}=1") });
             match agent(40).get(&url).call() {
                 Err(ureq::Error::Status(410, r)) if hook => {
-                    if r.into_json::<Value>().is_ok_and(|v| v["superseded"] == false) { return Err(String::new()); }
+                    if r.into_json::<Value>().is_ok_and(|v| v["superseded"] == false) { first = ""; return Err(String::new()); }
                     std::process::exit(0);
                 }
                 Err(ureq::Error::Status(410, _)) => {
@@ -841,6 +842,7 @@ fn watch(chat: &str, once: bool, hook: bool) -> ! {
         match items {
             Ok(items) => {
                 pause = 1;
+                first = "";
                 let mut told = Vec::new();
                 for it in items {
                     since = since.max(it["seq"].as_i64().unwrap_or(0));
@@ -1614,14 +1616,16 @@ fn news(lines: &[String]) -> String {
 }
 
 /// Listen for the chat of the hook input on stdin, in the background of its session, and end when a comment no agent received comes (code 7, the comments on stderr, which the hook turns into the
-/// code that wakes the session) or another watch takes its place (code 0). A chat with no canvas ends at once with code 0.
+/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. A chat with no canvas ends at once with code 0.
 fn hook_listen() {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
-    let Some(sid) = serde_json::from_str::<Value>(&input).ok().and_then(|v| v["session_id"].as_str().map(str::to_string)).filter(|s| !s.is_empty()) else { return };
+    let given: Value = serde_json::from_str(&input).unwrap_or_default();
+    let sid = given["session_id"].as_str().unwrap_or("").to_string();
+    if sid.is_empty() { return; }
     let db = home().join("anyfeedback.db");
     if !db.exists() || !Store::open(&db).and_then(|s| s.canvases_for_chat(&sid)).is_ok_and(|l| l.as_array().is_some_and(|l| !l.is_empty())) { return; }
-    watch(&sid, true, true)
+    watch(&sid, true, if given["hook_event_name"] == "Stop" { "heard" } else { "lost" })
 }
 
 /// Return the UserPromptSubmit hook output for the hook input on stdin: the comments of that session's chat that reached no
@@ -1639,7 +1643,7 @@ fn hook_user_prompt() -> Option<Value> {
     }
     let port = live()?;
     let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(3)).try_proxy_from_env(false).build();
-    let items: Value = agent.get(&format!("http://127.0.0.1:{port}/api/inbox?chat={}&mark=1", enc(&sid))).call().ok()?.into_json().ok()?;
+    let items: Value = agent.get(&format!("http://127.0.0.1:{port}/api/inbox?chat={}&mark=1&prompt=1", enc(&sid))).call().ok()?.into_json().ok()?;
     let fresh: Vec<String> = items.as_array()?.iter().filter(|i| i["delivered_at"].is_null()).map(line).collect();
     if fresh.is_empty() { return None; }
     let ctx = news(&fresh);
@@ -1989,7 +1993,7 @@ pub fn run(cli: Cli) {
             if let Err(e) = rt.block_on(server::run(port, |_| {})) { die(e); }
             return;
         }
-        Verb::Watch { chat, once } => watch(&chat, once, false),
+        Verb::Watch { chat, once } => watch(&chat, once, ""),
         Verb::AgentGuide => {
             print!("{}", guide(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "anyfeedback".into())));
             return;

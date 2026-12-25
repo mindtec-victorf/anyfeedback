@@ -3250,13 +3250,13 @@ impl Store {
         Ok((fid, mmap))
     }
 
-    /// Return [{id, title, pending}] for every canvas bound to `chat_id`, oldest first, `pending` being its open comment count, without a release the agent received and answered last (see `answered_release`).
+    /// Return [{id, title, pending}] for every canvas bound to `chat_id` that is not in the trash, oldest first, `pending` being its open comment count, without a release the agent received and answered last (see `answered_release`).
     pub fn canvases_for_chat(&self, chat_id: &str) -> Result<Value> {
         self.expire_claims()?;
         Ok(list(self.all("SELECT v.id, v.title, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open' \
                           AND NOT (json_extract(c.anchor, '$.kind')='release' AND c.delivered_at IS NOT NULL \
                                    AND COALESCE((SELECT r.author FROM comments r WHERE r.parent_id=c.id ORDER BY r.id DESC LIMIT 1), '')='agent')) pending \
-                          FROM canvases v WHERE v.chat_id=? ORDER BY v.created_at", params![chat_id])?))
+                          FROM canvases v WHERE v.chat_id=? AND v.deleted_at IS NULL ORDER BY v.created_at", params![chat_id])?))
     }
 }
 

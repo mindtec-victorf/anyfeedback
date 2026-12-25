@@ -2235,6 +2235,7 @@ def test_the_pins_follow_an_artboard_replaced_on_another_page(env, anyfeedback_h
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine listens for the session hook")
 def test_the_hook_ends_with_a_new_comment_and_lets_the_watch_of_the_agent_go_first(env, anyfeedback_home):
+    delivered = lambda: [i["delivered_at"] is not None for i in _api(anyfeedback_home, "GET", "/api/inbox?chat=chat-x", {})]
     hook = lambda sid: subprocess.Popen([*CMD, "hook-listen"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     p = hook("none")
     assert p.communicate(json.dumps({"session_id": "none"}), timeout=10)[1] == "" and p.returncode == 0
@@ -2257,7 +2258,16 @@ def test_the_hook_ends_with_a_new_comment_and_lets_the_watch_of_the_agent_go_fir
     time.sleep(7)
     _post_comment(env, anyfeedback_home, c, "second")
     err = p.communicate(timeout=30)[1]
-    assert p.returncode == 7 and "second" in err and "first" not in err
+    assert p.returncode == 7 and "second" in err and "first" not in err and delivered() == [True, False]
+    p = hook("chat-x")
+    assert "second" in p.communicate(json.dumps({"session_id": "chat-x", "hook_event_name": "SessionStart"}), timeout=20)[1] and delivered() == [True, False]
+    p = hook("chat-x")
+    p.stdin.write(json.dumps({"session_id": "chat-x", "hook_event_name": "Stop"}))
+    p.stdin.close()
+    p.stdin = None
+    time.sleep(3)
+    assert p.poll() is None and delivered() == [True, True]
+    p.kill()
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine tells a release answered from one that waits")
