@@ -2121,6 +2121,7 @@ impl Store {
                 None => {
                     let mut x = shapes::shape_of(v, shapes::id_of(v, new_id)?)?;
                     x["by"] = json!(by);
+                    if by == "agent" && x["kind"] == "section" && x["color"].is_null() { x["color"] = json!("blue"); }
                     if let Some(o) = x.as_object_mut() { o.remove("ask"); }
                     x
                 }
@@ -3307,6 +3308,8 @@ mod tests {
         let write = |put: &[Value], by: &str| st.draw(&cid, put, &[], by, "Ana");
         let get = |id: &str| st.shapes(&cid).unwrap().as_array().unwrap().iter().find(|x| x["id"] == id).cloned();
         write(&page, "agent").unwrap();
+        write(&[json!({"id": "plain", "kind": "section", "x": 0, "y": 900, "w": 900, "h": 300})], "agent").unwrap();
+        assert_eq!(get("plain").unwrap()["color"], json!("blue"));
         write(&[json!({"id": "n", "x": 500})], "person").unwrap();
         write(&[json!({"id": "n", "text": "Only a number"})], "agent").unwrap();
         let n = get("n").unwrap();
@@ -3327,7 +3330,7 @@ mod tests {
         assert_eq!(st.inbox("chat", 0).unwrap().len(), 2);
 
         write(&page, "agent").unwrap();
-        assert_eq!(st.shapes(&cid).unwrap().as_array().unwrap().len(), 5);
+        assert_eq!(st.shapes(&cid).unwrap().as_array().unwrap().len(), 6);
         assert_eq!(get("c").unwrap()["items"][1]["done"], json!(true));
         let ask = get("q").unwrap()["ask"].as_i64().unwrap();
         assert_eq!((st.comment(ask).unwrap()["state"].clone(), st.comment(ask).unwrap()["meta"]["options"].clone()), (json!("asking"), json!(["Right", "Top"])));

@@ -2950,6 +2950,43 @@
       "description": "unknown id, {error}"
      }
     },
+    "requestBody": {
+      "required": false,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "shapes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "shape": {
+                "type": "object"
+              },
+              "drop": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "agent",
+                  "person"
+                ]
+              },
+              "author": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "parameters": [
      {
       "name": "id",

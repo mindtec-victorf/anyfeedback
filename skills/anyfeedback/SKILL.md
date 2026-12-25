@@ -106,7 +106,7 @@ $RF open-canvas --canvas <canvas>                                               
 | Before you | Read |
 |---|---|
 | handle a comment on an area, an arrow, the back end or the empty canvas, a text the person edited, a variation or a group, or ask on one of those places | [references/comments.md](references/comments.md) |
-| open an existing flow or `.anyc`, write briefs, show the canvas on a phone, add or compare versions, make a part, place artboards, run parallel builds, take over a canvas or leave notes | [references/canvas.md](references/canvas.md) |
+| write on the page (sections, lists, items to tick, questions, notes, arrows), open an existing flow or `.anyc`, write briefs, show the canvas on a phone, add or compare versions, make a part, place artboards, run parallel builds, take over a canvas or leave notes | [references/canvas.md](references/canvas.md) |
 | freeze a page of a running system, reach a state behind a click or a login, record an animation, or fix a warning | [references/capture.md](references/capture.md) |
 | start a `kind=release`, build an approved artboard, or run `verify`, `diverge`, `mark` or `coverage` | [references/release.md](references/release.md) |
 | write `flow.json` by hand: arrows, decisions, notes, or the back-end view | [references/flow.md](references/flow.md) (verbs: the flow skill) |

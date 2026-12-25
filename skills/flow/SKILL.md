@@ -67,7 +67,7 @@ $RF flow-add-variant --canvas <canvas> --screen new --id new-upload --label "Upl
 
 ## 6. Back end (optional)
 
-`flow-add-node --id api --kind server --title "imports-api" [--row k=v] [--code ...] [--join all|any]`, `flow-add-step --title ... --text ...` (prints `number`), `flow-add-wire --from req --to api --label HTTPS --step 1`. Kinds: request, server, service, queue, worker, db, external. The canvas gets a Wireframes | Back-end switch.
+`flow-add-node --id api --kind server --title "imports-api" [--row k=v] [--code ...] [--join all|any]`, `flow-add-step --title ... --text ...` (prints `number`), `flow-add-wire --from req --to api --label HTTPS --step 1`. Kinds: request, server, service, queue, worker, db, external, done, fail, wait. Levels, AND and OR, summaries and changes go in the `backend` of flow.json (see the anyfeedback skill, references/flow.md).
 
 ## 7. Refresh and share
 

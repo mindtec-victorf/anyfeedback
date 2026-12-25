@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex};
 pub const MAX_HTML: u64 = 20 * 1024 * 1024;
 pub const MAX_REL_BYTES: usize = 255;
 pub const MAX_REL_DEPTH: usize = 16;
-pub const KINDS: [&str; 7] = ["request", "server", "service", "queue", "worker", "db", "external"];
+pub const KINDS: [&str; 10] = ["request", "server", "service", "queue", "worker", "db", "external", "done", "fail", "wait"];
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,62}$").unwrap());
 static ABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([a-zA-Z]:)?[\\/]|^[a-zA-Z]:").unwrap());
 static WRITE: Mutex<()> = Mutex::new(());
@@ -354,14 +354,30 @@ fn color(v: Option<&Value>) -> Value {
     }
 }
 
-/// Validate the `backend` section of flow.json and return it as {nodes, wires, steps}, or null when absent. `nodes` lists
-/// {id, kind, title, rows, code, join, x, y}: `kind` is one of KINDS ("service" when missing), `rows` up to 40 [key, value] text
-/// pairs, `code` a short text shown in monospace, `join` how the node waits for its incoming wires ("all" of them, "any" one
-/// of them, or null when unsaid) and `x`/`y` the position or null. `wires` lists {id, from, to, step, label},
-/// `step` being the number (1 or more) of the step the wire belongs to, or null. `steps` lists {title, text}. Fail with `Bad`
-/// when the section is not an object, an id is invalid or repeated, a kind is unknown, a join is not "all" or "any", a row is not a pair, a step is not a
-/// positive integer or a wire names a node that does not exist.
+/// Return `v` of the field `key` of `owner` when it is one of `allowed`, or null when it is missing; fail with `Bad` naming the
+/// values allowed otherwise.
+fn choice(v: &Value, key: &str, owner: &str, allowed: &[&str]) -> Result<Value> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(Value::Null),
+        Some(x) if x.as_str().is_some_and(|s| allowed.contains(&s)) => Ok(x.clone()),
+        Some(x) => Err(Error::Bad(format!("{owner} {key} must be {}: {x}", allowed.join(" or ")))),
+    }
+}
+
+/// Validate the `backend` section of flow.json and return it as {title, nodes, wires, steps}, or null when absent. `nodes` lists
+/// {id, kind, title, line, rows, code, join, fork, in, gets, does, gives, source, change, x, y}: `kind` is one of KINDS ("service"
+/// when missing), `line` the short text under the title, `rows` up to 40 [key, value] text pairs, `code` a short text shown in
+/// monospace, `join` how the node waits for its incoming wires ("all" of them, "any" one of them, or null when unsaid) and
+/// `fork` the same for the wires that leave it, `in` the node it is inside of, or null on the page, `gets`, `does` and `gives`
+/// its summary, `source` the file it stands for, `change` whether it is "added", "changed" or "removed", and `x`/`y` the
+/// position in card units or null. `wires` lists {id, from, to, step, label, color, fork, change}, `step` being the number (1 or
+/// more) of the step the wire belongs to, or null, and `fork` taking the place of its source's. `steps` lists {title, text}.
+/// Fail with `Bad` when the section is not an object, an id is invalid or repeated, a kind, join, fork or change is unknown, a
+/// row is not a pair, a step is not a positive integer, a node is inside one that does not exist or inside itself, or a wire
+/// names a node that does not exist or joins two that are not inside the same one.
 fn backend(data: Option<&Value>) -> Result<Value> {
+    const EACH: [&str; 2] = ["all", "any"];
+    const CHANGE: [&str; 3] = ["added", "changed", "removed"];
     let b = match data {
         None | Some(Value::Null) => return Ok(Value::Null),
         Some(b @ Value::Object(_)) => b,
@@ -370,24 +386,31 @@ fn backend(data: Option<&Value>) -> Result<Value> {
     let (mut nodes, mut seen) = (Vec::new(), HashSet::new());
     for n in items(b, "nodes") {
         let nid = check_id(n.get("id"), &mut seen, "backend node")?;
+        let owner = format!("backend node {nid}");
         let kind = str_or(n, "kind", "service");
         if !KINDS.contains(&kind.as_str()) {
-            return Err(Error::Bad(format!("backend node {nid} kind must be one of {}: {kind:?}", KINDS.join(", "))));
+            return Err(Error::Bad(format!("{owner} kind must be one of {}: {kind:?}", KINDS.join(", "))));
         }
         let rows = match n.get("rows") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(r)) if r.iter().all(|x| x.as_array().is_some_and(|p| p.len() == 2)) => r.clone(),
-            _ => return Err(Error::Bad(format!("backend node {nid} rows must be [key, value] pairs"))),
+            _ => return Err(Error::Bad(format!("{owner} rows must be [key, value] pairs"))),
         };
         let rows: Vec<Value> = rows.iter().take(40).map(|p| json!([text(p.get(0), 80), text(p.get(1), 200)])).collect();
-        let join = match n.get("join") {
-            None | Some(Value::Null) => Value::Null,
-            Some(j) if j == "all" || j == "any" => j.clone(),
-            Some(j) => return Err(Error::Bad(format!("backend node {nid} join must be all or any: {j}"))),
-        };
         let title: String = str_or(n, "title", &nid).chars().take(120).collect();
-        nodes.push(json!({"id": nid, "kind": kind, "title": title, "rows": rows, "code": text(n.get("code"), 2000), "join": join,
-                          "x": coord(n.get("x"))?, "y": coord(n.get("y"))?}));
+        nodes.push(json!({"id": nid, "kind": kind, "title": title, "line": text(n.get("line"), 120), "rows": rows, "code": text(n.get("code"), 2000),
+                          "join": choice(n, "join", &owner, &EACH)?, "fork": choice(n, "fork", &owner, &EACH)?, "in": n.get("in").cloned().unwrap_or(Value::Null),
+                          "gets": text(n.get("gets"), 200), "does": text(n.get("does"), 200), "gives": text(n.get("gives"), 200),
+                          "source": text(n.get("source"), 200), "change": choice(n, "change", &owner, &CHANGE)?, "x": coord(n.get("x"))?, "y": coord(n.get("y"))?}));
+    }
+    let inside: BTreeMap<String, Value> = nodes.iter().filter_map(|n| Some((n["id"].as_str()?.to_string(), n["in"].clone()))).collect();
+    for (id, up) in &inside {
+        let (mut at, mut left) = (up, inside.len());
+        while !at.is_null() {
+            at = at.as_str().and_then(|a| inside.get(a)).ok_or_else(|| Error::Bad(format!("backend node {id} is inside a node that does not exist: {at}")))?;
+            left -= 1;
+            if left == 0 && !at.is_null() { return Err(Error::Bad(format!("backend node {id} is inside itself"))); }
+        }
     }
     let (mut wires, mut wseen) = (Vec::new(), HashSet::new());
     for w in items(b, "wires") {
@@ -397,16 +420,21 @@ fn backend(data: Option<&Value>) -> Result<Value> {
                 return Err(Error::Bad(format!("backend wire {wid} points to a node that does not exist: {}", show(w.get(end)))));
             }
         }
+        if inside.get(w["from"].as_str().unwrap_or("")) != inside.get(w["to"].as_str().unwrap_or("")) {
+            return Err(Error::Bad(format!("backend wire {wid} joins nodes that are not inside the same one")));
+        }
         let step = match w.get("step") {
             None | Some(Value::Null) => Value::Null,
             Some(v) if v.as_i64().is_some_and(|n| n >= 1) && !v.is_f64() => v.clone(),
             Some(v) => return Err(Error::Bad(format!("backend wire {wid} step must be a positive integer: {v}"))),
         };
-        wires.push(json!({"id": wid, "from": w["from"], "to": w["to"], "step": step, "label": text(w.get("label"), 120), "color": color(w.get("color"))}));
+        let owner = format!("backend wire {wid}");
+        wires.push(json!({"id": wid, "from": w["from"], "to": w["to"], "step": step, "label": text(w.get("label"), 120), "color": color(w.get("color")),
+                          "fork": choice(w, "fork", &owner, &EACH)?, "change": choice(w, "change", &owner, &CHANGE)?}));
     }
     let steps: Vec<Value> = items(b, "steps").iter().filter(|s| s.is_object())
         .map(|s| json!({"title": text(s.get("title"), 120), "text": text(s.get("text"), 2000)})).collect();
-    Ok(json!({"nodes": nodes, "wires": wires, "steps": steps}))
+    Ok(json!({"title": text(b.get("title"), 120), "nodes": nodes, "wires": wires, "steps": steps}))
 }
 
 /// Read and validate `folder`/flow.json (version 1) and return the flow: `data` holds {title, screens, decisions, edges, backend} and
@@ -420,7 +448,7 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 /// time of the screen's file and of the folder's other files. `decisions` lists the points where
 /// the flow splits as {id, label, from, from_selector, x, y}: a question (`label`, up to 120 characters) asked after screen
 /// `from`, which the canvas draws as a diamond; its id shares the namespace of the screens. `edges` lists {id, from, to, label,
-/// logic, from_selector} between screens and decisions: first, for each decision, the edge "d:<decision>" from its screen
+/// logic, from_selector} between screens, decisions and back-end nodes of the page, a node as "b:<id>" (a screen or decision with the same id comes first): first, for each decision, the edge "d:<decision>" from its screen
 /// (leaving `from_selector`, when set) to it, then the edges of flow.json. `backend` is the optional back-end view checked by `backend`, or null. Fail with `Bad` naming the
 /// problem when the file is missing or is not JSON, an id is invalid or repeated, a file lies outside the folder, is missing or
 /// is larger than 20 MB, `chosen` names no version of its screen, the screens pass a page limit of [`crate::check_page`] (their
@@ -492,19 +520,20 @@ pub fn load(folder: &Path) -> Result<Flow> {
                               "x": coord(d.get("x"))?, "y": coord(d.get("y"))?}));
         heads.insert(did);
     }
+    let back = backend(data.get("backend"))?;
+    let end = |v: Option<&Value>| -> Option<Value> {
+        let s = v?.as_str()?;
+        if heads.contains(s) { return Some(json!(s)); }
+        items(&back, "nodes").iter().any(|n| n["id"] == s && n["in"].is_null()).then(|| json!(format!("b:{s}")))
+    };
     let mut eseen = HashSet::new();
     for e in items(&data, "edges") {
         let eid = check_id(e.get("id"), &mut eseen, "edge")?;
-        for end in ["from", "to"] {
-            if !e.get(end).and_then(Value::as_str).is_some_and(|s| heads.contains(s)) {
-                return Err(Error::Bad(format!("edge {eid} points to a screen that does not exist: {}", show(e.get(end)))));
-            }
-        }
-        edges.push(json!({"id": eid, "from": e["from"], "to": e["to"], "label": str_or(e, "label", ""), "logic": str_or(e, "logic", ""),
+        let at = |key: &str| end(e.get(key)).ok_or_else(|| Error::Bad(format!("edge {eid} points to a screen that does not exist: {}", show(e.get(key)))));
+        edges.push(json!({"id": eid, "from": at("from")?, "to": at("to")?, "label": str_or(e, "label", ""), "logic": str_or(e, "logic", ""),
                           "from_selector": str_or(e, "from_selector", ""), "color": color(e.get("color"))}));
     }
     let title = str_or(&data, "title", &root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-    let back = backend(data.get("backend"))?;
     Ok(Flow { data: json!({"title": title, "screens": screens, "decisions": decisions, "edges": edges, "backend": back}), files })
 }
 
@@ -1651,8 +1680,9 @@ fn stamp(root: &Path, ids: &[Value], link: &Value) -> Result<()> {
 pub fn add_edge(folder: &Path, from: &str, to: &str, label: &str, logic: Option<&str>, selector: Option<&str>, id: Option<&str>, color: Option<&str>) -> Result<Value> {
     let mut out = Value::Null;
     edit(folder, |data| {
-        let ends: HashSet<&str> = ids(data, "screens").union(&ids(data, "decisions")).copied().collect();
-        if let Some(e) = [from, to].into_iter().find(|e| !ends.contains(e)) { return Err(Error::Bad(format!("no screen or decision '{e}'"))); }
+        let page: HashSet<&str> = items(&data["backend"], "nodes").iter().filter(|n| n["in"].is_null()).filter_map(|n| n["id"].as_str()).collect();
+        let ends: HashSet<&str> = ids(data, "screens").union(&ids(data, "decisions")).chain(page.iter()).copied().collect();
+        if let Some(e) = [from, to].into_iter().find(|e| !ends.contains(e)) { return Err(Error::Bad(format!("no screen, decision or back-end node of the page '{e}'"))); }
         let eid = link_id(id, &ids(data, "edges"), from, to, "edge")?;
         let mut e = json!({"id": eid, "from": from, "to": to, "label": label});
         if let Some(v) = logic.filter(|v| !v.is_empty()) { e["logic"] = json!(v); }
@@ -1991,6 +2021,26 @@ mod tests {
         for bad in ["git@github.com:acme/middle.git", "ssh://git@github.com/acme/middle", "file:///repo", "https://github.com", ""] {
             assert_eq!(web_remote(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_back_end_has_levels_and_refuses_what_it_cannot_draw() {
+        let nodes = json!([{"id": "api", "title": "Orders API", "fork": "any"}, {"id": "db"}, {"id": "save", "in": "api", "change": "added"}, {"id": "row", "in": "save"}, {"id": "ok", "in": "save", "kind": "done"}]);
+        let good = backend(Some(&json!({"title": "T", "nodes": nodes, "wires": [{"id": "w", "from": "api", "to": "db", "fork": "all"}, {"id": "v", "from": "row", "to": "ok"}]}))).unwrap();
+        assert_eq!((&good["nodes"][0]["fork"], &good["nodes"][0]["in"], &good["nodes"][3]["in"], &good["wires"][0]["fork"]), (&json!("any"), &Value::Null, &json!("save"), &json!("all")));
+        for (n, w) in [(json!([{"id": "a", "in": "x"}]), json!([])), (json!([{"id": "a", "in": "a"}]), json!([])), (json!([{"id": "a", "in": "b"}, {"id": "b", "in": "a"}]), json!([])),
+                       (json!([{"id": "a", "fork": "both"}]), json!([])), (json!([{"id": "a", "change": "new"}]), json!([])), (nodes.clone(), json!([{"id": "w", "from": "api", "to": "save"}]))] {
+            assert!(backend(Some(&json!({"nodes": n, "wires": w}))).is_err(), "{n} {w}");
+        }
+
+        let root = std::env::temp_dir().join(format!("anyfeedback-levels-{:016x}", rand::random::<u64>()));
+        let write = |to: &str| shelf::write_all(&root, &[("screens/a.html".into(), Some(b"<p>a</p>".to_vec())), ("flow.json".into(), Some(json!({"version": 1, "title": "T",
+            "screens": [{"id": "a", "file": "screens/a.html"}], "edges": [{"id": "e", "from": "a", "to": to}], "backend": {"nodes": nodes}}).to_string().into_bytes()))]).unwrap();
+        write("api");
+        assert_eq!(load(&root).unwrap().data["edges"][0]["to"], json!("b:api"));
+        write("save");
+        assert!(load(&root).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -21,6 +21,13 @@
     + ".ac-focus :is(.ac-ln,.ac-edge-dot):not([data-lit]){opacity:.12}.ac-focus .ac-over:not([data-lit]){opacity:.05}"
     + ".ac-ln:is(.ac-hover,.ac-focus [data-lit]){stroke:var(--ac-edge,#0d99ff);stroke-width:calc(var(--ac-w) * 1.35)}.ac-focus .ac-edge-label[data-lit]{opacity:1}"
     + ".ac-story [data-main]{display:none!important}"
+    + ".ac-wire.ac-ln{stroke:var(--ac-wire,#747a88);--ac-w:max(5.8px,calc(1.5px * var(--inv,1)))}.ac-wire.ac-ln.ac-hover{stroke:var(--ac-hot,#5aa7ff)}.ac-wire.ac-ln[data-on]{stroke:#e4e8f2}"
+    + ".ac-edge-dot.ac-wire,.ac-flow:not(.ac-wire){display:none}.ac-flow{fill:none;stroke:url(#ac-live);stroke-width:max(11.5px,calc(3px * var(--inv,1)));stroke-linecap:round;stroke-dasharray:22 100;stroke-dashoffset:22;opacity:0;pointer-events:none}"
+    + ".ac-flow[data-on]{opacity:1;animation:ac-flow 1.3s linear infinite}@keyframes ac-flow{to{stroke-dashoffset:-100}}"
+    + ".ac-edge-label.ac-wire{opacity:1;transform:translate(-50%,-50%);font:400 calc(11px * var(--ac-u,1)) ui-monospace,monospace;padding:calc(2px * var(--ac-u,1)) calc(5px * var(--ac-u,1));border-radius:calc(4px * var(--ac-u,1));max-width:none;white-space:nowrap;pointer-events:none}"
+    + ".ac-node.ac-card{z-index:3}.ac-gate text{font:700 calc(10px * var(--ac-u,1)) system-ui,sans-serif;fill:#0c0d10;text-anchor:middle;dominant-baseline:central}.ac-gate{pointer-events:auto}"
+    + ".ac-lit :is(.ac-wire,.ac-gate,.ac-node):not([data-on],.ac-flow,.ac-edge-hit){opacity:.26}.ac-gate,.ac-node{transition:opacity .2s}"
+    + "@media (prefers-reduced-motion:reduce){.ac-flow[data-on]{opacity:0}}"
     + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
     + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
   const SVG = "http://www.w3.org/2000/svg";
@@ -183,6 +190,8 @@
     style();
     const gap = opts.gap == null ? 80 : opts.gap;
     const labelHeight = opts.labelHeight == null ? 40 : opts.labelHeight;
+    const unit = opts.unit || 1;
+    stage.style.setProperty("--ac-u", String(unit));
     const world = stage.querySelector(":scope > .ac-world") || stage.appendChild(document.createElement("div"));
     world.classList.add("ac-world");
     const els = new Map();
@@ -191,7 +200,9 @@
     const svg = document.createElementNS(SVG, "svg");
     svg.setAttribute("class", "ac-edges");
     svg.innerHTML = '<defs><marker id="ac-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">'
-      + '<path d="M0 0L10 5L0 10z"/></marker></defs>';
+      + '<path d="M0 0L10 5L0 10z"/></marker><marker id="ac-point" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+      + '<path d="M1 1l6 3-6 3" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker><linearGradient id="ac-live" gradientUnits="userSpaceOnUse" y1="0" y2="0">'
+      + '<stop stop-color="#5aa7ff"/><stop offset=".45" stop-color="#b06bff"/><stop offset=".75" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ffb347"/></linearGradient></defs>';
     world.prepend(svg);
     const edgeEls = new Map();
     const curves = new Map();
@@ -204,7 +215,7 @@
     joinLayer.setAttribute("class", "ac-joins");
     svg.append(joinLayer);
     let skin = { join: "uml", colors: "one", palette: null, words: { all: "AND", any: "OR" } };
-    let nodes = [], edges = [], layoutKey = "", fitTimer = 0, main = [], steps = new Map(), rankOf = new Map(), focused = null, held = null;
+    let nodes = [], edges = [], origin = { x: 0, y: 0 }, lit = null, layoutKey = "", fitTimer = 0, main = [], steps = new Map(), rankOf = new Map(), focused = null, held = null;
     const c = { cam: { x: 0, y: 0, s: 1 }, userCam: false, world };
 
     /**
@@ -328,7 +339,7 @@
      * to sit `gap` px past it, until it overlaps none. While nodes are held (see `grab`), `makeRoom` places them all instead.
      * @returns {Map<string, {x: number, y: number}>} position by node id
      */
-    const layout = () => {
+    const columns = (nodes, edges) => {
       const pos = new Map();
       if (!edges.length) {
         let x = 0;
@@ -369,7 +380,7 @@
         const base = new Map(), letters = new Map();
         for (const id of main) {
           const n = byId.get(id);
-          if (n.diamond) base.set(id, String(steps.size || ""));
+          if (n.diamond || n.card) base.set(id, String(steps.size || ""));
           else { steps.set(id, String(steps.size + 1)); base.set(id, String(steps.size)); }
         }
         for (const n of heads.slice().sort((a, b) => rank.get(a.id) - rank.get(b.id))) {
@@ -377,7 +388,7 @@
           const from = forward.find(([f, t]) => t === n.id && base.has(f));
           const b = from ? base.get(from[0]) : "";
           base.set(n.id, b);
-          if (!b || n.diamond) continue;
+          if (!b || n.diamond || n.card) continue;
           const k = (letters.get(b) || 0) + 1;
           letters.set(b, k);
           steps.set(n.id, b + String.fromCharCode(96 + Math.min(k, 26)));
@@ -408,7 +419,17 @@
         if (src && pos.has(n.id)) pos.get(n.id).y = pos.get(src.id).y + src.height / 2 - n.height / 2;
       }
       for (const n of nodes) if (n.x != null && n.y != null) pos.set(n.id, { x: n.x, y: n.y });
-      if (held) return makeRoom(pos);
+      return pos;
+    };
+
+    /**
+     * Move the nodes of `pos` that overlap another one, labels included, right or down until they are `gap` px away from it, those
+     * with a position of their own staying put before the others.
+     * @param {Array<Object>} nodes nodes to settle
+     * @param {Map<string, {x: number, y: number}>} pos position by node id, changed in place
+     * @returns {Map<string, {x: number, y: number}>} `pos`
+     */
+    const settle = (nodes, pos) => {
       const placed = [], fixed = (n) => n.x != null && n.y != null;
       const order = nodes.slice().sort((a, b) => fixed(b) - fixed(a) || pos.get(a.id).y - pos.get(b.id).y || pos.get(a.id).x - pos.get(b.id).x);
       for (const n of order) {
@@ -427,6 +448,21 @@
         placed.push({ x: p.x, y: p.y, w, h });
       }
       return pos;
+    };
+
+    /**
+     * Return the position of every node. The nodes marked `loose` are laid out on their own, by the edges marked `loose`, and go
+     * under the others, whose layout ignores them; their `x` and `y` count from `origin`, the corner where they start.
+     * @returns {Map<string, {x: number, y: number}>} position by node id
+     */
+    const layout = () => {
+      const apart = nodes.filter((n) => n.loose), rest = nodes.filter((n) => !n.loose);
+      const under = apart.length ? settle(apart, columns(apart, edges.filter((e) => e.loose))) : new Map();
+      const pos = columns(rest, edges.filter((e) => !e.loose));
+      if (!held) settle(rest, pos);
+      origin = apart.length && rest.length ? { x: Math.min(...rest.map((n) => pos.get(n.id).x)), y: Math.max(...rest.map((n) => pos.get(n.id).y + n.height + labelHeight)) + 4 * gap } : { x: 0, y: 0 };
+      for (const [id, p] of under) pos.set(id, { x: p.x + origin.x, y: p.y + origin.y });
+      return held ? makeRoom(pos) : pos;
     };
 
     /**
@@ -617,6 +653,97 @@
     };
 
     /**
+     * Return the border of node `id` as edges between cards see it: the whole of a card, or a screen without its name.
+     * @param {string} id node id
+     * @returns {({l: number, t: number, r: number, b: number, cx: number, cy: number, card: boolean, pile: number}|null)} world borders and center, and how
+     *   far the pile of a `deep` card shows above it
+     */
+    const border = (id) => {
+      const b = lead(id), node = nodes.find((n) => n.id === id) || {}, card = !!node.card;
+      if (!b) return null;
+      const t = b.y + (card ? 0 : labelHeight), z = b.y + labelHeight + b.h;
+      return { l: b.x, t, r: b.x + b.w, b: z, cx: b.x + b.w / 2, cy: (t + z) / 2, card, pile: node.deep ? 10 * unit : 0 };
+    };
+
+    /**
+     * Route the edges marked `wire`, those that touch a card. One whose target is right of its source leaves the middle of its right
+     * border and turns once; one whose target is above or under it goes straight up or down, or around the cards between them; any
+     * other, and one that would cross a node, takes `route`. The edges of a source with the same `fork` leave together and
+     * part at a gate, and the ones that enter a node with a `join` meet at one.
+     * @returns {{routes: Map<string, {q: Array<{x: number, y: number}>, from: {x: number, y: number}}>, gates: Array<{x: number, y: number, kind: ("all"|"any"), ids: string[]}>}}
+     *   corner points by edge id, with the point its label counts from, and the gates
+     */
+    const wiring = () => {
+      const routes = new Map(), gates = [], T = 45 * unit, all = edges.filter((e) => e.wire && border(e.from) && border(e.to));
+      const ends = new Map(all.map((e) => [e.id, { a: border(e.from), b: border(e.to), port: ports.get(e.id) }]));
+      const sideOf = (e) => {
+        const { a, b, port } = ends.get(e.id);
+        if (!port && Math.abs(a.cx - b.cx) < (a.r - a.l) / 2 && (b.t >= a.b || b.b <= a.t)) return b.t >= a.b ? "down" : "up";
+        return b.l >= a.r ? "right" : "back";
+      };
+      const side = new Map(all.map((e) => [e.id, sideOf(e)]));
+      const clear = (q, e) => {
+        const others = [...boxes].filter(([id]) => ![e.from, e.to].includes(id) && lead(e.from) !== boxes.get(id) && lead(e.to) !== boxes.get(id))
+          .map(([id, x]) => ({ l: x.x, t: x.y, r: x.x + x.w, b: x.y + labelHeight + x.h }));
+        return !q.slice(1).some((p, i) => crosses(q[i], p, others));
+      };
+      const packs = new Map();
+      for (const e of all) {
+        const key = e.fork ? `${e.from} ${e.fork}` : e.id;
+        packs.set(key, (packs.get(key) || []).concat(e));
+      }
+      for (const pack of packs.values()) {
+        const up = pack.map((e) => side.get(e.id)).find((s) => s === "down" || s === "up"), far = pack.filter((e) => side.get(e.id) === "right"), ids = [];
+        const near = Math.min(...pack.filter((e) => side.get(e.id) === up).map((e) => { const { a, b } = ends.get(e.id); return up === "down" ? b.t - a.b : a.t - b.b; }));
+        const room = Math.min(...edges.filter((e) => e.from === pack[0].from && side.get(e.id) === "right").map((e) => ends.get(e.id).b.l - ends.get(e.id).a.r));
+        let gate = null;
+        for (const e of pack) {
+          const { a, b, port } = ends.get(e.id), s = side.get(e.id), met = (nodes.find((n) => n.id === e.to) || {}).join;
+          let q = null, from = null;
+          if (up && s !== "back") {
+            const edge = up === "down" ? a.b : a.t, y = edge + (up === "down" ? 1 : -1) * Math.min(1.2 * T, near / 2);
+            const plain = [{ x: a.cx, y: edge }, { x: a.cx, y: up === "down" ? b.t - b.pile : b.b }];
+            from = { x: a.cx, y };
+            q = s === up && clear(plain, e) ? plain : [plain[0], from, { x: b.l - T, y }, { x: b.l - T, y: b.cy }, { x: b.l, y: b.cy }];
+          } else if (s === "right") {
+            const box = lead(e.from), level = (v, k) => v > k.t + 24 && v < k.b - 24;
+            const y0 = port ? box.y + labelHeight + port.y : !a.card && level(b.cy, a) ? b.cy : a.cy, y1 = !b.card && level(y0, b) ? y0 : b.cy;
+            const gap = b.l - a.r, mx = met && !e.fork ? b.l - Math.min(T, gap / 2) : a.r + Math.min(T, room / 2);
+            from = { x: mx, y: y0 };
+            q = [{ x: port ? box.x + port.x : a.r, y: y0 }, from, { x: mx, y: y1 }, { x: b.l, y: y1 }];
+          }
+          if (!q || !clear(q, e)) { routes.set(e.id, { q: route(e), from: null }); continue; }
+          const kept = q.filter((p, i) => { const m = q[i - 1], n = q[i + 1]; return !m || !n || !((m.x === p.x && n.x === p.x) || (m.y === p.y && n.y === p.y)); });
+          routes.set(e.id, { q: kept, from: e.fork && pack.length > 1 ? from : null });
+          gate = from;
+          ids.push(e.id);
+        }
+        if (pack[0].fork && ids.length > 1) gates.push({ ...gate, kind: pack[0].fork, ids });
+      }
+      for (const n of nodes.filter((x) => x.join)) {
+        const into = all.filter((e) => e.to === n.id && !e.fork && side.get(e.id) === "right" && routes.get(e.id).q.length > 2);
+        const b = border(n.id);
+        if (into.length > 1) gates.push({ x: Math.max(...into.map((e) => { const q = routes.get(e.id).q; return q[q.length - 2].x; })), y: b.cy, kind: n.join, ids: into.map((e) => e.id) });
+      }
+      return { routes, gates };
+    };
+
+    /**
+     * Return the middle of the longest stretch of `q` that comes after the point `from` of it, or of all of it without one.
+     * @param {Array<{x: number, y: number}>} q corner points
+     * @param {({x: number, y: number}|null)} from point of the path
+     * @returns {{x: number, y: number}} world point
+     */
+    const longest = (q, from) => {
+      const i = from ? q.slice(1).findIndex((z, k) => crosses(q[k], z, [{ l: from.x - 1, t: from.y - 1, r: from.x + 1, b: from.y + 1 }])) : -1;
+      const rest = i < 0 ? q : [from, ...q.slice(i + 1)];
+      const size = (k) => Math.abs(rest[k + 1].x - rest[k].x) + Math.abs(rest[k + 1].y - rest[k].y);
+      let best = 0;
+      for (let k = 1; k < rest.length - 1; k++) if (size(k) > size(best)) best = k;
+      return { x: (rest[best].x + rest[best + 1].x) / 2, y: (rest[best].y + rest[best + 1].y) / 2 };
+    };
+
+    /**
      * Return the point at `t` (0 to 1) of the length of a path through the corner points `q`.
      * @param {Array<{x: number, y: number}>} q corner points
      * @param {number} t position along the path
@@ -685,7 +812,7 @@
       heading.clear();
       arrival.clear();
       merging.clear();
-      const joined = joins();
+      const joined = joins(), wires = wiring();
       if (["uml", "junction", "bpmn"].includes(skin.join)) {
         for (const id of joined.keys()) {
           const b = boxes.get(id), from = edges.filter((e) => e.to === id).map((e) => lead(e.from)).filter(Boolean);
@@ -695,7 +822,7 @@
       }
       lane = 0;
       for (const e of edges) {
-        const q = route(e);
+        const q = !e.wire && route(e);
         if (!q) continue;
         heading.set(e.id, q[Math.min(2, q.length - 1)].y);
         if (q[q.length - 1].x === (boxes.get(e.to) || {}).x) arrival.set(e.id, { y: q[q.length - 1].y, from: q[0].y });
@@ -706,16 +833,18 @@
       for (const e of edges) {
         let g = edgeEls.get(e.id);
         if (!g) {
-          const [path, over, hop, hit] = [0, 1, 2, 3].map(() => document.createElementNS(SVG, "path"));
+          const [path, over, hop, hit, flow] = [0, 1, 2, 3, 4].map(() => document.createElementNS(SVG, "path"));
           path.setAttribute("class", "ac-edge ac-ln");
           over.setAttribute("class", "ac-over ac-ln");
           hop.setAttribute("class", "ac-hop ac-ln");
           hit.setAttribute("class", "ac-edge-hit");
+          flow.setAttribute("class", "ac-flow");
+          flow.setAttribute("pathLength", "100");
           const dot = document.createElementNS(SVG, "circle");
           dot.setAttribute("class", "ac-edge-dot");
           const label = document.createElement("div");
           label.className = "ac-edge-label";
-          for (const n of [path, over, hop, hit, dot, label]) n.dataset.id = e.id;
+          for (const n of [path, over, hop, hit, dot, label, flow]) n.dataset.id = e.id;
           let hide = 0;
           for (const n of [hit, label]) {
             for (const [type, name] of [["click", "edge-click"], ["contextmenu", "edge-contextmenu"]]) {
@@ -724,20 +853,20 @@
                 emit(name, { id: e.id, t: nearestT(e.id, toWorld(ev.clientX, ev.clientY)), event: ev });
               });
             }
-            n.addEventListener("mouseenter", () => { clearTimeout(hide); label.classList.add("ac-show"); for (const l of [path, over, hop]) l.classList.add("ac-hover"); });
-            n.addEventListener("mouseleave", () => { hide = setTimeout(() => { label.classList.remove("ac-show"); for (const l of [path, over, hop]) l.classList.remove("ac-hover"); }, 150); });
+            n.addEventListener("mouseenter", () => { emit("edge-over", { id: e.id, over: true }); clearTimeout(hide); label.classList.add("ac-show"); for (const l of [path, over, hop]) l.classList.add("ac-hover"); });
+            n.addEventListener("mouseleave", () => { emit("edge-over", { id: e.id, over: false }); hide = setTimeout(() => { label.classList.remove("ac-show"); for (const l of [path, over, hop]) l.classList.remove("ac-hover"); }, 150); });
           }
-          svg.append(path, over, hop, dot, hit);
+          svg.append(path, over, hop, dot, flow, hit);
           world.append(label);
-          g = { path, over, hop, hit, dot, label };
+          g = { path, over, hop, hit, dot, label, flow };
           edgeEls.set(e.id, g);
         }
-        const q = route(e);
-        for (const n of Object.values(g)) n.style.display = q ? "" : "none";
+        const wire = e.wire && wires.routes.get(e.id), q = e.wire ? wire && wire.q : route(e);
+        for (const n of Object.values(g)) { n.style.display = q ? "" : "none"; n.classList.toggle("ac-wire", !!e.wire); if (e.change) n.dataset.change = e.change; else delete n.dataset.change; }
         if (!q) { curves.delete(e.id); continue; }
         curves.set(e.id, q);
         g.hit.setAttribute("d", "M" + q.map((p) => `${p.x} ${p.y}`).join("L"));
-        const spot = labelSpot(q, named);
+        const spot = wire ? { ...longest(q, wire.from), room: 600 } : labelSpot(q, named);
         g.dot.setAttribute("cx", q[0].x);
         g.dot.setAttribute("cy", q[0].y);
         g.label.textContent = e.label || "";
@@ -746,25 +875,66 @@
         g.label.style.left = spot.x + "px";
         g.label.style.top = spot.y + "px";
         g.label.style.setProperty("--room", spot.room);
-        const color = colorOf(e, edges.indexOf(e));
+        const color = e.wire ? e.color : colorOf(e, edges.indexOf(e));
         const kind = joined.get(e.to);
-        for (const n of [g.path, g.over, g.hop, g.dot]) for (const v of ["--ac-edge", "--ac-line"]) n.style.setProperty(v, color || "");
+        for (const n of [g.path, g.over, g.hop, g.dot]) for (const v of ["--ac-edge", "--ac-line", "--ac-wire"]) n.style.setProperty(v, color || "");
         g.label.style.color = color || "";
         const i = main.indexOf(e.from), onMain = i >= 0 && main[i + 1] === e.to;
         const jump = rankOf.has(e.from) && rankOf.has(e.to) && rankOf.get(e.to) !== rankOf.get(e.from) + 1;
-        const lit = focused != null && (e.from === focused || e.to === focused);
-        for (const n of Object.values(g)) { n.toggleAttribute("data-main", onMain); n.toggleAttribute("data-lit", lit); }
-        for (const n of [g.path, g.over]) n.classList.toggle("ac-jump", (jump && !onMain) || (kind === "any" && skin.join === "line"));
+        const near = focused != null && (e.from === focused || e.to === focused);
+        for (const n of Object.values(g)) { n.toggleAttribute("data-main", onMain); n.toggleAttribute("data-lit", near); }
+        for (const n of [g.path, g.over]) n.classList.toggle("ac-jump", (jump && !onMain && !e.wire) || (kind === "any" && skin.join === "line"));
       }
       const drawn = edges.filter((e) => curves.has(e.id));
       paths(drawn.map((e) => curves.get(e.id)), named.map((o) => ({ ...o, t: o.t + labelHeight }))).forEach((d, k) => {
         const e = drawn[k], g = edgeEls.get(e.id), bare = merging.has(e.to) && skin.join !== "uml";
         for (const [n, name] of [[g.path, "line"], [g.over, "over"], [g.hop, "hop"]]) {
           n.setAttribute("d", d[name]);
-          if (d.last === name && !bare) n.setAttribute("marker-end", arrowFor(colorOf(e, edges.indexOf(e)))); else n.removeAttribute("marker-end");
+          if (d.last === name && !bare) n.setAttribute("marker-end", e.wire ? "url(#ac-point)" : arrowFor(colorOf(e, edges.indexOf(e)))); else n.removeAttribute("marker-end");
         }
       });
+      for (const e of drawn.filter((x) => x.wire)) { const d = rounded(curves.get(e.id)); edgeEls.get(e.id).flow.setAttribute("d", d.line); }
       drawJoins(joined);
+      drawGates(wires.gates);
+      light(lit);
+    };
+
+    /**
+     * Draw the gates where wires part or meet: a white plate for "all", a lilac diamond for "any", with the words of `skin.words`,
+     * and spread the colors of a lit wire over the nodes.
+     * @param {Array<{x: number, y: number, kind: ("all"|"any"), ids: string[]}>} gates gates
+     * @returns {void}
+     */
+    const drawGates = (gates) => {
+      const xs = [...boxes.values()].flatMap((b) => [b.x, b.x + b.w]), live = svg.querySelector("#ac-live"), k = unit;
+      if (xs.length) { live.setAttribute("x1", Math.min(...xs)); live.setAttribute("x2", Math.max(...xs)); }
+      for (const m of gates) {
+        const g = document.createElementNS(SVG, "g"), any = m.kind === "any";
+        g.setAttribute("class", "ac-gate");
+        g.setAttribute("transform", `translate(${m.x} ${m.y})`);
+        g.dataset.kind = m.kind;
+        g.wires = m.ids;
+        g.innerHTML = (any ? `<rect x="${-15 * k}" y="${-15 * k}" width="${30 * k}" height="${30 * k}" rx="${5 * k}" fill="#c9b6ff" transform="rotate(45)"/>`
+          : `<rect x="${-17 * k}" y="${-11 * k}" width="${34 * k}" height="${22 * k}" rx="${6 * k}" fill="#e4e8f2"/>`) + "<text></text><title></title>";
+        g.querySelector("text").textContent = skin.words[m.kind];
+        g.querySelector("title").textContent = (skin.tips || {})[m.kind] || "";
+        joinLayer.append(g);
+      }
+    };
+
+    /**
+     * Light the wires `ids`, the cards they join and the nodes `also`, dimming the other cards, wires and gates; null turns it off.
+     * @param {({ids: string[], also: string[]}|null)} next what to light
+     * @returns {void}
+     */
+    const light = (next) => {
+      lit = next && (next.ids.length || next.also.length) ? next : null;
+      world.classList.toggle("ac-lit", !!lit);
+      const on = new Set(lit ? lit.ids : []), near = new Set(lit ? lit.also : []);
+      for (const e of edges) if (on.has(e.id)) { near.add(e.from); near.add(e.to); }
+      for (const [id, g] of edgeEls) for (const n of Object.values(g)) n.toggleAttribute("data-on", on.has(id));
+      for (const [id, n] of els) n.toggleAttribute("data-on", near.has(id));
+      for (const g of joinLayer.querySelectorAll(".ac-gate")) g.toggleAttribute("data-on", g.wires.some((id) => on.has(id)));
     };
 
     /**
@@ -776,6 +946,7 @@
       const out = new Map();
       for (const n of nodes) {
         if (n.join !== "all" && n.join !== "any") continue;
+        if (n.card) continue;
         const b = boxes.get(n.id);
         const inc = edges.filter((e) => e.to === n.id && lead(e.from) && b && rightOf(e.from) <= b.x);
         if (inc.length >= 2) out.set(n.id, n.join);
@@ -891,9 +1062,10 @@
     /**
      * Fit the camera so every node and its label is visible with 60 px side margins and 55 px top and bottom
      * margins, never above 100%, animating the move and dropping what a mouse wheel glide still owed.
+     * @param {boolean} [still] place the camera at once, without the move
      * @returns {void}
      */
-    const fit = () => {
+    const fit = (still) => {
       if (glide) { cancelAnimationFrame(glide.raf); glide = null; }
       const all = nodes.map((n) => boxes.get(n.id)).concat(opts.extra ? opts.extra() : []);
       if (!all.length) return;
@@ -902,7 +1074,7 @@
       const W = stage.clientWidth, H = stage.clientHeight;
       const s = Math.min((W - 120) / w, (H - 110) / h, 1);
       c.cam = { x: (W - w * s) / 2 - x0 * s, y: (H - h * s) / 2 - y0 * s, s };
-      apply(true);
+      apply(still !== true);
     };
 
     /**
@@ -1140,7 +1312,7 @@
         if (!mine || held !== mine) return;
         held = null;
         const kept = new Set();
-        const keep = (n) => { const b = boxes.get(n.id); n.x = b.x; n.y = b.y; kept.add(n); };
+        const keep = (n) => { const b = boxes.get(n.id), o = n.loose ? origin : { x: 0, y: 0 }; n.x = b.x - o.x; n.y = b.y - o.y; kept.add(n); };
         for (const n of nodes) if (mine.at.has(n.id)) keep(n);
         for (let more = true; more;) {
           const pos = layout(), loose = nodes.filter((n) => { const b = boxes.get(n.id), p = pos.get(n.id); return p.x !== b.x || p.y !== b.y; });
@@ -1212,9 +1384,9 @@
      * @returns {void}
      */
     const focus = (id) => {
-      const n = id && nodes.find((x) => x.id === id);
+      const n = id && nodes.find((x) => x.id === id && !x.card);
       const h = n ? (n.group && nodes.some((x) => x.id === n.group) ? n.group : n.id) : null;
-      const near = h ? edges.filter((e) => e.from === h || e.to === h) : [];
+      const near = h ? edges.filter((e) => !e.wire && (e.from === h || e.to === h)) : [];
       const next = near.length ? h : null;
       if (next === focused) return;
       focused = next;
@@ -1251,7 +1423,15 @@
      */
     const path = () => ({ steps: new Map(edges.length ? steps : []), main: edges.length ? main.slice() : [] });
 
-    Object.assign(c, { set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, grab, on });
+    /**
+     * Return where nodes and edges that are not on the canvas would go.
+     * @param {Array<Object>} list nodes
+     * @param {Array<Object>} links edges
+     * @returns {Map<string, {x: number, y: number}>} position by node id
+     */
+    const plan = (list, links) => { const kept = [rankOf, main, steps], pos = settle(list, columns(list, links)); [rankOf, main, steps] = kept; return pos; };
+
+    Object.assign(c, { set, fit, look, light, plan, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, origin: () => origin, nodeEl, edgePoint, setPort, grab, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };
