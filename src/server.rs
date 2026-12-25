@@ -928,7 +928,10 @@ impl App {
                 (r, "artboard")
             }
             "capture" => (self.capture(id, &need(b, "artboard_id")?)?, "artboard"),
-            "arrange" => (st.arrange(id)?, "artboard"),
+            "arrange" => {
+                let list = |k: &str| b[k].as_array().cloned().unwrap_or_default();
+                (st.arrange(id, &list("places"), &list("shapes"))?, "artboard")
+            }
             "visit" => return st.visit(id),
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),

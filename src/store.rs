@@ -1233,8 +1233,16 @@ impl Store {
     }
 
     /// Forget every position set on canvas `canvas_id` (removed from flow.json for a flow canvas, cleared in the database
-    /// otherwise), so the canvas lays all its artboards out again, and return {id}; fail with `NotFound` for an unknown canvas.
-    pub fn arrange(&self, canvas_id: &str) -> Result<Value> {
+    /// otherwise), so the canvas lays all its artboards out again, and return {id}. With `places`, a list of {id, x, y} as `move_to` takes
+    /// them, set those positions instead, with the boxes {id, x, y, w, h} of the sections and texts in `shapes`, and leave every other
+    /// position as it is. Fail with `NotFound` for an unknown canvas or place and `Bad` for a place without numbers.
+    pub fn arrange(&self, canvas_id: &str, places: &[Value], shapes: &[Value]) -> Result<Value> {
+        if !places.is_empty() {
+            if places.iter().any(|p| !p["x"].is_number() || !p["y"].is_number()) { return Err(Error::Bad("each place needs id, x and y".into())); }
+            for p in places { self.move_to(canvas_id, p["id"].as_str().unwrap_or(""), &p["x"], &p["y"])?; }
+            if !shapes.is_empty() { self.draw(canvas_id, shapes, &[], "person", "")?; }
+            return Ok(json!({"id": canvas_id}));
+        }
         match self.flow_dir(canvas_id)? {
             Some(d) => flow::unplace(Path::new(&d))?,
             None => { self.write("UPDATE artboards SET x=NULL, y=NULL WHERE canvas_id=?", params![canvas_id])?; }
@@ -2394,7 +2402,8 @@ impl Store {
     /// comment, and removing the question resolves it. When a person (`author`) ticks a check, its state (see `shapes::ticks`) goes to the
     /// agent's inbox as a comment on the shape; until the agent receives it, the next ticks change that same comment. Removing a shape
     /// removes the arrows that end on it. What a person moved, edited or ticked stays when the agent writes the same shape again as it was
-    /// before (see `shapes::respecting`); the agent changes it by sending another value.
+    /// before (see `shapes::respecting`); the agent changes it by sending another value. A shape of the agent that a person removed stays
+    /// out when the agent writes it again, with the arrows sent to end on it, until the agent names it in `drop` or a person puts it back.
     ///
     /// Fail with `NotFound` for an unknown canvas, or an arrow that ends on a shape or artboard that does not exist, and `Bad` for a
     /// shape outside the bounds of `shapes::shape_of`.
@@ -2406,12 +2415,22 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let was: Option<String> = tx.query_row("SELECT v FROM meta WHERE k=?", params![key], |r| r.get(0)).optional()?;
         let mut out: Vec<Value> = was.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let cut = format!("shapes-cut:{canvas_id}");
+        let was: Option<String> = tx.query_row("SELECT v FROM meta WHERE k=?", params![cut], |r| r.get(0)).optional()?;
+        let before: Vec<String> = was.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let mut gone = before.clone();
+        if by == "agent" { gone.retain(|g| !drop.contains(g)); }
+        else {
+            gone.retain(|g| !put.iter().any(|v| v["id"] == g.as_str()));
+            gone.extend(out.iter().filter(|x| x["by"] == "agent").filter_map(|x| x["id"].as_str()).filter(|i| drop.iter().any(|d| d == i)).map(String::from));
+        }
+        let lost = |v: &Value| by == "agent" && [&v["id"], &v["from"]["shape"], &v["to"]["shape"]].iter().any(|i| gone.iter().any(|g| **i == g.as_str()));
         for x in out.iter().filter(|x| drop.iter().any(|d| x["id"] == d.as_str())) {
             tx.execute("UPDATE comments SET state='resolved' WHERE id=? AND canvas_id=? AND state='asking'", params![x["ask"].as_i64(), canvas_id])?;
         }
         out.retain(|x| !drop.iter().any(|d| x["id"] == d.as_str()));
         let mut arrows = Vec::new();
-        for v in put {
+        for v in put.iter().filter(|v| !lost(v)) {
             let at = v["id"].as_str().and_then(|i| out.iter().position(|x| x["id"] == i));
             let mut item = match at {
                 Some(p) => {
@@ -2468,6 +2487,7 @@ impl Store {
         }
         shapes::prune(&mut out);
         tx.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, Value::Array(out.clone()).to_string()])?;
+        if gone != before { tx.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![cut, json!(gone).to_string()])?; }
         tx.commit()?;
         Ok(Value::Array(out))
     }
@@ -2772,7 +2792,7 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
-        tx.execute("DELETE FROM meta WHERE k IN ('shapes:'||?1, 'visit:'||?1)", params![canvas_id])?;
+        tx.execute("DELETE FROM meta WHERE k IN ('shapes:'||?1, 'shapes-cut:'||?1, 'visit:'||?1)", params![canvas_id])?;
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
         for kind in ["sent", "cuts"] { tx.execute("DELETE FROM meta WHERE k >= ?1 AND k < ?2", params![format!("{kind}:{canvas_id}/"), format!("{kind}:{canvas_id}0")])?; }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
@@ -2825,7 +2845,7 @@ impl Store {
         for t in ["comments", "links", "artboards"] {
             tx.execute(&format!("DELETE FROM {t} WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1)"), params![file_id])?;
         }
-        tx.execute("DELETE FROM meta WHERE k IN (SELECT 'shapes:'||id FROM canvases WHERE file_id=?1)", params![file_id])?;
+        tx.execute("DELETE FROM meta WHERE k IN (SELECT 'shapes:'||id FROM canvases WHERE file_id=?1 UNION SELECT 'shapes-cut:'||id FROM canvases WHERE file_id=?1)", params![file_id])?;
         tx.execute("DELETE FROM canvases WHERE file_id=?1", params![file_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.execute("DELETE FROM files WHERE id=?1", params![file_id])?;
@@ -3715,8 +3735,18 @@ mod tests {
 
         st.answer(ask, "Right", "Ana", false).unwrap();
         assert_eq!(st.comment(ask).unwrap()["state"], json!("open"));
+        write(&[json!({"id": "c", "items": [{"id": "i2", "text": "Late in red", "done": true}]})], "person").unwrap();
+        write(&page[2..3], "agent").unwrap();
+        assert_eq!(get("c").unwrap()["items"].as_array().unwrap().iter().map(|i| i["text"].as_str().unwrap()).collect::<Vec<_>>(), vec!["Late in red"]);
         st.draw(&cid, &[], &["n".into()], "person", "").unwrap();
         assert!(get("a").is_none());
+        write(&page, "agent").unwrap();
+        assert!(get("n").is_none() && get("a").is_none() && get("s").is_some());
+        st.draw(&cid, &page[1..2], &["n".into()], "agent", "").unwrap();
+        assert!(get("n").is_some());
+        st.arrange(&cid, &[json!({"id": aid, "x": 90, "y": 170})], &[json!({"id": "s", "x": 20, "y": 30, "w": 1500, "h": 1100})]).unwrap();
+        let a = st.get_canvas(&cid).unwrap()["artboards"][0].clone();
+        assert_eq!((a["x"].as_f64(), a["y"].as_f64(), get("s").unwrap()["w"].as_f64(), get("s").unwrap()["text"].clone()), (Some(90.0), Some(170.0), Some(1500.0), json!("Your call")));
         st.trash_canvas(&nid).unwrap();
         st.purge_canvas(&nid).unwrap();
         assert!(st.all("SELECT k FROM meta WHERE k=?", params![format!("shapes:{nid}")]).unwrap().is_empty());

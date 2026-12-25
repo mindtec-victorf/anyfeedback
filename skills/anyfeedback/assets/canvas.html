@@ -290,8 +290,18 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .shape.section.draft { border-style: dashed; border-color: var(--accent); pointer-events: none; }
 .shape.section { border: 2px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--text) 4%, transparent); }
 .shape.section > .tx { position: absolute; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
-.shape .grip { position: absolute; right: -8px; bottom: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); cursor: nwse-resize; opacity: 0; transition: opacity var(--t-tint); }
-.shape.section:hover .grip { opacity: 1; }
+.shape .grip { --k: max(1px, var(--inv, 1) * 1px); position: absolute; width: calc(12 * var(--k)); height: calc(12 * var(--k)); touch-action: none; }
+.shape .grip:is([data-h="n"], [data-h="s"]) { left: 0; width: 100%; cursor: ns-resize; }
+.shape .grip:is([data-h="e"], [data-h="w"]) { top: 0; height: 100%; cursor: ew-resize; }
+.shape .grip[data-h*="n"] { top: calc(-10 * var(--k)); } .shape .grip[data-h*="s"] { bottom: calc(-10 * var(--k)); }
+.shape .grip[data-h*="w"] { left: calc(-10 * var(--k)); } .shape .grip[data-h*="e"] { right: calc(-10 * var(--k)); }
+.shape .grip:is([data-h="ne"], [data-h="nw"], [data-h="se"], [data-h="sw"]) { margin: calc(4 * var(--k)); box-sizing: border-box; border-radius: calc(2 * var(--k)); background: var(--bg); border: var(--k) solid var(--sel); cursor: nwse-resize; opacity: 0; transition: opacity var(--t-tint); }
+.shape .grip:is([data-h="ne"], [data-h="sw"]) { cursor: nesw-resize; }
+.shape.section:is(:hover, .sizing) > .grip { opacity: 1; }
+body:is(.picking, .sectioning) .shape .grip { display: none; }
+body.picking .shape.section { cursor: inherit; }
+body.picking .shape.section > .tx { cursor: inherit; }
+body.picking .shape.section:hover { box-shadow: 0 0 0 calc(1.5px * var(--inv, 1)) var(--sel); }
 .shape [contenteditable="plaintext-only"] { outline: 2px solid var(--accent); outline-offset: 2px; cursor: text; background: var(--panel); }
 .shape.section[data-color] { --u: 3.846px; border: var(--u) solid var(--line2); border-radius: calc(12 * var(--u)); background: var(--hl0, #ffffff05); }
 .shape.section[data-color] > .tx { bottom: auto; top: 0; margin: 0; padding: calc(11 * var(--u)) calc(16 * var(--u)); border-radius: calc(12 * var(--u)) calc(12 * var(--u)) 0 0; font-size: calc(13 * var(--u)); line-height: 1.45; color: var(--c); cursor: grab; }
@@ -710,6 +720,7 @@ body.be #t-width, body.be #t-arch { display: none; }
 .diff .ac-ln[data-change="removed"] { stroke: var(--bad); stroke-dasharray: calc(4 * var(--ac-u) * 1px) calc(4 * var(--ac-u) * 1px); }
 .shape.section[data-color].cards { border: calc(1 * var(--ac-u) * 1px) dashed color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 4%, transparent); }
 .shape.section[data-color].cards > .tx { font-size: calc(12 * var(--ac-u) * 1px); padding: calc(9 * var(--ac-u) * 1px) calc(14 * var(--ac-u) * 1px); }
+.shape.section.cards[data-color="amber"] { --c: #ff9d6b; }
 .shape.section[data-color="level"] { pointer-events: none; }
 .world.ac-lit .shape.section { opacity: .26; }
 .be-bar { position: absolute; z-index: 6; left: 60px; top: 24px; display: flex; align-items: center; gap: 10px; font: 400 var(--fs-ui) var(--f); }
@@ -3345,7 +3356,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       let at = null;
       if (here && k === "node") { const b = cv.box("b:" + c.anchor.node); at = b && { x: b.x + b.w - 6, y: b.y + 6 }; }
       else if (here && k === "wire") at = cv.edgePoint("w:" + c.anchor.wire, c.anchor.t);
-      else if (here && k === "shape") { const b = shapeBox(c.anchor.shape); at = b ? { x: b.x + b.w - 46, y: b.y + 15 } : c.anchor; }
+      else if (here && k === "shape") { const b = shapeBox(c.anchor.shape), { fx, fy } = c.anchor; at = !b ? c.anchor : fx != null ? { x: b.x + fx * b.w, y: b.y + fy * b.h } : { x: b.x + b.w - 46, y: b.y + 15 }; }
       else if (here && c.anchor.level) { const o = cv.origin(); at = { x: o.x + c.anchor.x * CARD_U, y: o.y + c.anchor.y * CARD_U }; }
       else if (here) at = (k === "edge" && cv.edgePoint(c.anchor.edge, c.anchor.t)) || c.anchor;
       pin.style.display = at ? "" : "none";
@@ -4118,14 +4129,18 @@ body.be #t-width, body.be #t-arch { display: none; }
    */
   const explains = () => !!S && (!!S.backend || (S.paths || []).length > 0);
 
+  let mouseSpot = "", parked = null;
+  for (const t of ["pointerover", "pointermove"]) addEventListener(t, (e) => { mouseSpot = `${e.clientX},${e.clientY}`; }, { capture: true, passive: true });
+
   /**
    * Light what the pointer is on, or the step chosen in the list when it is on nothing; a walk and an open comment keep what they show. Only
-   * a page with paths or a back end lights up.
+   * a page with paths or a back end lights up, and after going to another level nothing does until the pointer moves.
    * @param {({ids: string[], also: string[]}|null)} over edges and nodes under the pointer
    * @returns {void}
    */
   const lightUp = (over) => {
-    if (walkTimer || composer || walking || !explains()) return;
+    if (walkTimer || composer || walking || !explains() || (over && parked === mouseSpot)) return;
+    parked = null;
     cv.light(over || stepLight(hotStep));
     kickBoard();
   };
@@ -4289,7 +4304,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (openId != null) { openId = null; drawThread(); }
     walk(false);
     if (!level) pageCam = { ...cv.cam };
-    const enter = () => { level = id; hotStep = 0; render(); if (id) cv.fit(true); else cv.look(pageCam); };
+    const enter = () => { level = id; hotStep = 0; parked = mouseSpot; cv.light(null); render(); if (id) cv.fit(true); else cv.look(pageCam); };
     const H = stage.clientHeight, W = stage.clientWidth;
     const frame = () => {
       const b = card && cv.box("b:" + card);
@@ -5824,7 +5839,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     for (const sec of world.querySelectorAll(".ac-node.ab")) {
       const a = S.artboards.find((x) => x.id === sec.dataset.id), lab = sec.querySelector(".ab-lab");
       if (!a || !lab) continue;
-      const st = steps.get(a.id) || (a.group && steps.get(a.group)) || "";
+      const st = explains() ? "" : steps.get(a.id) || (a.group && steps.get(a.group)) || "";
       let i = lab.querySelector(".step");
       if (st && !i) { i = el("i", "step"); lab.prepend(i); }
       if (i) { if (st) i.textContent = st; else i.remove(); }
@@ -8096,15 +8111,17 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Write a comment on shape `id`; its pin stays on the corner of the shape as it moves.
+   * Write a comment on shape `id`; its pin stays on the corner of the shape as it moves, or, for a section, on the point of it that was clicked, also as it changes size.
    * @param {string} id shape id
+   * @param {{clientX: number, clientY: number}} [e] click on a section
    * @returns {void}
    */
-  const commentShape = (id) => {
+  const commentShape = (id, e) => {
     const s = shapeOf(id), b = shapeBox(id);
     if (!b) return;
-    const x = Math.round(b.x + b.w), y = Math.round(b.y);
-    openComposer(null, { kind: "shape", anchor: { kind: "shape", shape: id, x, y, text: shapeName(id) }, x, y, label: shapeName(id), by: s.by === "agent" ? agentName() : "" });
+    const p = e ? cv.toWorld(e.clientX, e.clientY) : { x: b.x + b.w, y: b.y }, x = Math.round(p.x), y = Math.round(p.y);
+    const on = e ? { fx: Math.round(((p.x - b.x) / b.w) * 1e4) / 1e4, fy: Math.round(((p.y - b.y) / b.h) * 1e4) / 1e4 } : {};
+    openComposer(null, { kind: "shape", anchor: { kind: "shape", shape: id, x, y, text: shapeName(id), ...on }, x, y, label: shapeName(id), by: s.by === "agent" ? agentName() : "" });
     placeBar();
   };
 
@@ -8179,7 +8196,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Build the element of shape `sh`, which `fillShape` then fills. It moves by dragging it, or, for a section, by dragging its title together with
    * the shapes and the screens inside it when the drag starts, the other screens making room (see `grab` in anycanvas.js); arrows follow. A section
-   * is resized by its corner grip. A click selects any other shape, or comments on it in comment mode; a double click edits the text under the
+   * is resized by its corners and sides, and a click on it in comment mode comments on it there. A click selects any other shape, or comments on it in comment mode; a double click edits the text under the
    * pointer (see `editShape`); right-click offers Comment, Edit the text and Delete.
    * @param {Object} sh shape
    * @returns {HTMLElement} the element
@@ -8218,14 +8235,34 @@ body.be #t-width, body.be #t-arch { display: none; }
       });
     });
     if (sec) {
-      const grip = el("div", "grip");
-      grip.addEventListener("pointerdown", (e) => {
-        const c = shapeOf(id);
-        if (!c) return;
-        dragWorld(e, grip, (dx, dy) => { n.style.width = Math.max(200, c.w + dx) + "px"; n.style.height = Math.max(120, c.h + dy) + "px"; kickBoard(); },
-          (dx, dy) => saveShapes([{ id, w: Math.max(200, c.w + dx), h: Math.max(120, c.h + dy) }]));
+      for (const h of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+        const grip = el("div", "grip");
+        grip.dataset.h = h;
+        grip.addEventListener("pointerdown", (e) => {
+          const c = shapeOf(id);
+          if (!c) return;
+          const sized = (dx, dy) => {
+            const w = Math.max(200, c.w + (h.includes("e") ? dx : h.includes("w") ? -dx : 0)), t = Math.max(120, c.h + (h.includes("s") ? dy : h.includes("n") ? -dy : 0));
+            return { x: h.includes("w") ? c.x + c.w - w : c.x, y: h.includes("n") ? c.y + c.h - t : c.y, w, h: t };
+          };
+          n.classList.add("sizing");
+          addEventListener("pointerup", () => n.classList.remove("sizing"), { once: true, capture: true });
+          dragWorld(e, grip, (dx, dy) => {
+            const b = sized(dx, dy);
+            Object.assign(n.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" });
+            kickBoard();
+            drawWires();
+            drawPins();
+          }, (dx, dy) => saveShapes([{ id, ...sized(dx, dy) }]));
+        });
+        n.append(grip);
+      }
+      n.addEventListener("click", (e) => {
+        if (!picking || composer) return;
+        e.stopPropagation();
+        closeCtx();
+        commentShape(id, e);
       });
-      n.append(grip);
     } else {
       n.tabIndex = 0;
       n.addEventListener("click", (e) => {
@@ -9641,7 +9678,45 @@ body.be #t-width, body.be #t-arch { display: none; }
   $("t-release").addEventListener("click", releaseApproved);
   $("t-release").addEventListener("contextmenu", (e) => { e.preventDefault(); openRelease(); });
   $("t-release-more").addEventListener("click", () => { if (ctx && ctx.toggle) closeCtx(); else openRelease(); });
+  /**
+   * Return where everything on the level shown goes when arranged with its sections: each card and artboard stays in its section, and each
+   * section takes its texts along and the size of what it holds. A text outside every section stays, or goes under it all when something would cover it.
+   * @returns {{places: Array<{id: string, x: number, y: number}>, shapes: Object[]}} positions as the server keeps them, and the boxes of the shapes that change
+   */
+  const tidyUp = () => {
+    const list = level ? [] : (S.shapes || []).filter((s) => s.kind !== "arrow").map((s) => ({ ...s, ...shapeBox(s.id) })), secs = list.filter((s) => s.kind === "section"), u = CARD_U;
+    const holds = (f, b) => b && b.x + b.w / 2 >= f.x && b.x + b.w / 2 <= f.x + f.w && b.y + b.h / 2 >= f.y && b.y + b.h / 2 <= f.y + f.h;
+    const homeOf = (b) => secs.filter((f) => holds(f, b)).sort((a, c) => a.w * a.h - c.w * c.h)[0];
+    const round = (all) => all.length && { x: Math.min(...all.map((b) => b.x)), y: Math.min(...all.map((b) => b.y)), w: Math.max(...all.map((b) => b.x + b.w)) - Math.min(...all.map((b) => b.x)), h: Math.max(...all.map((b) => b.y + b.h)) - Math.min(...all.map((b) => b.y)) };
+    const texts = list.filter((s) => s.kind !== "section"), held = new Map(secs.map((f) => [f.id, texts.filter((t) => homeOf(t) === f)]));
+    const boards = S.artboards.map((a) => cv.box(a.id));
+    const { nodes, frames: to } = cv.tidy(secs.map((f) => ({ ...f, pad: 18 * u, head: 40 * u, foot: (boards.some((b) => holds(f, b)) ? 36 : 10) * u, extra: round(held.get(f.id)) || null })));
+    const shapes = [], move = (s, dx, dy) => shapes.push({ id: s.id, x: Math.round(s.x + dx), y: Math.round(s.y + dy) });
+    for (const f of secs) {
+      const b = to.get(f.id), all = held.get(f.id), was = round(all);
+      if (b) shapes.push({ id: f.id, x: b.x, y: b.y, w: b.w, h: b.h });
+      if (b && was) for (const t of all) move(t, b.extra ? b.extra.x - was.x : b.x - f.x, b.extra ? b.extra.y - was.y : b.y - f.y);
+    }
+    const free = texts.filter((t) => !homeOf(t)), all = [...to.values()], end = Math.max(0, ...all.map((b) => b.y + b.h)), top = round(free);
+    if (free.some((t) => all.some((b) => t.x < b.x + b.w && t.x + t.w > b.x && t.y < b.y + b.h && t.y + t.h > b.y))) for (const t of free) move(t, -top.x, end + 40 * u - top.y);
+    const unit = (id, v) => Math.round((id.startsWith("b:") ? v / u : v) * 10) / 10;
+    return { places: [...nodes].map(([id, p]) => ({ id, x: unit(id, p.x), y: unit(id, p.y) })), shapes };
+  };
+
   $("t-arrange").addEventListener("click", () => {
+    if (level || (S.shapes || []).some((s) => s.kind === "section")) {
+      const put = tidyUp();
+      if (!put.places.length) return;
+      later(L.arranged, (d) => {
+        for (const p of put.places) {
+          const n = p.id.startsWith("b:") ? ((d.backend || {}).nodes || []).find((x) => "b:" + x.id === p.id) : d.artboards.find((x) => x.id === p.id) || (d.decisions || []).find((x) => x.id === p.id);
+          if (n) Object.assign(n, { x: p.x, y: p.y });
+        }
+        for (const s of put.shapes) Object.assign((d.shapes || []).find((x) => x.id === s.id) || {}, s);
+      }, () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(put), keepalive: true }));
+      cv.fit();
+      return;
+    }
     later(L.arranged, (d) => { for (const a of [...d.artboards, ...(d.backend ? d.backend.nodes : [])]) { a.x = null; a.y = null; } },
       () => fetch(`/api/canvas/${ID}/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }));
     cv.fit();

@@ -141,7 +141,8 @@ pub fn was_of(x: &Value, v: &Value) -> Option<Value> {
 
 /// Return the fields of `new`, written by the agent, that apply to the shape `old`, and the `was` it keeps (see `remember`). A field sent
 /// with the value the agent had written before a person changed it is left out, so writing the same again undoes nothing; any other value
-/// applies. In `items` this goes item by item, for the text and for the tick, matched by id, or by text when sent without one.
+/// applies. In `items` this goes item by item, for the text and for the tick, matched by id, or by text when sent without one; an item
+/// the person removed stays out unless its text is another.
 pub fn respecting(old: &Value, new: &Value) -> (Value, Value) {
     let (mut put, mut was) = (new.clone(), old["was"].as_object().cloned().unwrap_or_default());
     for (k, v) in new.as_object().into_iter().flatten().filter(|(k, _)| *k != "items") {
@@ -159,9 +160,12 @@ pub fn respecting(old: &Value, new: &Value) -> (Value, Value) {
                 sent.push(i.clone());
                 continue;
             };
-            let now = old["items"].as_array().into_iter().flatten().find(|n| n["id"] == w["id"]).unwrap_or(w);
             let done = if i["done"].is_null() { &w["done"] } else { &i["done"] };
             keep.push(json!({"id": w["id"], "text": text, "done": done}));
+            let Some(now) = old["items"].as_array().into_iter().flatten().find(|n| n["id"] == w["id"]) else {
+                if w["text"] != text { sent.push(json!({"id": w["id"], "text": text, "done": done})); }
+                continue;
+            };
             sent.push(json!({"id": w["id"], "text": if w["text"] == text { now["text"].clone() } else { json!(text) }, "done": if *done == w["done"] { &now["done"] } else { done }}));
         }
         put["items"] = Value::Array(sent);
