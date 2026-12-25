@@ -179,6 +179,16 @@ pub fn node_json(html: &str, sel: &str) -> Result<Value> {
     Ok(json!({"selector": sel.trim(), "matches": count, "html": outer}))
 }
 
+/// Return the text a person reads in the HTML fragment `html`, on one line with no control character: that of its elements, or,
+/// when they have none, the value, placeholder or alt of the first one that carries it.
+pub(crate) fn text_of(html: &str) -> String {
+    static OFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<script\b.*?</script>|<style\b.*?</style>|<template\b.*?</template>|<!--.*?-->|<[^>]*>").unwrap());
+    static SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\s(?:value|placeholder|alt)\s*=\s*"([^"]+)""#).unwrap());
+    let shown = squash(&OFF.replace_all(html, " "));
+    let said = if shown.is_empty() { SAID.captures(html).map(|c| squash(&c[1])).unwrap_or_default() } else { shown };
+    said.chars().filter(|c| !c.is_control()).collect()
+}
+
 pub(crate) const SKIP: [&str; 9] = ["head", "script", "style", "template", "noscript", "svg", "math", "iframe", "object"];
 const BLOCK: [&str; 15] = ["header", "nav", "main", "aside", "footer", "section", "article", "form", "dialog", "table", "ul", "ol", "figure", "fieldset", "details"];
 const CONTROL: [&str; 6] = ["a", "button", "input", "select", "textarea", "img"];

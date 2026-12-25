@@ -301,6 +301,24 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
     Ok((html, src))
 }
 
+/// Give each comment of `items` that sits on an element of an artboard its `element`, as the artboard has it now: {selector, text: what
+/// it says, cut to 120 characters, null when it cannot be read, gone: true when the artboard no longer has it}. A comment on
+/// an area gets the element that fills most of it.
+fn with_elements(st: &Store, items: &mut [Value]) {
+    let mut pages: HashMap<(String, String), Option<String>> = HashMap::new();
+    for it in items {
+        let sel = it["anchor"]["selector"].as_str().or(it["anchor"]["base"]["selector"].as_str()).unwrap_or("").to_string();
+        let at = (text(it, "canvas_id"), text(it, "artboard_id"));
+        if sel.is_empty() || sel == "body" || at.1.is_empty() { continue; }
+        let Some(html) = pages.entry(at.clone()).or_insert_with(|| shown(st, &at.0, &at.1).ok().map(|p| p.0)) else { continue };
+        it["element"] = match crate::node::get(html, &sel, true) {
+            Ok((h, _)) => json!({"selector": sel, "text": crate::node::cut(&crate::node::text_of(&h), 120)}),
+            Err(Error::NotFound(_)) => json!({"selector": sel, "text": null, "gone": true}),
+            Err(_) => json!({"selector": sel, "text": null}),
+        };
+    }
+}
+
 /// Return the files of the JSON object `v`, {path: base64 bytes, or null for a deleted file}, as changes of a flow; fail with
 /// `Bad` when one is not base64.
 fn sent_files(v: &Value) -> Result<Vec<shelf::Change>> {
@@ -1087,7 +1105,7 @@ async fn events(app: Arc<App>, canvas_id: String) -> Resp {
 }
 
 /// Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (30 at most);
-/// with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event. With
+/// each comment on an element carries it (see `with_elements`), and with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event. With
 /// `watcher=<start time in nanoseconds>-<process id>` the poll belongs to that watch process: the newest watcher seen for the
 /// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing.
 async fn inbox(app: Arc<App>, q: &str) -> Resp {
@@ -1120,6 +1138,8 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
                     for c in changed { app.emit(&c, "comment"); }
                 }
             }
+            let a = app.clone();
+            let items = tokio::task::spawn_blocking(move || { let mut items = items; with_elements(&a.store, &mut items); items }).await.unwrap_or_default();
             return js(200, &Value::Array(items));
         }
         let _ = tokio::time::timeout(left.min(Duration::from_secs(1)), notified).await;

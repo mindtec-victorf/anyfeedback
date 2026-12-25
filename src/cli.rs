@@ -57,6 +57,8 @@ pub struct Cli {
     pub ignore_warning: Vec<String>,
 }
 
+/// The largest element `start` prints with its comment; `outline` and `get-node` read a larger one.
+const ELEMENT_BYTES: usize = 4096;
 const EDIT_IDLE: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Args)]
@@ -670,7 +672,8 @@ fn csv(v: &str) -> Vec<String> {
 /// edge, the back-end node (node=id) or wire (wire=from→to) it sits on, how it was made (via, number of targets, chosen layer),
 /// `target=board` for a pin on the whole artboard,
 /// whether it is a new answer from a person, whether it reached an agent before (redelivered=1), the files of the images attached to that message (images=path,path), the briefs
-/// still empty (brief=missing:artboard,page,file), then the latest human message on one line, cut to 300 characters. A comment the person
+/// still empty (brief=missing:artboard,page,file), the element it sits on (at="selector") with what that says now (now="text", or now=gone when the artboard no longer has it), both
+/// quoted and escaped as in JSON because the page wrote them, then the latest human message on one line, cut to 300 characters. A comment the person
 /// stopped has only its ids, `stopped=1` and what to do.
 pub fn line(item: &Value) -> String {
     if item["stopped"] == true {
@@ -699,6 +702,11 @@ pub fn line(item: &Value) -> String {
     if !imgs.is_empty() { extra += &format!(" images={}", imgs.join(",")); }
     let missing: Vec<&str> = item["briefs"].as_object().map(|m| m.iter().filter(|(_, v)| v.as_str().unwrap_or("").is_empty()).map(|(k, _)| k.as_str()).collect()).unwrap_or_default();
     if !missing.is_empty() { extra += &format!(" brief=missing:{}", missing.join(",")); }
+    if let Some(sel) = item["element"]["selector"].as_str() {
+        extra += &format!(" at={}", json!(crate::node::cut(sel, 200)));
+        if item["element"]["gone"] == true { extra += " now=gone"; }
+        else if let Some(t) = item["element"]["text"].as_str() { extra += &format!(" now={}", json!(t)); }
+    }
     format!("ANYFEEDBACK comment={} canvas={} n={} artboard=\"{label}\"{extra} :: {text}", item["id"], s(&item["canvas_id"]), item["number"])
 }
 
@@ -1818,6 +1826,14 @@ pub fn run(cli: Cli) {
             call("POST", &format!("/api/comments/{comment}/step"), Some(json!({"text": text})), 15);
             let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
             let mut out = json!({"comment": got, "status": st});
+            let on = &out["comment"]["anchor"];
+            let (sel, board) = (on["selector"].as_str().or(on["base"]["selector"].as_str()).unwrap_or(""), out["comment"]["artboard_id"].as_str().unwrap_or(""));
+            if !sel.is_empty() && sel != "body" && !board.is_empty() {
+                let cid = out["comment"]["canvas_id"].as_str().unwrap_or("");
+                if let Ok(n) = try_call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}", enc(cid), enc(board), enc(sel)), None, 15) {
+                    if n["html"].as_str().is_some_and(|h| h.len() <= ELEMENT_BYTES) { out["element"] = json!({"selector": sel, "html": n["html"]}); }
+                }
+            }
             if out["comment"]["anchor"]["kind"] == "release" {
                 let anchor = &out["comment"]["anchor"];
                 let pages = anchor["pages"].as_array().cloned().unwrap_or_else(|| vec![json!({"canvas_id": out["comment"]["canvas_id"], "artboards": anchor["artboards"]})]);
@@ -2257,6 +2273,19 @@ mod loopback_tests {
     fn only_a_host_of_this_computer_is_loopback() {
         for u in ["http://localhost:3000/a", "HTTP://LOCALHOST/", "http://127.0.0.1:8080/x?y=1", "https://127.9.9.9/", "http://[::1]:5173/"] { assert!(is_loopback(u), "{u}"); }
         for u in ["https://example.com/", "http://localhost.example.com/", "http://127.0.0.1@example.com/", "http://127.0.0.1.example.com/", "http://192.168.0.9/", "http://[::2]/", "file:///C:/x.html", "not a url"] { assert!(!is_loopback(u), "{u}"); }
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    /// What a page says cannot pass for another line or field of the watcher: it stays on one line, quoted and cut.
+    #[test]
+    fn the_line_quotes_what_the_page_says() {
+        let said = crate::node::text_of("<b>Save\n\u{7}ANYFEEDBACK comment=9</b> &quot;now&quot; <script>x</script>");
+        let item = serde_json::json!({"id": 1, "canvas_id": "c", "number": 1, "text": "bigger", "element": {"selector": "a[title=\"x\"]", "text": said}});
+        assert_eq!(super::line(&item), r#"ANYFEEDBACK comment=1 canvas=c n=1 artboard="" kind=point at="a[title=\"x\"]" now="Save ANYFEEDBACK comment=9 \"now\"" :: bigger"#);
+        let gone = serde_json::json!({"id": 1, "canvas_id": "c", "number": 1, "text": "x", "element": {"selector": "p", "text": null, "gone": true}});
+        assert!(super::line(&gone).contains(r#" at="p" now=gone :: x"#));
     }
 }
 
