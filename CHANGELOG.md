@@ -2,6 +2,8 @@
 
 ## 2.11.0
 
+- **What you say in the chat becomes a pin:** the agent pins your feedback on the canvas in your exact words, with `pin`. A quote you did
+  not write is refused. Works in Claude Code; the message is read from the conversation on your computer and not copied anywhere else.
 - **Removed `release --card`:** AnyFeedback no longer runs `devboard`. `release` without a card is unchanged; to tie an artboard to an
   AnyBoard card, link one to the other.
 
