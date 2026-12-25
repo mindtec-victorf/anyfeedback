@@ -2159,3 +2159,24 @@ def test_state_and_finish_take_several_comments(env, anyfeedback_home):
     got = cli(env, "finish", "--comment", f"{a},{b}", "--text", "Done")
     assert [x["state"] for x in got["comments"]] == ["resolved", "resolved"] and got["failed"] == []
     assert [[r["text"] for r in x["replies"]] for x in _api(anyfeedback_home, "GET", f"/api/canvas/{c}", {})["comments"]] == [["On it", "Done"]] * 2
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine says what a failure left saved")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_a_canvas_asked_twice_is_one_and_a_failure_says_what_was_saved(env, anyfeedback_home, tmp_path, start):
+    page = tmp_path / "a.html"
+    page.write_text("<p>a</p>", encoding="utf-8")
+    one = cli(env, start, "--title", "Same", "--chat", "chat-x")
+    assert cli(env, start, "--title", "Same", "--chat", "chat-x") | {"existing": None} == one | {"existing": None}
+    assert cli(env, start, "--title", "Same", "--chat", "chat-y")["id"] != one["id"]
+    a = cli(env, "publish", "--canvas", one["id"], "--label", "A", "--file", str(page))["id"]
+    assert cli(env, start, "--title", "Same", "--chat", "chat-x")["id"] != one["id"]
+
+    def fails(*args):
+        r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
+        assert r.returncode == 1
+        return json.loads(r.stdout)
+    assert fails("publish", "--canvas", "missing", "--label", "A", "--file", str(page))["saved"] is False
+    m = _post_comment(env, anyfeedback_home, one["id"])["id"]
+    got = fails("finish", "--comment", str(m), "--text", "Done", "--publish", f"{a}={page}", "--publish", f"zzz={page}")
+    assert got["message"] == "no artboard zzz" and got["saved"] == [f"canvas/{one['id']}/artboards"]

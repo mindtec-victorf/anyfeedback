@@ -12,6 +12,8 @@ use crate::flow::Import;
 use std::time::{Duration, Instant};
 
 static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// What this run changed on the server so far, each as its path after /api/, and whether a change sent got no answer, for `fail` to tell.
+static WROTE: std::sync::Mutex<(Vec<String>, bool)> = std::sync::Mutex::new((Vec::new(), false));
 const BEAT: Duration = Duration::from_secs(2);
 const STOPPED: &str = "the person stopped the import";
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -74,7 +76,7 @@ pub enum Verb {
     Serve { #[arg(long)] port: Option<u16> },
     #[command(hide = true, about = "Stop the running server after the requests in progress, for an installer.")]
     Stop,
-    #[command(about = "Create a canvas for this chat in a new file titled like it (a new topic), or in --file (another page of a topic), and return its id and URL.")]
+    #[command(about = "Create a canvas for this chat in a new file titled like it (a new topic), or in --file (another page of a topic), and return its id and URL. Asked again within 10 minutes with the same title, while the first is still empty, it returns that one, with existing: true.")]
     CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
                    #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
     #[command(about = "Open a new flow canvas titled --title for this chat, its artboards, variants, parts and arrows kept in the app, or, with --flow, one holding a copy of a flow folder (the same folder opens the same canvas again, without copying it again); it goes into a new file titled like it, or into --file. Then add to it with --canvas: publish, flow-import, flow-add-screen, flow-add-edge.")]
@@ -326,8 +328,8 @@ fn die(msg: impl std::fmt::Display) -> ! {
     fail("failed", msg)
 }
 
-/// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":code,"message":msg}`
-/// as one JSON line to stdout, so a caller that parses stdout always gets JSON. The screens a running import still waits for show
+/// End the process with status 1 after printing `msg` prefixed with "anyfeedback: " to stderr and `{"error":code,"message":msg,"saved":...}`
+/// (false when this run changed nothing, the list of what it changed, or "unknown" when a change got no answer) as one JSON line to stdout, so a caller that parses stdout always gets JSON. The screens a running import still waits for show
 /// `msg` on the canvas (see `announce`), as the one a refresh was taking does (see `flow_refresh`).
 fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     let msg = msg.to_string();
@@ -336,7 +338,8 @@ fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     let redo = REDO.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some((url, id)) = redo { hear(&url, &json!({"unfrozen": [{"id": id, "error": msg}]})); }
     eprintln!("anyfeedback: {msg}");
-    println!("{}", json!({"error": code, "message": msg}));
+    let (done, unsure) = WROTE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    println!("{}", json!({"error": code, "message": msg, "saved": if unsure { json!("unknown") } else if done.is_empty() { json!(false) } else { json!(done) }}));
     std::process::exit(1)
 }
 
@@ -620,27 +623,43 @@ fn reach() -> std::result::Result<String, String> {
 /// Send one JSON request to the server (starting it if needed) and return the decoded JSON answer, waiting up to `secs` seconds;
 /// end the process with the server's status and error when it fails.
 pub fn call(method: &str, path: &str, body: Option<Value>, secs: u64) -> Value {
+    send(method, path, body, secs).unwrap_or_else(|(code, e)| fail(&code.map_or("failed".to_string(), |c| format!("http_{c}")), e))
+}
+
+/// Send one JSON request to the server (starting it if needed) and return its JSON answer, or its status, when it refused, with
+/// "<status> <reason>", or what cut the exchange. What a POST changed is kept in `WROTE` (the live signs, which nobody misses, are not), and so is
+/// one that got no answer, whose error says to look before sending it again.
+fn send(method: &str, path: &str, body: Option<Value>, secs: u64) -> std::result::Result<Value, (Option<u16>, String)> {
     let url = ensure() + path;
     let req = agent(secs).request(method, &url).set("Content-Type", "application/json");
     let res = match body { Some(b) => req.send_string(&b.to_string()), None => req.call() };
+    let lost = |e: String| {
+        if method == "GET" { return (None, e); }
+        WROTE.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+        (None, format!("no answer to {path}: {e}; it may have been saved: look before sending it again"))
+    };
     match res {
-        Ok(r) => r.into_json().unwrap_or_else(|e| die(e)),
-        Err(ureq::Error::Status(code, r)) => fail(&format!("http_{code}"), format!("{code} {}", r.into_string().unwrap_or_default())),
-        Err(e) => die(e),
+        Ok(r) => {
+            let out = r.into_json().map_err(|e| lost(e.to_string()))?;
+            if method != "GET" && !["status", "step", "claim", "presence", "check", "shot", "lan"].iter().any(|k| path.ends_with(&format!("/{k}"))) {
+                WROTE.lock().unwrap_or_else(|e| e.into_inner()).0.push(path.trim_start_matches("/api/").to_string());
+            }
+            Ok(out)
+        }
+        Err(ureq::Error::Status(code, r)) => {
+            let said = r.into_string().unwrap_or_default();
+            let why = serde_json::from_str::<Value>(&said).ok().filter(|v| v.as_object().is_some_and(|o| o.len() == 1)).and_then(|v| v["error"].as_str().map(str::to_string)).unwrap_or(said);
+            Err((Some(code), format!("{code} {why}")))
+        }
+        Err(e) if e.kind() == ureq::ErrorKind::Io => Err(lost(e.to_string())),
+        Err(e) => Err((None, e.to_string())),
     }
 }
 
 /// Send one JSON request to the server (starting it if needed) like `call`, but return the server's status and error as
 /// `Err(message)` instead of ending the process, so a caller can keep going after one request fails.
 pub fn try_call(method: &str, path: &str, body: Option<Value>, secs: u64) -> std::result::Result<Value, String> {
-    let url = ensure() + path;
-    let req = agent(secs).request(method, &url).set("Content-Type", "application/json");
-    let res = match body { Some(b) => req.send_string(&b.to_string()), None => req.call() };
-    match res {
-        Ok(r) => r.into_json().map_err(|e| e.to_string()),
-        Err(ureq::Error::Status(code, r)) => Err(format!("{code} {}", r.into_string().unwrap_or_default())),
-        Err(e) => Err(e.to_string()),
-    }
+    send(method, path, body, secs).map_err(|(_, e)| e)
 }
 
 /// Turn the local network access off when `off`, returning `{"on": false}`; otherwise turn it on only when it is off and
@@ -2043,12 +2062,12 @@ pub fn run(cli: Cli) {
             call("POST", &format!("/api/canvas/{canvas}/presence"), Some(body), 15)
         }
         Verb::CreateCanvas { title, chat, label, file, folder } => {
-            let mut out = call("POST", "/api/canvas", Some(json!({"title": title, "chat_id": chat, "chat_label": label, "new_file": file.is_empty(), "file": file, "folder": folder})), 15);
+            let mut out = call("POST", "/api/canvas", Some(json!({"title": title, "chat_id": chat, "chat_label": label, "new_file": file.is_empty(), "file": file, "folder": folder, "once": true})), 60);
             out["url"] = json!(format!("{}/c/{}", ensure(), out["id"].as_str().unwrap_or("")));
             out
         }
         Verb::Open { title, flow, chat, label, file, folder } => {
-            let mut body = json!({"title": title, "chat_id": chat, "chat_label": label, "new_file": file.is_empty(), "file": file, "folder": folder});
+            let mut body = json!({"title": title, "chat_id": chat, "chat_label": label, "new_file": file.is_empty(), "file": file, "folder": folder, "once": flow.is_none()});
             if let Some(f) = flow {
                 let dir = crate::flow::canon(&f);
                 if !dir.join("flow.json").is_file() { die(format!("no flow.json in {}", dir.display())); }

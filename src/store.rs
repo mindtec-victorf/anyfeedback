@@ -595,6 +595,22 @@ impl Store {
         Ok(())
     }
 
+    /// Return the canvas chat `chat_id` made with this `title` in the last 10 minutes and left empty (no artboard, no comment), as
+    /// `create_canvas` returns it with `existing` true, so a request sent again after its answer was lost makes no second one: of the same kind, a flow canvas when `flow`, and in
+    /// `file` (id or title) when given. None when there is none.
+    pub fn twin(&self, title: &str, chat_id: &str, file: &str, flow: bool) -> Result<Option<Value>> {
+        let rows = self.all("SELECT v.id, v.title, v.chat_id, v.chat_label, v.file_id FROM canvases v JOIN files f ON f.id=v.file_id WHERE v.title=?1 AND v.chat_id=?2 AND v.deleted_at IS NULL AND f.deleted_at IS NULL \
+                             AND v.created_at>?3 AND (?4='' OR f.id=?4 OR f.title=?4) AND NOT EXISTS (SELECT 1 FROM artboards a WHERE a.canvas_id=v.id) \
+                             AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.canvas_id=v.id) ORDER BY v.created_at DESC", params![title, chat_id, now() - 600.0, file])?;
+        for mut r in rows {
+            let data = self.flow_data(&s(&r, "id"))?;
+            if data.is_some() != flow || data.is_some_and(|(_, d)| d["screens"].as_array().is_some_and(|l| !l.is_empty())) { continue; }
+            r.insert("existing".into(), json!(true));
+            return Ok(Some(Value::Object(r)));
+        }
+        Ok(None)
+    }
+
     /// Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, name, new_file)` and return
     /// {id, title, chat_id, chat_label, file_id}; `name` is `title` for a new file and the chat label (or `title`) otherwise.
     pub fn create_canvas(&self, title: &str, chat_id: &str, chat_label: &str, file: &str, new_file: bool) -> Result<Value> {
