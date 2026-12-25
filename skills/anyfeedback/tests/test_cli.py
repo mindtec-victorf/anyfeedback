@@ -2116,3 +2116,16 @@ def test_an_approval_reaches_the_agent_once_and_the_file_says_what_is_left(env, 
     say(ids[2], {"kind": "verdict", "verdict": "rejected"}, "Rejected")
     cli(env, "wait", "--chat", "chat-x", "--timeout", "5")
     assert [i["text"] for i in cli(env, "inbox", "--chat", "chat-x")] == ["bigger", "Rejected"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine looks inside the artboards")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_files_places_finds_text_in_artboards_and_comments(env, anyfeedback_home, tmp_path, start):
+    page = tmp_path / "a.html"
+    page.write_text("<style>.unseen{}</style><p>Total of <b>Invoices</b></p>", encoding="utf-8")
+    c = cli(env, start, "--title", "T", "--chat", "chat-x")["id"]
+    a = cli(env, "publish", "--canvas", c, "--label", "List", "--file", str(page))["id"]
+    n = _post_comment(env, anyfeedback_home, c, "sort the invoices by date")["id"]
+    got = cli(env, "files", "--q", "INVOICES", "--places")["places"]
+    assert [(p["canvas"], p["artboard"], p.get("comment"), p["text"]) for p in got] == [(c, a, None, "List · Total of Invoices"), (c, None, n, "sort the invoices by date")]
+    assert cli(env, "files", "--q", "unseen", "--places") == {"places": [], "more": False}

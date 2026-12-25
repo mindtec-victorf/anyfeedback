@@ -153,6 +153,16 @@ fn reopen_rows(tx: &Connection, where_: &str, args: Vec<Sql>) -> Result<Vec<(i64
     Ok(rows)
 }
 
+/// Return the part of `text` around the first place it says `what` (in lower case), whatever the case of `text`: up to 60 characters
+/// on each side, "…" where it was cut; None when it does not say it.
+fn around(text: &str, what: &str) -> Option<String> {
+    let low = text.to_lowercase();
+    let at = low[..low.find(what)?].chars().count();
+    let all: Vec<char> = text.chars().collect();
+    let (from, to) = (at.saturating_sub(60).min(all.len()), (at + what.chars().count() + 60).min(all.len()));
+    Some(format!("{}{}{}", if from > 0 { "…" } else { "" }, all[from..to].iter().collect::<String>().trim(), if to < all.len() { "…" } else { "" }))
+}
+
 /// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
 /// commented, to_see}, each a list of {id, label} in canvas order: approved holds the chosen, developing and delivered ones too, commented the ones with a
 /// comment of the person and no decision (with `open`, how many still wait), and to_see the ones with neither.
@@ -2364,6 +2374,42 @@ impl Store {
         Ok(out)
     }
 
+    /// Return where the files outside the trash say `q`, whatever its case, in the name or the text an artboard shows and in the comments and their
+    /// replies, as {places, more}: each place is {file, title, canvas, page, artboard, label, text} with the words around it (see
+    /// `around`) and, in a comment, its number `comment` (of the comment, for a reply); `more` is true when there are over 100, the most it returns.
+    pub fn places(&self, q: &str) -> Result<Value> {
+        let what = q.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        if what.is_empty() { return Err(Error::Bad("give the text to look for".into())); }
+        let mut out = Vec::new();
+        for c in self.all("SELECT v.id, v.title page, f.id file, f.title FROM canvases v JOIN files f ON f.id=v.file_id WHERE v.deleted_at IS NULL AND f.deleted_at IS NULL ORDER BY v.created_at DESC", params![])? {
+            let id = s(&c, "id");
+            let flow = self.flow_data(&id).unwrap_or(None);
+            let boards: Vec<(String, String)> = match &flow {
+                Some((_, data)) => data["screens"].as_array().into_iter().flatten().flat_map(|x| std::iter::once(x).chain(x["variants"].as_array().into_iter().flatten()))
+                    .map(|x| (x["id"].as_str().unwrap_or("").to_string(), x["label"].as_str().unwrap_or("").to_string())).collect(),
+                None => self.all("SELECT id, label FROM artboards WHERE canvas_id=? ORDER BY pos", params![id])?.iter().map(|a| (s(a, "id"), s(a, "label"))).collect(),
+            };
+            let mut put = |artboard: &Value, comment: Option<&Value>, text: &str| {
+                let Some(found) = around(text, &what) else { return };
+                let label = boards.iter().find(|b| *artboard == json!(b.0)).map(|b| b.1.clone());
+                let mut p = json!({"file": c["file"], "title": c["title"], "canvas": id, "page": c["page"], "artboard": artboard, "label": label, "text": found});
+                if let Some(n) = comment { p["comment"] = n.clone(); }
+                out.push(p);
+            };
+            for (aid, label) in &boards {
+                let html = self.page(&id, &flow, aid).map(|(h, _)| match &flow { Some((dir, _)) => flow::assemble(dir, &h).0, None => h }).unwrap_or_default();
+                put(&json!(aid), None, &format!("{label} · {}", crate::node::text_of(&html)));
+            }
+            for r in self.all("SELECT COALESCE(parent_id, id) at, artboard_id, text FROM comments WHERE canvas_id=? ORDER BY id", params![id])? {
+                put(&r["artboard_id"], Some(&r["at"]), &s(&r, "text"));
+            }
+            if out.len() > 100 { break; }
+        }
+        let more = out.len() > 100;
+        out.truncate(100);
+        Ok(json!({"places": out, "more": more}))
+    }
+
     /// Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, host, pending, updated_at}:
     /// `label` is the newest non-empty chat label of its canvases, else the title of its newest file; `active` is true while one
     /// of its canvases shows a live status, one of its comments is claimed, or one of its files changed in the last 120 seconds;
@@ -3069,6 +3115,18 @@ impl Store {
         self.expire_claims()?;
         Ok(list(self.all("SELECT v.id, v.title, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') pending \
                           FROM canvases v WHERE v.chat_id=? ORDER BY v.created_at", params![chat_id])?))
+    }
+}
+
+#[cfg(test)]
+mod around_tests {
+    /// The words around the match are cut to 60 characters on each side, whatever the case and the accents.
+    #[test]
+    fn around_cuts_the_text_on_both_sides() {
+        assert_eq!(super::around("Total da AÇÃO", "ação").as_deref(), Some("Total da AÇÃO"));
+        let got = super::around(&format!("{} Meta {}", "é".repeat(90), "b".repeat(90)), "meta").unwrap();
+        assert!(got.starts_with("…é") && got.ends_with("b…") && got.chars().count() == 126, "{got}");
+        assert_eq!(super::around("nothing", "meta"), None);
     }
 }
 

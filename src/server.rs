@@ -562,6 +562,7 @@ impl App {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", Some("frame-ancestors 'self'"))); }
         if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
+        if path == "/api/files" && param(q, "places") == "1" { return Ok(js(200, &self.store.places(&param(q, "q"))?)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.brief_of(brief_kind(m[0]), m[1])?)); }

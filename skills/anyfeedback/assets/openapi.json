@@ -147,6 +147,13 @@
       }
      },
      {
+      "name": "places",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
       "name": "trash",
       "in": "query",
       "schema": {

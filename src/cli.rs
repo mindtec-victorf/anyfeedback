@@ -80,8 +80,8 @@ pub enum Verb {
     #[command(about = "Open a new flow canvas titled --title for this chat, its artboards, variants, parts and arrows kept in the app, or, with --flow, one holding a copy of a flow folder (the same folder opens the same canvas again, without copying it again); it goes into a new file titled like it, or into --file. Then add to it with --canvas: publish, flow-import, flow-add-screen, flow-add-edge.")]
     Open { #[arg(long, required_unless_present = "flow", conflicts_with = "flow")] title: Option<String>, #[arg(long)] flow: Option<PathBuf>, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
            #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
-    #[command(about = "List the files (groups of canvases), most recent first.")]
-    Files { #[arg(long, default_value = "")] q: String },
+    #[command(about = "List the files (groups of canvases), most recent first. --q keeps those whose titles, artboard names or comments say a text; with --places, list instead each place that says it, the text the artboards show included: file, canvas, artboard, comment and the words around it.")]
+    Files { #[arg(long, default_value = "")] q: String, #[arg(long, requires = "q", help = "where the text is, instead of which files have it")] places: bool },
     #[command(about = "List the folders of the home page.")]
     Folders,
     #[command(about = "Put a file in a folder of the home page (by id or name, created when missing), or in Drafts when --folder is empty.")]
@@ -2068,7 +2068,7 @@ pub fn run(cli: Cli) {
             crate::migrate::migrate(&flows, dry_run, &backup).unwrap_or_else(|e| die(e))
         }
         Verb::FlowExtractImages { at, dry_run } => with_flow(&at, |f| if dry_run { crate::images::dry_run(f, crate::images::extract_images) } else { crate::images::extract_images(f) }),
-        Verb::Files { q } => call("GET", &format!("/api/files?q={}", enc(&q)), None, 15),
+        Verb::Files { q, places } => call("GET", &format!("/api/files?q={}{}", enc(&q), if places { "&places=1" } else { "" }), None, 60),
         Verb::Folders => call("GET", "/api/folders", None, 15),
         Verb::MoveFile { file, folder } => {
             let want = folder.trim().to_string();
