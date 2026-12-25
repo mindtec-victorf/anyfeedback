@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.0
+
+- **Removed `release --card`:** AnyFeedback no longer runs `devboard`. `release` without a card is unchanged; to tie an artboard to an
+  AnyBoard card, link one to the other.
+
 ## 2.10.0
 
 - **The agent writes on the page:** sections, texts, lists, items to tick, questions, notes and arrows that point at a part of an

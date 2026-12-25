@@ -208,8 +208,8 @@ pub enum Verb {
     },
     #[command(about = "Print the layout contract of an artboard: its container (modal, panel, popover or page) with its size and place, the tree of its components without text, and its actions. mark --state developing and start on a release return it too.")]
     Contract { #[arg(long)] canvas: String, #[arg(long)] artboard: String },
-    #[command(about = "Return what the person released for development: the rule, and each artboard with its layout contract and the address it is checked at. With --card, also add to that AnyBoard card one reference per artboard, check:anyfeedback verify ..., so the card is delivered only when each page passes; needs devboard on the PATH, or its path in DEVBOARD_BINARY.")]
-    Release { #[arg(long)] canvas: String, #[arg(long, help = "<board>/<card id>")] card: Option<String>,
+    #[command(about = "Return what the person released for development: the rule, and each artboard with its layout contract and the address it is checked at.")]
+    Release { #[arg(long)] canvas: String,
               #[arg(long, help = "<artboard id>=<address of the real page> (repeatable; default: the address it was frozen from)")] url: Vec<String> },
     #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open. With --file, tell instead where the person stands on each artboard of every page of the file: approved, rejected, commented (open: how many still wait) or to_see; exit 0 only when all are approved.")]
     Coverage { #[arg(long, required_unless_present = "file", conflicts_with = "file")] canvas: Option<String>, #[arg(long, help = "file id")] file: Option<String> },
@@ -1866,35 +1866,18 @@ fn package(canvas: &str, ids: &[String]) -> Value {
 }
 
 /// Return what the person released on `canvas` for development (see `package`), each artboard with the `url` its real page is
-/// checked at: the one `urls` gives it as "<artboard>=<url>", else the one it was frozen from, null when it has none. With
-/// `card` ("<board>/<card id>"), also add to that card one delivery reference per artboard, `check:` and the verify command
-/// that proves it, and return them as `refs`. End the process when nothing was released, when `urls` names an artboard that was
-/// not, and, with a card, when an artboard has no address, an address holds a character a shell would read, or devboard fails.
-fn release(canvas: &str, card: Option<&str>, urls: &[String]) -> Value {
+/// checked at: the one `urls` gives it as "<artboard>=<url>", else the one it was frozen from, null when it has none. End the
+/// process when nothing was released or when `urls` names an artboard that was not.
+fn release(canvas: &str, urls: &[String]) -> Value {
     let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
     if released(&st).is_none() { die(format!("nothing was released on canvas {canvas}: the person clicks Release for development first")); }
     let ids = handed(&st);
     let given: Vec<(&str, &str)> = urls.iter().map(|u| u.split_once('=').filter(|(a, _)| ids.iter().any(|i| i == a))
         .unwrap_or_else(|| die(format!("--url must read <artboard id>=<address>, of a released artboard ({}): {u}", ids.join(", "))))).collect();
     let mut out = package(canvas, &ids);
-    let mut refs = Vec::new();
     for a in out["artboards"].as_array_mut().into_iter().flatten() {
         let id = a["id"].as_str().unwrap_or("").to_string();
         a["url"] = given.iter().find(|(i, _)| *i == id).map(|(_, u)| json!(u)).unwrap_or_else(|| origin(&st, canvas, &id)["url"].clone());
-        if card.is_none() { continue; }
-        let url = a["url"].as_str().unwrap_or_else(|| die(format!("artboard {id} was not frozen from a page: give --url {id}=<address of the real page>")));
-        if url.contains(|c: char| c.is_whitespace() || "&|;<>()'\"`$^!%\\".contains(c)) { die(format!("a card cannot run a check of {url}: give --url {id}=<address> without spaces, quotes and & | ; < > ( ) $ ^ ! %")); }
-        refs.push(format!("check:anyfeedback verify --canvas {canvas} --artboard {id} --url {url}"));
-    }
-    if let Some(card) = card {
-        let (board, id) = card.split_once('/').unwrap_or_else(|| die("--card must read <board>/<card id>"));
-        let mut cmd = std::process::Command::new(std::env::var_os("DEVBOARD_BINARY").filter(|v| !v.is_empty()).unwrap_or_else(|| "devboard".into()));
-        cmd.args(["set", id, "--board", board]);
-        for r in &refs { cmd.args(["--ref", r]); }
-        let ran = cmd.output().unwrap_or_else(|e| die(format!("cannot run devboard ({e}); set DEVBOARD_BINARY to its path")));
-        if !ran.status.success() { die(format!("devboard refused the references: {}", String::from_utf8_lossy(&ran.stderr).trim())); }
-        out["card"] = json!(card);
-        out["refs"] = json!(refs);
     }
     out
 }
@@ -2334,7 +2317,7 @@ pub fn run(cli: Cli) {
             Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state, &this_chat(chat)),
             _ => mark(&artboard, &state, &this_chat(chat)),
         },
-        Verb::Release { canvas, card, url } => release(&canvas, card.as_deref(), &url),
+        Verb::Release { canvas, url } => release(&canvas, &url),
         Verb::Coverage { canvas, file } => {
             let v = file.map_or_else(|| coverage(canvas.as_deref().unwrap_or_default()), |f| review(&f));
             println!("{v}");

@@ -1857,38 +1857,6 @@ def test_coverage_lists_verified_accepted_and_never_checked_and_fails_until_all_
 
 
 @rust_only
-@pytest.mark.skipif(not os.environ.get("DEVBOARD_BINARY"), reason="needs AnyBoard's devboard, its path in DEVBOARD_BINARY")
-def test_release_with_a_card_writes_one_check_per_artboard_and_devboard_verify_fails_then_passes(env, anyfeedback_home, tmp_path, site):
-    root, base = site
-    here = Path(os.environ["ANYFEEDBACK_BIN"]).parent
-    env = {**env, "DEVBOARD_HOME": str(tmp_path / "boards"), "PATH": f"{here}{os.pathsep}{env['PATH']}", "DEVBOARD_AGENT": "checker", "CLAUDE_CODE_SESSION_ID": "checker"}
-
-    def board(*args):
-        return subprocess.run([os.environ["DEVBOARD_BINARY"], *args], env=env, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=240)
-
-    made = board("init", "acme", "--title", "Acme")
-    assert made.returncode == 0, made.stderr
-    made = board("add", "settings", "--title", "Build the settings", "--board", "acme")
-    assert made.returncode == 0, made.stderr
-    c, (a, b) = released(env, anyfeedback_home, tmp_path, "Settings", "Labels")
-    page = root / "s.html"
-    page.write_text(PANEL, encoding="utf-8")
-    code, got = run_json(env, "release", "--canvas", c, "--card", "acme/settings", "--url", f"{a}={base}/s.html", "--url", f"{b}={base}/s.html")
-    assert code == 0, got
-    assert got["refs"] == [f"check:anyfeedback verify --canvas {c} --artboard {i} --url {base}/s.html" for i in (a, b)]
-    assert [(x["id"], x["contract"]["container"]["kind"], x["url"]) for x in got["artboards"]] == [(i, "modal", f"{base}/s.html") for i in (a, b)]
-    shown = board("show", "settings", "--board", "acme", "--json").stdout
-    assert all(r in shown for r in got["refs"]), shown
-    bad = board("verify", "settings", "--board", "acme")
-    assert bad.returncode == 1, bad.stdout + bad.stderr
-    page.write_text(settings("Other names"), encoding="utf-8")
-    good = board("verify", "settings", "--board", "acme")
-    assert good.returncode == 0, good.stdout + good.stderr
-    refused = subprocess.run([*CMD, "release", "--canvas", c, "--card", "acme/settings", "--url", f"{a}={base}/s.html?x=1&y=2"], env=env, capture_output=True, text=True, timeout=120)
-    assert refused.returncode != 0 and "cannot run a check of" in refused.stderr
-
-
-@rust_only
 def test_a_verify_run_by_the_chat_that_built_the_page_does_not_count_for_delivery(env, anyfeedback_home, tmp_path, site):
     root, base = site
     c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")
