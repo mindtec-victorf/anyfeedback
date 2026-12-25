@@ -291,7 +291,8 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .shape.section.draft { border-style: dashed; border-color: var(--accent); pointer-events: none; }
 .shape.section { border: 2px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--text) 4%, transparent); }
 .shape.section > .tx { position: absolute; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
-.shape .grip { --k: max(1px, var(--inv, 1) * 1px); position: absolute; width: calc(12 * var(--k)); height: calc(12 * var(--k)); touch-action: none; }
+.shape .grip { --k: max(1px, var(--inv, 1) * 1px); position: absolute; top: auto; right: auto; margin: 0; width: calc(12 * var(--k)); height: calc(12 * var(--k)); touch-action: none; }
+.shape .grip:is([data-h="n"], [data-h="s"], [data-h="e"], [data-h="w"]) { background: none; border: 0; box-shadow: none; } .shape .grip::after { content: none; }
 .shape .grip:is([data-h="n"], [data-h="s"]) { left: 0; width: 100%; cursor: ns-resize; }
 .shape .grip:is([data-h="e"], [data-h="w"]) { top: 0; height: 100%; cursor: ew-resize; }
 .shape .grip[data-h*="n"] { top: calc(-10 * var(--k)); } .shape .grip[data-h*="s"] { bottom: calc(-10 * var(--k)); }
@@ -9688,28 +9689,60 @@ body.be #t-width, body.be #t-arch { display: none; }
   $("t-release").addEventListener("contextmenu", (e) => { e.preventDefault(); openRelease(); });
   $("t-release-more").addEventListener("click", () => { if (ctx && ctx.toggle) closeCtx(); else openRelease(); });
   /**
-   * Return where everything on the level shown goes when arranged with its sections: each card and artboard stays in its section, and each
-   * section takes its texts along and the size of what it holds. A text outside every section stays, or goes under it all when something would cover it.
+   * Return where everything on the level shown goes when arranged. Inside a card, its cards go by the arrows between them. On a page with
+   * sections the drawing is kept: in each section, and then among the sections and what is outside them, edges that almost line up do,
+   * what covers or touches something before it goes right or down, whichever is nearer, and the section grows to hold what is in it.
+   * A text over a card or an artboard goes with it.
    * @returns {{places: Array<{id: string, x: number, y: number}>, shapes: Object[]}} positions as the server keeps them, and the boxes of the shapes that change
    */
   const tidyUp = () => {
-    const list = level ? [] : (S.shapes || []).filter((s) => s.kind !== "arrow").map((s) => ({ ...s, ...shapeBox(s.id) })), secs = list.filter((s) => s.kind === "section"), u = CARD_U;
-    const holds = (f, b) => b && b.x + b.w / 2 >= f.x && b.x + b.w / 2 <= f.x + f.w && b.y + b.h / 2 >= f.y && b.y + b.h / 2 <= f.y + f.h;
-    const homeOf = (b) => secs.filter((f) => holds(f, b)).sort((a, c) => a.w * a.h - c.w * c.h)[0];
-    const round = (all) => all.length && { x: Math.min(...all.map((b) => b.x)), y: Math.min(...all.map((b) => b.y)), w: Math.max(...all.map((b) => b.x + b.w)) - Math.min(...all.map((b) => b.x)), h: Math.max(...all.map((b) => b.y + b.h)) - Math.min(...all.map((b) => b.y)) };
-    const texts = list.filter((s) => s.kind !== "section"), held = new Map(secs.map((f) => [f.id, texts.filter((t) => homeOf(t) === f)]));
-    const boards = S.artboards.map((a) => cv.box(a.id));
-    const { nodes, frames: to } = cv.tidy(secs.map((f) => ({ ...f, pad: 18 * u, head: 40 * u, foot: (boards.some((b) => holds(f, b)) ? 36 : 10) * u, extra: round(held.get(f.id)) || null })));
-    const shapes = [], move = (s, dx, dy) => shapes.push({ id: s.id, x: Math.round(s.x + dx), y: Math.round(s.y + dy) });
-    for (const f of secs) {
-      const b = to.get(f.id), all = held.get(f.id), was = round(all);
-      if (b) shapes.push({ id: f.id, x: b.x, y: b.y, w: b.w, h: b.h });
-      if (b && was) for (const t of all) move(t, b.extra ? b.extra.x - was.x : b.x - f.x, b.extra ? b.extra.y - was.y : b.y - f.y);
+    const u = CARD_U, tenth = (v) => Math.round(v * 10) / 10;
+    if (level) return { places: [...cv.tidy()].map(([id, p]) => ({ id, x: tenth(p.x / u), y: tenth(p.y / u) })), shapes: [] };
+    const piece = (id, kind, n) => n && { id, kind, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight, dx: 0, dy: 0, held: [] };
+    const nodes = S.artboards.map((a) => piece(a.id, "board", cv.nodeEl(a.id))).concat((S.decisions || []).map((d) => piece(d.id, "board", cv.nodeEl(d.id))), ((S.backend || {}).nodes || []).map((n) => piece("b:" + n.id, "card", cv.nodeEl("b:" + n.id)))).filter(Boolean);
+    const drawn = (S.shapes || []).filter((s) => s.kind !== "arrow").map((s) => piece(s.id, s.kind === "section" ? "section" : "text", shapeEls.get(s.id))).filter(Boolean);
+    const all = nodes.concat(drawn), size = (b) => b.w * b.h, page = { kind: "page", held: [] };
+    for (const b of all) {
+      const x = b.x + b.w / 2, y = b.y + b.h / 2;
+      const over = all.filter((f) => f !== b && (f.kind === "section" ? b.kind !== "section" || size(f) > size(b) : b.kind === "text" && f.kind !== "text") && x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h);
+      (over.sort((p, q) => size(p) - size(q))[0] || page).held.push(b);
     }
-    const free = texts.filter((t) => !homeOf(t)), all = [...to.values()], end = Math.max(0, ...all.map((b) => b.y + b.h)), top = round(free);
-    if (free.some((t) => all.some((b) => t.x < b.x + b.w && t.x + t.w > b.x && t.y < b.y + b.h && t.y + t.h > b.y))) for (const t of free) move(t, -top.x, end + 40 * u - top.y);
-    const unit = (id, v) => Math.round((id.startsWith("b:") ? v / u : v) * 10) / 10;
-    return { places: [...nodes].map(([id, p]) => ({ id, x: unit(id, p.x), y: unit(id, p.y) })), shapes };
+    const shift = (b, dx, dy) => { b.x += dx; b.y += dy; b.dx += dx; b.dy += dy; for (const k of b.held) shift(k, dx, dy); };
+    const lay = (f) => {
+      for (const k of f.held) if (k.kind === "section") lay(k);
+      for (const axis of ["x", "y"]) for (const kind of ["section", "board", "card"]) {
+        let line = null;
+        for (const k of f.held.filter((x) => x.kind === kind).sort((p, q) => p[axis] - q[axis])) {
+          if (line === null || k[axis] - line > 14 * u) line = k[axis];
+          else shift(k, axis === "x" ? line - k.x : 0, axis === "y" ? line - k.y : 0);
+        }
+      }
+      const placed = [];
+      for (const k of f.held.sort((p, q) => p.y - q.y || p.x - q.x)) {
+        for (let hit = true; hit;) {
+          hit = false;
+          for (const q of placed) {
+            const g = k.kind === "text" && q.kind === "text" ? 0 : (k.kind === "board" || q.kind === "board" ? 20 : 12) * u;
+            if (k.x >= q.x + q.w + g || k.x + k.w + g <= q.x || k.y >= q.y + q.h + g || k.y + k.h + g <= q.y) continue;
+            const dx = q.x + q.w + g - k.x, dy = q.y + q.h + g - k.y;
+            shift(k, dx <= dy ? dx : 0, dx <= dy ? 0 : dy);
+            hit = true;
+          }
+        }
+        placed.push(k);
+      }
+      if (f.kind !== "section" || !placed.length) return;
+      const x = Math.min(f.x, ...placed.map((k) => k.x - 10 * u)), y = Math.min(f.y, ...placed.map((k) => k.y - 26 * u));
+      f.w = Math.max(f.x + f.w, ...placed.map((k) => k.x + k.w + 10 * u)) - x;
+      f.h = Math.max(f.y + f.h, ...placed.map((k) => k.y + k.h + (k.kind === "board" ? 20 : 10) * u)) - y;
+      f.x = x;
+      f.y = y;
+    };
+    lay(page);
+    const boards = nodes.filter((n) => n.kind === "board"), o = cv.origin(), least = (of) => Math.min(...boards.map(of)), most = (of) => Math.max(...boards.map(of));
+    const start = boards.length ? { x: o.x + least((b) => b.x) - least((b) => b.x - b.dx), y: o.y + most((b) => b.y + b.h) - most((b) => b.y - b.dy + b.h) } : o;
+    const places = nodes.map((n) => { const p = cv.box(n.id), x = p.x + n.dx, y = p.y + n.dy; return n.kind === "card" ? { id: n.id, x: tenth((x - start.x) / u), y: tenth((y - start.y) / u) } : { id: n.id, x: tenth(x), y: tenth(y) }; });
+    return { places, shapes: drawn.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), ...(b.kind === "section" ? { w: Math.round(b.w), h: Math.round(b.h) } : {}) })) };
   };
 
   $("t-arrange").addEventListener("click", () => {

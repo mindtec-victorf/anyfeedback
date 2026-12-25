@@ -1493,75 +1493,12 @@
     const plan = (list, links) => { const kept = [rankOf, main, steps], pos = settle(list, columns(list, links)); [rankOf, main, steps] = kept; return pos; };
 
     /**
-     * Return where every node would go arranged from scratch, each staying in the frame that holds the middle of it now. What is inside a
-     * frame is laid out first, and the frame takes the size of it; then the frames and the nodes outside them go as one: those joined by
-     * edges by columns, as `columns` does, and what no edge joins side by side, in rows, in the order it is seen now. A frame without
-     * nodes keeps its size and goes as one piece.
-     * @param {Array<{id: string, x: number, y: number, w: number, h: number, pad: number, head: number, foot: number, extra: ?{w: number, h: number}}>} frames
-     *   frames in world px, the room around what each one holds, and the size of what else it holds, which goes under its nodes
-     * @returns {{nodes: Map<string, {x: number, y: number}>, frames: Map<string, {x: number, y: number, w: number, h: number, extra: ?{x: number, y: number}}>}}
-     *   position by node id, counted from `origin` for a loose one, and box by frame id
+     * Return where every node would go arranged from scratch, by the edges between them, with the first one at the corner.
+     * @returns {Map<string, {x: number, y: number}>} position by node id
      */
-    const tidy = (frames) => {
-      const at = new Map(), out = new Map(), size = (f) => f.w * f.h;
-      const holder = (b, own) => frames.filter((f) => f !== own && (!own || size(f) > size(own)) && b.x + b.w / 2 >= f.x && b.x + b.w / 2 <= f.x + f.w && b.y + b.h / 2 >= f.y && b.y + b.h / 2 <= f.y + f.h)
-        .sort((a, b) => size(a) - size(b))[0] || null;
-      const up = new Map(frames.map((f) => [f, holder(f, f)]));
-      const home = new Map(nodes.map((n) => [n.id, holder(boxes.get(boxes.has(n.group) ? n.group : n.id))]));
-      const full = new Set();
-      for (let f of home.values()) for (; f; f = up.get(f)) full.add(f);
-      const lay = (parent) => {
-        const itemOf = (id) => {
-          let f = home.get(id);
-          if (f === undefined || f === parent) return f === undefined ? null : id;
-          while (f && up.get(f) !== parent) f = up.get(f);
-          return f ? "\n" + f.id : null;
-        };
-        const items = frames.filter((f) => up.get(f) === parent).map((f) => {
-          const inner = full.has(f) ? lay(f) : null;
-          return { id: "\n" + f.id, f, inner, now: f, width: inner ? inner.w + 2 * f.pad : f.w, height: (inner ? inner.h + f.head + f.foot : f.h) - labelHeight };
-        }).concat(nodes.filter((n) => home.get(n.id) === parent).map((n) => ({ ...n, now: boxes.get(n.id), x: null, y: null })));
-        items.sort((a, b) => a.now.y - b.now.y || a.now.x - b.now.x);
-        const links = edges.map((e) => ({ ...e, from: itemOf(e.from), to: itemOf(e.to) })).filter((e) => e.from && e.to && e.from !== e.to);
-        const root = new Map(items.map((i) => [i.id, i.id])), top = (id) => { while (root.get(id) !== id) id = root.get(id); return id; };
-        for (const [a, b] of links.map((e) => [e.from, e.to]).concat(items.filter((i) => root.has(i.group)).map((i) => [i.group, i.id]))) root.set(top(b), top(a));
-        const blocks = [...new Set(items.map((i) => top(i.id)))].map((id) => {
-          const list = items.filter((i) => top(i.id) === id), ids = new Set(list.map((i) => i.id)), pos = plan(list, links.filter((e) => ids.has(e.from)));
-          const x = Math.min(...list.map((i) => pos.get(i.id).x)), y = Math.min(...list.map((i) => pos.get(i.id).y));
-          return { list, pos, x, y, w: Math.max(...list.map((i) => pos.get(i.id).x + i.width)) - x, h: Math.max(...list.map((i) => pos.get(i.id).y + i.height + labelHeight)) - y };
-        });
-        const wide = Math.max(...blocks.map((b) => b.w), 1.6 * Math.sqrt(blocks.reduce((t, b) => t + (b.w + 2 * gap) * (b.h + 2 * gap), 0)));
-        let x = 0, y = 0, row = 0;
-        for (const b of blocks) {
-          if (x && x + b.w > wide) { x = 0; y += row + 2 * gap; row = 0; }
-          b.dx = x - b.x;
-          b.dy = y - b.y;
-          x += b.w + 2 * gap;
-          row = Math.max(row, b.h);
-        }
-        const w = Math.max(...blocks.map((b) => b.x + b.dx + b.w), parent && parent.extra ? parent.extra.w : 0), h = y + row;
-        return { w, h: h + (parent && parent.extra ? 2 * gap + parent.extra.h : 0), put: (ox, oy) => {
-          if (parent && parent.extra) out.get(parent.id).extra = { x: ox, y: oy + h + 2 * gap };
-          for (const b of blocks) for (const i of b.list) {
-            const p = b.pos.get(i.id), px = Math.round(ox + p.x + b.dx), py = Math.round(oy + p.y + b.dy);
-            if (!i.f) { at.set(i.id, { x: px, y: py }); continue; }
-            out.set(i.f.id, { x: px, y: py, w: Math.round(i.width), h: Math.round(i.height + labelHeight), extra: null });
-            if (i.inner) i.inner.put(px + i.f.pad, py + i.f.head);
-            else for (const f of frames) {
-              let k = up.get(f);
-              while (k && k !== i.f) k = up.get(k);
-              if (k) out.set(f.id, { x: f.x + px - i.f.x, y: f.y + py - i.f.y, w: f.w, h: f.h, extra: null });
-            }
-          }
-        } };
-      };
-      if (nodes.length) lay(null).put(0, 0);
-      const rest = nodes.filter((n) => !n.loose), loose = nodes.filter((n) => n.loose);
-      if (rest.length) {
-        const ox = Math.min(...rest.map((n) => at.get(n.id).x)), oy = Math.max(...rest.map((n) => at.get(n.id).y + n.height + labelHeight)) + 4 * gap;
-        for (const n of loose) at.set(n.id, { x: at.get(n.id).x - ox, y: at.get(n.id).y - oy });
-      }
-      return { nodes: at, frames: out };
+    const tidy = () => {
+      const pos = plan(nodes.map((n) => ({ ...n, x: null, y: null })), edges), x = Math.min(...[...pos.values()].map((p) => p.x)), y = Math.min(...[...pos.values()].map((p) => p.y));
+      return new Map([...pos].map(([id, p]) => [id, { x: p.x - x, y: p.y - y }]));
     };
 
     Object.assign(c, { set, fit, look, travel, pulse, light, plan, tidy, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, origin: () => origin, nodeEl, edgePoint, setPort, grab, on });
