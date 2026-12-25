@@ -2088,6 +2088,9 @@ def test_an_approval_reaches_the_agent_once_and_the_file_says_what_is_left(env, 
     say(ids[2], {"kind": "verdict", "verdict": "rejected"}, "Rejected")
     cli(env, "wait", "--chat", "chat-x", "--timeout", "5")
     assert [i["text"] for i in cli(env, "inbox", "--chat", "chat-x")] == ["bigger", "Rejected"]
+    say(ids[0], {"kind": "verdict", "verdict": "rejected"}, "Rejected")
+    decided = [i for i in cli(env, "inbox", "--chat", "chat-x") if i["anchor"]["kind"] == "verdict"]
+    assert [i.get("page", {}).get("of") for i in decided] == [None, 3]
 
 
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine looks inside the artboards")
