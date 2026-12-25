@@ -210,7 +210,7 @@ window.Approval = (() => {
   };
 
   /**
-   * Keep the popover by its artboard while it is open: under the strip, or beside the artboard when it changed and there is room, always inside the window.
+   * Keep the popover by its artboard while it is open: under the strip, or beside the artboard when it changed and there is room, always inside the window and clear of the toolbar.
    * @returns {void}
    */
   const follow = () => {
@@ -218,7 +218,8 @@ window.Approval = (() => {
     const r = host.spot(open.id);
     if (r) {
       const w = open.box.offsetWidth, h = open.box.offsetHeight, side = (open.old || (boardOf(open.id).approval || {}).changed) && r.right + GAP + w < innerWidth;
-      const x = side ? r.right + GAP : r.left, y = side ? r.top : r.foot + GAP, at = `${Math.round(Math.max(GAP, Math.min(x, innerWidth - w - GAP)))}px ${Math.round(Math.max(GAP + 48, Math.min(y, document.getElementById("dock").getBoundingClientRect().top - h - GAP)))}px`;
+      const x = Math.max(GAP, Math.min(side ? r.right + GAP : r.left, innerWidth - w - GAP)), y = side ? r.top : r.foot + GAP, dock = document.getElementById("dock").getBoundingClientRect(), low = x < dock.right && x + w > dock.left ? dock.top : innerHeight;
+      const at = `${Math.round(x)}px ${Math.round(Math.max(GAP + 48, Math.min(y, low - h - GAP)))}px`;
       if (open.at !== at) { open.at = at; open.box.style.translate = at; }
     }
     requestAnimationFrame(follow);
