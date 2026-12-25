@@ -40,9 +40,6 @@ pub struct App {
     lan: Mutex<Option<Lan>>,
     views: Mutex<HashMap<String, usize>>,
     watchers: Mutex<HashMap<String, (u128, u32)>>,
-    hooked: Mutex<HashMap<String, (u128, u32)>>,
-    own: Mutex<HashMap<String, std::time::Instant>>,
-    told: Mutex<HashMap<String, Vec<i64>>>,
     kept: Mutex<std::collections::VecDeque<(String, String)>>,
     quit: Notify,
     cuts: std::sync::mpsc::Sender<(String, String)>,
@@ -558,19 +555,6 @@ impl App {
         true
     }
 
-    /// Tell what a watch of the session hook, `watcher`, of `chat` does (see `current_watch`): "" to listen, "busy" while a watch the agent started itself
-    /// polled in the last 5 s, and "over" when a newer watch of the hook, or one the agent started later, took its place. It never takes the place of one the agent started.
-    fn hook_watch(&self, chat: &str, watcher: (u128, u32)) -> &'static str {
-        {
-            let mut h = self.hooked.lock().unwrap_or_else(|e| e.into_inner());
-            let newest = h.entry(chat.to_string()).or_insert(watcher);
-            if watcher < *newest { return "over"; }
-            *newest = watcher;
-        }
-        if self.own.lock().unwrap_or_else(|e| e.into_inner()).get(chat).is_some_and(|t| t.elapsed() < Duration::from_secs(5)) { return "busy"; }
-        if self.current_watch(chat, watcher) { "" } else { "over" }
-    }
-
     /// Return true when the chat `chat` runs `watch` (or `wait`) now; see `Store::listening`.
     fn listening(&self, chat: &str) -> bool { self.store.listening(chat) }
 
@@ -830,6 +814,8 @@ impl App {
                 let title = if b["files"].is_object() { text(b, "title") } else { need(b, "title")? };
                 st.open_app(&title, &text(b, "from"), sent_files(&b["files"])?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             };
+            let chat = text(b, "chat_id");
+            if !self.listening(&chat) { r["listen"] = json!(listen_hint(&chat)); }
             r["folder_id"] = st.file_to_folder(r["file_id"].as_str().unwrap_or(""), &text(b, "folder"))?;
             return Ok(r);
         }
@@ -1195,24 +1181,14 @@ async fn events(app: Arc<App>, canvas_id: String) -> Resp {
 /// Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (30 at most);
 /// each comment on an element carries it (see `with_elements`), and with mark=1 a release its agent answered does not come back (see `crate::store::answered_release`) and the returned comments are marked as received by the agent and their canvases get a live comment event. With cuts=1 the cut texts nobody told of come too, after the comments (see `Store::take_cuts`). With
 /// `watcher=<start time in nanoseconds>-<process id>` the poll belongs to that watch process: the newest watcher seen for the
-/// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing. With hook=1 the watch is the one
-/// of the session hook, which also gets 410 {error: "busy", superseded: false} while the agent runs one of its own (see `App::hook_watch`). What it gets is only told, not marked: it
-/// counts as received when its next poll says heard=1, as the session that ended a turn after it does, and is news again after lost=1, as from a session that starts. A poll with prompt=1 leaves out what was told and not lost.
+/// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing.
 async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let chat = param(q, "chat");
     let watcher = param(q, "watcher").split_once('-').and_then(|(t, p)| Some((t.parse::<u128>().ok()?, p.parse::<u32>().ok()?)));
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
-    let (mark, cuts, hook) = (param(q, "mark") == "1", param(q, "cuts") == "1", param(q, "hook") == "1");
+    let (mark, cuts) = (param(q, "mark") == "1", param(q, "cuts") == "1");
     if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || a.hear(&c)).await; }
-    let prompt = param(q, "prompt") == "1";
-    if hook && (param(q, "heard") == "1" || param(q, "lost") == "1") {
-        let ids = app.told.lock().unwrap_or_else(|e| e.into_inner()).remove(&chat).unwrap_or_default();
-        if param(q, "heard") == "1" && !ids.is_empty() {
-            let a = app.clone();
-            if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || a.store.deliver(&ids)).await { for c in changed { app.emit(&c, "comment"); } }
-        }
-    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
         let notified = app.chat.notified();
@@ -1220,18 +1196,10 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
         notified.as_mut().enable();
         let (a, c) = (app.clone(), chat.clone());
         let items = match tokio::task::spawn_blocking(move || a.store.inbox(&c, since)).await {
-            Ok(Ok(mut i)) => { 
-                if mark || hook { i.retain(|c| !crate::store::answered_release(c)); }
-                if prompt { let t = app.told.lock().unwrap_or_else(|e| e.into_inner()); i.retain(|c| !t.get(&chat).is_some_and(|l| l.contains(&c["id"].as_i64().unwrap_or(0)))); }
-                i
-            }
+            Ok(Ok(mut i)) => { if mark { i.retain(|c| !crate::store::answered_release(c)); } i }
             Ok(Err(e)) => return fail(e),
             Err(e) => return fail(Error::Internal(e.to_string())),
         };
-        if let Some(w) = watcher.filter(|_| hook) {
-            let state = app.hook_watch(&chat, w);
-            if !state.is_empty() { return js(410, &json!({"error": state, "superseded": state == "over"})); }
-        } else if watcher.is_some() { app.own.lock().unwrap_or_else(|e| e.into_inner()).insert(chat.clone(), std::time::Instant::now()); }
         if watcher.is_some_and(|w| !app.current_watch(&chat, w)) {
             return js(410, &json!({"error": format!("a newer watch of chat {chat} took over"), "superseded": true}));
         }
@@ -1249,7 +1217,6 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
                     for c in changed { app.emit(&c, "comment"); }
                 }
             }
-            if hook { app.told.lock().unwrap_or_else(|e| e.into_inner()).entry(chat.clone()).or_default().extend(items.iter().filter(|i| i["redelivered"] != true).filter_map(|i| i["id"].as_i64())); }
             let a = app.clone();
             let items = tokio::task::spawn_blocking(move || { let mut items = items; with_elements(&a.store, &mut items); items.extend(news); items }).await.unwrap_or_default();
             return js(200, &Value::Array(items));
@@ -1382,6 +1349,9 @@ async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
     *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, allowed: HashSet::new(), task });
     Ok(())
 }
+
+/// Return what an agent runs so that the comments reach the chat `chat`, for the answer of a command it runs anyway while nobody listens there.
+pub fn listen_hint(chat: &str) -> String { format!("nobody listens for this chat: run in the background, with no time limit, watch --chat {chat} --once") }
 
 /// Turn the local network access off: stop listening, forget the admitted devices and record `{"on": false, "port"}` in
 /// `lan.json`, so the next links get a new key on the same port.
@@ -1659,7 +1629,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
     let (cuts, due) = std::sync::mpsc::channel();
-    let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), hooked: Mutex::default(), own: Mutex::default(), told: Mutex::default(), kept: Mutex::default(), quit: Notify::new() });
+    let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone(), due);
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();

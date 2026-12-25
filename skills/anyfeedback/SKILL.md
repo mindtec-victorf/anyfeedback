@@ -28,7 +28,7 @@ $RF open-canvas --canvas <canvas>                                               
 
 Fix what `warnings` says before you show it. `$RF outline --canvas <canvas>` checks the page without a picture: places, overlap, cut text, arrows that leave no button. Take a picture (`$RF shot --canvas <canvas> --out page.png`) only when the person asks or that is not enough. Link the `url` and tell the person how to comment: **C**, click pins, drag marks an area, **Enter** saves, **Ctrl+Enter** sends.
 
-**2. Listen.** When the session context says `a new comment wakes this chat by itself`, there is nothing to run: end your turn, and new comments wake you, one line each. Otherwise run `$RF watch --chat <chat-id> --once` with the Bash tool and `run_in_background`, never with Monitor, which expires. It ends when a new comment arrives: start it again at once, before you work, one per chat.
+**2. Listen:** run `$RF watch --chat <chat-id> --once` with the Bash tool and `run_in_background`, never with Monitor, which expires. It has no time limit and ends when a new comment arrives, one line each: start it again at once, before you work, one per chat. `listen` in an answer means nobody listens: run what it says.
 
 **3. Answer** every new pin before you read any file: `$RF reply --comment <id> --text "<what you will do>"`. In this chat too, your first output says what you will do.
 
@@ -47,7 +47,7 @@ $RF finish --comment <id> --text "<what changed>"                               
 
 **5. In doubt,** `$RF ask --canvas <canvas> --artboard <id> --selector "<sel>" --text "<question>" --option "<A>" --option "<B>" --suggest 1`, and go on with the rest. **Cannot do it:** `$RF fail --comment <id> --reason "<why>"`. Settled in this chat: `$RF resolve --comment <id>`. Every request you started ends in one of these or in `finish`.
 
-**Resuming:** when the context says `AnyFeedback: N pending comment(s)`, read `$RF notes --canvas <canvas>` and the inbox, and handle them. Comments that arrive with the person's message come before the message.
+**Resuming:** when the context says `AnyFeedback: N pending comment(s)`, read `$RF notes --canvas <canvas>` and the inbox, handle them, then listen. Comments that arrive with the person's message come before the message.
 
 ## Reading a line
 
