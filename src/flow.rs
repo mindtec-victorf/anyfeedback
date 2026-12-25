@@ -768,6 +768,13 @@ fn version<'a>(data: &'a mut Value, id: &str) -> Result<&'a mut Value> {
     Ok(match find(data, id)? { (si, Some(i)) => &mut data["screens"][si]["variants"][i], (si, None) => &mut data["screens"][si] })
 }
 
+/// Return the HTML and the label of version `id` of the flow in `folder`, whose flow.json is `data` (see `read`), without checking the
+/// rest of the flow as `load` does; fail with `NotFound` when there is no such version or its file cannot be served (see `resolve`).
+pub(crate) fn page(folder: &Path, data: &Value, id: &str) -> Result<(String, String)> {
+    let v = match find(data, id)? { (si, Some(i)) => &data["screens"][si]["variants"][i], (si, None) => &data["screens"][si] };
+    Ok((shelf::text(&resolve(folder, v["file"].as_str().unwrap_or(""))?)?, v["label"].as_str().unwrap_or(id).to_string()))
+}
+
 /// Remove `x` and `y` from the object `v` when it is one.
 fn strip(v: &mut Value) {
     if let Some(o) = v.as_object_mut() { o.remove("x"); o.remove("y"); }

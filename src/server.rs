@@ -305,12 +305,17 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
 /// it says, cut to 120 characters, null when it cannot be read, gone: true when the artboard no longer has it}. A comment on
 /// an area gets the element that fills most of it.
 fn with_elements(st: &Store, items: &mut [Value]) {
+    let mut flows: HashMap<String, Option<(std::path::PathBuf, Value)>> = HashMap::new();
     let mut pages: HashMap<(String, String), Option<String>> = HashMap::new();
     for it in items {
         let sel = it["anchor"]["selector"].as_str().or(it["anchor"]["base"]["selector"].as_str()).unwrap_or("").to_string();
         let at = (text(it, "canvas_id"), text(it, "artboard_id"));
         if sel.is_empty() || sel == "body" || at.1.is_empty() { continue; }
-        let Some(html) = pages.entry(at.clone()).or_insert_with(|| shown(st, &at.0, &at.1).ok().map(|p| p.0)) else { continue };
+        let flow = flows.entry(at.0.clone()).or_insert_with(|| st.flow_data(&at.0).ok().flatten());
+        let Some(html) = pages.entry(at.clone()).or_insert_with(|| {
+            let html = st.page(&at.0, flow, &at.1).ok()?.0;
+            Some(match flow { Some((dir, _)) => flow::assemble(dir, &html).0, None => html })
+        }) else { continue };
         it["element"] = match crate::node::get(html, &sel, true) {
             Ok((h, _)) => json!({"selector": sel, "text": crate::node::cut(&crate::node::text_of(&h), 120)}),
             Err(Error::NotFound(_)) => json!({"selector": sel, "text": null, "gone": true}),

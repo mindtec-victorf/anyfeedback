@@ -1439,10 +1439,25 @@ impl Store {
         Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
     }
 
+    /// Return the folder and the flow.json of the flow canvas `canvas_id` shows, for `page`; None when it shows none.
+    pub(crate) fn flow_data(&self, canvas_id: &str) -> Result<Option<(PathBuf, Value)>> {
+        let Some(dir) = self.flow_dir(canvas_id)?.map(PathBuf::from) else { return Ok(None) };
+        let data = flow::read(&dir)?;
+        Ok(Some((dir, data)))
+    }
+
+    /// Return the HTML and the label of artboard `aid` of canvas `canvas_id`, whose `flow_data` is `flow`, reading only its file, so many can
+    /// be read in a row; fail with `NotFound` when it is not there.
+    pub(crate) fn page(&self, canvas_id: &str, flow: &Option<(PathBuf, Value)>, aid: &str) -> Result<(String, String)> {
+        if let Some((dir, data)) = flow { return flow::page(dir, data, aid); }
+        let a = self.artboard_source(canvas_id, aid)?;
+        Ok((a.0, a.1))
+    }
+
     /// Keep that artboard `artboard_id` of canvas `canvas_id` shows the file `file` (its folder and name, as `screens/a.html`), whose
     /// self-contained HTML is `html`, with the HTML the artboard has now, so `sent` tells a later change made on the canvas.
     pub fn set_sent(&self, canvas_id: &str, file: &str, artboard_id: &str, html: &str) -> Result<()> {
-        let kept = shelf::sha(self.artboard_source(canvas_id, artboard_id)?.0.as_bytes());
+        let kept = shelf::sha(self.page(canvas_id, &self.flow_data(canvas_id)?, artboard_id)?.0.as_bytes());
         self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("sent:{canvas_id}/{file}"),
             json!({"artboard": artboard_id, "sha": shelf::sha(html.as_bytes()), "kept": kept}).to_string()])?;
         Ok(())
@@ -1453,10 +1468,11 @@ impl Store {
     /// the artboard changed since}.
     pub fn sent(&self, canvas_id: &str) -> Result<Value> {
         let head = format!("sent:{canvas_id}/");
-        let rows = self.all("SELECT k, v FROM meta WHERE substr(k, 1, ?) = ?", params![head.len() as i64, head])?;
+        let flow = self.flow_data(canvas_id)?;
+        let rows = self.all("SELECT k, v FROM meta WHERE k >= ? AND k < ?", params![head, format!("sent:{canvas_id}0")])?;
         Ok(Value::Object(rows.iter().map(|r| {
             let v = decoded(r, "v", json!({}));
-            let now = self.artboard_source(canvas_id, v["artboard"].as_str().unwrap_or("")).ok();
+            let now = self.page(canvas_id, &flow, v["artboard"].as_str().unwrap_or("")).ok();
             let edited = now.as_ref().is_some_and(|n| v["kept"] != shelf::sha(n.0.as_bytes()));
             (s(r, "k")[head.len()..].to_string(), json!({"artboard": v["artboard"], "sha": v["sha"], "label": now.map(|n| n.1), "edited": edited}))
         }).collect()))
