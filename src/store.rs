@@ -1779,6 +1779,27 @@ impl Store {
         self.add_comment_with(canvas_id, artboard_id, anchor, text, author, held, meta, &[], None)
     }
 
+    /// Add to canvas `canvas_id`, all or none, one comment for each of `pins` (artboard or None for the canvas, anchor, text): what the
+    /// person said in the chat `chat_id`, with no author name and `meta.via` "chat". Each is born "doing" and received by that chat, so it is
+    /// not news to it until the person replies. Return {pins: [{id, number, artboard_id, text}]}; fail with `Bad` when `pins` is empty or
+    /// the canvas belongs to another chat, which would get the replies, and `NotFound` for an unknown canvas.
+    pub fn pin_said(&self, canvas_id: &str, chat_id: &str, pins: &[(Option<String>, Value, String)]) -> Result<Value> {
+        if pins.is_empty() { return Err(Error::Bad("no pins".into())); }
+        let of = self.one("SELECT chat_id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        if s(&of, "chat_id") != chat_id { return Err(Error::Bad(format!("canvas {canvas_id} belongs to another chat, which would get the replies: adopt it first"))); }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut out = Vec::new();
+        for (art, anchor, text) in pins {
+            let id = insert_comment(&tx, canvas_id, art.as_deref(), anchor, text, "", false, &json!({"via": "chat"}), None)?;
+            tx.execute("UPDATE comments SET state='doing', claimed_by=?1, claimed_at=?2, delivered_at=?2 WHERE id=?3", params![chat_id, now(), id])?;
+            let number: i64 = tx.query_row("SELECT number FROM comments WHERE id=?", params![id], |r| r.get(0))?;
+            out.push(json!({"id": id, "number": number, "artboard_id": art, "text": text}));
+        }
+        tx.commit()?;
+        Ok(json!({"pins": out}))
+    }
+
     /// Post a question from the agent and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox
     /// until a person answers it, which sends it to the chat with that answer. It is pinned on the element `selector` of artboard
     /// `artboard_id`, at `t` (0 to 1) along the arrow `edge` of a flow canvas, on the back-end node `node`, at `t` along the

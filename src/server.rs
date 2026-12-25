@@ -914,6 +914,21 @@ impl App {
                 if ["screens", "failed", "error", "done", "stop", "unfrozen", "settled"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
                 (r, "artboard")
             }
+            "pins" if b["pins"].is_array() => {
+                let mut pages: HashMap<String, String> = HashMap::new();
+                let mut pins = Vec::new();
+                for (i, p) in b["pins"].as_array().into_iter().flatten().enumerate() {
+                    let (aid, sel) = (text(p, "artboard_id"), text(p, "selector"));
+                    let wrong = |e: Error| Error::Bad(format!("pin {}: {e}; nothing was pinned", i + 1));
+                    if aid.is_empty() && !sel.is_empty() { return Err(wrong(Error::Bad("a selector needs its artboard".into()))); }
+                    if !aid.is_empty() && !pages.contains_key(&aid) { pages.insert(aid.clone(), shown(st, id, &aid).map_err(wrong)?.0); }
+                    if !sel.is_empty() { crate::node::get(&pages[&aid], &sel, true).map_err(wrong)?; }
+                    let anchor = if aid.is_empty() { json!({"kind": "canvas"}) }
+                        else { json!({"selector": if sel.is_empty() { "body" } else { sel.as_str() }, "rel": {"x": 0.5, "y": 0.5}}) };
+                    pins.push(((!aid.is_empty()).then_some(aid), anchor, need(p, "text")?));
+                }
+                (st.pin_said(id, &need(b, "chat_id")?, &pins)?, "comment")
+            }
             "pins" => {
                 let of = text(b, "from_canvas");
                 let r = st.take_pins(id, &need(b, "artboard_id")?, if of.is_empty() { id } else { &of }, &need(b, "from")?)?;

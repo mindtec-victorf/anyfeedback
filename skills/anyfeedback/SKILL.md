@@ -47,6 +47,14 @@ $RF finish --comment <id> --text "<what changed>"                               
 
 **5. In doubt,** `$RF ask --canvas <canvas> --artboard <id> --selector "<sel>" --text "<question>" --option "<A>" --option "<B>" --suggest 1`, and go on with the rest. **Cannot do it:** `$RF fail --comment <id> --reason "<why>"`. Settled in this chat: `$RF resolve --comment <id>`. Every request you started ends in one of these or in `finish`.
 
+**Feedback the person gives in this chat,** typed or dictated, on an open canvas: pin it before you work, one pin per request, in their exact words.
+
+```bash
+$RF pin --canvas <canvas> --pins '[{"quote": "<piece of the message>", "artboard": "<id>", "selector": "<sel>"}]'
+```
+
+Unsure of the element? Leave `selector` out and say the doubt in a `reply`. Then `start` and `finish` each pin.
+
 **Resuming:** when the context says `AnyFeedback: N pending comment(s)`, read `$RF notes --canvas <canvas>` and the inbox, handle them, then listen. Comments that arrive with the person's message come before the message.
 
 ## Reading a line

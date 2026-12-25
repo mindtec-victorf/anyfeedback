@@ -1462,7 +1462,7 @@
   },
   "/api/canvas/{id}/pins": {
    "post": {
-    "summary": "Move the comments of the artboard `from`, of this canvas or of `from_canvas`, to `artboard_id`, the artboard that takes its place, and archive `from`.",
+    "summary": "Move the comments of the artboard `from`, of this canvas or of `from_canvas`, to `artboard_id`, the artboard that takes its place, and archive `from`. With `pins`, a list of {artboard_id, selector, text}, and `chat_id` instead: add what the person said in that chat as their comments, all or none, already in progress.",
     "tags": [
      "canvas"
     ],
@@ -1494,6 +1494,15 @@
        "schema": {
         "type": "object",
         "properties": {
+         "pins": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "chat_id": {
+          "type": "string"
+         },
          "artboard_id": {
           "type": "string"
          },
@@ -1503,11 +1512,7 @@
          "from_canvas": {
           "type": "string"
          }
-        },
-        "required": [
-         "artboard_id",
-         "from"
-        ]
+        }
        }
       }
      }

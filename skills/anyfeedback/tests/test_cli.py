@@ -2233,3 +2233,37 @@ def test_a_command_says_how_to_listen_only_while_nobody_does(env, anyfeedback_ho
     m = _post_comment(env, anyfeedback_home, c["id"], "bigger")
     assert "bigger" in p.communicate(timeout=20)[0]
     assert "listen" not in cli(env, "finish", "--comment", str(m["id"]), "--text", "Done")
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine reads what the person said")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_what_the_person_said_in_the_chat_is_pinned_in_their_words(env, anyfeedback_home, tmp_path, start):
+    said = lambda text, kind, **more: {"type": "user", "origin": {"kind": kind}, "message": {"content": [{"type": "text", "text": text}]}, **more}
+    lines = [said("<system-reminder>the app says hi</system-reminder>The button is\n too big.\nAnd change the title", "human"),
+             {"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "human"}, "prompt": "a rota está torta"}},
+             said("from another session", "peer"), said("from a task", "task-notification"), {**said("from the app", ""), "origin": None},
+             said("from a subagent", "human", isSidechain=True)]
+    talk = tmp_path / "claude" / "projects" / "p" / "chat-x.jsonl"
+    talk.parent.mkdir(parents=True)
+    talk.write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+    env = {**env, "CLAUDE_CONFIG_DIR": str(tmp_path / "claude")}
+    page = tmp_path / "a.html"
+    page.write_text("<button id=go>Go</button>", encoding="utf-8")
+    c = cli(env, start, "--title", "T", "--chat", "chat-x")["id"]
+    a = cli(env, "publish", "--canvas", c, "--label", "One", "--file", str(page))["id"]
+    pin = lambda *pins, chat="chat-x": subprocess.run([*CMD, "pin", "--canvas", c, "--chat", chat, "--pins", json.dumps(pins)], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
+    good = {"quote": "The button is too big.", "artboard": a, "selector": "#go"}
+    refused = [("pin 2: the person did not write", {"quote": w}) for w in ("the button is too big", "from another session", "from a task", "from the app", "from a subagent", "the app says hi")]
+    refused += [("pin 2: ", {**good, "selector": "#nope"}), ("pin 2: ", {**good, "artboard": "nope"}), ("pin 2: ", {"quote": ""})]
+    for why, bad in refused:
+        r = pin(good, bad)
+        assert r.returncode == 1 and why in r.stdout and "othing was pinned" in r.stdout, (bad, r.stdout)
+    assert "Use ask" in pin(good, chat="chat-y").stdout
+    assert _api(anyfeedback_home, "GET", f"/api/canvas/{c}", {})["comments"] == []
+    made = json.loads(pin(good, {"quote": ["change the title", "a rota está torta"], "artboard": a}, {"quote": "change the title"}).stdout)["pins"]
+    got = _api(anyfeedback_home, "GET", f"/api/canvas/{c}", {})["comments"]
+    assert [(m["text"], m["artboard_id"]) for m in made] == [("The button is too big.", a), ("change the title\na rota está torta", a), ("change the title", None)]
+    assert [(g["state"], g["author"], g["meta"]["via"], g["anchor"].get("selector")) for g in got] == [("doing", "", "chat", "#go"), ("doing", "", "chat", "body"), ("doing", "", "chat", None)]
+    assert cli(env, "inbox", "--chat", "chat-x") == []
+    _api(anyfeedback_home, "POST", f"/api/comments/{made[0]['id']}/answer", {"text": "smaller still", "author": "V"})
+    assert [i["id"] for i in cli(env, "inbox", "--chat", "chat-x")] == [made[0]["id"]]

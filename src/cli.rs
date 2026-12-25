@@ -5,7 +5,7 @@ use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use regex::Regex;
 use std::collections::HashMap;
-use std::io::{BufRead, Read};
+use std::io::{BufRead, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use crate::flow::Import;
@@ -17,6 +17,8 @@ static WROTE: std::sync::Mutex<(Vec<String>, bool)> = std::sync::Mutex::new((Vec
 /// The base URL `ensure` last found and when, trusted for `TRUST` so a command of several requests asks once whether the server is alive.
 static FOUND: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
 const TRUST: Duration = Duration::from_secs(2);
+/// How many bytes, from its end, of a conversation are read for what the person said: some conversations pass 400 MB.
+const SAID_TAIL: u64 = 64 * 1024 * 1024;
 const BEAT: Duration = Duration::from_secs(2);
 const STOPPED: &str = "the person stopped the import";
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -186,6 +188,11 @@ pub enum Verb {
         #[arg(long)] canvas: String, #[arg(long)] text: String, #[arg(long)] artboard: Option<String>, #[arg(long)] selector: Option<String>,
         #[arg(long)] edge: Option<String>, #[arg(long, default_value_t = 0.5)] t: f64, #[arg(long)] node: Option<String>, #[arg(long)] wire: Option<String>,
         #[arg(long)] option: Vec<String>, #[arg(long)] suggest: Option<i64>,
+    },
+    #[command(about = "Pin on the canvas what the person said in this chat, in their words, as their comments: all the pins or none. Each quote must be a literal piece of a message the person sent here; the pin is born in progress, so it does not come back as a new comment, only when the person replies on it.")]
+    Pin {
+        #[arg(long)] canvas: String, #[arg(long)] chat: Option<String>,
+        #[arg(long, help = "JSON list, or a file with it: [{\"quote\": \"<their words>\" or a list of pieces, \"artboard\": \"<id>\", \"selector\": \"<css>\"}]; without selector it goes on the artboard, without artboard on the canvas")] pins: String,
     },
     #[command(about = "Link the same element across artboards under one key, so a comment on one shows on all.")]
     Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
@@ -1596,6 +1603,67 @@ fn this_chat(given: Option<String>) -> String {
     given.or_else(|| std::env::var("CLAUDE_CODE_SESSION_ID").ok()).unwrap_or_default()
 }
 
+/// Return `text` with every run of white space as one space and no `<system-reminder>` block, which the app adds to a message.
+fn plain(text: &str) -> String {
+    let mut parts = text.split("<system-reminder>");
+    let first = parts.next().unwrap_or("").to_string();
+    let kept = parts.fold(first, |s, p| s + " " + p.split_once("</system-reminder>").map_or("", |(_, rest)| rest));
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Return the text (see `plain`) of the message that `line` of a Claude Code conversation records, sent between turns or during
+/// one, when a person sent it; None for any other line and for messages of other sessions, subagents, tasks and the app itself.
+fn said_by_person(line: &str) -> Option<String> {
+    if !line.contains("\"human\"") && !line.contains("\"typed\"") { return None; }
+    let e: Value = serde_json::from_str(line).ok()?;
+    if e["isMeta"] == true || e["isSidechain"] == true { return None; }
+    let (from, body) = if e["type"] == "user" { (&e, &e["message"]["content"]) }
+        else if e["attachment"]["type"] == "queued_command" { (&e["attachment"], &e["attachment"]["prompt"]) }
+        else { return None };
+    if from["origin"]["kind"] != "human" && !(from["origin"].is_null() && e["promptSource"] == "typed") { return None; }
+    Some(plain(&body.as_str().map(str::to_string).unwrap_or_else(|| {
+        body.as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join(" ")
+    })))
+}
+
+/// Return what the person said in the chat `chat`, from the last `SAID_TAIL` bytes of the conversation Claude Code keeps on this
+/// computer, in CLAUDE_CONFIG_DIR or .claude in the user's folder. End the process when there is no such conversation.
+fn said(chat: &str) -> Vec<String> {
+    let root = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default()).join(".claude"));
+    let named = !chat.is_empty() && chat.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let file = std::fs::read_dir(root.join("projects")).into_iter().flatten().flatten().filter(|_| named)
+        .map(|d| d.path().join(format!("{chat}.jsonl"))).filter(|p| p.is_file())
+        .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
+        .unwrap_or_else(|| die(format!("cannot read what the person said in chat {chat:?}: only a Claude Code chat of this computer keeps it. Use ask, in your own name")));
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(&file).and_then(|mut f| {
+        let size = f.metadata()?.len();
+        f.seek(std::io::SeekFrom::Start(size.saturating_sub(SAID_TAIL)))?;
+        f.read_to_end(&mut bytes)
+    });
+    if let Err(e) = read { die(format!("cannot read {}: {e}", file.display())); }
+    String::from_utf8_lossy(&bytes).lines().filter_map(said_by_person).collect()
+}
+
+/// Pin on `canvas` the pieces of the person's messages in `chat` that `pins` lists, itself the JSON or the path of a file with it
+/// (see the server's `pins` route), and return the comments made. End the process, with nothing pinned, when the list is not valid
+/// or a quote is not a literal piece, white space aside, of something the person said (see `said`).
+fn pin(canvas: &str, chat: &str, pins: &str) -> Value {
+    let raw = if pins.trim_start().starts_with('[') { pins.to_string() } else { std::fs::read_to_string(pins).unwrap_or_else(|e| die(format!("cannot read {pins}: {e}"))) };
+    let list: Vec<Value> = serde_json::from_str(&raw).unwrap_or_else(|e| die(format!("--pins must be a JSON list: {e}")));
+    let heard = said(chat);
+    let made: Vec<Value> = list.iter().enumerate().map(|(i, p)| {
+        let quotes: Vec<&str> = p["quote"].as_str().map(|q| vec![q]).unwrap_or_else(|| p["quote"].as_array().into_iter().flatten().filter_map(Value::as_str).collect());
+        if quotes.is_empty() || quotes.iter().any(|q| plain(q).is_empty()) { die(format!("pin {}: quote is missing or empty; nothing was pinned", i + 1)); }
+        if let Some(q) = quotes.iter().find(|q| { let q = plain(q); !heard.iter().any(|h| h.contains(&q)) }) {
+            die(format!("pin {}: the person did not write {q:?} in this chat; copy their words as they are. Nothing was pinned", i + 1));
+        }
+        json!({"artboard_id": p["artboard"], "selector": p["selector"], "text": quotes.iter().map(|q| q.trim()).collect::<Vec<_>>().join("\n")})
+    }).collect();
+    call("POST", &format!("/api/canvas/{}/pins", enc(canvas)), Some(json!({"chat_id": chat, "pins": made})), 15)
+}
+
 /// Return the SessionStart hook output for the hook input on stdin: the chat id line plus one line per canvas of that chat
 /// with pending comments, or nothing when the input has no session id; when the AnyFeedback database exists it also records
 /// the app session id of this chat (see `host_session`), so the canvas can open the chat again. It never fails.
@@ -2309,6 +2377,7 @@ pub fn run(cli: Cli) {
         }
         Verb::Ask { canvas, text, artboard, selector, edge, t, node, wire, option, suggest } => call("POST", &format!("/api/canvas/{canvas}/ask"),
             Some(json!({"text": text, "artboard_id": artboard, "selector": selector, "edge": edge, "t": t, "node": node, "wire": wire, "options": option, "suggest": suggest})), 15),
+        Verb::Pin { canvas, chat, pins } => pin(&canvas, &this_chat(chat), &pins),
         Verb::Link { canvas, key, pair } => {
             let pairs: Vec<Value> = pair.iter().map(|p| { let (a, s) = p.split_once(':').unwrap_or((p, "")); json!({"artboard": a, "selector": s}) }).collect();
             call("POST", &format!("/api/canvas/{canvas}/links"), Some(json!({"key": key, "pairs": pairs})), 15)
