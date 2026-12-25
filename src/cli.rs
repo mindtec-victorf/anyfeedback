@@ -5,7 +5,7 @@ use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use regex::Regex;
 use std::collections::HashMap;
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use crate::flow::Import;
@@ -208,8 +208,8 @@ pub enum Verb {
     },
     #[command(about = "Print the layout contract of an artboard: its container (modal, panel, popover or page) with its size and place, the tree of its components without text, and its actions. mark --state developing and start on a release return it too.")]
     Contract { #[arg(long)] canvas: String, #[arg(long)] artboard: String },
-    #[command(about = "Return what the person released for development: the rule, and each artboard with its layout contract and the address it is checked at. With --card, also add to that AnyBoard card one reference per artboard, check:anyfeedback verify ..., so the card is delivered only when each page passes; needs devboard on the PATH, or its path in DEVBOARD_BINARY.")]
-    Release { #[arg(long)] canvas: String, #[arg(long, help = "<board>/<card id>")] card: Option<String>,
+    #[command(about = "Return what the person released for development: the rule, and each artboard with its layout contract and the address it is checked at.")]
+    Release { #[arg(long)] canvas: String,
               #[arg(long, help = "<artboard id>=<address of the real page> (repeatable; default: the address it was frozen from)")] url: Vec<String> },
     #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open. With --file, tell instead where the person stands on each artboard of every page of the file: approved, rejected, commented (open: how many still wait) or to_see; exit 0 only when all are approved.")]
     Coverage { #[arg(long, required_unless_present = "file", conflicts_with = "file")] canvas: Option<String>, #[arg(long, help = "file id")] file: Option<String> },
@@ -315,7 +315,6 @@ pub enum Verb {
     Mcp,
     HookSessionStart,
     HookUserPrompt,
-    HookListen,
 }
 
 /// Return `bytes` as a size for people: B below 1 KB, else KB, MB or GB (powers of 1024) with one decimal and no ".0".
@@ -838,23 +837,15 @@ pub fn line(item: &Value) -> String {
 /// "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and exits with code 0. A failed request or a server
 /// that cannot be reached never ends the watch: the reason goes to stderr and it tries again after a pause that doubles each
 /// time (1 s up to 30 s, back to 1 s after an answer), keeping the last sequence number printed so no comment is printed twice. With `once`, a comment an agent already received is not printed
-/// and the process ends with code 0 after the first ones printed; there is no time limit. With `hook`, "heard" or "lost" (see `crate::server::inbox`), it is the watch of the session hook (see `hook_listen`): it marks nothing as received, starts no server, lets a watch the
-/// agent runs itself go first, ends with code 0 within 30 s of the end of the session, seen in its stdout, where it writes an empty line at each turn and which nobody reads any more, and ends with code 7 after printing the new comments on stderr.
-fn watch(chat: &str, once: bool, hook: &str) -> ! {
-    let me = watcher();
-    let (hook, mut first) = (!hook.is_empty(), hook);
+/// and the process ends with code 0 after the first ones printed; there is no time limit.
+fn watch(chat: &str, once: bool) -> ! {
+    let me = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
     let mut since = 0i64;
     let mut pause = 1;
     loop {
-        if hook && writeln!(std::io::stdout()).and_then(|_| std::io::stdout().flush()).is_err() { std::process::exit(0); }
-        let base = if hook { live().map(|p| format!("http://127.0.0.1:{p}")).ok_or_else(String::new) } else { reach() };
-        let items = base.and_then(|base| {
-            let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&cuts=1&watcher={me}{}", enc(chat), if !hook { "&mark=1".into() } else if first.is_empty() { "&hook=1".into() } else { format!("&hook=1&{first}=1") });
+        let items = reach().and_then(|base| {
+            let url = format!("{base}/api/inbox?chat={}&since={since}&wait=25&mark=1&cuts=1&watcher={me}", enc(chat));
             match agent(40).get(&url).call() {
-                Err(ureq::Error::Status(410, r)) if hook => {
-                    if r.into_json::<Value>().is_ok_and(|v| v["superseded"] == false) { first = ""; return Err(String::new()); }
-                    std::process::exit(0);
-                }
                 Err(ureq::Error::Status(410, _)) => {
                     println!("anyfeedback: a newer watch of chat {chat} took over; this watch ends");
                     std::process::exit(0);
@@ -865,23 +856,17 @@ fn watch(chat: &str, once: bool, hook: &str) -> ! {
         match items {
             Ok(items) => {
                 pause = 1;
-                first = "";
-                let mut told = Vec::new();
+                let mut told = false;
                 for it in items {
                     since = since.max(it["seq"].as_i64().unwrap_or(0));
                     if once && it["redelivered"] == true { continue; }
-                    if hook { told.push(line(&it)); continue; }
                     println!("{}", line(&it));
-                    told.push(String::new());
+                    told = true;
                 }
-                if hook && !told.is_empty() {
-                    eprintln!("{}", news(&told));
-                    std::process::exit(7);
-                }
-                if once && !told.is_empty() { std::process::exit(0); }
+                if once && told { std::process::exit(0); }
             }
             Err(e) => {
-                if !hook { eprintln!("anyfeedback: {e}; trying again in {pause} s"); }
+                eprintln!("anyfeedback: {e}; trying again in {pause} s");
                 std::thread::sleep(Duration::from_secs(pause));
                 pause = (pause * 2).min(30);
             }
@@ -1016,6 +1001,14 @@ fn title_of(html: &str) -> Option<String> {
 /// artboard `new`, just published, are of its old page and are forgotten; "" for none.
 fn missed_cuts(canvas: &str, new: &str) -> Value {
     try_call("GET", &format!("/api/canvas/{}/cuts?new={}", enc(canvas), enc(new)), None, 15).unwrap_or_else(|_| json!([]))
+}
+
+/// Return the element the comment `c` sits on as its artboard has it now, {selector, html}, or None when it sits on none, its HTML is longer than `ELEMENT_BYTES` or cannot be read.
+fn pinned(c: &Value) -> Option<Value> {
+    let (on, board) = (&c["anchor"], c["artboard_id"].as_str().unwrap_or(""));
+    let sel = on["selector"].as_str().or(on["base"]["selector"].as_str()).filter(|s| !s.is_empty() && *s != "body" && !board.is_empty())?;
+    let n = try_call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}", enc(c["canvas_id"].as_str().unwrap_or("")), enc(board), enc(sel)), None, 15).ok()?;
+    n["html"].as_str().filter(|h| h.len() <= ELEMENT_BYTES).map(|h| json!({"selector": sel, "html": h}))
 }
 
 const PLAN: &str = "artboards.json";
@@ -1615,7 +1608,7 @@ fn hook_session_start() -> Option<Value> {
     let _ = std::io::stdin().read_to_string(&mut input);
     let sid = serde_json::from_str::<Value>(if input.trim().is_empty() { "{}" } else { &input }).ok()?["session_id"].as_str()?.to_string();
     if sid.is_empty() { return None; }
-    let mut lines = vec![format!("AnyFeedback chat id: {sid} (a new comment wakes this chat by itself: run no watch)")];
+    let mut lines = vec![format!("AnyFeedback chat id: {sid}")];
     let db = home().join("anyfeedback.db");
     if db.exists() {
         if let (Some(host), Ok(store)) = (host_session(), Store::open(&db)) { let _ = store.set_host(&sid, &host); }
@@ -1624,42 +1617,13 @@ fn hook_session_start() -> Option<Value> {
             for c in list.as_array().cloned().unwrap_or_default() {
                 let n = c["pending"].as_i64().unwrap_or(0);
                 if n > 0 {
-                    lines.push(format!("AnyFeedback: {n} pending comment(s) on canvas \"{}\" (http://127.0.0.1:{port}/c/{}). Use the anyfeedback skill: read the inbox.",
+                    lines.push(format!("AnyFeedback: {n} pending comment(s) on canvas \"{}\" (http://127.0.0.1:{port}/c/{}). Use the anyfeedback skill: read the inbox and listen again (watch --once).",
                                        c["title"].as_str().unwrap_or(""), c["id"].as_str().unwrap_or("")));
                 }
             }
         }
     }
     Some(json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": lines.join("\n")}}))
-}
-
-/// Return who this process is for the inbox long-poll: when it asks, in nanoseconds, and its process id; of two, the later one wins.
-fn watcher() -> String {
-    format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id())
-}
-
-/// Return what a hook tells the agent about the new comments `lines` (see `line`).
-fn news(lines: &[String]) -> String {
-    format!("AnyFeedback: {} new comment(s) from the canvas for this chat. Handle them with the anyfeedback skill (start, then finish each one):\n{}", lines.len(), lines.join("\n"))
-}
-
-/// Listen for the chat of the hook input on stdin, in the background of its session, and end when a comment no agent received comes (code 7, the comments on stderr, which the hook turns into the
-/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. At the end of the session (SessionEnd) it only takes the place of the one that listens, which ends at once, so the session does not wait for it. A chat with no canvas ends at once with code 0.
-fn hook_listen() {
-    let mut input = String::new();
-    let _ = std::io::stdin().read_to_string(&mut input);
-    let given: Value = serde_json::from_str(&input).unwrap_or_default();
-    let sid = given["session_id"].as_str().unwrap_or("").to_string();
-    if sid.is_empty() { return; }
-    let db = home().join("anyfeedback.db");
-    if !db.exists() || !Store::open(&db).and_then(|s| s.canvases_for_chat(&sid)).is_ok_and(|l| l.as_array().is_some_and(|l| !l.is_empty())) { return; }
-    if given["hook_event_name"] == "SessionEnd" {
-        if let Some(p) = live() {
-            let _ = agent(2).get(&format!("http://127.0.0.1:{p}/api/inbox?chat={}&wait=0&hook=1&watcher={}", enc(&sid), watcher())).call();
-        }
-        return;
-    }
-    watch(&sid, true, if given["hook_event_name"] == "Stop" { "heard" } else { "lost" })
 }
 
 /// Return the UserPromptSubmit hook output for the hook input on stdin: the comments of that session's chat that reached no
@@ -1677,10 +1641,13 @@ fn hook_user_prompt() -> Option<Value> {
     }
     let port = live()?;
     let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(3)).try_proxy_from_env(false).build();
-    let items: Value = agent.get(&format!("http://127.0.0.1:{port}/api/inbox?chat={}&mark=1&prompt=1", enc(&sid))).call().ok()?.into_json().ok()?;
+    let items: Value = agent.get(&format!("http://127.0.0.1:{port}/api/inbox?chat={}&mark=1", enc(&sid))).call().ok()?.into_json().ok()?;
     let fresh: Vec<String> = items.as_array()?.iter().filter(|i| i["delivered_at"].is_null()).map(line).collect();
     if fresh.is_empty() { return None; }
-    let ctx = news(&fresh);
+    let ctx = format!("AnyFeedback: {} new comment(s) from the canvas for this chat. Handle them with the anyfeedback skill (start, then finish each one):
+{}",
+                      fresh.len(), fresh.join("
+"));
     Some(json!({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}))
 }
 
@@ -1903,35 +1870,18 @@ fn package(canvas: &str, ids: &[String]) -> Value {
 }
 
 /// Return what the person released on `canvas` for development (see `package`), each artboard with the `url` its real page is
-/// checked at: the one `urls` gives it as "<artboard>=<url>", else the one it was frozen from, null when it has none. With
-/// `card` ("<board>/<card id>"), also add to that card one delivery reference per artboard, `check:` and the verify command
-/// that proves it, and return them as `refs`. End the process when nothing was released, when `urls` names an artboard that was
-/// not, and, with a card, when an artboard has no address, an address holds a character a shell would read, or devboard fails.
-fn release(canvas: &str, card: Option<&str>, urls: &[String]) -> Value {
+/// checked at: the one `urls` gives it as "<artboard>=<url>", else the one it was frozen from, null when it has none. End the
+/// process when nothing was released or when `urls` names an artboard that was not.
+fn release(canvas: &str, urls: &[String]) -> Value {
     let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
     if released(&st).is_none() { die(format!("nothing was released on canvas {canvas}: the person clicks Release for development first")); }
     let ids = handed(&st);
     let given: Vec<(&str, &str)> = urls.iter().map(|u| u.split_once('=').filter(|(a, _)| ids.iter().any(|i| i == a))
         .unwrap_or_else(|| die(format!("--url must read <artboard id>=<address>, of a released artboard ({}): {u}", ids.join(", "))))).collect();
     let mut out = package(canvas, &ids);
-    let mut refs = Vec::new();
     for a in out["artboards"].as_array_mut().into_iter().flatten() {
         let id = a["id"].as_str().unwrap_or("").to_string();
         a["url"] = given.iter().find(|(i, _)| *i == id).map(|(_, u)| json!(u)).unwrap_or_else(|| origin(&st, canvas, &id)["url"].clone());
-        if card.is_none() { continue; }
-        let url = a["url"].as_str().unwrap_or_else(|| die(format!("artboard {id} was not frozen from a page: give --url {id}=<address of the real page>")));
-        if url.contains(|c: char| c.is_whitespace() || "&|;<>()'\"`$^!%\\".contains(c)) { die(format!("a card cannot run a check of {url}: give --url {id}=<address> without spaces, quotes and & | ; < > ( ) $ ^ ! %")); }
-        refs.push(format!("check:anyfeedback verify --canvas {canvas} --artboard {id} --url {url}"));
-    }
-    if let Some(card) = card {
-        let (board, id) = card.split_once('/').unwrap_or_else(|| die("--card must read <board>/<card id>"));
-        let mut cmd = std::process::Command::new(std::env::var_os("DEVBOARD_BINARY").filter(|v| !v.is_empty()).unwrap_or_else(|| "devboard".into()));
-        cmd.args(["set", id, "--board", board]);
-        for r in &refs { cmd.args(["--ref", r]); }
-        let ran = cmd.output().unwrap_or_else(|e| die(format!("cannot run devboard ({e}); set DEVBOARD_BINARY to its path")));
-        if !ran.status.success() { die(format!("devboard refused the references: {}", String::from_utf8_lossy(&ran.stderr).trim())); }
-        out["card"] = json!(card);
-        out["refs"] = json!(refs);
     }
     out
 }
@@ -2027,7 +1977,7 @@ pub fn run(cli: Cli) {
             if let Err(e) = rt.block_on(server::run(port, |_| {})) { die(e); }
             return;
         }
-        Verb::Watch { chat, once } => watch(&chat, once, ""),
+        Verb::Watch { chat, once } => watch(&chat, once),
         Verb::AgentGuide => {
             print!("{}", guide(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "anyfeedback".into())));
             return;
@@ -2042,7 +1992,6 @@ pub fn run(cli: Cli) {
             if let Some(v) = hook_user_prompt() { println!("{v}"); }
             return;
         }
-        Verb::HookListen => { hook_listen(); return; }
         Verb::Wait { chat, timeout, json } => told(wait(&chat, timeout), json),
         Verb::Start { comment, chat, text, artboards, json } => {
             let got = call("POST", &format!("/api/comments/{comment}/claim"), Some(json!({"chat_id": chat})), 15);
@@ -2052,17 +2001,13 @@ pub fn run(cli: Cli) {
             }
             let list = csv(&artboards);
             let arts = if list.is_empty() { Value::Array(boards) } else { json!(list) };
+            let cid = got["canvas_id"].as_str().unwrap_or("").to_string();
+            let read = { let (got, cid) = (got.clone(), cid.clone()); std::thread::spawn(move || (missed_cuts(&cid, ""), pinned(&got))) };
             call("POST", &format!("/api/comments/{comment}/step"), Some(json!({"text": text})), 15);
-            let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
-            let mut out = json!({"comment": got, "status": st, "warnings": missed_cuts(got["canvas_id"].as_str().unwrap_or(""), "")});
-            let on = &out["comment"]["anchor"];
-            let (sel, board) = (on["selector"].as_str().or(on["base"]["selector"].as_str()).unwrap_or(""), out["comment"]["artboard_id"].as_str().unwrap_or(""));
-            if !sel.is_empty() && sel != "body" && !board.is_empty() {
-                let cid = out["comment"]["canvas_id"].as_str().unwrap_or("");
-                if let Ok(n) = try_call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}", enc(cid), enc(board), enc(sel)), None, 15) {
-                    if n["html"].as_str().is_some_and(|h| h.len() <= ELEMENT_BYTES) { out["element"] = json!({"selector": sel, "html": n["html"]}); }
-                }
-            }
+            let st = call("POST", &format!("/api/canvas/{cid}/status"), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
+            let (cuts, element) = read.join().unwrap_or_default();
+            let mut out = json!({"comment": got, "status": st, "warnings": if cuts.is_null() { json!([]) } else { cuts }});
+            if let Some(e) = element { out["element"] = e; }
             if out["comment"]["anchor"]["kind"] == "release" {
                 let anchor = &out["comment"]["anchor"];
                 let pages = anchor["pages"].as_array().cloned().unwrap_or_else(|| vec![json!({"canvas_id": out["comment"]["canvas_id"], "artboards": anchor["artboards"]})]);
@@ -2134,6 +2079,7 @@ pub fn run(cli: Cli) {
             for cid in &on { call("POST", &format!("/api/canvas/{cid}/status"), Some(json!({"text": "", "artboards": []})), 15); }
             if let [_] = comment[..] { out = json!({"comment": out}); }
             out["published"] = json!(published);
+            if canvas["listening"] == false { out["listen"] = json!(server::listen_hint(canvas["chat_id"].as_str().unwrap_or(""))); }
             out
         }
         Verb::Cursor { canvas, agent, artboard, selector, action, text, leave } => {
@@ -2375,7 +2321,7 @@ pub fn run(cli: Cli) {
             Some((st, c)) if st["artboards"][0]["src"].as_str().is_some_and(|s| s.starts_with("/f/")) => mark_screen(&c, &st, &artboard, &state, &this_chat(chat)),
             _ => mark(&artboard, &state, &this_chat(chat)),
         },
-        Verb::Release { canvas, card, url } => release(&canvas, card.as_deref(), &url),
+        Verb::Release { canvas, url } => release(&canvas, &url),
         Verb::Coverage { canvas, file } => {
             let v = file.map_or_else(|| coverage(canvas.as_deref().unwrap_or_default()), |f| review(&f));
             println!("{v}");

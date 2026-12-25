@@ -1771,6 +1771,8 @@ def test_a_release_hands_over_the_layout_contract_of_each_artboard_and_the_rule_
     assert {"kind": "button", "name": "Save"} in one["contract"]["actions"]
     _, dev = run_json(env, "mark", "--canvas", c, "--artboard", ids[0], "--state", "developing")
     assert dev["contract"]["container"]["kind"] == "modal" and dev["rule"] == out["release"]["rule"]
+    code, got = run_json(env, "release", "--canvas", c, "--url", f"{ids[0]}=http://127.0.0.1:9/settings")
+    assert (code, got["rule"], [(a["id"], a["url"]) for a in got["artboards"]]) == (0, dev["rule"], [(ids[0], "http://127.0.0.1:9/settings"), (ids[1], None)])
 
 
 @rust_only
@@ -1854,38 +1856,6 @@ def test_coverage_lists_verified_accepted_and_never_checked_and_fails_until_all_
     m = _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h2"}, "text": "bigger", "author": "Ana"})["id"]
     code, got = run_json(env, "coverage", "--canvas", c)
     assert (code, got["ok"], [(x["id"], x["artboard"], x["text"]) for x in got["open_comments"]]) == (1, False, [(m, a, "bigger")])
-
-
-@rust_only
-@pytest.mark.skipif(not os.environ.get("DEVBOARD_BINARY"), reason="needs AnyBoard's devboard, its path in DEVBOARD_BINARY")
-def test_release_with_a_card_writes_one_check_per_artboard_and_devboard_verify_fails_then_passes(env, anyfeedback_home, tmp_path, site):
-    root, base = site
-    here = Path(os.environ["ANYFEEDBACK_BIN"]).parent
-    env = {**env, "DEVBOARD_HOME": str(tmp_path / "boards"), "PATH": f"{here}{os.pathsep}{env['PATH']}", "DEVBOARD_AGENT": "checker", "CLAUDE_CODE_SESSION_ID": "checker"}
-
-    def board(*args):
-        return subprocess.run([os.environ["DEVBOARD_BINARY"], *args], env=env, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=240)
-
-    made = board("init", "acme", "--title", "Acme")
-    assert made.returncode == 0, made.stderr
-    made = board("add", "settings", "--title", "Build the settings", "--board", "acme")
-    assert made.returncode == 0, made.stderr
-    c, (a, b) = released(env, anyfeedback_home, tmp_path, "Settings", "Labels")
-    page = root / "s.html"
-    page.write_text(PANEL, encoding="utf-8")
-    code, got = run_json(env, "release", "--canvas", c, "--card", "acme/settings", "--url", f"{a}={base}/s.html", "--url", f"{b}={base}/s.html")
-    assert code == 0, got
-    assert got["refs"] == [f"check:anyfeedback verify --canvas {c} --artboard {i} --url {base}/s.html" for i in (a, b)]
-    assert [(x["id"], x["contract"]["container"]["kind"], x["url"]) for x in got["artboards"]] == [(i, "modal", f"{base}/s.html") for i in (a, b)]
-    shown = board("show", "settings", "--board", "acme", "--json").stdout
-    assert all(r in shown for r in got["refs"]), shown
-    bad = board("verify", "settings", "--board", "acme")
-    assert bad.returncode == 1, bad.stdout + bad.stderr
-    page.write_text(settings("Other names"), encoding="utf-8")
-    good = board("verify", "settings", "--board", "acme")
-    assert good.returncode == 0, good.stdout + good.stderr
-    refused = subprocess.run([*CMD, "release", "--canvas", c, "--card", "acme/settings", "--url", f"{a}={base}/s.html?x=1&y=2"], env=env, capture_output=True, text=True, timeout=120)
-    assert refused.returncode != 0 and "cannot run a check of" in refused.stderr
 
 
 @rust_only
@@ -2234,45 +2204,6 @@ def test_the_pins_follow_an_artboard_replaced_on_another_page(env, anyfeedback_h
     assert [c["text"] for c in left["comments"]] == ["Approved"] and left["artboards"][0]["state"] == "archived"
 
 
-@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine listens for the session hook")
-def test_the_hook_ends_with_a_new_comment_and_lets_the_watch_of_the_agent_go_first(env, anyfeedback_home):
-    delivered = lambda: [i["delivered_at"] is not None for i in _api(anyfeedback_home, "GET", "/api/inbox?chat=chat-x", {})]
-    hook = lambda sid: subprocess.Popen([*CMD, "hook-listen"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
-    p = hook("none")
-    assert p.communicate(json.dumps({"session_id": "none"}), timeout=10)[1] == "" and p.returncode == 0
-    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
-    p = hook("chat-x")
-    p.stdin.write(json.dumps({"session_id": "chat-x"}))
-    p.stdin.close()
-    p.stdin = None
-    time.sleep(1.5)
-    assert p.poll() is None
-    own = subprocess.Popen([*CMD, "watch", "--chat", "chat-x", "--once"], env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
-    time.sleep(1.5)
-    _post_comment(env, anyfeedback_home, c, "first")
-    assert "first" in own.communicate(timeout=20)[0]
-    p.kill()
-    p = hook("chat-x")
-    p.stdin.write(json.dumps({"session_id": "chat-x"}))
-    p.stdin.close()
-    p.stdin = None
-    time.sleep(7)
-    _post_comment(env, anyfeedback_home, c, "second")
-    err = p.communicate(timeout=30)[1]
-    assert p.returncode == 7 and "second" in err and "first" not in err and delivered() == [True, False]
-    p = hook("chat-x")
-    assert "second" in p.communicate(json.dumps({"session_id": "chat-x", "hook_event_name": "SessionStart"}), timeout=20)[1] and delivered() == [True, False]
-    p = hook("chat-x")
-    p.stdin.write(json.dumps({"session_id": "chat-x", "hook_event_name": "Stop"}))
-    p.stdin.close()
-    p.stdin = None
-    time.sleep(3)
-    assert p.poll() is None and delivered() == [True, True]
-    end = hook("chat-x")
-    end.communicate(json.dumps({"session_id": "chat-x", "hook_event_name": "SessionEnd"}), timeout=10)
-    assert end.returncode == 0 and p.wait(5) == 0
-
-
 @pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine tells a release answered from one that waits")
 def test_a_release_answered_is_not_news_and_names_no_artboard(env, anyfeedback_home, tmp_path):
     page = tmp_path / "a.html"
@@ -2288,3 +2219,14 @@ def test_a_release_answered_is_not_news_and_names_no_artboard(env, anyfeedback_h
     assert [i["id"] for i in cli(env, "inbox", "--chat", "chat-x")] == [n]
     _api(anyfeedback_home, "POST", f"/api/comments/{n}/answer", {"text": "How long?", "author": "V"})
     assert [i["id"] for i in cli(env, "wait", "--chat", "chat-x", "--timeout", "5")] == [n]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the Rust engine reminds the agent to listen")
+def test_a_command_says_how_to_listen_only_while_nobody_does(env, anyfeedback_home):
+    c = cli(env, "open", "--title", "T", "--chat", "chat-x")
+    assert c["listen"].endswith("watch --chat chat-x --once")
+    p = subprocess.Popen([*CMD, "watch", "--chat", "chat-x", "--once"], env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    time.sleep(1.5)
+    m = _post_comment(env, anyfeedback_home, c["id"], "bigger")
+    assert "bigger" in p.communicate(timeout=20)[0]
+    assert "listen" not in cli(env, "finish", "--comment", str(m["id"]), "--text", "Done")
