@@ -170,7 +170,7 @@ pub(crate) fn lead(arts: &[Value], screen: &str) -> String {
 
 /// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
 /// commented, to_see}, each a list of {id, label} in canvas order: approved holds the chosen, developing and delivered ones too, commented the ones with a
-/// comment of the person and no decision, and to_see the ones with neither. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}. `choose` lists
+/// comment of the person and no decision, and to_see the ones with neither. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}, and `changed` when it changed after the approval. `choose` lists
 /// each group of versions of one screen with two or more approved and none chosen, by label: a choice left to make; it is left out when there is none.
 pub fn review(canvas: &Value) -> Value {
     let mut out = json!({"approved": [], "rejected": [], "commented": [], "to_see": []});
@@ -179,6 +179,7 @@ pub fn review(canvas: &Value) -> Value {
         let said: Vec<&Value> = canvas["comments"].as_array().into_iter().flatten()
             .filter(|c| c["artboard_id"] == a["id"] && c["author"] != "agent" && c["anchor"]["kind"] != "verdict" && c["anchor"]["kind"] != "release").collect();
         let mut one = json!({"id": a["id"], "label": a["label"]});
+        if a["approval"]["changed"] == true { one["changed"] = json!(true); }
         let at = match a["state"].as_str().unwrap_or("") {
             "approved" | "chosen" | "developing" | "delivered" => "approved",
             "rejected" => "rejected",
