@@ -1,0 +1,321 @@
+use super::*;
+
+/// What a person's approval keeps besides the version: who gave it, when, in which words and in which comment (null when none is known).
+pub(super) struct Said<'a> {
+    pub at: Option<f64>,
+    pub by: &'a str,
+    pub words: &'a str,
+    pub comment: Option<i64>,
+}
+
+/// Keep in `db` that the person approved version `rev` of artboard `id` of canvas `canvas_id`, as `said` tells, in place of any earlier
+/// approval of it. A `rev` of 0 stands for a version that is no longer known, so the artboard counts as changed.
+pub(super) fn stamp(db: &Connection, canvas_id: &str, id: &str, rev: i64, said: &Said) -> Result<()> {
+    db.execute("INSERT OR REPLACE INTO approvals VALUES (?,?,?,?,?,?,?)", params![canvas_id, id, rev, said.at, said.by, said.words, said.comment])?;
+    Ok(())
+}
+
+/// Keep in `db` that artboard `id` of canvas `canvas_id` has no approval, as a row with the version -1.
+pub(super) fn unstamp(db: &Connection, canvas_id: &str, id: &str) -> Result<()> {
+    stamp(db, canvas_id, id, -1, &Said { at: None, by: "", words: "", comment: None })
+}
+
+/// Return the version of artboard `a` (as `get_canvas` gives it) that was on show at `at`: for a published artboard the last one
+/// published until then, 0 when it is no longer kept; for a version of a flow, whose earlier pages are not kept, the one of now.
+fn version_at(a: &Value, at: f64) -> i64 {
+    let now = a["rev"].as_i64().unwrap_or(0);
+    let Some(old) = a["versions"].as_array() else { return now };
+    if a["updated_at"].as_f64().is_none_or(|t| t <= at) { return now; }
+    old.iter().rev().find(|v| v["at"].as_f64().is_some_and(|t| t <= at)).and_then(|v| v["rev"].as_i64()).unwrap_or(0)
+}
+
+/// Return the comment of `comments` that last approved artboard `id` of canvas `canvas_id`, by a verdict on it or by a release that names it.
+fn approved_by<'a>(comments: &'a [Value], canvas_id: &str, id: &str) -> Option<&'a Value> {
+    comments.iter().rev().find(|c| match c["anchor"]["kind"].as_str() {
+        Some("verdict") => c["artboard_id"] == id && c["anchor"]["verdict"] == "approved",
+        Some("release") => named(&c["anchor"]["pages"]).iter().any(|(cid, a)| cid == canvas_id && a == id)
+            || c["anchor"]["artboards"].as_array().is_some_and(|l| l.iter().any(|a| a == id)),
+        _ => false,
+    })
+}
+
+/// Return the words of the person in comment `c`: its text, or "" for a verdict or a release, whose text the button wrote.
+fn words_of(c: &Value) -> &str {
+    if matches!(c["anchor"]["kind"].as_str(), Some("verdict" | "release")) { "" } else { c["text"].as_str().unwrap_or("") }
+}
+
+impl Store {
+    /// Give each artboard of `arts`, all of canvas `canvas_id` with the comments `comments`, its `approval`: {rev, at, by, words, comment,
+    /// changed}, the version the person approved, when, who, their words ("" when a button gave it), the comment that holds it and
+    /// whether the artboard shows another version now. An artboard with none has no `approval`. An approved artboard that changed
+    /// is "active" again until the person approves it, and a chosen one stays chosen. An approved or chosen artboard with no
+    /// approval kept gets the one its comments tell (see `approved_by`), on the version on show then, or on the one of now when no comment tells.
+    /// One in development or delivered keeps the approval it had and never counts as changed.
+    pub(super) fn with_approvals(&self, canvas_id: &str, arts: &mut [Value], comments: &[Value]) -> Result<()> {
+        let mut kept: HashMap<String, Map<String, Value>> = self.all("SELECT artboard_id, rev, at, author, words, comment_id FROM approvals WHERE canvas_id=?", params![canvas_id])?
+            .into_iter().map(|r| (s(&r, "artboard_id"), r)).collect();
+        for a in arts.iter_mut() {
+            let (id, state) = (a["id"].as_str().unwrap_or("").to_string(), a["state"].as_str().unwrap_or("").to_string());
+            let decided = a.as_object_mut().and_then(|o| o.remove("decided")).is_none_or(|d| d == true);
+            if !kept.contains_key(&id) && (state == "approved" || state == "chosen" && decided) {
+                let c = approved_by(comments, canvas_id, &id);
+                let at = c.and_then(|c| c["created_at"].as_f64());
+                let rev = at.map_or(a["rev"].as_i64().unwrap_or(0), |t| version_at(a, t));
+                let said = Said { at, by: c.and_then(|c| c["author"].as_str()).unwrap_or(""), words: "", comment: c.and_then(|c| c["id"].as_i64()) };
+                self.write("INSERT OR IGNORE INTO approvals VALUES (?,?,?,?,?,?,?)", params![canvas_id, id, rev, said.at, said.by, said.words, said.comment])?;
+                kept.insert(id.clone(), json!({"rev": rev, "at": said.at, "author": said.by, "words": "", "comment_id": said.comment}).as_object().cloned().unwrap_or_default());
+            }
+            let Some(r) = kept.remove(&id).filter(|r| r["rev"].as_i64() != Some(-1)) else { continue };
+            let changed = match state.as_str() {
+                "approved" | "chosen" | "active" => r["rev"].as_i64() != a["rev"].as_i64(),
+                "developing" | "delivered" => false,
+                _ => continue,
+            };
+            if state == "active" && !changed { continue; }
+            if changed && state == "approved" { a["state"] = json!("active"); }
+            a["approval"] = json!({"rev": r["rev"], "at": r["at"], "by": r["author"], "words": r["words"], "comment": r["comment_id"], "changed": changed});
+        }
+        Ok(())
+    }
+
+    /// Return the version artboard `id` of canvas `canvas_id` shows now, or `NotFound` when the canvas has no such artboard.
+    pub(super) fn rev_now(&self, canvas_id: &str, id: &str) -> Result<i64> {
+        let rev = match self.flow_dir(canvas_id)? {
+            Some(d) => self.flow_of(canvas_id, &d).0.and_then(|f| f.data["screens"].as_array()?.iter().find(|a| a["id"] == id)?["rev"].as_i64()),
+            None => self.all("SELECT rev FROM artboards WHERE id=? AND canvas_id=?", params![id, canvas_id])?.first().and_then(|r| r["rev"].as_i64()),
+        };
+        rev.ok_or_else(|| Error::NotFound(id.into()))
+    }
+
+    /// Return the ids of the artboards of canvas `canvas_id` whose approval stands on the version they show now.
+    pub(super) fn standing(&self, canvas_id: &str) -> Result<HashSet<String>> {
+        Ok(self.get_canvas(canvas_id)?["artboards"].as_array().into_iter().flatten().filter(|a| a["approval"]["changed"] == false)
+            .filter_map(|a| a["id"].as_str().map(String::from)).collect())
+    }
+
+    /// Put the approvals of canvas `canvas_id` on the versions its artboards have after its pages moved: those of `standing` on the
+    /// version of now, the others on 0, so they still count as changed.
+    pub(super) fn restamp(&self, canvas_id: &str, standing: &HashSet<String>) -> Result<()> {
+        for r in self.all("SELECT artboard_id FROM approvals WHERE canvas_id=? AND rev>=0", params![canvas_id])? {
+            let id = s(&r, "artboard_id");
+            let rev = if standing.contains(&id) { self.rev_now(canvas_id, &id).unwrap_or(0) } else { 0 };
+            self.write("UPDATE approvals SET rev=? WHERE canvas_id=? AND artboard_id=?", params![rev, canvas_id, id])?;
+        }
+        Ok(())
+    }
+
+    /// Make the comment or reply `comment_id` of a person the approval of exactly the artboards `arts` of its canvas `canvas_id`, each with the version
+    /// it covers or None for the one on show when the comment was written, and return {comment, canvas_id, approved: [{id, label, rev,
+    /// changed}], undone: [id]}. Each becomes approved with the person, time and words of that comment; one chosen, in development or
+    /// delivered keeps its state. The artboards the comment covered before and `arts` leaves out go back to active, and with `person` = (name, text)
+    /// each of them gets a verdict comment by that name, `{label}` in the text being the artboard's, so the agent hears of it. An empty `arts` undoes the whole
+    /// approval, and repeating a call changes nothing. Fail with `Bad` for a comment of the agent, a verdict that is not an approval,
+    /// an artboard still generating or, without a version, one the person decided on after that comment, and with `NotFound` for an
+    /// unknown canvas, artboard or comment of that canvas, changing nothing.
+    pub fn approve_by(&self, canvas_id: &str, comment_id: i64, arts: &[(String, Option<i64>)], person: Option<(&str, &str)>) -> Result<Value> {
+        let c = self.comment(comment_id)?;
+        if c["canvas_id"] != canvas_id { return Err(Error::NotFound(comment_id.to_string())); }
+        if c["author"] == "agent" || c["meta"]["via"] == "agent" { return Err(Error::Bad(format!("comment {comment_id} is the agent's: only a person's words approve an artboard"))); }
+        if c["anchor"]["kind"] == "verdict" && c["anchor"]["verdict"] != "approved" { return Err(Error::Bad(format!("comment {comment_id} does not approve"))); }
+        let at = c["created_at"].as_f64().unwrap_or(0.0);
+        let canvas = self.get_canvas(canvas_id)?;
+        let all = canvas["artboards"].as_array().cloned().unwrap_or_default();
+        let flow = self.flow_dir(canvas_id)?.map(PathBuf::from);
+        let label = |id: &str| all.iter().find(|a| a["id"] == id).and_then(|a| a["label"].as_str()).unwrap_or(id).to_string();
+        let mut list = Vec::new();
+        for (id, rev) in arts {
+            let a = all.iter().find(|a| a["id"] == id.as_str()).ok_or_else(|| Error::NotFound(id.clone()))?;
+            if a["state"] == "generating" { return Err(Error::Bad(format!("artboard {id} is still being made"))); }
+            let mine = a["approval"]["comment"] == comment_id;
+            let later = canvas["comments"].as_array().into_iter().flatten()
+                .any(|v| v["anchor"]["kind"] == "verdict" && v["artboard_id"] == id.as_str() && v["id"].as_i64() > Some(comment_id));
+            if rev.is_none() && !mine && later { return Err(Error::Bad(format!("the person decided on {:?} after comment {comment_id}: their last decision stands", label(id)))); }
+            let rev = rev.or_else(|| a["approval"]["rev"].as_i64().filter(|_| mine)).unwrap_or_else(|| self.shown_at(flow.as_deref(), a, at));
+            list.push((a, rev));
+        }
+        let gone: Vec<String> = self.all("SELECT artboard_id FROM approvals WHERE canvas_id=? AND comment_id=? AND rev>=0", params![canvas_id, comment_id])?
+            .iter().map(|r| s(r, "artboard_id")).filter(|id| !arts.iter().any(|(a, _)| a == id) && all.iter().any(|a| a["id"] == id.as_str())).collect();
+        let approve: Vec<String> = list.iter().filter(|(a, _)| !["chosen", "developing", "delivered"].contains(&a["state"].as_str().unwrap_or("")))
+            .filter_map(|(a, _)| a["id"].as_str().map(String::from)).collect();
+        if let Some(d) = &flow {
+            if !approve.is_empty() { flow::approve(d, &approve)?; }
+            for id in &gone { flow::set_state(d, id, "active")?; }
+        }
+        let key = |id: &str| if flow.is_some() { format!("approved:{canvas_id}/{id}") } else { format!("approved:{id}") };
+        let said = Said { at: Some(at), by: c["author"].as_str().unwrap_or(""), words: words_of(&c), comment: Some(comment_id) };
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (a, rev) in &list {
+            let id = a["id"].as_str().unwrap_or("");
+            stamp(&tx, canvas_id, id, *rev, &said)?;
+            if a["state"] == "rejected" { resume_requests(&tx, canvas_id, id)?; }
+            if a["state"] == "developing" || a["state"] == "delivered" { tx.execute("INSERT OR REPLACE INTO meta VALUES (?, 'approved')", params![key(id)])?; }
+        }
+        for id in &approve { tx.execute("UPDATE artboards SET state='approved' WHERE id=? AND canvas_id=?", params![id, canvas_id])?; }
+        for id in &gone {
+            unstamp(&tx, canvas_id, id)?;
+            tx.execute("UPDATE artboards SET state='active' WHERE id=? AND canvas_id=?", params![id, canvas_id])?;
+            tx.execute("DELETE FROM meta WHERE k=?", params![key(id)])?;
+            if let Some((by, text)) = person {
+                insert_comment(&tx, canvas_id, Some(id), &json!({"kind": "verdict", "verdict": "active", "selector": "body"}), &text.replace("{label}", &label(id)), by, false, &json!({"via": "verdict"}), None)?;
+            }
+        }
+        tx.commit()?;
+        Ok(json!({"comment": comment_id, "canvas_id": canvas_id, "undone": gone,
+                  "approved": list.iter().map(|(a, rev)| json!({"id": a["id"], "label": a["label"], "rev": rev, "changed": a["rev"].as_i64() != Some(*rev)})).collect::<Vec<_>>()}))
+    }
+
+    /// Return the version of artboard `a` on show at `at` (see `version_at`); for a version of the flow at `dir` whose page was
+    /// written after that, 0, since the page the person saw is not kept.
+    fn shown_at(&self, dir: Option<&Path>, a: &Value, at: f64) -> i64 {
+        let page = dir.zip(a["path"].as_str()).and_then(|(d, p)| shelf::stat(&d.join(p)));
+        if page.is_some_and(|p| p.ns as f64 / 1e9 > at) { 0 } else { version_at(a, at) }
+    }
+
+    /// Return the approvals of the canvases `ids`, for an .anyc file, as {canvas id: {artboard id: {rev, stands, at, by, words, comment}}},
+    /// `stands` telling whether the artboard still shows the approved version; canvases with none are left out.
+    pub(super) fn approvals_of(&self, ids: &[String]) -> Result<Map<String, Value>> {
+        let mut out = Map::new();
+        for cid in ids {
+            let list: Map<String, Value> = self.get_canvas(cid)?["artboards"].as_array().into_iter().flatten().filter(|a| a["approval"].is_object()).filter_map(|a| {
+                let mut p = a["approval"].clone();
+                p["stands"] = json!(p["rev"].as_i64() == a["rev"].as_i64());
+                Some((a["id"].as_str()?.to_string(), p))
+            }).collect();
+            if !list.is_empty() { out.insert(cid.clone(), Value::Object(list)); }
+        }
+        Ok(out)
+    }
+
+    /// Write the approvals `list` read from an .anyc file (shaped as `approvals_of` returns them) onto the imported canvases (old to new ids in
+    /// `cmap`), artboards (`amap`; the ones of a flow keep their ids) and comments (`mmap`). One that stood goes on the version the
+    /// imported artboard shows; ids the file does not hold are skipped.
+    pub(super) fn restore_approvals(&self, list: &Map<String, Value>, cmap: &HashMap<String, String>, amap: &HashMap<String, String>, mmap: &HashMap<i64, i64>) -> Result<()> {
+        for (old, arts) in list {
+            let Some(cid) = cmap.get(old) else { continue };
+            for (a, p) in arts.as_object().into_iter().flatten() {
+                let id = amap.get(a).unwrap_or(a);
+                let Ok(now) = self.rev_now(cid, id) else { continue };
+                let rev = if p["stands"] == true { now } else { p["rev"].as_i64().filter(|r| *r >= 0 && *r != now).unwrap_or(0) };
+                let said = Said { at: p["at"].as_f64(), by: p["by"].as_str().unwrap_or(""), words: p["words"].as_str().unwrap_or(""), comment: p["comment"].as_i64().and_then(|n| mmap.get(&n).copied()) };
+                stamp(&self.db()?, cid, id, rev, &said)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Return a new store with a canvas and its id.
+    fn canvas() -> (Store, String) {
+        let st = Store::open(&std::env::temp_dir().join(format!("anyfeedback-approval-{}", rand::random::<u64>())).join("a.db")).unwrap();
+        let cid = st.create_canvas("Orders", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        (st, cid)
+    }
+
+    /// Publish `html` as artboard `id` of canvas `cid`, or as a new one, and return its id.
+    fn put(st: &Store, cid: &str, id: Option<&str>, html: &str) -> String {
+        st.publish(cid, "List", Some(html), id, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string()
+    }
+
+    /// Return artboard `id` of canvas `cid` as the canvas shows it.
+    fn seen(st: &Store, cid: &str, id: &str) -> Value {
+        st.get_canvas(cid).unwrap()["artboards"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap().clone()
+    }
+
+    /// Approve artboard `id` with the button and return the comment it makes.
+    fn press(st: &Store, cid: &str, id: &str, verdict: &str) -> i64 {
+        st.add_comment(cid, Some(id), &json!({"kind": "verdict", "verdict": verdict}), "x", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap()
+    }
+
+    #[test]
+    fn an_approval_stays_on_its_version_and_a_changed_artboard_leaves_the_release() {
+        let (st, cid) = canvas();
+        let a = put(&st, &cid, None, "<p>1</p>");
+        press(&st, &cid, &a, "approved");
+        put(&st, &cid, Some(&a), "<p>1</p>");
+        assert_eq!((seen(&st, &cid, &a)["state"].clone(), seen(&st, &cid, &a)["approval"]["changed"].clone()), (json!("approved"), json!(false)));
+        put(&st, &cid, Some(&a), "<p>2</p>");
+        let now = seen(&st, &cid, &a);
+        assert_eq!((now["state"].clone(), now["approval"]["rev"].clone(), now["rev"].clone(), now["approval"]["by"].clone()), (json!("active"), json!(2), json!(3), json!("Ana")));
+        for scope in ["approved", "page", "file"] {
+            let plan = st.handover_plan(&cid, scope).unwrap();
+            assert_eq!((plan["total"].clone(), plan["pages"][0]["skipped"][0]["why"].clone()), (json!(0), json!("changed")), "{scope}");
+        }
+        assert!(!st.approved(&a).unwrap());
+        press(&st, &cid, &a, "approved");
+        assert_eq!(st.handover_plan(&cid, "approved").unwrap()["total"], json!(1));
+        st.set_artboard_state(&a, "developing").unwrap();
+        put(&st, &cid, Some(&a), "<p>3</p>");
+        let built = seen(&st, &cid, &a);
+        assert_eq!((built["state"].clone(), built["approval"]["changed"].clone()), (json!("developing"), json!(false)));
+    }
+
+    #[test]
+    fn an_approval_from_before_the_table_counts_on_the_version_of_its_time() {
+        let (st, cid) = canvas();
+        let (a, b) = (put(&st, &cid, None, "<p>1</p>"), put(&st, &cid, None, "<p>1</p>"));
+        for id in [&a, &b] { press(&st, &cid, id, "approved"); }
+        std::thread::sleep(Duration::from_millis(20));
+        put(&st, &cid, Some(&b), "<p>2</p>");
+        st.write("DELETE FROM approvals", []).unwrap();
+        assert_eq!((seen(&st, &cid, &a)["state"].clone(), seen(&st, &cid, &a)["approval"]["by"].clone()), (json!("approved"), json!("Ana")));
+        assert_eq!((seen(&st, &cid, &b)["state"].clone(), seen(&st, &cid, &b)["approval"]["rev"].clone()), (json!("active"), json!(1)));
+    }
+
+    #[test]
+    fn the_words_of_a_person_approve_what_they_saw_and_the_agent_never_does() {
+        let (st, cid) = canvas();
+        let (a, b, c) = (put(&st, &cid, None, "<p>1</p>"), put(&st, &cid, None, "<p>1</p>"), put(&st, &cid, None, "<p>1</p>"));
+        let ask = st.ask(&cid, "Is it good?", Some(&a), Some("p"), None, 0.5, None, None, &[], None).unwrap()["id"].as_i64().unwrap();
+        assert!(st.approve_by(&cid, ask, &[(a.clone(), None)], None).is_err());
+        let yes = st.answer_with(ask, "yes, these two", "Ana", false, &[], None).unwrap()["id"].as_i64().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        put(&st, &cid, Some(&b), "<p>2</p>");
+        let out = st.approve_by(&cid, yes, &[(a.clone(), None), (b.clone(), None)], None).unwrap();
+        assert_eq!(out["approved"].as_array().unwrap().iter().map(|x| x["changed"].clone()).collect::<Vec<_>>(), [json!(false), json!(true)]);
+        let one = seen(&st, &cid, &a);
+        assert_eq!((one["state"].clone(), one["approval"]["words"].clone(), one["approval"]["comment"].clone()), (json!("approved"), json!("yes, these two"), json!(yes)));
+        assert_eq!(seen(&st, &cid, &b)["state"], json!("active"));
+        assert_eq!(st.approve_by(&cid, yes, &[(c.clone(), None)], Some(("Ana", "Undone: {label}"))).unwrap()["undone"].as_array().unwrap().len(), 2);
+        assert_eq!((seen(&st, &cid, &a)["state"].clone(), seen(&st, &cid, &a)["approval"].clone(), seen(&st, &cid, &c)["state"].clone()), (json!("active"), Value::Null, json!("approved")));
+        assert!(st.approve_by(&cid, yes, &[(a.clone(), None)], None).is_err());
+        st.approve_by(&cid, yes, &[(a.clone(), Some(1))], None).unwrap();
+        assert_eq!(seen(&st, &cid, &a)["approval"]["words"], json!("yes, these two"));
+        let no = press(&st, &cid, &c, "rejected");
+        assert!(st.approve_by(&cid, no, &[(c, None)], None).is_err());
+    }
+
+    #[test]
+    fn approvals_travel_in_the_file_for_pages_and_flows() {
+        let (st, cid) = canvas();
+        let (a, b) = (put(&st, &cid, None, "<p>1</p>"), put(&st, &cid, None, "<p>1</p>"));
+        for id in [&a, &b] { press(&st, &cid, id, "approved"); }
+        put(&st, &cid, Some(&b), "<p>2</p>");
+        let file = st.get_canvas(&cid).unwrap()["file_id"].as_str().unwrap().to_string();
+        let html = |t: &str| Some(format!("<html><body>{t}</body></html>").into_bytes());
+        let page = |t: &str| ("screens/s.html".to_string(), html(t));
+        let flow = json!({"version": 1, "title": "Flow", "screens": [{"id": "s", "label": "S", "file": "screens/s.html"}, {"id": "t", "label": "T", "file": "screens/t.html"}]});
+        let fc = st.create_canvas("Flow", "chat", "", &file, false).unwrap()["id"].as_str().unwrap().to_string();
+        st.into_app(&fc, vec![page("1"), ("screens/t.html".into(), html("1")), ("flow.json".into(), Some(flow.to_string().into_bytes()))]).unwrap();
+        for id in ["s", "t"] { press(&st, &fc, id, "approved"); }
+        assert_eq!(seen(&st, &fc, "t")["approval"]["changed"], json!(false));
+        let dir = PathBuf::from(st.flow_dir(&fc).unwrap().unwrap());
+        shelf::write_all(&dir, &[page("2")]).unwrap();
+        assert_eq!((seen(&st, &fc, "s")["state"].clone(), seen(&st, &fc, "t")["state"].clone()), (json!("active"), json!("approved")));
+        let new = st.import_file(&st.export_file(&file).unwrap().1, "chat", "").unwrap();
+        let mut states: Vec<(String, bool, bool)> = Vec::new();
+        for c in st.get_file(new["id"].as_str().unwrap()).unwrap()["canvases"].as_array().unwrap() {
+            let c = st.get_canvas(c["id"].as_str().unwrap()).unwrap();
+            for a in c["artboards"].as_array().unwrap() {
+                let known = c["comments"].as_array().unwrap().iter().any(|m| m["id"] == a["approval"]["comment"]);
+                states.push((a["state"].as_str().unwrap().into(), a["approval"]["changed"] == true, known));
+            }
+        }
+        states.sort();
+        assert_eq!(states, [("active".into(), true, true), ("active".into(), true, true), ("approved".into(), false, true), ("approved".into(), false, true)]);
+    }
+}

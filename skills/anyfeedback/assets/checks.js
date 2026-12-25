@@ -76,17 +76,12 @@ window.Checks = (() => {
   };
 
   /**
-   * Return when the person approved version `rev` of artboard `a`, as `when` words it: the time of their last decision on it, if that was an
-   * approval made while that version was the current one, else "".
+   * Return when the person approved version `rev` of artboard `a`, as `when` words it, or "" when its approval is of another version.
    * @param {Object} a artboard
    * @param {string|number} rev version
    * @returns {string} time, or ""
    */
-  const approvedAt = (a, rev) => {
-    const said = host.state().comments.filter((c) => c.artboard_id === a.id && c.anchor && c.anchor.kind === "verdict").pop();
-    const now = said && [...(a.versions || []), { rev: a.rev, at: a.updated_at }].filter((v) => v.at <= said.created_at).pop();
-    return now && said.anchor.verdict === "approved" && String(now.rev) === String(rev) ? when(said.created_at * 1000) : "";
-  };
+  const approvedAt = (a, rev) => (a.approval && a.approval.at && String(a.approval.rev) === String(rev) ? when(a.approval.at * 1000) : "");
 
   /**
    * Return whether artboard `a` was approved: approved or chosen, or already handed to development.

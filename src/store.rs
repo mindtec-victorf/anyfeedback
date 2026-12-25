@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod approval;
+mod review;
+use approval::{stamp, unstamp, Said};
+
 /// Seconds a claim lasts after the last sign of life of its agent (claim, `set_step`, or its chat long-polling the inbox): the
 /// value of ANYFEEDBACK_CLAIM_TTL when it is a positive number, 900 otherwise.
 pub fn claim_ttl() -> f64 {
@@ -52,6 +56,8 @@ CREATE TABLE IF NOT EXISTS refs (artboard_id TEXT, sha TEXT, PRIMARY KEY (artboa
 CREATE INDEX IF NOT EXISTS refs_sha ON refs(sha);
 CREATE TABLE IF NOT EXISTS versions (artboard_id TEXT, rev INTEGER, at REAL, html TEXT, PRIMARY KEY (artboard_id, rev));
 CREATE TRIGGER IF NOT EXISTS versions_ref AFTER DELETE ON versions BEGIN DELETE FROM refs WHERE artboard_id='v:'||OLD.artboard_id||':'||OLD.rev; END;
+CREATE TABLE IF NOT EXISTS approvals (canvas_id TEXT, artboard_id TEXT, rev INTEGER, at REAL, author TEXT, words TEXT, comment_id INTEGER, PRIMARY KEY (canvas_id, artboard_id));
+CREATE TRIGGER IF NOT EXISTS approvals_gone AFTER DELETE ON canvases BEGIN DELETE FROM approvals WHERE canvas_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS versions_gone AFTER DELETE ON artboards BEGIN DELETE FROM versions WHERE artboard_id=OLD.id; END;
 ";
 
@@ -169,7 +175,7 @@ pub(crate) fn lead(arts: &[Value], screen: &str) -> String {
 }
 
 /// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
-/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the chosen, developing and delivered ones too, commented the ones with a
+/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the developing and delivered ones too, and the chosen ones that did not change after the approval, commented the ones with a
 /// comment of the person and no decision, and to_see the ones with neither. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}. `choose` lists
 /// each group of versions of one screen with two or more approved and none chosen, by label: a choice left to make; it is left out when there is none.
 pub fn review(canvas: &Value) -> Value {
@@ -180,7 +186,8 @@ pub fn review(canvas: &Value) -> Value {
             .filter(|c| c["artboard_id"] == a["id"] && c["author"] != "agent" && c["anchor"]["kind"] != "verdict" && c["anchor"]["kind"] != "release").collect();
         let mut one = json!({"id": a["id"], "label": a["label"]});
         let at = match a["state"].as_str().unwrap_or("") {
-            "approved" | "chosen" | "developing" | "delivered" => "approved",
+            "chosen" if a["approval"]["changed"] != true => "approved",
+            "approved" | "developing" | "delivered" => "approved",
             "rejected" => "rejected",
             _ if said.is_empty() => "to_see",
             _ => "commented",
@@ -692,6 +699,7 @@ impl Store {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         if c["flow_dir"] == shelf::APP { return Err(Error::Bad(format!("the flow of canvas {canvas_id} already lives in the app"))); }
         for (rel, _) in &files { flow::check_rel(rel)?; }
+        let standing = self.standing(canvas_id)?;
         let root = shelf::root(&self.path, canvas_id);
         let made = (|| -> Result<(String, usize, usize)> {
             shelf::write_all(&root, &files)?;
@@ -712,7 +720,10 @@ impl Store {
             Ok((title, fl.files.len(), old.len()))
         })();
         match made {
-            Ok((title, n, old)) => Ok(json!({"id": canvas_id, "title": title, "artboards": n, "replaced": old})),
+            Ok((title, n, old)) => {
+                self.restamp(canvas_id, &standing)?;
+                Ok(json!({"id": canvas_id, "title": title, "artboards": n, "replaced": old}))
+            }
             Err(e) => {
                 let gone: Vec<shelf::Change> = files.into_iter().map(|(rel, _)| (rel, None)).collect();
                 shelf::write_all(&root, &gone)?;
@@ -902,6 +913,7 @@ impl Store {
     /// `missing_flow`), with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
+    /// An artboard a person approved has `approval`, and one that changed after it is active again (see `with_approvals`).
     /// Each published artboard has `updated_at`, when its revision was published, and `versions`, the earlier ones still kept as
     /// {rev, at}, oldest first (see `version_html`).
     /// The screens an import announced and did not bring yet are among the artboards (see `with_arrivals`).
@@ -985,6 +997,7 @@ impl Store {
             t["queue"] = t["id"].as_i64().and_then(|id| queue.get(&id)).cloned().unwrap_or(Value::Null);
             t["replies"] = Value::Array(t["id"].as_i64().and_then(|id| replies.remove(&id)).unwrap_or_default());
         }
+        self.with_approvals(canvas_id, &mut arts, &top)?;
         let until = c.get("status_until").and_then(Value::as_f64).unwrap_or(0.0);
         let active = !s(&c, "status_text").is_empty() && until > now();
         let file_held = self.all("SELECT COUNT(*) n FROM comments WHERE parent_id IS NULL AND state='held' AND canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?))", params![canvas_id])?[0]["n"].clone();
@@ -1003,7 +1016,7 @@ impl Store {
 
     /// Create or republish an artboard of `canvas_id` and return it without its HTML: `html` None marks it generating; HTML takes a
     /// generating artboard to active and keeps any other state of a republished one (approved, chosen, rejected, developing, delivered
-    /// or archived), so a republish with HTML never drops a decision; its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
+    /// or archived), so a republish with HTML never drops a decision, though an approval stays on the version it was given to unless the HTML is the same (see `with_approvals`); its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
     /// is laid out by the canvas and a republished one keeps its place. `width`, `height` and `view_h` (the viewport height its
     /// `vh` lengths are shown with, 0 to keep them as they are) default to 1100, 700 and none for a new artboard, and a
     /// republished one keeps the values that are None, and its label when `label` is empty. Fail with `NotFound` for an unknown canvas or an artboard of another canvas,
@@ -1043,6 +1056,7 @@ impl Store {
                 tx.execute("INSERT OR IGNORE INTO refs SELECT 'v:'||a.id||':'||a.rev, r.sha FROM artboards a JOIN refs r ON r.artboard_id=a.id WHERE a.id=?", params![aid])?;
                 tx.execute("DELETE FROM versions WHERE artboard_id=?1 AND rev NOT IN (SELECT rev FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT ?2)", params![aid, MAX_VERSIONS])?;
             }
+            tx.execute("UPDATE approvals SET rev=rev+1 WHERE canvas_id=?1 AND artboard_id=?2 AND EXISTS (SELECT 1 FROM artboards a WHERE a.id=?2 AND a.rev=approvals.rev AND a.html=?3)", params![canvas_id, aid, html])?;
             tx.execute("UPDATE artboards SET label=COALESCE(NULLIF(?, ''), label), html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
                        params![label, html, html.is_none(), width, height, now(), x, y, view_h, aid])?;
@@ -1262,10 +1276,13 @@ impl Store {
     }
 
     /// Make version `artboard_id` the chosen one of its screen in the flow canvas `canvas_id`, written into flow.json, and return
-    /// {id}; fail with `NotFound` when the canvas has no folder or the flow has no such version in a screen with variants.
-    pub fn choose(&self, canvas_id: &str, artboard_id: &str) -> Result<Value> {
+    /// {id}; the choice is also the approval by `author` of its version `rev`, or of the one of now when None. Fail with `NotFound`
+    /// when the canvas has no folder or the flow has no such version in a screen with variants.
+    pub fn choose(&self, canvas_id: &str, artboard_id: &str, author: &str, rev: Option<i64>) -> Result<Value> {
         let d = self.flow_dir(canvas_id)?.ok_or_else(|| Error::NotFound(canvas_id.into()))?;
         flow::choose(Path::new(&d), artboard_id)?;
+        let rev = match rev { Some(r) => r, None => self.rev_now(canvas_id, artboard_id)? };
+        stamp(&self.db()?, canvas_id, artboard_id, rev, &Said { at: Some(now()), by: author, words: "", comment: None })?;
         Ok(json!({"id": artboard_id}))
     }
 
@@ -1294,15 +1311,23 @@ impl Store {
         Ok(Some((self.flow_dir(cid)?.ok_or_else(|| Error::NotFound(cid.into()))?.into(), id)))
     }
 
-    /// Return whether a person approved or chose artboard `art` (see `ref_of`) by the state it is in now.
+    /// Return (canvas id, artboard id) for artboard `art` (see `ref_of`); fail with `NotFound` for an unknown one.
+    fn place_of(&self, art: &str) -> Result<(String, String)> {
+        if let Some((cid, id)) = art.split_once('/') { return Ok((cid.into(), id.into())); }
+        Ok((s(&self.one("SELECT canvas_id FROM artboards WHERE id=?", params![art], art)?, "canvas_id"), art.into()))
+    }
+
+    /// Return whether a person approved or chose the version artboard `art` (see `ref_of`) shows now, by the state it is in; false
+    /// once it changed after that (see `with_approvals`).
     fn decided(&self, art: &str) -> Result<bool> {
-        if let Some((d, id)) = self.in_flow(art)? { return flow::decided(&d, id); }
-        let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![art], art)?, "state");
-        Ok(st == "approved" || st == "chosen")
+        let (cid, id) = self.place_of(art)?;
+        let c = self.get_canvas(&cid)?;
+        let a = c["artboards"].as_array().and_then(|l| l.iter().find(|a| a["id"] == id.as_str())).ok_or_else(|| Error::NotFound(id.clone()))?;
+        Ok((a["state"] == "approved" || a["state"] == "chosen") && a["approval"]["changed"] == false)
     }
 
     /// Set the display state of artboard `artboard_id` (see `ref_of`) and return it with `approved` (see `approved`); developing and delivered
-    /// keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state drops
+    /// keep its HTML on show and keep an approval that stands (approved or chosen) while the agent builds it, any other state drops
     /// that kept approval. Delivered needs a delivery proof and an answer to every difference (see `require_delivery`). Fail with `Bad` for a state other than
     /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without them, and
     /// `NotFound` for an unknown artboard.
@@ -1317,6 +1342,12 @@ impl Store {
             self.write("DELETE FROM meta WHERE k=?", params![key])?;
         } else if was {
             self.write("INSERT OR REPLACE INTO meta VALUES (?, 'approved')", params![key])?;
+        }
+        let (cid, id) = self.place_of(artboard_id)?;
+        match state {
+            "approved" | "chosen" => stamp(&self.db()?, &cid, &id, self.rev_now(&cid, &id)?, &Said { at: Some(now()), by: "", words: "", comment: None })?,
+            "developing" | "delivered" => {}
+            _ => unstamp(&self.db()?, &cid, &id)?,
         }
         let mut a = match self.in_flow(artboard_id)? {
             Some((d, id)) => {
@@ -1697,6 +1728,7 @@ impl Store {
             tx.execute("DELETE FROM comments WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
             tx.execute("DELETE FROM links WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
             for kind in ["approved", "verify", "check", "built"] { tx.execute("DELETE FROM meta WHERE k=?", params![format!("{kind}:{canvas_id}/{g}")])?; }
+            tx.execute("DELETE FROM approvals WHERE canvas_id=? AND artboard_id=?", params![canvas_id, g])?;
         }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
@@ -1712,7 +1744,7 @@ impl Store {
         let mine = "SELECT id FROM comments WHERE artboard_id=?1 UNION SELECT id FROM comments WHERE parent_id IN (SELECT id FROM comments WHERE artboard_id=?1)";
         tx.execute(&format!("DELETE FROM refs WHERE artboard_id=?1 OR artboard_id IN (SELECT 'c:'||id FROM ({mine}))"), params![artboard_id])?;
         tx.execute(&format!("DELETE FROM comments WHERE id IN ({mine})"), params![artboard_id])?;
-        tx.execute("DELETE FROM links WHERE artboard_id=?1", params![artboard_id])?;
+        for t in ["links", "approvals"] { tx.execute(&format!("DELETE FROM {t} WHERE artboard_id=?1"), params![artboard_id])?; }
         tx.execute("DELETE FROM artboards WHERE id=?1", params![artboard_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
@@ -1740,7 +1772,8 @@ impl Store {
     /// it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas. A comment
     /// whose anchor has kind "verdict" is a person's decision on artboard `artboard_id`: it also sets that artboard's state to the
     /// anchor's `verdict`, "approved", "rejected" or "active" (decision undone), and drops any approval kept from a development
-    /// round, so a "rejected" or "active" verdict no longer counts as approved. A "rejected" one also takes the requests of that
+    /// round, so a "rejected" or "active" verdict no longer counts as approved. An "approved" one approves the version `rev` of the anchor, the
+    /// one the person had on show, or the one of now without it. A "rejected" one also takes the requests of that
     /// artboard out of the agent's queue (see `stop_requests`), and another verdict brings them back (see `resume_requests`). Fail with `NotFound` for an unknown canvas and
     /// `Bad` for a verdict without an artboard or with another value. `imgs` (see `images`) are attached in the same transaction,
     /// so the comment never reaches the chat inbox without them. `key` names this sending: the same one again changes nothing and
@@ -1755,6 +1788,10 @@ impl Store {
             Some((artboard_id.ok_or_else(|| Error::Bad("a verdict needs an artboard".into()))?, v))
         } else { None };
         let root = if verdict.is_some() { self.flow_dir(canvas_id)? } else { None };
+        let seen = match verdict {
+            Some((aid, "approved")) => match anchor["rev"].as_i64() { Some(r) => r, None => self.rev_now(canvas_id, aid).unwrap_or(0) },
+            _ => -1,
+        };
         if let (Some((aid, v)), Some(d)) = (verdict, &root) { flow::set_state(Path::new(d), aid, v)?; }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1764,6 +1801,7 @@ impl Store {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
             let art = if root.is_some() { format!("{canvas_id}/{aid}") } else { aid.to_string() };
             tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?;
+            if v == "approved" { stamp(&tx, canvas_id, aid, seen, &Said { at: Some(now()), by: author, words: "", comment: Some(cid) })?; } else { unstamp(&tx, canvas_id, aid)?; }
             if v == "rejected" { stop_requests(&tx, canvas_id, aid, cid)?; } else { resume_requests(&tx, canvas_id, aid)?; }
         }
         self.attach_rows(&tx, cid, imgs)?;
@@ -1945,11 +1983,11 @@ impl Store {
 
     /// Return what a release for development of `scope` asked on canvas `canvas_id` covers: "approved", the approved artboards of
     /// the canvas; "page", every artboard of it; "file", every artboard of every canvas of its file outside the trash. The answer is
-    /// {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label,
+    /// {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, rev, approves}], skipped: [{id, label,
     /// why}]}, in the order of `ordered`. `approves` is true for an artboard not approved yet, which the release approves, and at the
     /// top counts them. `why` says what keeps an artboard out: "delivered" (it is, it is the copy a verify republished, or the
     /// agent finished its latest release and no person commented on it since), "developing" (in a release the agent did not end, or marked developing with no release), "generating", "archived",
-    /// "rejected", "unchosen" (another version of its screen was chosen) or, only for "approved", "unapproved". Fail with `Bad`
+    /// "rejected", "changed" (the person approved an earlier version and not this one), "unchosen" (another version of its screen was chosen) or, only for "approved", "unapproved". Fail with `Bad`
     /// for another scope and `NotFound` for an unknown canvas.
     pub fn handover_plan(&self, canvas_id: &str, scope: &str) -> Result<Value> {
         if !["approved", "page", "file"].contains(&scope) { return Err(Error::Bad(format!("scope must be approved, page or file: {scope}"))); }
@@ -1970,7 +2008,7 @@ impl Store {
             for a in &arts {
                 let id = text(a, "id");
                 let art = if c["flow"] == true { format!("{cid}/{id}") } else { id.clone() };
-                let yes = match text(a, "state").as_str() { "approved" => true, "chosen" => self.decided(&art)?, "developing" | "delivered" => kept.contains(&art), _ => false };
+                let yes = match text(a, "state").as_str() { "approved" => true, "chosen" => a["approval"]["changed"] == false, "developing" | "delivered" => kept.contains(&art), _ => false };
                 decided.insert(id, yes);
             }
             let settled: HashSet<String> = arts.iter().filter(|a| decided[&text(a, "id")]).map(screen).collect();
@@ -1986,6 +2024,7 @@ impl Store {
                     "delivered" | "generating" | "archived" | "rejected" => state.as_str(),
                     _ if finished || label.ends_with(" · Delivered") => "delivered",
                     _ if release.is_some_and(|(_, st)| !ended(st)) || (state == "developing" && release.is_none()) => "developing",
+                    "active" | "chosen" if a["approval"]["changed"] == true => "changed",
                     _ if !ok && (settled.contains(&of) || (shown.contains(&of) && state != "chosen")) => "unchosen",
                     _ if !ok && scope == "approved" => "unapproved",
                     _ => "",
@@ -1993,7 +2032,7 @@ impl Store {
                 if why.is_empty() {
                     total += 1;
                     if !ok { approves += 1; }
-                    list.push(json!({"id": id, "label": label, "state": state, "approves": !ok}));
+                    list.push(json!({"id": id, "label": label, "state": state, "rev": a["rev"], "approves": !ok}));
                 } else {
                     skipped.push(json!({"id": id, "label": label, "why": why}));
                 }
@@ -2050,6 +2089,11 @@ impl Store {
             for id in &loose { tx.execute("UPDATE artboards SET state='approved' WHERE id=?", params![id])?; }
             for art in &arts { tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?; }
             let id = insert_comment(&tx, canvas_id, None, &anchor, text, author, false, &json!({"via": "release"}), None)?;
+            for p in plan["pages"].as_array().into_iter().flatten() {
+                for a in p["artboards"].as_array().into_iter().flatten().filter(|a| a["approves"] == true) {
+                    stamp(&tx, p["canvas_id"].as_str().unwrap_or(""), a["id"].as_str().unwrap_or(""), a["rev"].as_i64().unwrap_or(0), &Said { at: Some(now()), by: author, words: "", comment: Some(id) })?;
+                }
+            }
             tx.commit()?;
             Ok(id)
         };
@@ -2727,7 +2771,7 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
-        tx.execute("DELETE FROM meta WHERE k='shapes:'||?1", params![canvas_id])?;
+        tx.execute("DELETE FROM meta WHERE k IN ('shapes:'||?1, 'visit:'||?1)", params![canvas_id])?;
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
         for kind in ["sent", "cuts"] { tx.execute("DELETE FROM meta WHERE k >= ?1 AND k < ?2", params![format!("{kind}:{canvas_id}/"), format!("{kind}:{canvas_id}0")])?; }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
@@ -3043,6 +3087,8 @@ impl Store {
         if !images.is_empty() { meta.insert("comment_images".into(), Value::Object(images)); }
         let notes = self.notes_of(file_id, &ids, &q)?;
         if !notes.is_empty() { meta.insert("briefs".into(), Value::Object(notes)); }
+        let approvals = self.approvals_of(&canvases.iter().map(|c| s(c, "id")).collect::<Vec<_>>())?;
+        if !approvals.is_empty() { meta.insert("approvals".into(), Value::Object(approvals)); }
         let mut shapes = Map::new();
         for c in &canvases {
             let list = self.shapes(&s(c, "id"))?;
@@ -3127,6 +3173,8 @@ impl Store {
         }
         let notes: Map<String, Value> = d.meta.get("briefs").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         self.restore_notes(&fid, &notes, &cmap, &amap)?;
+        let approvals: Map<String, Value> = d.meta.get("approvals").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+        self.restore_approvals(&approvals, &cmap, &amap, &mmap)?;
         let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; tree.contains_key(cid).then(|| json!({"canvas": cid})) }).collect();
         let mut warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
             .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {} --flow <folder>", cmap[&s(c, "id")], cmap[&s(c, "id")])).collect();

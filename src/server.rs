@@ -279,7 +279,7 @@ fn param(q: &str, key: &str) -> String {
 static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
      ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge|archive|unarchive)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"), ("fstatus", r"^/api/files/([a-z0-9]+)/status$"),
-     ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
+     ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"), ("freview", r"^/api/folders/([a-z0-9]+)/review$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("artv", r"^/a/([a-z0-9]+)/v/(\d{1,9})$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state|stop|order)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
@@ -599,6 +599,7 @@ impl App {
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
         if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
+        if let Some(m) = route("freview", path) { return Ok(js(200, &self.store.review_folder(m[0])?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
             for a in list.as_array_mut().into_iter().flatten() {
@@ -627,6 +628,8 @@ impl App {
         if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8", None)); }
         if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
         if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/review.js" { return Ok(asset("review.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/approval.js" { return Ok(asset("approval.js", "text/javascript; charset=utf-8", None)); }
         if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }
         if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
         if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
@@ -842,6 +845,10 @@ impl App {
         if let Some(m) = route("fmove", path) { return st.move_file(m[0], &text(b, "folder_id")); }
         if let Some(m) = route("fstatus", path) { return st.set_file_status(m[0], &text(b, "status")); }
         if path == "/api/folders" { return st.create_folder(&text(b, "name")); }
+        if let Some(m) = route("freview", path) {
+            let pages: Vec<String> = b["pages"].as_array().ok_or_else(|| Error::Bad("missing pages".into()))?.iter().filter_map(|p| p.as_str().map(String::from)).collect();
+            return st.set_review_order(m[0], &pages);
+        }
         if let Some(m) = route("folder", path) {
             return if m[1] == "rename" { st.rename_folder(m[0], &text(b, "name")) } else { st.delete_folder(m[0]) };
         }
@@ -931,9 +938,17 @@ impl App {
             }
             "capture" => (self.capture(id, &need(b, "artboard_id")?)?, "artboard"),
             "arrange" => (st.arrange(id)?, "artboard"),
+            "visit" => return st.visit(id),
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
-            "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
+            "choose" => (st.choose(id, &need(b, "artboard_id")?, &cut(&text(b, "author"), 80), b["rev"].as_i64())?, "artboard"),
+            "approve" => {
+                let arts: Vec<(String, Option<i64>)> = b["artboards"].as_array().ok_or_else(|| Error::Bad("missing artboards".into()))?
+                    .iter().map(|a| (a.as_str().map_or_else(|| text(a, "id"), str::to_string), a["rev"].as_i64())).collect();
+                let comment = b["comment"].as_i64().ok_or_else(|| Error::Bad("missing comment".into()))?;
+                let (who, say) = (cut(&text(b, "author"), 80), text(b, "text"));
+                (st.approve_by(id, comment, &arts, (!who.is_empty()).then_some((who.as_str(), say.as_str())))?, "artboard")
+            }
             "layout" => (st.layout(id, &need(b, "artboard_id")?, &need(b, "layout")?)?, "artboard"),
             "label" => (st.relabel(id, &need(b, "artboard_id")?, &need(b, "label")?)?, "artboard"),
             "shapes" => {

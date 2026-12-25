@@ -1213,11 +1213,93 @@
         "properties": {
          "artboard_id": {
           "type": "string"
+         },
+         "author": {
+          "type": "string"
+         },
+         "rev": {
+          "type": "integer",
+          "description": "the version the person had on show; the one of now when absent"
          }
         },
         "required": [
          "artboard_id"
         ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/approve": {
+   "post": {
+    "summary": "Make a person's comment or reply the approval of exactly these artboards of its canvas, on the version on show when it was written: {comment, canvas_id, approved: [{id, label, rev, changed}], undone: [id]}. An empty list undoes it. With `author`, each artboard left out gets a verdict comment with `text`, where {label} is its name.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "the comment is the agent's or does not approve, or the person decided later, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "comment",
+         "artboards"
+        ],
+        "properties": {
+         "comment": {
+          "type": "integer"
+         },
+         "artboards": {
+          "type": "array",
+          "items": {
+           "oneOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "object",
+             "properties": {
+              "id": {
+               "type": "string"
+              },
+              "rev": {
+               "type": "integer"
+              }
+             }
+            }
+           ]
+          }
+         },
+         "author": {
+          "type": "string"
+         },
+         "text": {
+          "type": "string"
+         }
+        }
        }
       }
      }
@@ -2349,7 +2431,7 @@
   },
   "/api/canvas/{id}/handover": {
    "get": {
-    "summary": "What a release for development would cover, by scope: {approved, page, file}, each {scope, total, approves, pages: [{canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label, why}]}]}; `why` is delivered, developing, generating, archived, rejected, unchosen or unapproved.",
+    "summary": "What a release for development would cover, by scope: {approved, page, file}, each {scope, total, approves, pages: [{canvas_id, title, artboards: [{id, label, state, rev, approves}], skipped: [{id, label, why}]}]}; `why` is delivered, developing, generating, archived, rejected, changed (after its approval), unchosen or unapproved.",
     "tags": [
      "comments"
     ],

@@ -458,11 +458,11 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 
 /// Read and validate `folder`/flow.json (version 1) and return the flow: `data` holds {title, screens, decisions, edges, backend} and
 /// `files` maps every screen and variant id to its resolved HTML path. `screens` lists every screen followed by its variants as
-/// {id, label, note, path, width, height, view_h, x, y, group, state, rev}: `view_h` is the `viewport_height` flow.json gives it, or null (see `window_height`); `note` is the caption flow.json gives it (up to 200 characters; a variant without one takes its screen's); `path` is the file's path inside the folder with / separators; `x`
+/// {id, label, note, path, width, height, view_h, x, y, group, state, decided, rev}: `view_h` is the `viewport_height` flow.json gives it, or null (see `window_height`); `note` is the caption flow.json gives it (up to 200 characters; a variant without one takes its screen's); `path` is the file's path inside the folder with / separators; `x`
 /// and `y` the position set in flow.json, or null to let the canvas lay it out; a variant has `group` set to its screen id and
 /// takes the screen's size and viewport height unless it sets its own; in a screen with variants the version named by `chosen` (the screen itself
 /// when absent) is "chosen" and the others "archived", and a screen without variants is "active", unless the version has a
-/// `state` of its own (see `set_state`); `rev` changes when what the screen draws does: in a flow kept in the app it is made of
+/// `state` of its own (see `set_state`); `decided` tells whether flow.json itself gives it that state or names it as `chosen`; `rev` changes when what the screen draws does: in a flow kept in the app it is made of
 /// the content the screen draws (see `crate::looks::looks`), and in a folder it is the `revision` of the newest modification
 /// time of the screen's file and of the folder's other files. `decisions` lists the points where
 /// the flow splits as {id, label, from, from_selector, x, y}: a question (`label`, up to 120 characters) asked after screen
@@ -511,7 +511,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
             let note = text(v.get("note").or_else(|| if group.is_null() { None } else { s.get("note") }), 200);
             screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "note": note, "path": rel, "width": vw,
                                 "height": size(v.get("height"), height)?, "view_h": view_h, "x": coord(v.get("x"))?, "y": coord(v.get("y"))?, "group": group,
-                                "state": state, "rev": rev, "captured": v["source"].is_object(), "history": items(v, "history").iter().filter(|h| h["page"].as_str().is_some_and(|p| p.starts_with("base/"))).cloned().collect::<Vec<_>>(),
+                                "state": state, "decided": v["state"].is_string() || s["chosen"] == vid.as_str(), "rev": rev, "captured": v["source"].is_object(), "history": items(v, "history").iter().filter(|h| h["page"].as_str().is_some_and(|p| p.starts_with("base/"))).cloned().collect::<Vec<_>>(),
                                 "noted": v["brief"].as_str().is_some_and(|b| !b.is_empty()) || v["links"].as_array().is_some_and(|l| !l.is_empty())}));
             if !layout.is_null() && !variants.is_empty() && vid == sid {
                 if let Some(head) = screens.last_mut() { head["layout"] = layout.clone(); }
@@ -989,16 +989,6 @@ pub fn approve(folder: &Path, ids: &[String]) -> Result<()> {
         for id in ids { version(data, id)?["state"] = json!("approved"); }
         Ok(())
     })
-}
-
-/// Return whether a person decided for version `id` of the flow at `folder`: it is approved or chosen by its own `state`, or its
-/// screen names it as `chosen`; the first version of a screen with variants, chosen only because nobody chose, is not. Fail
-/// with `NotFound` when the flow has no such version.
-pub fn decided(folder: &Path, id: &str) -> Result<bool> {
-    let mut data = read(folder)?;
-    let si = find(&data, id)?.0;
-    let named = data["screens"][si]["chosen"] == id;
-    Ok(match version(&mut data, id)?["state"].as_str() { Some(x) => x == "approved" || x == "chosen", None => named })
 }
 
 /// Take version `id` out of the flow at `folder` and return the ids that left it: a variant alone, or a screen with its variants

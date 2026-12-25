@@ -373,7 +373,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
 .ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; }
-.ab:not(:hover, :has(:focus-visible)) :is(.ab-ft, .ab-lab > :is(.vd, .ver, .rev, .tag:not(.wait))) { display: none; }
+.ab:not(:hover, :has(:focus-visible), .foot-on) > .ab-ft { display: none; }
+.ab:not(:hover, :has(:focus-visible)) :is(.ab-lab > :is(.vd, .ver, .rev, .tag:not(.wait))) { display: none; }
 .ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
 .ab-lab .vd .no[aria-pressed="true"] { color: var(--bad); }
 @container (max-width: 220px) { .ab-lab .vd, .ab-lab .tag, .ab-lab .ver { display: none; } }
@@ -409,7 +410,12 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-ft::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
 .ab:hover:has(> .ab-ft:not([hidden])) > .ab-note { visibility: hidden; }
 .ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
-.ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); }
+.ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); } .ab-ft i.ask { background: var(--ask); }
+.ab.chg > .ab-ft { border-color: color-mix(in srgb, var(--ask) 40%, transparent); color: var(--t1); }
+.ab-ft .ft-by { flex: none; font: var(--fs-mono) var(--mono); color: var(--t3); margin-left: auto; padding-right: 6px; }
+.ab-ft .ft-by:empty { display: none; } .ab-ft .ft-by:not(:empty) ~ button { margin-left: 0; }
+.ab-ft.opens { cursor: pointer; } .ab-ft.opens:hover { background: var(--s2); }
+.ab.cov .frame { box-shadow: 0 0 0 calc(2px * max(1, var(--inv, 1))) var(--sel); }
 .ab-ft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ab-ft button { margin-left: auto; display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; height: 22px; padding: 0 8px; border-radius: 5px; }
 .ab-ft button:hover { background: var(--s3); }
@@ -1067,6 +1073,7 @@ body.be #t-width, body.be #t-arch { display: none; }
 <script src="/waves.js"></script>
 <script src="/compare.js"></script>
 <script src="/checks.js"></script>
+<script src="/approval.js"></script>
 <script src="/anycanvas.js"></script>
 <script src="/local.js"></script>
 <script>
@@ -1126,10 +1133,10 @@ body.be #t-width, body.be #t-arch { display: none; }
     bBad: "Só links http ou https.", bSaved: "Salvo", bSaving: "Salvando…", bRemove: "Remover link", bAuto: "automático · flow-refresh" });
   Object.assign(STR.en, { relMore: "Choose what to release", relBusy: "In development, {done} of {total}", relGoing: ["Releasing {n} artboard to {who}", "Releasing {n} artboards to {who}"], relToast: ["{n} artboard released to {who}", "{n} artboards released to {who}"], relWho: "the agent", relFail: "Nothing was released: the artboards changed or the server did not answer. Try again.",
     rel_approved: "Release all approved", rel_page: "Release all on this page", rel_file: "Release all in this file", relNoneApproved: "No approved artboard to release", relNone: "Nothing left to release", relAlso: "Also approves {list}", relOthers: "{n} more", relPages: ["{n} page", "{n} pages"], relAlsoN: ["also approves {n} artboard", "also approves {n} artboards"], relOut: "Stays out: {list}", relOutN: ["{n} stays out", "{n} stay out"],
-    why_delivered: "Already delivered", why_developing: "Already in development", why_generating: "Still generating", why_archived: "Archived", why_rejected: "Rejected", why_unchosen: "Another version was chosen", why_unapproved: "Not approved yet" });
+    why_delivered: "Already delivered", why_developing: "Already in development", why_generating: "Still generating", why_archived: "Archived", why_rejected: "Rejected", why_unchosen: "Another version was chosen", why_unapproved: "Not approved yet", why_changed: "Changed after the approval" });
   Object.assign(STR["pt-BR"], { relMore: "Escolher o que liberar", relBusy: "Em desenvolvimento, {done} de {total}", relGoing: ["Liberando {n} prancheta para {who}", "Liberando {n} pranchetas para {who}"], relToast: ["{n} prancheta liberada para {who}", "{n} pranchetas liberadas para {who}"], relWho: "o agente", relFail: "Nada foi liberado: as pranchetas mudaram ou o servidor não respondeu. Tente de novo.",
     rel_approved: "Liberar todas as aprovadas", rel_page: "Liberar tudo nesta página", rel_file: "Liberar tudo neste arquivo", relNoneApproved: "Nenhuma prancheta aprovada para liberar", relNone: "Nada mais para liberar", relAlso: "Também aprova {list}", relOthers: "mais {n}", relPages: ["{n} página", "{n} páginas"], relAlsoN: ["também aprova {n} prancheta", "também aprova {n} pranchetas"], relOut: "Ficam de fora: {list}", relOutN: ["{n} fica de fora", "{n} ficam de fora"],
-    why_delivered: "Já entregue", why_developing: "Já em desenvolvimento", why_generating: "Ainda gerando", why_archived: "Arquivada", why_rejected: "Reprovada", why_unchosen: "Outra versão foi escolhida", why_unapproved: "Ainda não aprovada" });
+    why_delivered: "Já entregue", why_developing: "Já em desenvolvimento", why_generating: "Ainda gerando", why_archived: "Arquivada", why_rejected: "Reprovada", why_unchosen: "Outra versão foi escolhida", why_unapproved: "Ainda não aprovada", why_changed: "Mudou depois da aprovação" });
   let L = STR.en;
   let ID = location.pathname.split("/").filter(Boolean).pop(), es = null;
   const $ = (id) => document.getElementById(id);
@@ -1142,7 +1149,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     drawBoard();
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
-  const cv = AnyCanvas.mount(stage, { unit: 1 / 0.26, invUsers: ".ab.sel .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span, .sh-wires, .shape.sl", busy: () => !!ctx, panel: () => dockEnd(), fold: () => foldSteps(), extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas" && levelOf(c) === level).map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })).concat(level ? levelFrame() : [...shapeEls.values()].map((n) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight - 40 }))), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
+  const cv = AnyCanvas.mount(stage, { unit: 1 / 0.26, invUsers: ".ab.sel .frame, .ab.cov .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span, .sh-wires, .shape.sl", busy: () => !!ctx, panel: () => dockEnd(), fold: () => foldSteps(), extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas" && levelOf(c) === level).map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })).concat(level ? levelFrame() : [...shapeEls.values()].map((n) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight - 40 }))), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
   stage.addEventListener("scroll", () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
@@ -3128,7 +3135,10 @@ body.be #t-width, body.be #t-arch { display: none; }
       const keep = el("button", "ft-keep");
       keep.type = "button";
       keep.addEventListener("click", (e) => { e.stopPropagation(); keepVersion(f.aid); });
-      foot.append(el("i"), state, el("div", "ft-nav"), keep, diff);
+      const by = el("button", "ft-by");
+      by.type = "button";
+      foot.addEventListener("click", (e) => { if (foot.classList.contains("opens")) { e.stopPropagation(); Approval.toggle(f.aid); } });
+      foot.append(el("i"), state, el("div", "ft-nav"), by, keep, diff);
       const pile = el("div", "ab-pile");
       sec.append(lab, pile, fr, foot);
       const grip = el("div", "grip");
@@ -3166,7 +3176,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     f.pre.classList.toggle("custom", viewW.has(a.id));
     put(f.fr.style, "height", heightOf(a) + "px");
     if (!f.name.isContentEditable) put(f.name, "textContent", a.label);
-    put(f.rev, "textContent", S.flow || !a.rev ? "" : "v" + a.rev);
+    if (!Approval.seeing(a.id)) put(f.rev, "textContent", S.flow || !a.rev ? "" : "v" + a.rev);
     const vg = verOf(a.id);
     put(f.ver, "hidden", !vg);
     if (vg) {
@@ -3957,7 +3967,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     const g = verOf(id);
     if (!g) return;
     showing.delete(g[0]);
-    change("choose", "pick:" + g[0], `/api/canvas/${ID}/choose`, { artboard_id: id }, { id, among: g[1].map((a) => a.id) });
+    change("choose", "pick:" + g[0], `/api/canvas/${ID}/choose`, { artboard_id: id, author: author(), rev: g[1].find((a) => a.id === id).rev }, { id, among: g[1].map((a) => a.id), approval: approvalNow(g[1].find((a) => a.id === id)) });
   };
 
   /**
@@ -5929,6 +5939,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     drawTimeline();
     if (moment != null) showMoment();
     Checks.draw();
+    Approval.draw();
     if (hotStep) lightStep(hotStep);
   };
 
@@ -5944,16 +5955,21 @@ body.be #t-width, body.be #t-arch { display: none; }
   const drawFoot = (a, f, rel) => {
     const hidden = a.state === "archived" && !verOf(a.id), foot = f.sec.querySelector(":scope > .ab-ft"), full = f.sec.querySelector(".ab-lab .vfull"), rev = S.flow || !a.rev ? "" : "v" + a.rev;
     const check = Checks.foot(a);
-    const [cls, text] = check && check.text ? [check.cls, check.text] : rel === "done" || a.state === "delivered" ? ["ok", L.delivered] : rel === "dev" || a.state === "developing" ? ["dev", L.developing]
+    const vg = verOf(a.id), mark = rel ? null : Approval.strip(a, a.state === "chosen" ? L.chosen : L.approvedV.replace("{v}", rev).trim());
+    const [cls, text] = mark && mark.changed ? [mark.cls, mark.text] : check && check.text ? [check.cls, check.text] : rel === "done" || a.state === "delivered" ? ["ok", L.delivered] : rel === "dev" || a.state === "developing" ? ["dev", L.developing]
       : a.state === "chosen" ? ["sel", L.chosen] : a.state === "approved" ? ["sel", L.approvedV.replace("{v}", rev).trim()]
       : a.state === "rejected" ? ["rej", L.rejected] : ["", L.draftState];
     put(foot, "hidden", a.state === "generating" || hidden);
     put(foot.firstChild, "className", cls);
-    const vg = verOf(a.id), stacked = vg && !isOpen(vg[0]);
+    const stacked = vg && !isOpen(vg[0]), told = mark && !(stacked && !mark.changed && a.state !== "chosen") ? mark : null;
+    foot.classList.toggle("opens", Boolean(told && (told.changed || !(check && check.can))));
+    f.sec.classList.toggle("chg", Boolean(told && told.changed));
+    f.sec.classList.toggle("foot-on", Boolean(told && told.changed) || f.sec.classList.contains("lit"));
+    put(foot.querySelector(".ft-by"), "textContent", told ? told.side : "");
     const at = stacked ? vg[1].findIndex((x) => x.id === a.id) : 0;
     put(foot.children[1], "innerHTML", stacked ? `<b>${String.fromCharCode(65 + (at % 26))}</b> ${esc(a.label)}${a.state === "chosen" ? esc(L.inUse) : ""}` : esc(text));
     drawFootNav(foot.children[2], stacked ? vg[1] : [], at);
-    foot.children[1].classList.toggle("go", Boolean(!stacked && check && check.can));
+    foot.children[1].classList.toggle("go", Boolean(!stacked && check && check.can && !(told && told.changed)));
     const keep = foot.querySelector(".ft-keep");
     put(keep, "hidden", !vg || stacked || a.state === "chosen" || a.state === "generating");
     put(keep, "innerHTML", UI.icon("ok") + esc(L.keepThis));
@@ -6255,11 +6271,59 @@ body.be #t-width, body.be #t-arch { display: none; }
   const decide = (id, verdict) => {
     const a = S.artboards.find((x) => x.id === id);
     if (!a) return;
-    const v = a.state === verdict ? "active" : verdict;
-    const anchor = { kind: "verdict", verdict: v, selector: "body", tag: "body", text: "", rel: { x: 1, y: 0 }, rect: { x: 0, y: 0, w: a.width || 0, h: 0 } };
+    rule(id, a.state === verdict ? "active" : verdict);
+  };
+
+  /**
+   * Return what the person approving the version of now of artboard `a` leaves on it until the server answers, see `with_approvals` in the store.
+   * @param {Object} a artboard
+   * @returns {Object} approval
+   */
+  const approvalNow = (a) => ({ rev: a.rev, at: Date.now() / 1000, by: author(), words: "", comment: null, changed: false });
+
+  /**
+   * Set the person's decision on artboard `id` to `v`, on the version they see: shown at once, held 5 s with Undo, then sent to the agent as a comment.
+   * @param {string} id artboard id
+   * @param {("approved"|"rejected"|"active")} v decision
+   * @returns {void}
+   */
+  const rule = (id, v) => {
+    const a = S.artboards.find((x) => x.id === id);
+    if (!a) return;
+    const set = { state: a.state === "chosen" && v !== "rejected" ? "chosen" : v, approval: v === "approved" ? approvalNow(a) : undefined };
+    const anchor = { kind: "verdict", verdict: v, rev: a.rev, selector: "body", tag: "body", text: "", rel: { x: 1, y: 0 }, rect: { x: 0, y: 0, w: a.width || 0, h: 0 } };
     const text = L.vdText[v].replace("{label}", a.label);
-    later(L.vdNotice[v], (d) => { const x = d.artboards.find((b) => b.id === id); if (x) x.state = v; },
-      () => { outbox.add({ kind: "verdict", scope: ID, on: "art:" + id, makes: true, path: `/api/canvas/${ID}/comments`, body: { artboard_id: id, anchor, text, author: author(), held: false, meta: { via: "verdict" } }, data: { id, set: { state: v } } }); });
+    later(L.vdNotice[v], (d) => { const x = d.artboards.find((b) => b.id === id); if (x) Object.assign(x, set); },
+      () => { outbox.add({ kind: "verdict", scope: ID, on: "art:" + id, makes: true, path: `/api/canvas/${ID}/comments`, body: { artboard_id: id, anchor, text, author: author(), held: false, meta: { via: "verdict" } }, data: { id, set } }); });
+  };
+
+  /**
+   * Make the comment that holds approval `p` cover exactly the artboards `ids`, none of them undoing it: shown at once, held 5 s with Undo, then sent.
+   * @param {Object} p approval of an artboard
+   * @param {Set<string>} ids artboard ids
+   * @param {string} text notice text
+   * @param {string} gone text of the comment that tells the agent of each artboard left out, with "{label}"
+   * @returns {void}
+   */
+  const coverWith = (p, ids, text, gone) => {
+    const list = S.artboards.filter((a) => ids.has(a.id)).map((a) => ({ id: a.id, rev: a.approval && a.approval.comment === p.comment ? a.approval.rev : a.rev }));
+    const data = { p, list };
+    later(text, (d) => showCover(d, { data }), () => { outbox.add({ kind: "cover", scope: ID, on: "cover:" + p.comment, path: `/api/canvas/${ID}/approve`, body: { comment: p.comment, artboards: list, author: author(), text: gone }, data }); });
+  };
+
+  /**
+   * Show on state `d` the artboards an approval covers after `coverWith`, before the server has it.
+   * @param {Object} d canvas state, changed in place
+   * @param {{data: {p: Object, list: Array<{id: string, rev: number}>}}} op the change
+   * @returns {void}
+   */
+  const showCover = (d, op) => {
+    const { p, list } = op.data;
+    for (const a of d.artboards) {
+      const on = list.find((x) => x.id === a.id), keeps = ["chosen", "developing", "delivered"].includes(a.state);
+      if (on) { const changed = !keeps && on.rev !== a.rev; Object.assign(a, { state: keeps ? a.state : changed ? "active" : "approved", approval: { ...p, rev: on.rev, changed } }); }
+      else if (a.approval && a.approval.comment === p.comment) Object.assign(a, { state: a.state === "chosen" ? "chosen" : "active", approval: undefined });
+    }
   };
 
   /**
@@ -6350,11 +6414,18 @@ body.be #t-width, body.be #t-arch { display: none; }
     render();
   };
   addEventListener("pagehide", settle);
+  addEventListener("pagehide", () => { if (S) visited(); });
   addEventListener("keydown", (e) => {
     if (!undoable || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z" || e.target.closest("textarea, input, [contenteditable]")) return;
     e.preventDefault();
     undoable.undo();
   });
+
+  /**
+   * Tell the server the person has seen this page as it is now, for the review of its folder.
+   * @returns {void}
+   */
+  const visited = () => { fetch(`/api/canvas/${ID}/visit`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {}); };
 
   let pending = null, asked = 0, applied = 0, saving = 0, edits = 0, lastRead = "";
 
@@ -6436,7 +6507,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   outbox.kind("held", { show: (d, op) => { for (const c of d.comments) if (c.state === "held" && op.data.some((id) => outbox.idOf(id) === c.id)) c.state = "open"; if (!op.body.artboard_id) d.file_held = 0; } });
   outbox.kind("art", { show: setArt });
   outbox.kind("verdict", { find: (d, op) => d.comments.find((c) => c.sent === op.key), show: setArt });
-  outbox.kind("choose", { show: (d, op) => { for (const a of d.artboards) { if (a.id === op.data.id) a.state = "chosen"; else if (a.state === "chosen" && op.data.among.includes(a.id)) a.state = "archived"; } } });
+  outbox.kind("cover", { show: showCover });
+  outbox.kind("choose", { show: (d, op) => { for (const a of d.artboards) { if (a.id === op.data.id) Object.assign(a, { state: "chosen", approval: op.data.approval }); else if (a.state === "chosen" && op.data.among.includes(a.id)) a.state = "archived"; } } });
   outbox.kind("place", { show: (d, op) => { const a = d.artboards.find((x) => x.id === op.data.id) || (d.decisions || []).find((x) => x.id === op.data.id) || ((d.backend || {}).nodes || []).find((x) => "b:" + x.id === op.data.id); if (a) Object.assign(a, { x: op.data.x, y: op.data.y }); } });
   outbox.kind("page", { show: (d, op) => { const c = d.canvases.find((x) => x.id === op.data.id); if (c) Object.assign(c, op.data.value); } });
   outbox.kind("pageGone", { show: (d, op) => { d.canvases = d.canvases.filter((x) => x.id !== op.data.id); } });
@@ -6517,7 +6589,7 @@ body.be #t-width, body.be #t-arch { display: none; }
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
         loadBrief();
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
-        if (!prev) { pollAgent(); if (!still() && UI.effects() === "full") Motion.enter(stage, "fade"); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
+        if (!prev) { (window.requestIdleCallback || setTimeout)(visited); pollAgent(); if (!still() && UI.effects() === "full") Motion.enter(stage, "fade"); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
       } catch (e) { setTimeout(refresh, 1000); }
     }, EARLY.canvas ? 0 : 40);
   };
@@ -9318,6 +9390,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     missing = false;
     if (composer) closeComposer();
     Checks.close();
+    Approval.close();
     openLoader();
     go(location.pathname.split("/").filter(Boolean).pop(), false, true);
   });
@@ -9890,6 +9963,11 @@ body.be #t-width, body.be #t-arch { display: none; }
   Checks.mount({ state: () => S, age: (sec) => age(sec), shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
     center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), live: (x) => isLive(x), kept: (id) => { const g = verOf(id); return g ? g[1][Math.max(0, g[1].findIndex((x) => x.state === "chosen"))].id === id : S.artboards.some((x) => x.id === id && x.state === "approved"); },
     keep: (id) => { if (verOf(id)) keepVersion(id); else decide(id, "approved"); }, keepText: (id) => (verOf(id) ? L.keepThis : L.approveVar), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
+  Approval.mount({ state: () => S, author, agent: agentName, goTo: (c) => goTo(c), rule, cover: coverWith,
+    comment: (id) => { const a = S.artboards.find((x) => x.id === id); openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label }); },
+    era: (id, rev) => { const f = frames.get(id), a = S.artboards.find((x) => x.id === id); if (f && a) { showEra(f, a, rev); put(f.rev, "textContent", "v" + (rev || a.rev)); } },
+    spot: (id) => { const f = frames.get(id); if (!f) return null; const r = f.fr.getBoundingClientRect(), t = f.sec.querySelector(":scope > .ab-ft").getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, foot: t.height ? t.bottom : r.bottom }; },
+    light: (ids, own) => { for (const [id, f] of frames) { const on = ids.includes(id) || id === own; f.sec.classList.toggle("cov", ids.includes(id)); f.sec.classList.toggle("lit", on); f.sec.classList.toggle("foot-on", on || f.sec.classList.contains("chg")); } } });
 
   (async () => {
     cv.look(savedCam());
@@ -9898,6 +9976,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     try { cfg = await (await EARLY.config).json(); } catch (e) { cfg = {}; }
     L = STR[cfg.lang] || STR.en;
     Checks.speak(cfg.lang);
+    Approval.speak(cfg.lang);
     $("t-nav").title = L.canvases;
     $("t-home").title = L.homeL;
     $("t-home").setAttribute("aria-label", L.homeL);

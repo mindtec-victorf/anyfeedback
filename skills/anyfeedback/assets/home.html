@@ -65,6 +65,16 @@ main.pad { padding: 24px 32px 60px; }
 .sts button::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--c); }
 .sts button:hover { background: color-mix(in srgb, var(--c) 8%, transparent); }
 .sts b { font-size: 26px; font-weight: 600; color: var(--c); letter-spacing: -.02em; min-width: 20px; }
+.sts [aria-pressed="true"] { color: var(--t1); background: color-mix(in srgb, var(--c) 9%, transparent); }
+.sts [aria-pressed="false"]::before { opacity: .35; }
+.rw { display: grid; grid-template-columns: 24px 18px 96px minmax(0, 1fr) minmax(0, 232px) auto; align-items: center; gap: 14px; min-height: 83px; box-sizing: border-box; padding: 0 20px 0 8px; border-bottom: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--c); }
+.rw:is(:hover, .hot) { background: color-mix(in srgb, var(--c) 7%, transparent); }
+.rw .dg { display: grid; place-items: center; width: 24px; height: 32px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--t3); opacity: 0; cursor: grab; } .rw:hover .dg, .rw .dg:focus-visible { opacity: 1; } .rw .dg .i { width: 14px; height: 14px; } .rw .dg[hidden] { display: block; visibility: hidden; }
+.rw .nu { font: 600 12px var(--mono); color: var(--t3); text-align: right; }
+.rw .th { display: block; width: 96px; height: 60px; overflow: hidden; border-radius: 4px; background: var(--s3); } .rw .th img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; filter: brightness(.88); }
+.rw h3 { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; } .rw h3 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--t3); }
+.rw p { margin: 3px 0 0; color: var(--t2); } .rw .sit { display: flex; align-items: center; gap: 8px; font-weight: 550; } .rw .sit .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); } .rw small { display: block; margin: 3px 0 0 15px; font-size: 12px; color: var(--t3); }
+@media (max-width: 860px) { .rw { grid-template-columns: 18px 72px minmax(0, 1fr) auto; gap: 10px; padding: 10px 12px; } .rw .dg, .rw .dg[hidden] { display: none; } .rw .th { width: 72px; height: 45px; } .rw-s { grid-column: 3 / 5; } }
 .sts b.sk { width: 26px; height: 24px; }
 .sts .lv::before { background: linear-gradient(90deg, var(--live)); }
 .bn { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 20px 6px 24px; border-bottom: 1px solid var(--line); background: var(--s1); }
@@ -247,6 +257,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 <div class="drop" id="drop"></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="/ui.js"></script>
+<script src="/review.js"></script>
 <script>
 (() => {
   const STR = {
@@ -1045,6 +1056,13 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       back.addEventListener("click", () => choose("folders"));
       crumb.append(back, el("span", "", "/"));
       bar.prepend(crumb);
+      const own = Review.controls(view), on = Review.on(view);
+      n.after(own.seg);
+      if (on) {
+        for (const x of [n, filter, sort]) x.remove();
+        bar.append(own.next);
+        return [bar, ...Review.view(view)];
+      }
     }
     out.push(bar, gridOf(list, view === "recent" || view === "all" ? L.none : L.emptyFolder));
     return out;
@@ -1585,6 +1603,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     more = next;
     read.items = next.items;
     apply(at);
+    Review.refresh();
   };
 
   /**
@@ -1658,6 +1677,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   (async () => {
     const [cfg, health] = await Promise.all(["/api/config", "/api/health"].map((u) => json(u).catch(() => ({}))));
     L = STR[cfg.lang] || STR.en;
+    Review.speak(cfg.lang);
+    Review.mount({ json, post, pref, shot, ago, draw: () => draw(), folder: () => (view === "settings" || $("q").value.trim() ? null : view), author: () => pref("anyfeedback.name") || L.you, empty: emptyState,
+      when: (t) => { const d = new Date(t * 1000), now = d.toDateString() === new Date().toDateString(), lang = document.documentElement.lang || "en"; return now ? d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : d.toLocaleDateString(lang, { month: "short", day: "numeric" }); } });
     version = health.version || "";
     document.documentElement.lang = L === STR.en ? "en" : "pt-BR";
     $("q").placeholder = L.search;

@@ -225,6 +225,10 @@ pub enum Verb {
     #[command(about = "Reply on a comment's thread.")]
     Reply { #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
             #[arg(long, action = ArgAction::Append, help = "image to attach (PNG, JPEG, WebP or GIF; repeatable, up to 5)")] image: Vec<PathBuf> },
+    #[command(about = "Record the approval a person wrote in a comment or reply: the artboards it covers become approved, on the version on show when it was written, with their name and words, and the comment is resolved. The list is the whole approval: run it again to correct it.")]
+    Approve { #[arg(long, help = "the comment or reply where the person approves")] comment: i64,
+              #[arg(long, value_delimiter = ',', help = "every artboard the words cover (default: the one the comment is on)")] artboards: Vec<String>,
+              #[arg(long, help = "leave the comment open, when it also asks for something")] open: bool },
     #[command(about = "Resolve a comment.")]
     Resolve { #[arg(long)] comment: i64 },
     #[command(about = "Give a comment back with the reason it could not be done.")]
@@ -2386,6 +2390,19 @@ pub fn run(cli: Cli) {
         Verb::Reply { comment, text, files, image } => {
             let images: Vec<String> = image.iter().map(|p| data_url(p)).collect();
             call("POST", &format!("/api/comments/{comment}/reply"), Some(json!({"text": text, "files": csv(&files), "images": images})), 15)
+        }
+        Verb::Approve { comment, artboards, open } => {
+            let c = call("GET", &format!("/api/comments/{comment}"), None, 15);
+            let arts = if artboards.is_empty() { c["artboard_id"].as_str().map(String::from).into_iter().collect() } else { artboards };
+            if arts.is_empty() { die("this comment is not on an artboard: name the ones it covers with --artboards"); }
+            let out = call("POST", &format!("/api/canvas/{}/approve", c["canvas_id"].as_str().unwrap_or("")), Some(json!({"comment": comment, "artboards": arts})), 15);
+            if !open {
+                let top = c["parent_id"].as_i64().unwrap_or(comment);
+                let names: Vec<&str> = out["approved"].as_array().into_iter().flatten().filter_map(|a| a["label"].as_str()).collect();
+                call("POST", &format!("/api/comments/{top}/reply"), Some(json!({"text": format!("Approved: {}", names.join(", ")), "files": []})), 15);
+                call("POST", &format!("/api/comments/{top}/resolve"), Some(json!({"answered": false})), 15);
+            }
+            out
         }
         Verb::Resolve { comment } => call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({})), 15),
         Verb::Fail { comment, reason } => call("POST", &format!("/api/comments/{comment}/fail"), Some(json!({"reason": reason})), 15),
