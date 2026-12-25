@@ -84,7 +84,7 @@ window.Approval = (() => {
     return text.length > 160 ? text.slice(0, 159).trimEnd() + "…" : text;
   };
 
-  const stamp = (at) => (at ? `${isToday(at) ? T.today : day(at)}, ${hour(at)}` : "");
+  const stamp = (at, mid) => (at ? `${isToday(at) ? (mid ? T.today.toLowerCase() : T.today) : day(at)}, ${hour(at)}` : "");
 
   /**
    * Return the head of the popover: the dot, the title and the close button.
@@ -168,7 +168,7 @@ window.Approval = (() => {
     const step = (dot, title, text) => { const d = el("div"); d.append(el("i", "dot " + dot), el("b", "", title), el("br"), text); line.append(d); };
     step("sel", from ? fill(p.by ? T.was : T.wasPlain, names) : T.old, [from ? "" : p.by && fill(T.by, names), stamp(p.at)].filter(Boolean).join(", ") + (p.words ? `. “${p.words}”` : ""));
     const done = lastWords(a, p.at || 0);
-    step(ok ? "sel" : "ask", to ? fill(ok ? T.nowOk : T.now, { v: to }) : T.current, [[host.agent(), stamp(a.updated_at)].filter(Boolean).join(", "), done].filter(Boolean).join(". "));
+    step(ok ? "sel" : "ask", to ? fill(ok ? T.nowOk : T.now, { v: to }) : T.current, [[host.agent(), stamp(a.updated_at, host.agent())].filter(Boolean).join(", "), done].filter(Boolean).join(". "));
     const acts = el("div", "apv-a");
     if (!ok) acts.append(button("b s main", "ok", to ? fill(T.approve, { v: to }) : T.approveIt, () => { see(false); open.old = p; host.rule(a.id, "approved"); }));
     if (from && (a.versions || []).some((v) => v.rev === p.rev)) acts.append(button("b s", "eye", fill(T.see, { v: open.seen ? to : from }), () => { see(!open.seen); draw(); }));

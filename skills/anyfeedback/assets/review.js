@@ -83,16 +83,28 @@ window.Review = (() => {
     info.append(name, line);
     at.append(el("i", "dot"), T[p.state]);
     stand.append(at, el("small", "el", facts));
-    const go = iconed("a", "b s", "next", T.open);
+    const go = iconed("a", "b w1 s", "next", T.open);
     go.href = `/c/${p.id}`;
     go.draggable = false;
     go.setAttribute("aria-label", `${T.open} ${p.title}`);
     r.append(grip, el("span", "nu", String(i + 1)), th, info, stand, go);
     r.addEventListener("dragstart", (e) => { dragged = p.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", p.title); });
-    r.addEventListener("dragover", (e) => { if (dragged && dragged !== p.id) { e.preventDefault(); e.stopPropagation(); move(dragged, pages.findIndex((x) => x.id === p.id)); } });
+    r.addEventListener("dragover", (e) => {
+      const from = dragged && [...r.parentNode.children].find((x) => x.dataset.id === dragged);
+      if (!from) return;
+      e.preventDefault();
+      if (from !== r) r[from.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING ? "after" : "before"](from);
+    });
+    r.addEventListener("dragend", () => {
+      dragged = null;
+      if (!r.isConnected) return host.draw();
+      const at = [...r.parentNode.querySelectorAll(":scope > .rw")].map((x) => x.dataset.id);
+      pages.sort((a, b) => at.indexOf(a.id) - at.indexOf(b.id));
+      host.draw();
+      keep();
+    });
     return r;
   };
-  addEventListener("dragend", () => { if (dragged) { dragged = null; keep(); } });
 
   /**
    * Mark the page to see that comes after the one marked, back to the first one after the last, showing every page, and bring its row into view.

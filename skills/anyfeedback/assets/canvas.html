@@ -411,7 +411,7 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab:hover:has(> .ab-ft:not([hidden])) > .ab-note { visibility: hidden; }
 .ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
 .ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); } .ab-ft i.ask { background: var(--ask); }
-.ab.chg > .ab-ft { border-color: color-mix(in srgb, var(--ask) 40%, transparent); color: var(--t1); }
+.ab.chg > .ab-ft { --far: min(3.6, max(1.4, var(--inv, 1))); scale: var(--far); width: calc(100% / var(--far)); border-color: color-mix(in srgb, var(--ask) 40%, transparent); color: var(--t1); }
 .ab-ft .ft-by { flex: none; font: var(--fs-mono) var(--mono); color: var(--t3); margin-left: auto; padding-right: 6px; }
 .ab-ft .ft-by:empty { display: none; } .ab-ft .ft-by:not(:empty) ~ button { margin-left: 0; }
 .ab-ft.opens { cursor: pointer; } .ab-ft.opens:hover { background: var(--s2); }

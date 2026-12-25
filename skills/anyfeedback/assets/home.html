@@ -70,6 +70,7 @@ main.pad { padding: 24px 32px 60px; }
 .rw { display: grid; grid-template-columns: 24px 18px 96px minmax(0, 1fr) minmax(0, 232px) auto; align-items: center; gap: 14px; min-height: 83px; box-sizing: border-box; padding: 0 20px 0 8px; border-bottom: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--c); }
 .rw:is(:hover, .hot) { background: color-mix(in srgb, var(--c) 7%, transparent); }
 .rw .dg { display: grid; place-items: center; width: 24px; height: 32px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--t3); opacity: 0; cursor: grab; } .rw:hover .dg, .rw .dg:focus-visible { opacity: 1; } .rw .dg .i { width: 14px; height: 14px; } .rw .dg[hidden] { display: block; visibility: hidden; }
+.rw a.b { text-decoration: none; }
 .rw .nu { font: 600 12px var(--mono); color: var(--t3); text-align: right; }
 .rw .th { display: block; width: 96px; height: 60px; overflow: hidden; border-radius: 4px; background: var(--s3); } .rw .th img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; filter: brightness(.88); }
 .rw h3 { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; } .rw h3 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--t3); }
