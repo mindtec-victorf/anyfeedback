@@ -95,7 +95,7 @@ pub enum Verb {
         #[arg(long)] canvas: String, #[arg(long, help = "name of the artboard; needed for a new one, kept when --artboard republishes one without it")] label: Option<String>,
         #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
         #[arg(long, group = "src", conflicts_with_all = ["label", "artboard", "x", "y", "before", "state", "click", "fill", "select", "clip", "wait"],
-              help = "publish each .html right inside this folder as an artboard, sending only the ones that changed since; prints {published, unchanged, conflicts, failed}")] dir: Option<PathBuf>,
+              help = "publish each .html right inside this folder as an artboard, sending only the ones that changed since; prints {published, unchanged, conflicts, failed}. An artboards.json in it, {\"list.html\": {label, x, y, width, height, viewport_height, brief}}, says how each new artboard is born")] dir: Option<PathBuf>,
         #[arg(long)] artboard: Option<String>, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
         #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Vec<String>,
@@ -186,8 +186,8 @@ pub enum Verb {
     Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
     #[command(about = "Open the canvas for a phone on the same Wi-Fi, as the phone button does: turn the local network access on when it is off (keeping the running key when it is on) and print {on, url, qr}, the link with its key and that link as a text QR code. --off turns the access off.")]
     Phone { #[arg(long, default_value = "")] canvas: String, #[arg(long)] off: bool },
-    #[command(about = "Mark a comment on its pin: doing while you work on it, delivered once a verify passed or a divergence was accepted or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies.")]
-    State { #[arg(long)] comment: i64, #[arg(long, value_parser = ["doing", "delivered", "review"])] state: String, #[arg(long, default_value = "")] text: String },
+    #[command(about = "Mark a comment on its pin: doing while you work on it, delivered once a verify passed or a divergence was accepted or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies. With several --comment, prints {comments, failed}.")]
+    State { #[arg(long, required = true, value_delimiter = ',', help = "repeatable, or 12,13,14")] comment: Vec<i64>, #[arg(long, value_parser = ["doing", "delivered", "review"])] state: String, #[arg(long, default_value = "")] text: String },
     #[command(about = "Send a resolved or failed comment back to open in this chat's inbox, with --text as your reply saying why.")]
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
@@ -285,9 +285,9 @@ pub enum Verb {
              #[arg(long, value_parser = ["stack", "side"])] mode: String },
     #[command(about = "Claim a comment and show the live status in one call; prints the comment as inbox does, with its element's HTML.")]
     Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String, #[arg(long, help = "every field of the comment")] json: bool },
-    #[command(about = "Republish artboards, reply, resolve and clear the status in one call.")]
+    #[command(about = "Republish artboards, reply, resolve and clear the status in one call. With several --comment, prints {comments, published, failed}.")]
     Finish {
-        #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
+        #[arg(long, required = true, value_delimiter = ',', help = "repeatable, or 12,13,14: each gets the same reply")] comment: Vec<i64>, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
         #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool, #[arg(long)] review: bool, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Vec<String>,
     },
@@ -672,6 +672,15 @@ fn csv(v: &str) -> Vec<String> {
     v.split(',').filter(|x| !x.is_empty()).map(str::to_string).collect()
 }
 
+/// Do `one` for each comment of `list` and return its answer, or, for several, {comments, failed}: the answers, and {comment, error} for each one refused while
+/// the others go on. Exit with the error when the only one fails.
+fn each(list: &[i64], one: impl Fn(i64) -> std::result::Result<Value, String>) -> Value {
+    if let [n] = list { return one(*n).unwrap_or_else(|e| match e.get(..3).filter(|c| c.bytes().all(|b| b.is_ascii_digit())) { Some(c) => fail(&format!("http_{c}"), &e), None => die(e) }); }
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    for n in list { match one(*n) { Ok(v) => done.push(short(&v)), Err(e) => failed.push(json!({"comment": n, "error": e})) } }
+    json!({"comments": done, "failed": failed})
+}
+
 /// Return where the person stands on the file `file`: {ok, file, pages}, each page as `crate::store::review` tells it with its
 /// `canvas` id and `title`; `ok` is true when every artboard is approved.
 fn review(file: &str) -> Value {
@@ -939,6 +948,23 @@ fn missed_cuts(canvas: &str, new: &str) -> Value {
     try_call("GET", &format!("/api/canvas/{}/cuts?new={}", enc(canvas), enc(new)), None, 15).unwrap_or_else(|_| json!([]))
 }
 
+const PLAN: &str = "artboards.json";
+
+/// Return what the artboards.json of `dir` says of each file name: an object with any of label, x, y, width, height, viewport_height
+/// and brief, for the artboard the file becomes when it is new; empty without that file. Fail when it is not such an object, naming the wrong field.
+fn plan_of(dir: &Path) -> std::result::Result<serde_json::Map<String, Value>, String> {
+    let Ok(t) = std::fs::read_to_string(dir.join(PLAN)) else { return Ok(Default::default()) };
+    let all: serde_json::Map<String, Value> = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(|e| format!("{PLAN}: {e}"))?;
+    for (file, own) in &all {
+        let own = own.as_object().ok_or_else(|| format!("{PLAN}: {file} takes an object, as in {{\"label\": \"List\"}}"))?;
+        for (k, v) in own {
+            let fits = match k.as_str() { "label" | "brief" => v.is_string(), "width" | "height" => v.as_i64().is_some_and(|n| n > 0), "x" | "y" | "viewport_height" => v.is_number(), _ => false };
+            if !fits { return Err(format!("{PLAN}: {file}: wrong {k}; a file takes label and brief (text), width, height, x, y and viewport_height (numbers)")); }
+        }
+    }
+    Ok(all)
+}
+
 /// What `publish_dir` does with a file.
 #[derive(Debug, PartialEq)]
 enum Turn { New, Again, Same, Conflict(&'static str) }
@@ -956,7 +982,7 @@ fn turn(was: &Value, sha: &str) -> Turn {
 
 /// Publish each .html or .htm file right inside `dir` on `canvas`, in name order, sending only those whose content, with the stylesheets,
 /// scripts and images it links, changed since they were last sent from a folder of that name. A new one is labelled with its title,
-/// or its file name, and is `width` px wide (1440 when None) and `height` px tall (the viewport `view_h`, or its default, when
+/// or its file name, or as the plan of the folder says (see `plan_of`), and is `width` px wide (1440 when None) and `height` px tall (the viewport `view_h`, or its default, when
 /// None); one already there keeps its label, size and place. Return {published: [{file, id, label, warnings}], unchanged: how many,
 /// conflicts: [{file, id, why}] (see `turn`), failed: [{file, error}]}: a file that fails does not stop the others. End the process
 /// when `dir` cannot be read or has no such file.
@@ -965,8 +991,12 @@ fn publish_dir(canvas: &str, dir: &Path, width: Option<i64>, height: Option<i64>
         .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))).collect();
     if files.is_empty() { die(format!("no .html file in {}", dir.display())); }
     files.sort();
+    let plan = plan_of(dir).unwrap_or_else(|e| die(e));
     let known = call("GET", &format!("/api/canvas/{}/sent", enc(canvas)), None, 60);
     let (mut published, mut unchanged, mut conflicts, mut failed) = (Vec::new(), 0, Vec::new(), Vec::new());
+    for name in plan.keys().filter(|n| !files.iter().any(|f| f.file_name().is_some_and(|x| x.to_string_lossy() == n.as_str()))) {
+        failed.push(json!({"file": name, "error": format!("{PLAN} names it, but it is not in the folder")}));
+    }
     for f in &files {
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let html = match std::fs::read_to_string(f) { Ok(h) => h, Err(e) => { failed.push(json!({"file": name, "error": e.to_string()})); continue; } };
@@ -977,10 +1007,12 @@ fn publish_dir(canvas: &str, dir: &Path, width: Option<i64>, height: Option<i64>
             Turn::Conflict(why) => { conflicts.push(json!({"file": name, "id": was["artboard"], "why": why})); continue; }
             Turn::Again => json!({"label": was["label"], "artboard_id": was["artboard"], "viewport_height": view_h}),
             Turn::New => {
-                let w = width.unwrap_or(1440);
+                let own = plan.get(&name).unwrap_or(&Value::Null);
+                let w = own["width"].as_i64().or(width).unwrap_or(1440);
+                let view_h = own["viewport_height"].as_f64().or(view_h);
                 let tall = crate::flow::window_height(view_h.filter(|v| *v > 0.0), w).round() as i64;
-                let label = title_of(&html).unwrap_or_else(|| f.file_stem().unwrap_or_default().to_string_lossy().into_owned());
-                json!({"label": label, "width": w, "height": height.unwrap_or(tall), "viewport_height": view_h})
+                let label = own["label"].as_str().map(str::to_string).or_else(|| title_of(&html)).unwrap_or_else(|| f.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+                json!({"label": label, "width": w, "height": own["height"].as_i64().or(height).unwrap_or(tall), "viewport_height": view_h, "x": own["x"], "y": own["y"]})
             }
         };
         let mut body = body;
@@ -991,6 +1023,10 @@ fn publish_dir(canvas: &str, dir: &Path, width: Option<i64>, height: Option<i64>
             Ok(r) => {
                 let mut warn = r["warnings"].as_array().cloned().unwrap_or_default();
                 warn.extend(warnings(&html, "", 0, r["view_h"].as_f64(), frame(&r)).into_iter().map(Value::String));
+                if let Some(b) = plan.get(&name).filter(|_| was.is_null()).and_then(|p| p["brief"].as_str()) {
+                    let at = format!("/api/canvas/{}/artboards/{}/brief", enc(canvas), r["id"].as_str().unwrap_or(""));
+                    if let Err(e) = try_call("POST", &at, Some(json!({"brief": b})), 15) { failed.push(json!({"file": name, "id": r["id"], "error": format!("published, but without its brief: {e}")})); }
+                }
                 published.push(json!({"file": name, "id": r["id"], "label": r["label"], "warnings": warn}));
             }
             Err(e) => failed.push(json!({"file": name, "error": e})),
@@ -1949,9 +1985,14 @@ pub fn run(cli: Cli) {
         }
         Verb::Finish { comment, text, files, publish, answer, review, viewport_height, keep_vh, before, state, clip, clip_seconds, .. } => {
             let view_h = if keep_vh { Some(0.0) } else { viewport_height };
-            let c = call("GET", &format!("/api/comments/{comment}"), None, 15);
-            if c["state"] == "held" && c["meta"]["stopped"] == 1 { die(format!("the person stopped comment {comment}: leave it as it is and go on to the next one")); }
-            let cid = c["canvas_id"].as_str().unwrap_or("").to_string();
+            let mut on = std::collections::BTreeSet::new();
+            for n in &comment {
+                let c = call("GET", &format!("/api/comments/{n}"), None, 15);
+                if c["state"] == "held" && c["meta"]["stopped"] == 1 { die(format!("the person stopped comment {n}: leave it as it is and go on to the next one")); }
+                on.insert(c["canvas_id"].as_str().unwrap_or("").to_string());
+            }
+            if on.len() > 1 && !publish.is_empty() { die("--publish takes comments of one canvas: finish the ones of the other canvas in another call"); }
+            let cid = on.first().cloned().unwrap_or_default();
             let canvas = call("GET", &format!("/api/canvas/{cid}"), None, 15);
             let arts = canvas["artboards"].as_array().cloned().unwrap_or_default();
             let (mut published, mut touched) = (Vec::new(), csv(&files));
@@ -1986,11 +2027,16 @@ pub fn run(cli: Cli) {
                 published.push(r);
                 if files.is_empty() { touched.push(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()); }
             }
-            call("POST", &format!("/api/comments/{comment}/reply"), Some(json!({"text": text, "files": touched})), 15);
-            let done = if review { call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": "review"})), 15) }
-                       else { call("POST", &format!("/api/comments/{comment}/resolve"), Some(json!({"answered": answer})), 15) };
-            call("POST", &format!("/api/canvas/{cid}/status"), Some(json!({"text": "", "artboards": []})), 15);
-            json!({"comment": done, "published": published})
+            let end = |n: i64| {
+                try_call("POST", &format!("/api/comments/{n}/reply"), Some(json!({"text": text, "files": touched})), 15)?;
+                if review { try_call("POST", &format!("/api/comments/{n}/state"), Some(json!({"state": "review"})), 15) }
+                else { try_call("POST", &format!("/api/comments/{n}/resolve"), Some(json!({"answered": answer})), 15) }
+            };
+            let mut out = each(&comment, end);
+            for cid in &on { call("POST", &format!("/api/canvas/{cid}/status"), Some(json!({"text": "", "artboards": []})), 15); }
+            if let [_] = comment[..] { out = json!({"comment": out}); }
+            out["published"] = json!(published);
+            out
         }
         Verb::Cursor { canvas, agent, artboard, selector, action, text, leave } => {
             let body = if leave { json!({"agent": agent, "leave": true}) } else { json!({"agent": agent, "artboard": artboard, "selector": selector, "action": action, "text": text}) };
@@ -2244,7 +2290,7 @@ pub fn run(cli: Cli) {
             a
         }
         Verb::Phone { canvas, off } => phone(&canvas, off),
-        Verb::State { comment, state, text } => call("POST", &format!("/api/comments/{comment}/state"), Some(json!({"state": state, "text": text})), 15),
+        Verb::State { comment, state, text } => each(&comment, |n| try_call("POST", &format!("/api/comments/{n}/state"), Some(json!({"state": state, "text": text})), 15)),
         Verb::Reopen { comment, text } => call("POST", &format!("/api/comments/{comment}/reopen"), Some(json!({"text": text})), 15),
         Verb::Diverge { canvas, artboard, text } => call("POST", &format!("/api/canvas/{canvas}/diverge"), Some(json!({"artboard_id": artboard, "text": text})), 15),
         Verb::Verify { canvas, artboard, url, mode, chat, out, max_diff, width, height, before, state, .. } => {

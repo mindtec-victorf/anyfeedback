@@ -2129,3 +2129,33 @@ def test_files_places_finds_text_in_artboards_and_comments(env, anyfeedback_home
     got = cli(env, "files", "--q", "INVOICES", "--places")["places"]
     assert [(p["canvas"], p["artboard"], p.get("comment"), p["text"]) for p in got] == [(c, a, None, "List · Total of Invoices"), (c, None, n, "sort the invoices by date")]
     assert cli(env, "files", "--q", "unseen", "--places") == {"places": [], "more": False}
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="publish --dir is in the Rust engine")
+@pytest.mark.parametrize("start", ["create-canvas", "open"])
+def test_publish_dir_reads_how_each_artboard_is_born_from_one_file(env, anyfeedback_home, tmp_path, start):
+    c = cli(env, start, "--title", "T", "--chat", "chat-x")["id"]
+    d = tmp_path / "screens"
+    d.mkdir()
+    for n in ("list", "new"):
+        (d / f"{n}.html").write_text(f"<title>{n}</title><p>{n}</p>", encoding="utf-8")
+    (d / "artboards.json").write_text(json.dumps({"list.html": {"label": "Customers", "x": 40, "y": 80, "width": 1200, "height": 700, "brief": "for managers"}}), encoding="utf-8")
+    ids = {p["label"]: p["id"] for p in cli(env, "publish", "--canvas", c, "--dir", str(d))["published"]}
+    assert set(ids) == {"Customers", "new"}
+    a = next(x for x in _api(anyfeedback_home, "GET", f"/api/canvas/{c}", {})["artboards"] if x["id"] == ids["Customers"])
+    assert [a[k] for k in ("x", "y", "width", "height")] == [40, 80, 1200, 700]
+    assert cli(env, "brief", "--canvas", c, "--artboard", ids["Customers"])["artboard"] == "for managers"
+    (d / "artboards.json").write_text('{"list.html": {"lable": "x"}}', encoding="utf-8")
+    r = subprocess.run([*CMD, "publish", "--canvas", c, "--dir", str(d)], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
+    assert r.returncode == 1 and "wrong lable" in json.loads(r.stdout)["message"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="several comments in one call are in the Rust engine")
+def test_state_and_finish_take_several_comments(env, anyfeedback_home):
+    c = cli(env, "create-canvas", "--title", "T", "--chat", "chat-x")["id"]
+    a, b = (str(_post_comment(env, anyfeedback_home, c, t)["id"]) for t in ("one", "two"))
+    got = cli(env, "state", "--comment", a, "--comment", b, "--comment", "999", "--state", "doing", "--text", "On it")
+    assert [x["state"] for x in got["comments"]] == ["doing", "doing"] and [x["comment"] for x in got["failed"]] == [999]
+    got = cli(env, "finish", "--comment", f"{a},{b}", "--text", "Done")
+    assert [x["state"] for x in got["comments"]] == ["resolved", "resolved"] and got["failed"] == []
+    assert [[r["text"] for r in x["replies"]] for x in _api(anyfeedback_home, "GET", f"/api/canvas/{c}", {})["comments"]] == [["On it", "Done"]] * 2
