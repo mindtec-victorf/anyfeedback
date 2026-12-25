@@ -711,7 +711,8 @@ body.be #t-width, body.be #t-arch { display: none; }
 .be-ch, .be-play { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--t1); font: 550 var(--fs-ui) var(--f); white-space: nowrap; cursor: pointer; }
 .be-ch:hover, .be-play:hover { background: var(--s3); }
 .be-ch[aria-pressed="true"] { border-color: var(--sel); background: #5aa7ff22; }
-.be-steps { position: absolute; z-index: 5; left: 60px; bottom: 24px; width: min(440px, calc(100% - 120px)); max-height: calc(100% - 100px); overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); font: 400 var(--fs-ui) var(--f); }
+.be-dock { position: absolute; z-index: 5; left: 60px; bottom: 24px; display: flex; flex-direction: column; gap: 12px; width: min(440px, calc(100% - 120px)); max-height: calc(100% - 100px); pointer-events: none; }
+.be-steps { overflow: auto; pointer-events: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); font: 400 var(--fs-ui) var(--f); }
 .be-steps .hd { display: flex; align-items: center; height: 44px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .be-play { justify-content: center; width: 112px; height: 28px; margin-left: auto; font-size: 12px; }
 .be-play .i { width: 13px; height: 13px; }
@@ -723,10 +724,15 @@ body.be #t-width, body.be #t-arch { display: none; }
 .be-steps .p:hover { background: var(--s2); }
 .be-steps .p.on { background: var(--s3); }
 .be-steps .p.on i { background: var(--t1); color: #0c0d10; }
-:is(.be-bar, .be-steps)[hidden] { display: none; }
+:is(.be-bar, .be-dock, .be-steps, .be-now)[hidden] { display: none; }
+.be-steps .p > .i { flex: none; width: 14px; height: 14px; margin-left: auto; }
+.be-now { position: absolute; z-index: 9; left: 50%; top: 22px; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 24px); height: 40px; padding: 0 6px 0 14px; transform: translateX(-50%); border: 1px solid var(--line2); border-radius: 10px; background: var(--s1); font: 400 var(--fs-ui) var(--f); white-space: nowrap; }
+.be-now b { font-weight: 600; }
+.be-now span { margin-left: -6px; overflow: hidden; text-overflow: ellipsis; color: var(--t3); }
+.be-now .be-play { flex: none; margin: 0; }
 .phone .be-bar { left: 20px; top: 12px; }
-.phone .be-steps { left: 12px; bottom: 96px; width: calc(100% - 24px); }
-.phone .be-steps .p { display: none; }
+.phone .be-dock { left: 12px; bottom: 96px; width: calc(100% - 24px); }
+.phone .be-steps:not(.be-paths) .p { display: none; }
 .composer.sum .th-hd { height: auto; align-items: flex-start; padding: 12px 6px 0 14px; border: 0; }
 .nd-who { flex: 1; min-width: 0; }
 .nd-who b { display: block; font-weight: 600; }
@@ -1075,7 +1081,7 @@ body.be #t-width, body.be #t-arch { display: none; }
           logSent: "sent to", logHeld: "held, waiting to send", logClaimed: "agent took", logResolved: "resolved", logAnswered: "answered", logPublished: "published", logReleased: "comments sent to", logFailed: "failed", logAnswer: "reply sent to", copied: "selector copied",
           stSent: "1 sent", stRecv: "2 received", stWork: "3 working", stDone: "4 done", waitAgent: "waiting for the agent", agentGot: "agent received", logDelivered: "received by the agent",
           since: "since {d}", nowTag: "now", today: "today", solved: "Resolved", newComment: "New comment", cardNext: "Up next, {n}", ordinals: "st,nd,rd,th", cardNow: "Agent on it", cardAsk: "Question for you", cardDone: "Done", cardFailed: "Could not do it", cardStopped: "Stopped, artboard rejected", cardHeld: "Saved, not sent", cardSent: "Sent", after: "Starts after comment {n}", solve: "Solve", del: "Delete", accept: "Accept", askChange: "Ask for a change", reply: "Reply", another: "Another answer", manyTwo: "What should change in both?", manyMore: "What should change in all {n}?", outOfView: "out of view", showSpot: "Show it", waitLine: "Waiting for the agent to pick it up…", recvLine: "The agent received it and is reading…", queued: "In queue · {n} of {of}", queueLine: "In the agent's queue: {n} of {of}. It handles them in order.",
-          steps: "Step by step", questions: "Agent's questions", stop: "Stop", playSteps: "Play", whatChanged: "What changed", levels: "Level", insideN: "{n} inside", openIn: "Open the diagram inside", openInside: "Open inside",
+          steps: "Step by step", questions: "Agent's questions", stop: "Stop", playSteps: "Play", whatChanged: "What changed", walkPath: "Walk a path", stopOf: "{n} of {m}", how: "How", when: "When", levels: "Level", insideN: "{n} inside", openIn: "Open the diagram inside", openInside: "Open inside",
           gets: "Gets", does: "Does", gives: "Gives", connection: "Connection", fromTo: "{a} to {b}", ch_added: "New", ch_changed: "Changed", ch_removed: "Removed", gateAll: "All of these happen", gateAny: "Only one of these happens",
           node: "Block", wire: "Wire", general: "General", suggested: "recommended", unseen: "Seen", goTo: "Open #{n} on the canvas →", tabChat: "Chat", sheetComments: "Comments", doing: "In progress", review: "Waiting for your review", panelTip: "Chat, questions and updates", aboutL: "About: {name}", aboutOff: "Do not send which artboard it is about", chatPlaceholder: "Message the agent", agentName: "Agent", otherAnswer: "Another answer… (Enter sends)",
           k_request: "Request", k_server: "Server", k_service: "Service", k_queue: "Queue", k_worker: "Worker", k_db: "Database", k_external: "External", k_done: "Done", k_fail: "Failure", k_wait: "Waiting",
@@ -1094,7 +1100,7 @@ body.be #t-width, body.be #t-arch { display: none; }
           logSent: "enviado para", logHeld: "guardado, aguardando envio", logClaimed: "agente assumiu", logResolved: "resolvido", logAnswered: "respondido", logPublished: "publicada", logReleased: "comentários enviados para", logFailed: "falhou", logAnswer: "resposta enviada para", copied: "seletor copiado",
           stSent: "1 enviado", stRecv: "2 recebido", stWork: "3 trabalhando", stDone: "4 pronto", waitAgent: "aguardando o agente", agentGot: "agente recebeu", logDelivered: "recebido pelo agente",
           since: "desde {d}", nowTag: "agora", today: "hoje", solved: "Resolvidos", newComment: "Novo comentário", cardNext: "Na fila, {n}", ordinals: "º,º,º,º", cardNow: "Agente trabalhando", cardAsk: "Pergunta para você", cardDone: "Pronto", cardFailed: "Não deu certo", cardStopped: "Parado, prancheta recusada", cardHeld: "Salvo, não enviado", cardSent: "Enviado", after: "Começa depois do comentário {n}", solve: "Resolver", del: "Apagar", accept: "Aceitar", askChange: "Pedir mudança", reply: "Responder", another: "Outra resposta", manyTwo: "O que deve mudar nos dois?", manyMore: "O que deve mudar nos {n}?", outOfView: "fora da vista", showSpot: "Mostrar", waitLine: "Aguardando o agente pegar…", recvLine: "O agente recebeu e está lendo…", queued: "Na fila · {n}º de {of}", queueLine: "Na fila do agente: {n}º de {of}. Ele faz um por vez, em ordem.",
-          steps: "Passo a passo", questions: "Dúvidas do agente", stop: "Parar", playSteps: "Tocar", whatChanged: "O que mudou", levels: "Nível", insideN: "{n} dentro", openIn: "Abrir o diagrama de dentro", openInside: "Abrir por dentro",
+          steps: "Passo a passo", questions: "Dúvidas do agente", stop: "Parar", playSteps: "Tocar", whatChanged: "O que mudou", walkPath: "Percorrer um caminho", stopOf: "{n} de {m}", how: "Como", when: "Quando", levels: "Nível", insideN: "{n} dentro", openIn: "Abrir o diagrama de dentro", openInside: "Abrir por dentro",
           gets: "Recebe", does: "Faz", gives: "Entrega", connection: "Ligação", fromTo: "{a} para {b}", ch_added: "Novo", ch_changed: "Mudou", ch_removed: "Saiu", gateAll: "Tudo isto acontece", gateAny: "Só um destes acontece",
           node: "Bloco", wire: "Ligação", general: "Geral", suggested: "recomendada", unseen: "Vistos", goTo: "Abrir #{n} no canvas →", tabChat: "Chat", sheetComments: "Comentários", doing: "Em andamento", review: "Aguardando sua revisão", panelTip: "Chat, perguntas e atualizações", aboutL: "Sobre: {name}", aboutOff: "Não enviar de qual prancheta se trata", chatPlaceholder: "Mensagem ao agente", agentName: "Agente", otherAnswer: "Outra resposta… (Enter envia)",
           k_request: "Requisição", k_server: "Servidor", k_service: "Serviço", k_queue: "Fila", k_worker: "Worker", k_db: "Banco", k_external: "Externo", k_done: "Concluído", k_fail: "Falha", k_wait: "Espera",
@@ -1140,6 +1146,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     cv.panBy(-x, -y);
   });
   cv.on("camera", () => onCamera());
+  cv.on("camera", () => { if (cv.travelling) { cancelAnimationFrame(boardFrame); drawBoard(); } });
   cv.on("node-drag", (m) => { kick(); kickBoard(); drawWires(); if (frames.has(m.id)) askPositions(m.id); });
   cv.on("node-move", (m) => {
     const a = S && (S.artboards.find((x) => x.id === m.id) || (S.decisions || []).find((x) => x.id === m.id) || (S.backend && S.backend.nodes.find((x) => "b:" + x.id === m.id)));
@@ -1542,6 +1549,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   const LAZY_MARGIN = 1, LAZY_MIN_W = 240, LAZY_KEEP = 3, LIVE_MIN = 0.4, TOUCH_MS = 150, forceLive = new Set(), ported = new Map();
+  let portsOf = "";
   let lazyTimer = 0, zoomS = 0, zoomEnd = 0, keepCache = { key: "", ids: new Set() }, touched = [], pointerAt = null, touchTimer = 0;
 
   const THUMB_W = 320;
@@ -1900,7 +1908,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   const ENTER_MS = 420, ENTER_GAP = 45, ENTER_SPREAD = 500, ENTER_WAIT = 15000;
-  let entering = !!gl, enterAt = 0, plate = null, dots = null;
+  let entering = !!gl, enterAt = 0, plate = null, dots = null, shade = null;
 
   const DOT_GAP = 16, PIXELS_FROM = 4;
   const pxCv = el("canvas", "px-grid"), pxG = pxCv.getContext("2d");
@@ -1994,7 +2002,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    * board follows the transform the world shows at that frame and redraws every frame until it reaches the camera. The fade of the
    * picture `cascade` changed last starts at the first frame that draws it, and `cascade` goes on from there. While the canvas
    * opens, an artboard is a plate in the color of the placeholders, at its final place and size, and its page rises out of it, from 96% of the size and transparent to
-   * whole (see `enter`). An artboard with neither a picture nor its live page showing is that plate at any time. Does nothing without WebGL.
+   * whole (see `enter`). An artboard outside what is lit (see `lightUp`) is dimmed by the color of the canvas over it. An artboard with neither a picture nor its live page showing is that plate at any time. Does nothing without WebGL.
    * @returns {void}
    */
   const drawBoard = () => {
@@ -2056,8 +2064,7 @@ body.be #t-width, body.be #t-arch { display: none; }
         gl.uniform4f(glU.page, px, py, pw, ph);
         gl.uniform4f(glU.r, px, py, pw, ph);
       }
-      const show = into * (world.classList.contains("ac-lit") && !f.sec.hasAttribute("data-on") ? 0.26 : 1);
-      gl.uniform1f(glU.alpha, show);
+      gl.uniform1f(glU.alpha, into);
       gl.uniform4f(glU.col, ...(f.base || shows ? [1, 1, 1, 1] : plate));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.uniform1i(glU.img, 1);
@@ -2080,7 +2087,7 @@ body.be #t-width, body.be #t-arch { display: none; }
           gl.uniform1f(glU.wasH, L.ph / f.was.ph);
         }
         gl.uniform1f(glU.mixed, fading ? mixed : 1);
-        gl.uniform1f(glU.alpha, show * (k === "sharp" && f.was && L.key !== f.base.key ? 1 - mixed : 1));
+        gl.uniform1f(glU.alpha, into * (k === "sharp" && f.was && L.key !== f.base.key ? 1 - mixed : 1));
         gl.bindTexture(gl.TEXTURE_2D, L.tex);
         const lw = (L.pw || fw) * z * d, lh = (L.ph || fh) * z * d;
         gl.uniform4f(glU.r, px + L.box.x * lw, py + L.box.y * lh, L.box.w * lw, L.box.h * lh);
@@ -2088,6 +2095,15 @@ body.be #t-width, body.be #t-arch { display: none; }
       }
       gl.uniform1f(glU.mixed, 1);
       gl.uniform1f(glU.alpha, 1);
+      if (world.classList.contains("ac-lit") && !f.sec.hasAttribute("data-on")) {
+        const a = shows ? 1 : 0.74;
+        gl.uniform1i(glU.img, 0);
+        gl.uniform1f(glU.dim, 0);
+        gl.uniform4f(glU.r, px, py, pw, ph);
+        if (!shade) shade = colorOf("--bg");
+        gl.uniform4f(glU.col, shade[0] * a, shade[1] * a, shade[2] * a, a);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
     }
     if (settled && performance.now() - camAt > 250) sharpen();
   };
@@ -2616,9 +2632,40 @@ body.be #t-width, body.be #t-arch { display: none; }
   for (const t of ["pointerover", "pointermove", "pointerleave", "pointerdown"]) stage.addEventListener(t, trackPointer, { passive: true, capture: true });
 
   /**
+   * Return what the place of the element edge `e` leaves from depends on: its selector and the revision of its artboard.
+   * @param {Object} e edge from the API
+   * @returns {string} key
+   */
+  const portKey = (e) => `${e.from_selector} ${(S.artboards.find((a) => a.id === leadOf(e.from)) || {}).rev}`;
+
+  /**
+   * Return the artboards whose page has to load once, at any zoom, to tell where an edge leaves from: those with an edge whose element was
+   * not found yet in their current revision. `ported` keeps [key, x, y] by edge, without x and y for an element the page does not have.
+   * @returns {Set<string>} artboard ids
+   */
+  const portless = () => new Set((S.edges || []).filter((e) => e.from_selector && (ported.get(e.id) || [])[0] !== portKey(e)).map((e) => leadOf(e.from)));
+
+  /**
+   * Put the edges of a canvas just opened where this browser last saw their elements, so no page loads again for that.
+   * @returns {void}
+   */
+  const recallPorts = () => {
+    if (portsOf === ID) return;
+    portsOf = ID;
+    let kept = {};
+    try { kept = JSON.parse(getPref("anyfeedback.ports." + ID, "{}")); } catch (e) { return; }
+    for (const e of S.edges || []) {
+      const p = kept[e.id];
+      if (!Array.isArray(p) || p[0] !== portKey(e)) continue;
+      ported.set(e.id, p);
+      cv.setPort(e.id, p.length > 1 ? { x: p[1], y: p[2] } : null);
+    }
+  };
+
+  /**
    * The artboards whose page has to load once for something on them to find its place: an open comment, or another element of one,
-   * whose position is not known nor stored with it (see `storedPos`), an edge that leaves from an element not found yet (`ported`
-   * keeps the selector each edge was last placed by), or an agent cursor on an element.
+   * whose position is not known nor stored with it (see `storedPos`), an edge that leaves from an element not found yet (see
+   * `portless`), or an agent cursor on an element.
    * @returns {Set<string>} artboard ids
    */
   const unplaced = () => {
@@ -2628,7 +2675,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       if (c.artboard_id && !pos.has(c.id) && !storedPos(c) && !(c.anchor && c.anchor.kind === "verdict")) ids.add(c.artboard_id);
       ((c.meta && c.meta.targets) || []).forEach((g, n) => { if (n > 0 && g.anchor && !subPos.has(`t:${c.id}:${n}`)) ids.add(g.artboard_id); });
     }
-    for (const e of S.edges || []) if (e.from_selector && ported.get(e.id) !== e.from_selector) ids.add(leadOf(e.from));
+    for (const id of portless()) ids.add(id);
     for (const e of wireEnds()) { const a = S.artboards.find((x) => x.id === e.artboard), at = spots.get(e.artboard + "|" + e.selector); if (a && (!at || at.rev !== a.rev)) ids.add(a.id); }
     for (const p of agents.values()) if (p.data.selector) ids.add(p.data.artboard);
     return ids;
@@ -2636,7 +2683,7 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Tell whether artboard `id` should have its page loaded: the zoom is at least LIVE_MIN or the artboard was touched and is
-   * readable at that zoom, loaded or not, by mouse and finger alike; and it is among the LAZY_KEEP
+   * readable at that zoom, loaded or not, by mouse and finger alike, or an edge waits for it (see `portless`); and it is among the LAZY_KEEP
    * artboards, the one touched last first and then the nearest the centre of the view, that the person touched (see `touch`), that have no still to show once the server answered it has none, or that something on them waits for (see `unplaced`), whose
    * box on screen is readable and reaches into the stage grown by LAZY_MARGIN (one stage size) on every side; every other
    * artboard shows its still on the board. Readable is
@@ -2653,14 +2700,15 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (!S || !cv.box(id) || forceLive.has(id)) return true;
     const { x: cx, y: cy, s } = cv.cam, key = `${cx},${cy},${s},${S.artboards.length}`;
     if (keepCache.key !== key) {
-      const w = STAGE.w, h = STAGE.h, near = [], wanted = unplaced();
+      const w = STAGE.w, h = STAGE.h, near = [], wanted = unplaced(), seeking = entering ? new Set() : portless();
       for (const a of S.artboards) {
         const b = cv.box(a.id), f = frames.get(a.id);
         if (!b || (f && (f.still || (f.stillWant && !f.stillWant.miss)) && !touched.includes(a.id) && !wanted.has(a.id))) continue;
         const k = f && f.iframe ? 2 : 1, mx = w * LAZY_MARGIN * k, my = h * LAZY_MARGIN * k;
         const l = cx + b.x * s, t = cy + b.y * s, rr = l + b.w * s, bb = t + b.h * s;
         const close = s >= LIVE_MIN;
-        if ((close || touched.includes(a.id)) && rr - l >= (k === 2 && close && !TOUCH ? 0 : LAZY_MIN_W / k) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
+        const big = (close || touched.includes(a.id)) && rr - l >= (k === 2 && close && !TOUCH ? 0 : LAZY_MIN_W / k);
+        if ((big || seeking.has(a.id)) && l < w + mx && rr > -mx && t < h + my && bb > -my) {
           near.push([a.id === touched[0] ? -1 : Math.hypot((l + rr - w) / 2, (t + bb - h) / 2), a.id]);
         }
       }
@@ -4017,11 +4065,11 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {void}
    */
   const lightUp = (over) => {
-    if (walkTimer || composer) return;
+    if (walkTimer || composer || walking) return;
     cv.light(over || stepLight(hotStep));
     kickBoard();
   };
-  cv.on("edge-over", (m) => { if (cardEdges.some((e) => e.id === m.id)) lightUp(m.over ? { ids: [m.id], also: [] } : null); });
+  cv.on("edge-over", (m) => { if (S.edges.length || cardEdges.length) lightUp(m.over ? { ids: [m.id], also: [] } : null); });
 
   /**
    * Fill the canvas section of back-end node `b` with its icon, title and line, tinted by its kind, how many nodes are inside and how many
@@ -4234,16 +4282,109 @@ body.be #t-width, body.be #t-arch { display: none; }
     lightStep(1);
   };
 
-  const backBar = el("div", "be-bar"), backSteps = el("section", "be-steps");
-  for (const n of [backBar, backSteps]) { n.hidden = true; n.addEventListener("pointerdown", (e) => e.stopPropagation()); n.addEventListener("click", (e) => e.stopPropagation()); stage.append(n); }
+  const backBar = el("div", "be-bar"), backDock = el("div", "be-dock"), backSteps = el("section", "be-steps"), pathList = el("section", "be-steps be-paths"), pathNow = el("div", "be-now");
+  pathNow.setAttribute("role", "status");
+  backDock.append(backSteps, pathList);
+  backSteps.hidden = pathList.hidden = true;
+  for (const n of [backBar, backDock, pathNow]) { n.hidden = n !== backDock; n.addEventListener("pointerdown", (e) => e.stopPropagation()); n.addEventListener("click", (e) => e.stopPropagation()); stage.append(n); }
+
+  let walking = null;
+
+  /**
+   * Return the name of an end of a flow arrow: a screen, a decision or a back-end node.
+   * @param {string} id "b:<node>" or the id of a screen or decision
+   * @returns {string} name
+   */
+  const endName = (id) => (id.startsWith("b:") ? nodeName(id.slice(2)) : (S.artboards.concat(S.decisions || []).find((x) => x.id === id) || { label: id }).label);
+
+  /**
+   * Return the camera that shows canvas node `id` in the middle: a screen over two thirds of the width, a card at a size easy to read.
+   * @param {string} id canvas node id
+   * @returns {({x: number, y: number, s: number}|null)} camera, or null when the node is not drawn
+   */
+  const pathShot = (id) => {
+    const b = cv.box(id), W = stage.clientWidth, H = stage.clientHeight, card = id.startsWith("b:");
+    if (!b) return null;
+    const top = b.y + (card ? 0 : 40), h = b.h + (card ? 40 : 0), s = Math.min((card ? Math.min(323, W * 0.6) : W * 0.65) / b.w, (H * 0.76) / h);
+    return { s, x: W / 2 - (b.x + b.w / 2) * s, y: H / 2 - 10 - (top + h / 2) * s };
+  };
+
+  /**
+   * Walk path `p`: the camera stops at each place its arrows go through, in order, saying where it is and how the person leaves it. Esc and
+   * Stop end it, and the end brings the camera back to where it was.
+   * @param {{title: string, edges: string[]}} p path from the API
+   * @returns {Promise<void>} resolves when it ends
+   */
+  const walkPath = async (p) => {
+    const links = p.edges.map((id) => view().edges.find((e) => e.id === id));
+    if (links.some((e) => !e)) return;
+    closeComposer();
+    if (openId != null) { openId = null; drawThread(); }
+    walk(false);
+    const mine = walking = { cam: { ...cv.cam } }, stops = [links[0].from, ...links.map((e) => e.to)], wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    drawPaths();
+    for (let i = 0; i < stops.length; i++) {
+      const e = links[i], cam = pathShot(stops[i]), how = e && (e.how || e.label);
+      const stop = el("button", "be-play", L.stop);
+      stop.type = "button";
+      stop.insertAdjacentHTML("afterbegin", UI.icon("no"));
+      stop.addEventListener("click", () => stopPath());
+      pathNow.replaceChildren(el("b", "", endName(stops[i])), el("span", "", L.stopOf.replace("{n}", i + 1).replace("{m}", stops.length) + (how ? ", " + how.toLowerCase() : "")), stop);
+      cv.light({ ids: e ? [e.id] : [], also: [stops[i]] });
+      kickBoard();
+      if (cam) await cv.travel(cam, still() ? 0 : i ? 800 : 600);
+      if (walking !== mine) return;
+      await wait(350);
+      if (e && walking === mine && !still()) cv.pulse(e.id);
+      await wait(e ? 1050 : 1500);
+      if (walking !== mine) return;
+    }
+    stopPath();
+  };
+
+  /**
+   * End the walk of a path, taking the camera back to where it was before it.
+   * @returns {void}
+   */
+  const stopPath = () => {
+    if (!walking) return;
+    const { cam } = walking;
+    walking = null;
+    lightUp(null);
+    drawPaths();
+    cv.travel(cam, still() ? 0 : 500);
+  };
+
+  /**
+   * Draw the paths of the flow, each a button that walks it, and hide them with the steps while one is walked, inside a node and without any.
+   * @returns {void}
+   */
+  const drawPaths = () => {
+    const list = (S && S.paths) || [];
+    pathNow.hidden = !walking;
+    backDock.hidden = !!walking;
+    pathList.hidden = !!level || !list.length;
+    if (pathList.hidden) return;
+    pathList.setAttribute("aria-label", L.walkPath);
+    pathList.replaceChildren(el("div", "hd", L.walkPath), ...list.map((p, i) => {
+      const n = el("button", "p"), tx = el("span");
+      n.type = "button";
+      tx.append(el("b", "", p.title), el("small", "", p.text));
+      n.append(el("i", "", String(i + 1)), tx);
+      n.insertAdjacentHTML("beforeend", UI.icon("play"));
+      n.addEventListener("click", () => walkPath(p));
+      return n;
+    }));
+  };
 
   /**
    * Draw over the page the way down to the level shown, the What changed button when something did, and, on the page, the steps with Play.
    * @returns {void}
    */
   const drawBack = () => {
+    drawPaths();
     const b = S && S.backend && S.backend.nodes.length ? S.backend : null, up = new Map(b ? b.nodes.map((n) => [n.id, n]) : []);
-    backBar.hidden = !b;
+    backBar.hidden = !b || !(level || [...b.nodes, ...b.wires].some((x) => x.in || x.change));
     backSteps.hidden = !b || !!level || !b.steps.length;
     if (!b) return;
     const way = [];
@@ -5610,6 +5751,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    */
   const hideFocus = (ms) => { clearTimeout(focusHide); focusHide = setTimeout(() => { focusCard.hidden = true; }, ms); };
   cv.on("focus", (m) => {
+    if (!level) lightUp(m.id ? { ids: S.edges.filter((e) => e.from === m.id || e.to === m.id).map((e) => e.id), also: [m.id] } : null);
     if (!m.id || level) { hideFocus(400); return; }
     clearTimeout(focusHide);
     const name = (id) => (S.artboards.find((a) => a.id === id) || (S.decisions || []).find((d) => d.id === id) || { label: nodeName(id.replace(/^b:/, "")) }).label;
@@ -5660,11 +5802,12 @@ body.be #t-width, body.be #t-arch { display: none; }
     document.body.classList.toggle("be", !!level);
     world.classList.toggle("diff", diff);
     const { arts: all, edges: links } = view(), cards = cardsOf(level);
-    const arts = level ? [] : all, edges = level ? [] : links.map((e) => (touchesCard(e) ? { ...e, wire: true } : e));
+    const arts = level ? [] : all, edges = level ? [] : links.map((e) => ({ ...e, page: true, wire: touchesCard(e), fork: e.fork || (nodesIn("").find((n) => "b:" + n.id === e.from) || {}).fork }));
     if (lookFile !== S.file_id) { lookFile = S.file_id; cv.setLook(edgeLook()); }
     cardEdges = cards.edges.concat(edges.filter((e) => e.wire));
     cv.set({ nodes: arts.map((a) => ({ id: a.id, width: widthOf(a), height: heightOf(a), x: a.x, y: a.y, group: a.group, state: a.state, a }))
       .concat(level ? [] : (S.decisions || []).map((d) => ({ id: d.id, width: 168, height: 104, x: d.x, y: d.y, diamond: true, d })), cards.nodes), edges: edges.concat(cards.edges) });
+    recallPorts();
     drawLevel();
     drawBack();
     phoneHead();
@@ -6898,6 +7041,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {void}
    */
   const onEscape = () => {
+    if (walking) return stopPath();
     if (full) return closeFull();
     if (ctx) return closeCtx();
     if (peekTimer) { peekOff = peekX < EDGE; return closePeek(); }
@@ -8338,7 +8482,8 @@ body.be #t-width, body.be #t-arch { display: none; }
         else if (typeof it.id === "string" && it.id.startsWith("t:")) subPos.set(it.id, Object.assign({ artboard: id }, it));
         else if (typeof it.id === "string" && it.id.startsWith("e:")) {
           const e = (S.edges || []).find((x) => x.id === it.id.slice(2));
-          if (e) ported.set(e.id, e.from_selector);
+          if (e) ported.set(e.id, it.found === "none" ? [portKey(e)] : [portKey(e), it.x, it.y]);
+          if (e) setPref("anyfeedback.ports." + ID, JSON.stringify(Object.fromEntries(S.edges.filter((x) => ported.has(x.id)).map((x) => [x.id, ported.get(x.id)]))));
           cv.setPort(it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y });
         }
         else if (typeof it.id === "string" && it.id.startsWith("a:")) {
@@ -9377,12 +9522,18 @@ body.be #t-width, body.be #t-arch { display: none; }
       walk(false);
       const label = L.fromTo.replace("{a}", nodeName(w.from)).replace("{b}", nodeName(w.to));
       openComposer(null, { kind: "wire", anchor: { kind: "wire", wire: w.id, t: Math.round(m.t * 1000) / 1000, from: w.from, to: w.to, x: p.x, y: p.y }, x: p.x, y: p.y, label, more: el("div", "nd-sum"), sub: L.connection });
+      cv.light({ ids: [m.id], also: [] });
       return;
     }
     const e = (S.edges || []).find((x) => x.id === m.id), p = cv.edgePoint(m.id, m.t);
-    if (!picking || composer || !e || !p) return;
-    const label = arrowName(e.from, e.to) + (e.label ? ` · ${e.label}` : "");
-    openComposer(null, { kind: "edge", anchor: { kind: "edge", edge: e.id, t: Math.round(m.t * 1000) / 1000, from: e.from, to: e.to, x: p.x, y: p.y }, x: p.x, y: p.y, label });
+    if (!e || !p) return;
+    walk(false);
+    const label = L.fromTo.replace("{a}", endName(e.from)).replace("{b}", endName(e.to)), more = el("div", "nd-sum"), dl = el("dl");
+    for (const [k, v] of [[L.how, e.how || e.label], [L.when, e.logic]]) if (v) dl.append(el("dt", "", k), el("dd", "", v));
+    if (dl.childNodes.length) more.append(dl);
+    openComposer(null, { kind: "edge", anchor: { kind: "edge", edge: e.id, t: Math.round(m.t * 1000) / 1000, from: e.from, to: e.to, x: p.x, y: p.y }, x: p.x, y: p.y, label, more, sub: L.connection });
+    cv.light({ ids: [e.id], also: [] });
+    kickBoard();
   });
 
   /**

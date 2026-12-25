@@ -364,6 +364,25 @@ fn choice(v: &Value, key: &str, owner: &str, allowed: &[&str]) -> Result<Value> 
     }
 }
 
+/// Validate the `paths` of flow.json, the walks a person can play over the arrows `edges`, and return them as [{id, title, text,
+/// edges}]: `title` up to 120 characters, `text` up to 200 and `edges` the ids of the arrows in the order they are followed. Fail
+/// with `Bad` when an id is invalid or repeated, a path has no arrow, or an arrow does not exist or does not leave from where the
+/// one before it arrives.
+fn paths(data: &Value, edges: &[Value]) -> Result<Vec<Value>> {
+    let mut seen = HashSet::new();
+    items(data, "paths").iter().map(|p| {
+        let id = check_id(p.get("id"), &mut seen, "path")?;
+        let (ids, mut at) = (items(p, "edges"), Value::Null);
+        if ids.is_empty() { return Err(Error::Bad(format!("path {id} has no edges"))); }
+        for x in ids {
+            let e = edges.iter().find(|e| e["id"] == *x).ok_or_else(|| Error::Bad(format!("path {id} names an edge that does not exist: {x}")))?;
+            if !at.is_null() && e["from"] != at { return Err(Error::Bad(format!("path {id}: edge {x} does not leave from where the one before it arrives"))); }
+            at = e["to"].clone();
+        }
+        Ok(json!({"id": id, "title": text(p.get("title"), 120), "text": text(p.get("text"), 200), "edges": ids}))
+    }).collect()
+}
+
 /// Validate the `backend` section of flow.json and return it as {title, nodes, wires, steps}, or null when absent. `nodes` lists
 /// {id, kind, title, line, rows, code, join, fork, in, gets, does, gives, source, change, x, y}: `kind` is one of KINDS ("service"
 /// when missing), `line` the short text under the title, `rows` up to 40 [key, value] text pairs, `code` a short text shown in
@@ -448,8 +467,8 @@ fn backend(data: Option<&Value>) -> Result<Value> {
 /// time of the screen's file and of the folder's other files. `decisions` lists the points where
 /// the flow splits as {id, label, from, from_selector, x, y}: a question (`label`, up to 120 characters) asked after screen
 /// `from`, which the canvas draws as a diamond; its id shares the namespace of the screens. `edges` lists {id, from, to, label,
-/// logic, from_selector} between screens, decisions and back-end nodes of the page, a node as "b:<id>" (a screen or decision with the same id comes first): first, for each decision, the edge "d:<decision>" from its screen
-/// (leaving `from_selector`, when set) to it, then the edges of flow.json. `backend` is the optional back-end view checked by `backend`, or null. Fail with `Bad` naming the
+/// logic, from_selector, how, back, fork} between screens, decisions and back-end nodes of the page, a node as "b:<id>" (a screen or decision with the same id comes first): first, for each decision, the edge "d:<decision>" from its screen
+/// (leaving `from_selector`, when set) to it, then the edges of flow.json. `backend` is the optional back-end view checked by `backend`, or null, and `paths` the walks checked by `paths`. Fail with `Bad` naming the
 /// problem when the file is missing or is not JSON, an id is invalid or repeated, a file lies outside the folder, is missing or
 /// is larger than 20 MB, `chosen` names no version of its screen, the screens pass a page limit of [`crate::check_page`] (their
 /// versions, the sum of width x height, the sum of their file sizes), or a decision or an edge names a screen or decision that
@@ -531,10 +550,12 @@ pub fn load(folder: &Path) -> Result<Flow> {
         let eid = check_id(e.get("id"), &mut eseen, "edge")?;
         let at = |key: &str| end(e.get(key)).ok_or_else(|| Error::Bad(format!("edge {eid} points to a screen that does not exist: {}", show(e.get(key)))));
         edges.push(json!({"id": eid, "from": at("from")?, "to": at("to")?, "label": str_or(e, "label", ""), "logic": str_or(e, "logic", ""),
-                          "from_selector": str_or(e, "from_selector", ""), "color": color(e.get("color"))}));
+                          "from_selector": str_or(e, "from_selector", ""), "color": color(e.get("color")),
+                          "how": text(e.get("how"), 200), "back": e["back"] == true, "fork": choice(e, "fork", &format!("edge {eid}"), &["all", "any"])?}));
     }
+    let paths = paths(&data, &edges)?;
     let title = str_or(&data, "title", &root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-    Ok(Flow { data: json!({"title": title, "screens": screens, "decisions": decisions, "edges": edges, "backend": back}), files })
+    Ok(Flow { data: json!({"title": title, "screens": screens, "decisions": decisions, "edges": edges, "paths": paths, "backend": back}), files })
 }
 
 /// Apply `change` to the parsed `folder`/flow.json and write it back with every other field kept, through a temporary file
@@ -2040,6 +2061,12 @@ mod tests {
         assert_eq!(load(&root).unwrap().data["edges"][0]["to"], json!("b:api"));
         write("save");
         assert!(load(&root).is_err());
+        let walk = |walk: Value| shelf::write_all(&root, &[("flow.json".into(), Some(json!({"version": 1, "title": "T", "screens": [{"id": "a", "file": "screens/a.html"}], "backend": {"nodes": nodes},
+            "edges": [{"id": "go", "from": "a", "to": "api", "how": "Clicks"}, {"id": "home", "from": "api", "to": "a", "back": true}], "paths": [{"id": "p", "title": "P", "edges": walk}]}).to_string().into_bytes()))]).unwrap();
+        walk(json!(["go", "home", "go"]));
+        let f = load(&root).unwrap().data;
+        assert_eq!((&f["paths"][0]["edges"][1], &f["edges"][0]["how"], &f["edges"][1]["back"]), (&json!("home"), &json!("Clicks"), &json!(true)));
+        for bad in [json!([]), json!(["go", "go"]), json!(["none"])] { walk(bad.clone()); assert!(load(&root).is_err(), "{bad}"); }
         let _ = std::fs::remove_dir_all(&root);
     }
 

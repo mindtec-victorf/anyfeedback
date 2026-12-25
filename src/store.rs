@@ -829,7 +829,7 @@ impl Store {
     /// doing or replied on it, 0 when never, and `live_until`, `claim_ttl()` seconds later, until when it counts as being worked on), live status, flow error, `chat_host` (the app session id
     /// recorded for its chat by [`Store::set_host`], empty when none), `agent` (the name recorded by [`Store::set_agent`], empty when none) and `file_held`, the number of held
     /// comments in every canvas of its file. A canvas bound to a flow folder
-    /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
+    /// takes its artboards (with `group`), edges, `paths` and `backend` from flow.json, or from its last valid flow.json while the file is
     /// invalid, and `flow_error` names the problem (when the folder is not on this machine, the folder and how to relink it, see
     /// `missing_flow`), with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
@@ -845,7 +845,7 @@ impl Store {
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
-        let (mut edges, mut decisions, mut flow_error, mut flow_limit, mut backend) = (json!([]), json!([]), String::new(), Value::Null, Value::Null);
+        let (mut edges, mut decisions, mut flow_error, mut flow_limit, mut backend, mut paths) = (json!([]), json!([]), String::new(), Value::Null, Value::Null, json!([]));
         let flow_at = c.get("flow_dir").and_then(Value::as_str).map(|d| self.at(canvas_id, d));
         let mut arts: Vec<Value> = if let Some(dir) = flow_at.as_deref() {
             let (fl, err) = self.flow_of(canvas_id, dir);
@@ -859,6 +859,7 @@ impl Store {
                     decisions = f.data["decisions"].clone();
                     c.insert("title".into(), f.data["title"].clone());
                     backend = f.data["backend"].clone();
+                    paths = f.data["paths"].clone();
                     f.data["screens"].as_array().cloned().unwrap_or_default().into_iter().enumerate().map(|(i, mut sc)| {
                         let src = format!("/f/{canvas_id}/{}", sc["path"].as_str().unwrap_or(""));
                         sc["canvas_id"] = json!(canvas_id);
@@ -925,7 +926,7 @@ impl Store {
         Ok(json!({
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host, "agent": agent,
             "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "releases": self.releases(canvas_id)?, "checks": self.checks(canvas_id, &arts, flow_at.is_some())?, "shapes": self.shapes(canvas_id)?,
-            "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
+            "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "paths": paths, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
         }))

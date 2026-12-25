@@ -18,15 +18,15 @@
     + ".ac-edge-label.ac-show{opacity:1;pointer-events:auto}"
     + ".ac-jump{stroke-dasharray:calc(var(--ac-w) * 3.4)}"
     + ".ac-ln,.ac-edge-dot,.ac-edge-label{transition:opacity .15s}"
-    + ".ac-focus :is(.ac-ln,.ac-edge-dot):not([data-lit]){opacity:.12}.ac-focus .ac-over:not([data-lit]){opacity:.05}"
+    + ".ac-focus:not(.ac-lit) :is(.ac-ln,.ac-edge-dot):not([data-lit]){opacity:.12}.ac-focus:not(.ac-lit) .ac-over:not([data-lit]){opacity:.05}"
     + ".ac-ln:is(.ac-hover,.ac-focus [data-lit]){stroke:var(--ac-edge,#0d99ff);stroke-width:calc(var(--ac-w) * 1.35)}.ac-focus .ac-edge-label[data-lit]{opacity:1}"
     + ".ac-story [data-main]{display:none!important}"
-    + ".ac-wire.ac-ln{stroke:var(--ac-wire,#747a88);--ac-w:max(5.8px,calc(1.5px * var(--inv,1)))}.ac-wire.ac-ln.ac-hover{stroke:var(--ac-hot,#5aa7ff)}.ac-wire.ac-ln[data-on]{stroke:#e4e8f2}"
-    + ".ac-edge-dot.ac-wire,.ac-flow:not(.ac-wire){display:none}.ac-flow{fill:none;stroke:url(#ac-live);stroke-width:max(11.5px,calc(3px * var(--inv,1)));stroke-linecap:round;stroke-dasharray:22 100;stroke-dashoffset:22;opacity:0;pointer-events:none}"
+    + ".ac-wire.ac-ln{stroke:var(--ac-wire,#747a88);--ac-w:calc(1.5px * var(--inv,1))}.ac-wire.ac-ln.ac-hover{stroke:var(--ac-hot,#5aa7ff)}.ac-wire.ac-ln[data-on]{stroke:#e4e8f2}"
+    + ".ac-edge-dot.ac-wire:not(.ac-port){display:none}.ac-ln.ac-page[data-on]{stroke:var(--ac-hot,#5aa7ff);stroke-width:calc(var(--ac-w) * 1.35)}.ac-flow{fill:none;stroke:url(#ac-live);stroke-width:calc(3px * var(--inv,1));stroke-linecap:round;stroke-dasharray:22 100;stroke-dashoffset:22;opacity:0;pointer-events:none}"
     + ".ac-flow[data-on]{opacity:1;animation:ac-flow 1.3s linear infinite}@keyframes ac-flow{to{stroke-dashoffset:-100}}"
     + ".ac-edge-label.ac-wire{opacity:1;transform:translate(-50%,-50%);font:400 calc(11px * var(--ac-u,1)) ui-monospace,monospace;padding:calc(2px * var(--ac-u,1)) calc(5px * var(--ac-u,1));border-radius:calc(4px * var(--ac-u,1));max-width:none;white-space:nowrap;pointer-events:none}"
     + ".ac-node.ac-card{z-index:3}.ac-gate text{font:700 calc(10px * var(--ac-u,1)) system-ui,sans-serif;fill:#0c0d10;text-anchor:middle;dominant-baseline:central}.ac-gate{pointer-events:auto}"
-    + ".ac-lit :is(.ac-wire,.ac-gate,.ac-node):not([data-on],.ac-flow,.ac-edge-hit){opacity:.26}.ac-gate,.ac-node{transition:opacity .2s}"
+    + ".ac-lit :is(.ac-wire,.ac-ln,.ac-edge-dot,.ac-gate,.ac-node):not([data-on],.ac-flow,.ac-edge-hit){opacity:.26}.ac-gate,.ac-node{transition:opacity .2s}"
     + "@media (prefers-reduced-motion:reduce){.ac-flow[data-on]{opacity:0}}"
     + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
     + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
@@ -862,13 +862,15 @@
           edgeEls.set(e.id, g);
         }
         const wire = e.wire && wires.routes.get(e.id), q = e.wire ? wire && wire.q : route(e);
-        for (const n of Object.values(g)) { n.style.display = q ? "" : "none"; n.classList.toggle("ac-wire", !!e.wire); if (e.change) n.dataset.change = e.change; else delete n.dataset.change; }
+        for (const n of Object.values(g)) { n.style.display = q ? "" : "none"; n.classList.toggle("ac-wire", !!e.wire); n.classList.toggle("ac-page", !!e.page); if (e.change) n.dataset.change = e.change; else delete n.dataset.change; }
         if (!q) { curves.delete(e.id); continue; }
         curves.set(e.id, q);
         g.hit.setAttribute("d", "M" + q.map((p) => `${p.x} ${p.y}`).join("L"));
         const spot = wire ? { ...longest(q, wire.from), room: 600 } : labelSpot(q, named);
         g.dot.setAttribute("cx", q[0].x);
         g.dot.setAttribute("cy", q[0].y);
+        g.dot.classList.toggle("ac-port", ports.has(e.id));
+        if (e.how) g.label.classList.add("ac-wire");
         g.label.textContent = e.label || "";
         if (e.logic) g.label.dataset.logic = e.logic; else delete g.label.dataset.logic;
         g.label.hidden = !e.label;
@@ -883,7 +885,7 @@
         const jump = rankOf.has(e.from) && rankOf.has(e.to) && rankOf.get(e.to) !== rankOf.get(e.from) + 1;
         const near = focused != null && (e.from === focused || e.to === focused);
         for (const n of Object.values(g)) { n.toggleAttribute("data-main", onMain); n.toggleAttribute("data-lit", near); }
-        for (const n of [g.path, g.over]) n.classList.toggle("ac-jump", (jump && !onMain && !e.wire) || (kind === "any" && skin.join === "line"));
+        for (const n of [g.path, g.over]) n.classList.toggle("ac-jump", (e.back || (jump && !onMain && !e.wire)) || (kind === "any" && skin.join === "line"));
       }
       const drawn = edges.filter((e) => curves.has(e.id));
       paths(drawn.map((e) => curves.get(e.id)), named.map((o) => ({ ...o, t: o.t + labelHeight }))).forEach((d, k) => {
@@ -893,7 +895,7 @@
           if (d.last === name && !bare) n.setAttribute("marker-end", e.wire ? "url(#ac-point)" : arrowFor(colorOf(e, edges.indexOf(e)))); else n.removeAttribute("marker-end");
         }
       });
-      for (const e of drawn.filter((x) => x.wire)) { const d = rounded(curves.get(e.id)); edgeEls.get(e.id).flow.setAttribute("d", d.line); }
+      for (const e of drawn) { const d = rounded(curves.get(e.id)); edgeEls.get(e.id).flow.setAttribute("d", d.line); }
       drawJoins(joined);
       drawGates(wires.gates);
       light(lit);
@@ -974,7 +976,7 @@
      * @returns {string} url(#...) reference
      */
     const arrowFor = (color) => {
-      if (!color) return "url(#ac-arrow)";
+      if (!color) return "url(#ac-point)";
       const id = "ac-arrow-" + color.replace(/[^a-z0-9]/gi, "");
       if (!markers.has(id)) {
         markers.add(id);
@@ -1117,6 +1119,44 @@
      * @returns {void}
      */
     const look = (cam, anim = false) => { if (glide) { cancelAnimationFrame(glide.raf); glide = null; } c.userCam = true; c.cam = { x: cam.x, y: cam.y, s: Math.max(0.02, Math.min(8, cam.s)) }; apply(anim); };
+
+    let trip = 0;
+
+    /**
+     * Move the camera to `cam` in `ms`, starting and ending slowly, with the zoom changing evenly to the eye. A later trip takes its place.
+     * `travelling` is true while it emits `camera`, which it does inside an animation frame.
+     * @param {{x: number, y: number, s: number}} cam where to stop
+     * @param {number} ms how long it takes; 0 goes at once
+     * @returns {Promise<boolean>} true on arrival, false when another trip began
+     */
+    const travel = (cam, ms) => new Promise((done) => {
+      const mine = ++trip, a = { ...c.cam }, t0 = performance.now();
+      const step = (now) => {
+        if (mine !== trip) return done(false);
+        const p = ms ? Math.max(0, Math.min(1, (now - t0) / ms)) : 1, e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        const s = a.s * Math.pow(cam.s / a.s, e), w = Math.abs(cam.s / a.s - 1) < 0.001 ? e : (1 / s - 1 / a.s) / (1 / cam.s - 1 / a.s);
+        const at = (k) => (a[k] / a.s + (cam[k] / cam.s - a[k] / a.s) * w) * s;
+        c.travelling = true;
+        look(p < 1 ? { x: at("x"), y: at("y"), s } : cam);
+        c.travelling = false;
+        if (p < 1) requestAnimationFrame(step); else done(true);
+      };
+      step(t0);
+    });
+
+    /**
+     * Send two rings out of the point edge `id` leaves from.
+     * @param {string} id edge id
+     * @returns {void}
+     */
+    const pulse = (id) => {
+      const g = edgeEls.get(id), dot = g && g.dot;
+      if (!dot || getComputedStyle(dot).display === "none") return;
+      const ring = dot.cloneNode();
+      ring.style.cssText = "fill:none;stroke:var(--ac-hot,#5aa7ff);transform-box:fill-box;transform-origin:center";
+      svg.append(ring);
+      ring.animate([{ transform: "scale(.6)", opacity: 1 }, { transform: "scale(3.2)", opacity: 0 }], { duration: 700, iterations: 2, easing: "ease-out" }).finished.finally(() => ring.remove());
+    };
 
     /**
      * Move the camera by a screen delta and mark it as moved by the person, so layout changes stop refitting.
@@ -1431,7 +1471,7 @@
      */
     const plan = (list, links) => { const kept = [rankOf, main, steps], pos = settle(list, columns(list, links)); [rankOf, main, steps] = kept; return pos; };
 
-    Object.assign(c, { set, fit, look, light, plan, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, origin: () => origin, nodeEl, edgePoint, setPort, grab, on });
+    Object.assign(c, { set, fit, look, travel, pulse, light, plan, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, origin: () => origin, nodeEl, edgePoint, setPort, grab, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };

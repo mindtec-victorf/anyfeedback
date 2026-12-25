@@ -6,6 +6,9 @@
   artboard, all with one command, `write`. You move, edit, comment on and delete each one; a tick or an answer reaches the agent.
 - **Back-end diagrams with levels, on the page:** a card opens its summary and goes inside with a double click; AND and OR show where lines
   part and meet, the steps play in order and **What changed** marks what came in, changed and left. The Wireframes | Back-end switch is gone.
+- **Walk a path:** the camera goes from artboard to artboard along the arrows, saying what the person clicks at each stop. A click on an arrow
+  shows how and when, arrows that return are dashed, and an arrow can join an artboard to a back-end node.
+- An arrow leaves from its button at any zoom, and follows it when the artboard is republished.
 
 ## 2.9.3
 

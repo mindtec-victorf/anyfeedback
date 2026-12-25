@@ -15,7 +15,22 @@ The flow skill has the verbs (`flow-add-edge`, `flow-add-decision`, `flow-add-va
       "logic": "managers only", "from_selector": "a[href$='/new']" } ] }
 ```
 
-Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files of the flow (20 MB at most). Any artboard or variant may carry `note`, a caption of up to 200 characters shown under it (what the person does or sees there), and `x` and `y` (world px) to stay at that position; a person dragging an artboard writes them into flow.json, and a person setting an artboard's width writes its `width`. Artboards link files of the flow by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): the stylesheets of the frozen pages are in `shared/`, and editing one updates every artboard at once. The canvas numbers the artboards along the longest chain of arrows (1, 2, 3; a branch is 2a; between equal chains, the edge listed first wins), lines that path up in one row and dashes arrows that go back or skip a step. An arrow leaves the element `from_selector` of the chosen version and its label and logic show on hover. A comment on an artboard has the artboard or variant id as its artboard. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
+Ids match `^[a-z0-9][a-z0-9-]{0,62}$`; files are single HTML files of the flow (20 MB at most). Any artboard or variant may carry `note`, a caption of up to 200 characters shown under it (what the person does or sees there), and `x` and `y` (world px) to stay at that position; a person dragging an artboard writes them into flow.json, and a person setting an artboard's width writes its `width`. Artboards link files of the flow by relative path (`<link rel="stylesheet" href="../shared/app.css">`, images): the stylesheets of the frozen pages are in `shared/`, and editing one updates every artboard at once. The canvas numbers the artboards along the longest chain of arrows (1, 2, 3; a branch is 2a; between equal chains, the edge listed first wins), lines that path up in one row and dashes arrows that go back or skip a step. An arrow leaves the element `from_selector` of the chosen version and follows it when the artboard is republished. A comment on an artboard has the artboard or variant id as its artboard. If `flow.json` is invalid, the canvas keeps the last valid flow and shows the error.
+
+Clicking an arrow shows how the person goes and when: `how` (the label without it) and `logic`. With `how`, `label` is a short caption that always shows on the line; alone, it shows on hover. `back: true` dashes an arrow that returns.
+
+`paths` are the walks a person plays with **Walk a path**: the camera stops at each artboard or node, saying how it is left. Each arrow leaves from where the one before it arrives:
+
+```json
+"edges": [
+  { "id": "list-new", "from": "list", "to": "new", "how": "Clicks New order", "logic": "Always", "from_selector": "header .new" },
+  { "id": "new-err", "from": "new", "to": "err", "label": "refused", "how": "Shows why", "logic": "The card was refused" },
+  { "id": "err-new", "from": "err", "to": "new", "label": "try again", "how": "Clicks Try again", "back": true } ],
+"paths": [
+  { "id": "refused", "title": "The card is refused", "text": "Goes back with the items kept", "edges": ["list-new", "new-err", "err-new"] } ]
+```
+
+Write one path for what goes right and one for each way it fails that the person has to judge.
 
 Where the flow splits on a condition, declare a decision instead of several arrows with `logic`: the canvas draws a diamond with the question after its artboard, and the branches leave from it, each labelled with its answer. A decision shares the ids of the artboards, may set `from_selector` (the element the artboard leaves from) and `x`/`y`, and can lead to another decision.
 
@@ -57,6 +72,6 @@ To explain how the back end works, add a `backend` section to the same flow.json
 - `gets`, `does`, `gives` and `source` are the summary a click opens, with `rows` ([key, value] pairs) and `code`. Without `line` the card shows the first row.
 - `change` on a node or a wire (`added`, `changed`, `removed`) feeds **What changed**; a removed one shows only there.
 - `x` and `y` count in card units: a card is 190 by 64, and 270 by 170 between cards leaves room for the lines. Without them the canvas places the cards.
-- Step N of a wire is the N-th item of `steps`. An arrow of `edges` can start or end at a node of the page.
+- Step N of a wire is the N-th item of `steps`. An arrow of `edges` can start or end at a node of the page, and takes `fork` too.
 
 A comment on a node or a wire is in [comments.md](comments.md).
