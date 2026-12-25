@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 /// What this run changed on the server so far, each as its path after /api/, and whether a change sent got no answer, for `fail` to tell.
 static WROTE: std::sync::Mutex<(Vec<String>, bool)> = std::sync::Mutex::new((Vec::new(), false));
+/// The base URL `ensure` last found and when, trusted for `TRUST` so a command of several requests asks once whether the server is alive.
+static FOUND: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
+const TRUST: Duration = Duration::from_secs(2);
 const BEAT: Duration = Duration::from_secs(2);
 const STOPPED: &str = "the person stopped the import";
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -560,6 +563,7 @@ fn installing(dir: &Path) -> bool {
 /// Ask the server recorded in server.json to stop (see `server::quit`) and wait up to 15 s for it to stop answering; return
 /// whether one was asked and stopped.
 pub fn stop() -> bool {
+    *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let Some(port) = recorded()["port"].as_u64().map(|p| p as u16) else { return false };
     if !server::quit(port) { return false; }
     let t0 = Instant::now();
@@ -567,9 +571,14 @@ pub fn stop() -> bool {
     server::probe(port).is_none()
 }
 
-/// Return the base URL of the running AnyFeedback server, ending the process with the message of `reach` when there is none.
+/// Return the base URL of the running AnyFeedback server, ending the process with the message of `reach` when there is none. An answer of the last 2 s is
+/// given again without asking, unless a request to it failed or `stop` ran since.
 pub fn ensure() -> String {
-    reach().unwrap_or_else(|e| die(e))
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((base, _)) = found.as_ref().filter(|(_, at)| at.elapsed() < TRUST) { return base.clone(); }
+    let base = reach().unwrap_or_else(|e| die(e));
+    *found = Some((base.clone(), Instant::now()));
+    base
 }
 
 /// Return the base URL of the running AnyFeedback server. Inside WSL with the Windows desktop app installed and no
@@ -635,6 +644,7 @@ fn send(method: &str, path: &str, body: Option<Value>, secs: u64) -> std::result
     let req = agent(secs).request(method, &url).set("Content-Type", "application/json");
     let res = match body { Some(b) => req.send_string(&b.to_string()), None => req.call() };
     let lost = |e: String| {
+        *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if method == "GET" { return (None, e); }
         WROTE.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
         (None, format!("no answer to {path}: {e}; it may have been saved: look before sending it again"))
@@ -653,7 +663,7 @@ fn send(method: &str, path: &str, body: Option<Value>, secs: u64) -> std::result
             Err((Some(code), format!("{code} {why}")))
         }
         Err(e) if e.kind() == ureq::ErrorKind::Io => Err(lost(e.to_string())),
-        Err(e) => Err((None, e.to_string())),
+        Err(e) => { *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = None; Err((None, e.to_string())) }
     }
 }
 
