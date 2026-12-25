@@ -1014,6 +1014,14 @@ fn missed_cuts(canvas: &str, new: &str) -> Value {
     try_call("GET", &format!("/api/canvas/{}/cuts?new={}", enc(canvas), enc(new)), None, 15).unwrap_or_else(|_| json!([]))
 }
 
+/// Return the element the comment `c` sits on as its artboard has it now, {selector, html}, or None when it sits on none, its HTML is longer than `ELEMENT_BYTES` or cannot be read.
+fn pinned(c: &Value) -> Option<Value> {
+    let (on, board) = (&c["anchor"], c["artboard_id"].as_str().unwrap_or(""));
+    let sel = on["selector"].as_str().or(on["base"]["selector"].as_str()).filter(|s| !s.is_empty() && *s != "body" && !board.is_empty())?;
+    let n = try_call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}", enc(c["canvas_id"].as_str().unwrap_or("")), enc(board), enc(sel)), None, 15).ok()?;
+    n["html"].as_str().filter(|h| h.len() <= ELEMENT_BYTES).map(|h| json!({"selector": sel, "html": h}))
+}
+
 const PLAN: &str = "artboards.json";
 
 /// Return what the artboards.json of `dir` says of each file name: an object with any of label, x, y, width, height, viewport_height
@@ -1611,7 +1619,7 @@ fn hook_session_start() -> Option<Value> {
     let _ = std::io::stdin().read_to_string(&mut input);
     let sid = serde_json::from_str::<Value>(if input.trim().is_empty() { "{}" } else { &input }).ok()?["session_id"].as_str()?.to_string();
     if sid.is_empty() { return None; }
-    let mut lines = vec![format!("AnyFeedback chat id: {sid} (a new comment wakes this chat by itself: run no watch)")];
+    let mut lines = vec![format!("AnyFeedback chat id: {sid}{}", if wakes() { " (a new comment wakes this chat by itself: run no watch)" } else { "" })];
     let db = home().join("anyfeedback.db");
     if db.exists() {
         if let (Some(host), Ok(store)) = (host_session(), Store::open(&db)) { let _ = store.set_host(&sid, &host); }
@@ -1639,14 +1647,17 @@ fn news(lines: &[String]) -> String {
     format!("AnyFeedback: {} new comment(s) from the canvas for this chat. Handle them with the anyfeedback skill (start, then finish each one):\n{}", lines.len(), lines.join("\n"))
 }
 
+/// Tell whether a comment can wake this session: not one of a single `claude -p` run, which ends with its answer and would wait for the watch first.
+fn wakes() -> bool { std::env::var("CLAUDE_CODE_ENTRYPOINT").map_or(true, |v| v != "sdk-cli") }
+
 /// Listen for the chat of the hook input on stdin, in the background of its session, and end when a comment no agent received comes (code 7, the comments on stderr, which the hook turns into the
-/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. At the end of the session (SessionEnd) it only takes the place of the one that listens, which ends at once, so the session does not wait for it. A chat with no canvas ends at once with code 0.
+/// code that wakes the session) or another watch takes its place (code 0). Started at the end of a turn (Stop) it says that what woke the session was read; at the start of a session, that it was not. At the end of the session (SessionEnd) it only takes the place of the one that listens, which ends at once, so the session does not wait for it. A chat with no canvas, or a session no comment can wake (see `wakes`), ends at once with code 0.
 fn hook_listen() {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
     let given: Value = serde_json::from_str(&input).unwrap_or_default();
     let sid = given["session_id"].as_str().unwrap_or("").to_string();
-    if sid.is_empty() { return; }
+    if sid.is_empty() || !wakes() { return; }
     let db = home().join("anyfeedback.db");
     if !db.exists() || !Store::open(&db).and_then(|s| s.canvases_for_chat(&sid)).is_ok_and(|l| l.as_array().is_some_and(|l| !l.is_empty())) { return; }
     if given["hook_event_name"] == "SessionEnd" {
@@ -2048,17 +2059,13 @@ pub fn run(cli: Cli) {
             }
             let list = csv(&artboards);
             let arts = if list.is_empty() { Value::Array(boards) } else { json!(list) };
+            let cid = got["canvas_id"].as_str().unwrap_or("").to_string();
+            let read = { let (got, cid) = (got.clone(), cid.clone()); std::thread::spawn(move || (missed_cuts(&cid, ""), pinned(&got))) };
             call("POST", &format!("/api/comments/{comment}/step"), Some(json!({"text": text})), 15);
-            let st = call("POST", &format!("/api/canvas/{}/status", got["canvas_id"].as_str().unwrap_or("")), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
-            let mut out = json!({"comment": got, "status": st, "warnings": missed_cuts(got["canvas_id"].as_str().unwrap_or(""), "")});
-            let on = &out["comment"]["anchor"];
-            let (sel, board) = (on["selector"].as_str().or(on["base"]["selector"].as_str()).unwrap_or(""), out["comment"]["artboard_id"].as_str().unwrap_or(""));
-            if !sel.is_empty() && sel != "body" && !board.is_empty() {
-                let cid = out["comment"]["canvas_id"].as_str().unwrap_or("");
-                if let Ok(n) = try_call("GET", &format!("/api/canvas/{}/node?artboard={}&selector={}", enc(cid), enc(board), enc(sel)), None, 15) {
-                    if n["html"].as_str().is_some_and(|h| h.len() <= ELEMENT_BYTES) { out["element"] = json!({"selector": sel, "html": n["html"]}); }
-                }
-            }
+            let st = call("POST", &format!("/api/canvas/{cid}/status"), Some(json!({"text": text, "artboards": arts, "ttl": 300})), 15);
+            let (cuts, element) = read.join().unwrap_or_default();
+            let mut out = json!({"comment": got, "status": st, "warnings": if cuts.is_null() { json!([]) } else { cuts }});
+            if let Some(e) = element { out["element"] = e; }
             if out["comment"]["anchor"]["kind"] == "release" {
                 let anchor = &out["comment"]["anchor"];
                 let pages = anchor["pages"].as_array().cloned().unwrap_or_else(|| vec![json!({"canvas_id": out["comment"]["canvas_id"], "artboards": anchor["artboards"]})]);
