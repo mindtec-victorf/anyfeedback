@@ -23,23 +23,30 @@ Every artboard keeps the size you give it with `--width` and `--height` (a new o
 
 ## Warnings
 
-**Check `warnings` in every `publish`, `finish`, `snapshot` and `flow-*` result.** An empty list means the artboard will look as frozen. Each entry starts with a code and a colon (`vh: the page uses vh; ...`) and names a problem to fix before showing the artboard:
+**Check `warnings` in every `publish`, `finish`, `snapshot` and `flow-*` result.** An empty list means the artboard will look as frozen. Each entry starts with a code and a colon (`vh: the page uses vh; ...`) and names a problem to fix before showing the artboard. One that several pages of a call share is shown once, with `(the same on N more)`:
 
 - **`localhost`, localhost in the URL:** use `127.0.0.1`. `localhost` can resolve to `::1` and miss a server that listens on IPv4 only, and then the styles stay out.
 - **`not-inlined`, files that could not be inlined:** every artboard is frozen when it is published. Its stylesheets, scripts, images and the files its CSS points at are read once, from the page's folder (`--file`) or site (`--url`), and written into the artboard, so it never depends on a server or a folder. Files that could not be read are named here; the artboard shows without them. Make them reachable and publish again.
-- **`vh`, the page uses `vh`:** an artboard on the canvas is as tall as its page, so `100vh` would grow with it. The canvas shows `vh`, `dvh`, `svh` and `lvh` as pixels of a window 900 px tall (844 px below 768 px wide). `--viewport-height <px>` changes that height; `--keep-vh` leaves `vh` alone. In `flow.json` it is the artboard's `viewport_height` (0 leaves `vh` alone); a variant takes its screen's unless it has its own.
-- **`network`, resources still on the network:** the frozen page still loads these http(s) addresses and shows without them when that server is off. `$RF flow-check --canvas <canvas>` reports each one as `network: <file>: <url>`; it must print none before `export`.
+- **`vh`, the page uses `vh`:** an artboard on the canvas is as tall as its page, so `100vh` would grow with it. The canvas shows `vh`, `dvh`, `svh` and `lvh` as pixels of a window 900 px tall (844 px below 768 px wide). The warning comes only when that window is not as tall as the artboard, and names the `--viewport-height <px>` to give; `--keep-vh` leaves `vh` alone. In `flow.json` it is the artboard's `viewport_height` (0 leaves `vh` alone); a variant takes its screen's unless it has its own.
+- **`network`, resources still on the network:** the frozen page still loads these http(s) addresses and shows without them when that server is off. `$RF flow-check --canvas <canvas>` reports each one as `network: <files>: <url>`; it must print none before `export`.
+- **`arrow`, from `flow-check`:** an arrow has no `from_selector`, or its element is missing or hidden on the screen, so it leaves the edge of the artboard. Give it the button the person clicks.
 - **`height-cap`, height at the 12000 px cap:** AnySnap cut the bottom of the page.
 - **`origin-mismatch`, from AnySnap:** the page was opened at one local host (`127.0.0.1:3000`) and asked for resources at another on the same port (`localhost:3000`, usually the app's `APP_URL`). AnySnap fetched them from the host you opened, so the CSS is in; set the app URL to match.
 - **`no-hydration`, from AnySnap:** a request under `/_next/` failed or got a 4xx or 5xx, so the Next.js page was frozen without its JavaScript. On `next dev`, add the host to `allowedDevOrigins` in `next.config`, then freeze again.
 
 - **`cut-text`, text a person sees cut:** at 1440 px, or at 390 px on a page that adapts to it. It is read after the publish answers, so it comes as a line of `watch` (`warning=cut-text canvas= artboard= label= :: <width>px at="<selector>" "<text>"`), or, without a watch, in the `warnings` of the next `publish` or `start` on that canvas. Each one is told once, until the text changes.
 
-`--ignore-warning <code>` (repeatable, on any verb) leaves a code you already know about out of the output. `flow-import` and `flow-refresh` show a warning on the first page that has it and do not repeat it on the next pages.
+`--ignore-warning <code>` (repeatable, on any verb) leaves a code you already know about out of the output.
 
 ## A folder of pages
 
 `$RF publish --canvas <canvas> --dir <folder>` prints `{published, unchanged, conflicts, failed}`. A file is known by its folder and name; its label is its `<title>`. A change in a stylesheet, script or image it links counts. `conflicts` are files you changed whose artboard was edited on the canvas or removed: nothing is overwritten, and `why` says how to go on. A file in `failed` does not stop the others (exit 1).
+
+An `artboards.json` in the folder says how each new artboard is born; every field is optional. For one already on the canvas it changes nothing, so what the person moved or renamed stays: use `move`, `brief` or `publish --artboard <id> --label`.
+
+```json
+{ "list.html": { "label": "Customers", "x": 0, "y": 0, "width": 1440, "height": 900, "brief": "for managers; ..." } }
+```
 
 ## Size of an artboard
 

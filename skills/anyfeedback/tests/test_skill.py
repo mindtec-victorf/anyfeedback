@@ -87,7 +87,7 @@ def test_the_skills_name_only_verbs_options_and_values_the_cli_has():
 
 def test_the_skill_is_short_and_cites_each_reference():
     text = (SKILLS / "anyfeedback" / "SKILL.md").read_text(encoding="utf-8")
-    assert len(text.split()) <= 2000
+    assert len(text.split()) <= 1400
     table = text.split("## Read when the task needs it")[1]
     for ref in (SKILLS / "anyfeedback" / "references").glob("*.md"):
         assert f"](references/{ref.name})" in table, ref.name
