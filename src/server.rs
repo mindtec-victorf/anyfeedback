@@ -315,6 +315,7 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
 fn with_elements(st: &Store, items: &mut [Value]) {
     let mut flows: HashMap<String, Option<(std::path::PathBuf, Value)>> = HashMap::new();
     let mut pages: HashMap<(String, String), Option<String>> = HashMap::new();
+    let mut stands: HashMap<String, Option<Value>> = HashMap::new();
     for it in items {
         let at = (text(it, "canvas_id"), text(it, "artboard_id"));
         if it["artboard_label"].is_null() && !at.1.is_empty() {
@@ -324,8 +325,7 @@ fn with_elements(st: &Store, items: &mut [Value]) {
             if let Some(s) = screens.flat_map(|s| of(&s, "variants").into_iter().chain([s])).find(|s| s["id"] == at.1) { it["artboard_label"] = s["label"].clone(); }
         }
         if it["anchor"]["kind"] == "verdict" {
-            let Ok(c) = st.get_canvas(&text(it, "canvas_id")) else { continue };
-            let r = crate::store::review(&c);
+            let Some(r) = stands.entry(at.0.clone()).or_insert_with(|| st.get_canvas(&at.0).ok().map(|c| crate::store::review(&c))) else { continue };
             let of = |k: &str| r[k].as_array().cloned().unwrap_or_default();
             let left: Vec<Value> = ["rejected", "commented", "to_see"].into_iter().flat_map(of).map(|a| a["label"].clone()).collect();
             it["page"] = json!({"approved": of("approved").len(), "of": of("approved").len() + left.len(), "left": left});

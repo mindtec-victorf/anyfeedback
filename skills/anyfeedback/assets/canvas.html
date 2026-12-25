@@ -367,13 +367,14 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .stage:not(.gl-on) { background: radial-gradient(var(--dots) 1px, transparent 1.3px) var(--gx, 0) var(--gy, 0) / var(--gs, 16px) var(--gs, 16px); }
 .px-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ab:hover > :is(.ab-lab, .ab-ft) { z-index: 5; }
-.ab-lab { position: relative; translate: 0 -8px; container-type: inline-size; width: calc(100% / 1.4); scale: 1.4; transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
+.ab > :is(.ab-lab, .ab-ft, .ab-note) { --far: clamp(1.4, var(--inv, 1), 3.6); }
+.ab-lab { position: relative; translate: 0 -8px; container-type: inline-size; width: calc(100% / var(--far, 1.4)); scale: var(--far, 1.4); transform-origin: 0 100%; height: 24px; margin: 0; gap: 6px; font: 400 var(--fs-help) var(--f); color: var(--t3); }
 .ab-lab b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t1); font: 600 var(--fs-ui) var(--f); }
 .ab-lab b[contenteditable="plaintext-only"] { outline: 0; box-shadow: 0 1.5px 0 var(--sel); cursor: text; }
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
 .ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; }
-.ab:not(:hover, :has(:focus-visible), .foot-on) > .ab-ft { display: none; }
+.ab:not(:hover, :has(:focus-visible)) > .ab-ft > :is(.ft-nav, button:not(.ft-by)) { display: none; }
 .ab:not(:hover, :has(:focus-visible)) :is(.ab-lab > :is(.vd, .ver, .rev, .tag:not(.wait))) { display: none; }
 .ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
 .ab-lab .vd .no[aria-pressed="true"] { color: var(--bad); }
@@ -405,13 +406,13 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 @media (prefers-reduced-motion: reduce) { .ab-pile button { transition: none; } }
 .tag.arc { padding: 2px 3px; line-height: 0; }
 .tag.arc svg { width: 12px; height: 12px; }
-.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / 1.4); height: 30px; margin-top: 8px; scale: 1.4; transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
+.ab > .ab-ft { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: calc(100% / var(--far)); height: 30px; margin-top: 8px; scale: var(--far); transform-origin: 0 0; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); color: var(--t2); font: 500 11.5px var(--f); white-space: nowrap; container-type: inline-size; }
 .ab-ft button[hidden], .ab > .ab-ft[hidden] { display: none; }
 .ab-ft::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
-.ab:hover:has(> .ab-ft:not([hidden])) > .ab-note { visibility: hidden; }
+.ab:has(> .ab-ft:not([hidden])) > .ab-note { top: calc(100% + 16px + 30px * var(--far)); }
 .ab-ft i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
 .ab-ft i.sel { background: var(--sel); } .ab-ft i.ok { background: var(--ok); } .ab-ft i.dev { background: var(--amber); } .ab-ft i.rej { background: var(--bad); } .ab-ft i.ask { background: var(--ask); }
-.ab.chg > .ab-ft { --far: min(3.6, max(1.4, var(--inv, 1))); scale: var(--far); width: calc(100% / var(--far)); border-color: color-mix(in srgb, var(--ask) 40%, transparent); color: var(--t1); }
+.ab.chg > .ab-ft { border-color: color-mix(in srgb, var(--ask) 40%, transparent); color: var(--t1); }
 .ab-ft .ft-by { flex: none; font: var(--fs-mono) var(--mono); color: var(--t3); margin-left: auto; padding-right: 6px; }
 .ab-ft .ft-by:empty { display: none; } .ab-ft .ft-by:not(:empty) ~ button { margin-left: 0; }
 .ab-ft.opens { cursor: pointer; } .ab-ft.opens:hover { background: var(--s2); }
@@ -423,7 +424,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-ft .ft-nav:empty { display: none; }
 .ab-ft .ft-nav button { margin-left: 0; }
 .ab-ft .ft-nav button:active { scale: .97; }
-@container (max-width: 220px) { .ab-ft button { display: none; } }
+@container (max-width: 220px) { .ab-ft button, .ab-ft em { display: none; } }
+.ab-ft em { font-style: normal; }
 .full { position: fixed; inset: 0; z-index: 90; overflow: hidden; }
 .full .back { position: absolute; inset: 0; background: var(--bg); }
 .full iframe { position: relative; border: 0; transform-origin: 0 0; background: #fff; }
@@ -1083,7 +1085,7 @@ body.be #t-width, body.be #t-arch { display: none; }
           notOpened: "The page did not open", askAgainText: "Try to import the page “{label}” again.", notAnswering: "The agent is not answering", savedOne: "Your comment is saved and goes out when it comes back.", savedMany: "Your {n} comments are saved and go out when it comes back.", openChat: "Open the chat",
           stopTitle: "AnyFeedback stopped answering", stopText: "Your files are safe on this computer. Nothing you wrote was lost.", tryAgain: "Try again", startAgain: "Start again", sawWhy: "See what happened", lastAnswer: "Last answer at {t}", noAnswer: "No answer within 8 seconds", opening: "Opening the canvas", missing: "Canvas not found", missingHome: "Go to the home page", openReady: "{n} of {m} artboards ready", ready: "Ready for comments", comment: "Comment", linked: "chat linked", listening: "agent listening", offline: "agent offline · gets comments on its next message", held: "Held", open: "Sent", claimed: "Working", resolved: "Resolved", failed: "Failed",
           placeholder: "What should change here?", attach: "Attach images (or paste / drop them)", tooMany: "At most 5 images per message", badImage: "Only PNG, JPEG, WebP or GIF images", tabYou: "For you", accept: "Accept", askChange: "Ask for a change", seen: "Seen", nextL: "next", waitingN: "{n} waiting", waitAt: "{i} of {n}", nowL: "Now", agentOff: "Agent offline", agentQuiet: "No recent update", lastUp: "last update {t}", upNext: "Up next", savedByYou: "Saved by you", sendSaved: "Send {n} to the agent", stepReceived: "Received", stepEditing: "Editing", stepPublishes: "Publishes", eYouT: "Nothing waits for you", eYou: "Questions and finished work show up here.", eChatT: "Talk about the whole page", eChat: "For one spot, comment on the artboard.", bOf: "{n} of 800", fullL: "Full screen", backL: "Back to the canvas, Esc", moveBar: "Drag to another place", prevArt: "Previous artboard", nextArt: "Next artboard", approvedV: "Approved {v}", draftState: "Draft, not approved yet", compareL: "Compare", newSection: "New section", newText: "Text", section: "Section", delShape: "Delete", renameScreen: "Double-click to rename", binding: "Finding the element…", on: "on", send: "Send", keep: "Keep", you: "You", importStopped: "The import stopped before this page arrived. Import it again.", generating: "Generating", developing: "Developing", delivered: "Delivered", chosen: "Chosen",
-          archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards", showArch: "Show archived artboards", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", inUse: ", in use", keepThis: "Keep this one", approveVar: "Approve this variation",
+          archived: "Archived", agent: "Agent", empty: "No artboards yet. The agent publishes them here.", unplaced: "{n} comment(s) on artboards no longer in the flow", allFiles: "All files", download: "Download .anyc", hidePins: "Hide comments · right-click: time ruler", done: "Done", now: "now", start: "from the start", ago: "{t} ago", ofN: "of", showPins: "Show comments", remove: "Remove comment", reopen: "Reopen", undo: "Undo", removed: "Comment #{n} removed", arranged: "Artboards arranged · comments stay on their elements", hideArch: "Hide archived artboards", showArch: "Show archived artboards", hideArrows: "Hide the arrows · right-click: style", showArrows: "Show the arrows · right-click: style", eyeArrows: "Arrows", readTitle: "Reading", readTrail: "Trail: numbered path with arrows", readStory: "Storyboard: numbered strip, no arrows on the main path", reachedFrom: "Reached from", leadsTo: "Leads to", joinTitle: "Where arrows meet", joinUml: "UML: bar and diamond", joinJunction: "Diamond with the word", joinBpmn: "BPMN: + and ○", joinLabel: "Word on each arrow", joinLine: "Solid AND, dashed OR", joinAll: "AND", joinAny: "OR", colorsTitle: "Arrow colors", colorsOne: "One color", colorsEach: "A color per arrow", paletteTitle: "Palette", palTheme: "Theme", palVivid: "Vivid", palCalm: "Calm", palWarm: "Warm", verExpand: "Spread the variations on the canvas, S", verCollapse: "Stack them", choose: "Choose", width: "Width of this artboard (px)", lost: "element changed", verCount: "{n} variations", verPrev: "Previous version", verNext: "Next version", keepThis: "Keep this one", approveVar: "Approve this variation",
           sending: "Sending", notSent: "Not sent", notSentText: "Not sent. Your text is kept.", undone: "That change could not be saved, so it was taken back.", sendN: "Send", save: "Save", sendNow: "Send",
           keysHint: "↵ save · ⌃↵ send to agent", sendBoard: "Send this artboard's feedback", sendAll: "Send all feedback to the agent", commentHere: "Comment here", actions: "Send to the agent", view: "View",
           layers: "Layer under the cursor", options: "Delivery", liveOpt: "Feedback right away", batchOpt: "Batch comments, send later",
@@ -1102,7 +1104,7 @@ body.be #t-width, body.be #t-arch { display: none; }
           notOpened: "A página não abriu", askAgainText: "Tente importar a página “{label}” de novo.", notAnswering: "O agente não está respondendo", savedOne: "Seu comentário está salvo e sai quando ele voltar.", savedMany: "Seus {n} comentários estão salvos e saem quando ele voltar.", openChat: "Abrir o chat",
           stopTitle: "O AnyFeedback parou de responder", stopText: "Seus arquivos estão salvos neste computador. Nada do que você escreveu se perdeu.", tryAgain: "Tentar de novo", startAgain: "Iniciar de novo", sawWhy: "Ver o que aconteceu", lastAnswer: "Última resposta às {t}", noAnswer: "Sem resposta em 8 segundos", opening: "Abrindo o canvas", missing: "Canvas não encontrado", missingHome: "Voltar ao início", openReady: "{n} de {m} pranchetas prontas", ready: "Pronto para comentários", comment: "Comentar", linked: "chat ligado", listening: "agente ouvindo", offline: "agente offline · recebe na próxima mensagem", held: "Guardado", open: "Enviado", claimed: "Trabalhando", resolved: "Resolvido", failed: "Falhou",
           placeholder: "O que deve mudar aqui?", attach: "Anexar imagens (ou cole / arraste)", tooMany: "No máximo 5 imagens por mensagem", badImage: "Só imagens PNG, JPEG, WebP ou GIF", tabYou: "Para você", accept: "Aceitar", askChange: "Pedir mudança", seen: "Vistos", nextL: "próximo", waitingN: "{n} esperando", waitAt: "{i} de {n}", nowL: "Agora", agentOff: "Agente offline", agentQuiet: "Sem novidade recente", lastUp: "última atualização {t}", upNext: "A seguir", savedByYou: "Guardados por você", sendSaved: "Enviar {n} ao agente", stepReceived: "Recebido", stepEditing: "Editando", stepPublishes: "Publica", eYouT: "Nada espera por você", eYou: "Perguntas e trabalho pronto aparecem aqui.", eChatT: "Fale da página inteira", eChat: "Para um ponto, comente na prancheta.", bOf: "{n} de 800", fullL: "Tela cheia", backL: "Voltar ao canvas, Esc", moveBar: "Arraste para outro lugar", prevArt: "Prancheta anterior", nextArt: "Próxima prancheta", approvedV: "Aprovada {v}", draftState: "Rascunho, ainda não aprovada", compareL: "Comparar", newSection: "Nova seção", newText: "Texto", section: "Seção", delShape: "Excluir", renameScreen: "Clique duas vezes para renomear", binding: "Achando o elemento…", on: "em", send: "Enviar", keep: "Guardar", you: "Você", importStopped: "A importação parou antes desta página chegar. Importe de novo.", generating: "Gerando", developing: "Desenvolvendo", delivered: "Entregue", chosen: "Escolhida",
-          archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas", showArch: "Mostrar pranchetas arquivadas", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", inUse: ", em uso", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
+          archived: "Arquivada", agent: "Agente", empty: "Nenhuma prancheta ainda. O agente publica aqui.", unplaced: "{n} comentário(s) em pranchetas que saíram do fluxo", allFiles: "Todos os arquivos", download: "Baixar .anyc", hidePins: "Esconder comentários · botão direito: régua do tempo", done: "Pronto", now: "agora", start: "desde o início", ago: "há {t}", ofN: "de", showPins: "Mostrar comentários", remove: "Remover comentário", reopen: "Reabrir", undo: "Desfazer", removed: "Comentário #{n} removido", arranged: "Pranchetas organizadas · os comentários continuam nos elementos", hideArch: "Esconder pranchetas arquivadas", showArch: "Mostrar pranchetas arquivadas", hideArrows: "Esconder as setas · botão direito: estilo", showArrows: "Mostrar as setas · botão direito: estilo", eyeArrows: "Setas", readTitle: "Leitura", readTrail: "Trilha: caminho numerado com setas", readStory: "Storyboard: tira numerada, sem setas no caminho principal", reachedFrom: "Chega de", leadsTo: "Vai para", joinTitle: "Onde as setas se juntam", joinUml: "UML: barra e losango", joinJunction: "Losango com a palavra", joinBpmn: "BPMN: + e ○", joinLabel: "Palavra em cada seta", joinLine: "Cheia E, tracejada OU", joinAll: "E", joinAny: "OU", colorsTitle: "Cores das setas", colorsOne: "Uma cor", colorsEach: "Uma cor por seta", paletteTitle: "Paleta", palTheme: "Tema", palVivid: "Vivas", palCalm: "Calmas", palWarm: "Quentes", verExpand: "Espalhar as variações no canvas, S", verCollapse: "Empilhar", choose: "Escolher", width: "Largura desta prancheta (px)", lost: "elemento mudou", verCount: "{n} variações", verPrev: "Versão anterior", verNext: "Próxima versão", keepThis: "Ficar com esta", approveVar: "Aprovar esta variação",
           sending: "Enviando", notSent: "Não enviado", notSentText: "Não enviado. Seu texto está guardado.", undone: "A mudança não foi salva e voltou ao que era.", sendN: "Enviar", save: "Guardar", sendNow: "Enviar",
           keysHint: "↵ guarda · ⌃↵ envia ao agente", sendBoard: "Enviar feedbacks desta prancheta", sendAll: "Enviar todos os feedbacks para o agente", commentHere: "Comentar aqui", actions: "Enviar ao agente", view: "Ver",
           layers: "Camada sob o cursor", options: "Entrega", liveOpt: "Feedback na hora", batchOpt: "Acumular e enviar depois",
@@ -3897,14 +3899,15 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Return the index, in `list`, of the version shown for screen `h` while its versions are folded: the one the person
-   * cycled to, else the chosen one, else the screen itself.
+   * cycled to, else the one a person chose or approved, else the one the flow names as chosen, else the screen itself.
    * @param {string} h screen id
    * @param {Object[]} list the screen and its variants
    * @returns {number} index into list
    */
   const shownIndex = (h, list) => {
     if (showing.has(h)) return Math.min(showing.get(h), list.length - 1);
-    return Math.max(0, list.findIndex((a) => a.state === "chosen"));
+    for (const wins of [(a) => a.state === "chosen" && a.approval, (a) => a.state === "approved", (a) => a.state === "chosen"]) { const i = list.findIndex(wins); if (i >= 0) return i; }
+    return 0;
   };
 
   /**
@@ -3916,6 +3919,14 @@ body.be #t-width, body.be #t-arch { display: none; }
     for (const [h, list] of verGroups()) if (list.some((a) => a.id === id)) return [h, list];
     return null;
   };
+
+  /**
+   * Return the letter of artboard `id` among the versions of its screen, A for the first, or "" when it has no versions.
+   * @param {string} id artboard id
+   * @param {(Array|null)} [g] what `verOf` returns for it
+   * @returns {string} letter
+   */
+  const letterOf = (id, g = verOf(id)) => (g ? String.fromCharCode(65 + (g[1].findIndex((a) => a.id === id) % 26)) : "");
 
   /**
    * Return whether the versions of screen `h` sit side by side: the layout the agent published for the screen (stacked unless
@@ -5957,21 +5968,20 @@ body.be #t-width, body.be #t-arch { display: none; }
     const check = Checks.foot(a);
     const vg = verOf(a.id), mark = rel ? null : Approval.strip(a, a.state === "chosen" ? L.chosen : L.approvedV.replace("{v}", rev).trim());
     const [cls, text] = mark && mark.changed ? [mark.cls, mark.text] : check && check.text ? [check.cls, check.text] : rel === "done" || a.state === "delivered" ? ["ok", L.delivered] : rel === "dev" || a.state === "developing" ? ["dev", L.developing]
-      : a.state === "chosen" ? ["sel", L.chosen] : a.state === "approved" ? ["sel", L.approvedV.replace("{v}", rev).trim()]
+      : a.state === "chosen" && a.approval ? ["sel", L.chosen] : a.state === "approved" ? ["sel", L.approvedV.replace("{v}", rev).trim()]
       : a.state === "rejected" ? ["rej", L.rejected] : ["", L.draftState];
     put(foot, "hidden", a.state === "generating" || hidden);
     put(foot.firstChild, "className", cls);
-    const stacked = vg && !isOpen(vg[0]), told = mark && !(stacked && !mark.changed && a.state !== "chosen") ? mark : null;
+    const stacked = vg && !isOpen(vg[0]), told = mark, letter = letterOf(a.id, vg);
     foot.classList.toggle("opens", Boolean(told && (told.changed || !(check && check.can))));
     f.sec.classList.toggle("chg", Boolean(told && told.changed));
-    f.sec.classList.toggle("foot-on", Boolean(told && told.changed) || f.sec.classList.contains("lit"));
     put(foot.querySelector(".ft-by"), "textContent", told ? told.side : "");
     const at = stacked ? vg[1].findIndex((x) => x.id === a.id) : 0;
-    put(foot.children[1], "innerHTML", stacked ? `<b>${String.fromCharCode(65 + (at % 26))}</b> ${esc(a.label)}${a.state === "chosen" ? esc(L.inUse) : ""}` : esc(text));
+    put(foot.children[1], "innerHTML", (cls ? esc(text) : esc(text).replace(/, .*/, "<em>$&</em>")) + (letter && !(told && told.changed) ? ", " + letter : ""));
     drawFootNav(foot.children[2], stacked ? vg[1] : [], at);
     foot.children[1].classList.toggle("go", Boolean(!stacked && check && check.can && !(told && told.changed)));
     const keep = foot.querySelector(".ft-keep");
-    put(keep, "hidden", !vg || stacked || a.state === "chosen" || a.state === "generating");
+    put(keep, "hidden", !vg || stacked || (a.state === "chosen" && a.approval) || a.state === "generating");
     put(keep, "innerHTML", UI.icon("ok") + esc(L.keepThis));
     put(foot.lastChild, "innerHTML", UI.icon("cmp") + esc(L.compareL));
     put(foot.lastChild, "hidden", a.state !== "approved" && !(check && check.can));
@@ -9963,11 +9973,11 @@ body.be #t-width, body.be #t-arch { display: none; }
   Checks.mount({ state: () => S, age: (sec) => age(sec), shot: shotOf, say: (text) => sendChat(text, []), toast: (text) => log("", text), refresh: () => refresh(), redraw: () => render(), author,
     center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), live: (x) => isLive(x), kept: (id) => { const g = verOf(id); return g ? g[1][Math.max(0, g[1].findIndex((x) => x.state === "chosen"))].id === id : S.artboards.some((x) => x.id === id && x.state === "approved"); },
     keep: (id) => { if (verOf(id)) keepVersion(id); else decide(id, "approved"); }, keepText: (id) => (verOf(id) ? L.keepThis : L.approveVar), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
-  Approval.mount({ state: () => S, author, agent: agentName, goTo: (c) => goTo(c), rule, cover: coverWith,
+  Approval.mount({ state: () => S, author, letter: (id) => letterOf(id), agent: agentName, goTo: (c) => goTo(c), rule, cover: coverWith,
     comment: (id) => { const a = S.artboards.find((x) => x.id === id); openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label }); },
     era: (id, rev) => { const f = frames.get(id), a = S.artboards.find((x) => x.id === id); if (f && a) { showEra(f, a, rev); put(f.rev, "textContent", "v" + (rev || a.rev)); } },
     spot: (id) => { const f = frames.get(id); if (!f) return null; const r = f.fr.getBoundingClientRect(), t = f.sec.querySelector(":scope > .ab-ft").getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, foot: t.height ? t.bottom : r.bottom }; },
-    light: (ids, own) => { for (const [id, f] of frames) { const on = ids.includes(id) || id === own; f.sec.classList.toggle("cov", ids.includes(id)); f.sec.classList.toggle("lit", on); f.sec.classList.toggle("foot-on", on || f.sec.classList.contains("chg")); } } });
+    light: (ids, own) => { for (const [id, f] of frames) { const on = ids.includes(id) || id === own; f.sec.classList.toggle("cov", ids.includes(id)); f.sec.classList.toggle("lit", on); } } });
 
   (async () => {
     cv.look(savedCam());

@@ -4,13 +4,13 @@ window.Approval = (() => {
       by: "Approved by {who}", plain: "Approved", you: "you", close: "Close", today: "Today", pin: "See it on the pin, comment {n}", pinOn: "See it on the pin, comment {n} on {name}", button: "With the button, no words.", release: "By releasing it for development.",
       covers: "This approval covers", pick: "Pick what this approval covers", out: "not in this approval", change: "Change what it covers", save: "Save", undo: "Undo approval", undone: "Approval undone", saved: "Approval changed", gone: "Approval undone: {label}", more: ["1 more on this page is not covered", "{n} more on this page are not covered"], changedToo: "changed after it",
       changed: "Changed after the approval", fromTo: "{a} to {b}", was: "{v}, approved by {who}", wasPlain: "{v}, approved", old: "The approved version", now: "{v}, waiting for a new approval", nowOk: "{v}, approved by you", current: "The version of now", note: "The approval still counts for {a} only. {b} stays out of the release until someone approves it.",
-      noteFlow: "The approval counts for the earlier version only. This one stays out of the release until someone approves it.", noteOk: "{b} goes into the next release.", approve: "Approve {v}", approveIt: "Approve this version", see: "See {v}", comment: "Comment",
+      noteFlow: "The approval counts for the earlier version only. This one stays out of the release until someone approves it.", version: "version {v}", noteOk: "{b} goes into the next release.", approve: "Approve {v}", approveIt: "Approve this version", see: "See {v}", comment: "Comment",
     },
     "pt-BR": {
       by: "Aprovada por {who}", plain: "Aprovada", you: "você", close: "Fechar", today: "Hoje", pin: "Ver no pino, comentário {n}", pinOn: "Ver no pino, comentário {n} em {name}", button: "Pelo botão, sem palavras.", release: "Ao liberar para desenvolvimento.",
       covers: "Esta aprovação cobre", pick: "Escolha o que esta aprovação cobre", out: "fora desta aprovação", change: "Mudar o que ela cobre", save: "Salvar", undo: "Desfazer aprovação", undone: "Aprovação desfeita", saved: "Aprovação alterada", gone: "Aprovação desfeita: {label}", more: ["Mais 1 nesta página não está coberta", "Mais {n} nesta página não estão cobertas"], changedToo: "mudou depois dela",
       changed: "Mudou depois da aprovação", fromTo: "{a} para {b}", was: "{v}, aprovada por {who}", wasPlain: "{v}, aprovada", old: "A versão aprovada", now: "{v}, à espera de nova aprovação", nowOk: "{v}, aprovada por você", current: "A versão de agora", note: "A aprovação vale só para a {a}. A {b} fica fora da liberação até alguém aprová-la.",
-      noteFlow: "A aprovação vale só para a versão anterior. Esta fica fora da liberação até alguém aprová-la.", noteOk: "A {b} entra na próxima liberação.", approve: "Aprovar a {v}", approveIt: "Aprovar esta versão", see: "Ver a {v}", comment: "Comentar",
+      noteFlow: "A aprovação vale só para a versão anterior. Esta fica fora da liberação até alguém aprová-la.", version: "versão {v}", noteOk: "A {b} entra na próxima liberação.", approve: "Aprovar a {v}", approveIt: "Aprovar esta versão", see: "Ver a {v}", comment: "Comentar",
     },
   };
   const FEW = 3, GAP = 8;
@@ -121,7 +121,7 @@ window.Approval = (() => {
     for (const x of open.edit ? all : all.filter((y) => cover.has(y.id) || few)) {
       const on = cover.has(x.id), row = el(open.edit ? "button" : "div", "apv-r" + (on ? " in" : "")), tick = el("span", "tk");
       tick.innerHTML = UI.icon("ok");
-      row.append(tick, el("b", "", x.label), el("span", "", !on ? T.out : x.approval && x.approval.comment === p.comment && x.approval.changed ? T.changedToo : versionOf(x, x.approval && x.approval.comment === p.comment ? x.approval.rev : x.rev)));
+      row.append(tick, el("b", "", x.label), el("span", "", !on ? T.out : x.approval && x.approval.comment === p.comment && x.approval.changed ? T.changedToo : [host.letter(x.id) && fill(T.version, { v: host.letter(x.id) }), versionOf(x, x.approval && x.approval.comment === p.comment ? x.approval.rev : x.rev)].filter(Boolean).join(", ")));
       if (open.edit) {
         row.type = "button";
         row.setAttribute("role", "checkbox");
@@ -166,9 +166,9 @@ window.Approval = (() => {
   const story = (a, p) => {
     const ok = !a.approval.changed, from = versionOf(a, p.rev), to = versionOf(a, a.rev), line = el("div", "apv-t"), names = { a: from, b: to, v: from, who: p.by && who(p.by) };
     const step = (dot, title, text) => { const d = el("div"); d.append(el("i", "dot " + dot), el("b", "", title), el("br"), text); line.append(d); };
-    step("sel", from ? fill(p.by ? T.was : T.wasPlain, names) : T.old, [from ? "" : p.by && fill(T.by, names), stamp(p.at)].filter(Boolean).join(", ") + (p.words ? `. “${p.words}”` : ""));
+    step("sel", from ? fill(p.by ? T.was : T.wasPlain, names) : T.old, [from ? "" : p.by && fill(T.by, names), stamp(p.at, !from && p.by)].filter(Boolean).join(", ") + (p.words ? `. “${p.words}”` : ""));
     const done = lastWords(a, p.at || 0);
-    step(ok ? "sel" : "ask", to ? fill(ok ? T.nowOk : T.now, { v: to }) : T.current, [[host.agent(), stamp(a.updated_at, host.agent())].filter(Boolean).join(", "), done].filter(Boolean).join(". "));
+    step(ok ? "sel" : "ask", to ? fill(ok ? T.nowOk : T.now, { v: to }) : T.current, [(a.updated_at || done) && [host.agent(), stamp(a.updated_at, host.agent())].filter(Boolean).join(", "), done].filter(Boolean).join(". "));
     const acts = el("div", "apv-a");
     if (!ok) acts.append(button("b s main", "ok", to ? fill(T.approve, { v: to }) : T.approveIt, () => { see(false); open.old = p; host.rule(a.id, "approved"); }));
     if (from && (a.versions || []).some((v) => v.rev === p.rev)) acts.append(button("b s", "eye", fill(T.see, { v: open.seen ? to : from }), () => { see(!open.seen); draw(); }));
@@ -218,7 +218,7 @@ window.Approval = (() => {
     const r = host.spot(open.id);
     if (r) {
       const w = open.box.offsetWidth, h = open.box.offsetHeight, side = (open.old || (boardOf(open.id).approval || {}).changed) && r.right + GAP + w < innerWidth;
-      const x = side ? r.right + GAP : r.left, y = side ? r.top : r.foot + GAP, at = `${Math.round(Math.max(GAP, Math.min(x, innerWidth - w - GAP)))}px ${Math.round(Math.max(GAP + 48, Math.min(y, innerHeight - h - GAP)))}px`;
+      const x = side ? r.right + GAP : r.left, y = side ? r.top : r.foot + GAP, at = `${Math.round(Math.max(GAP, Math.min(x, innerWidth - w - GAP)))}px ${Math.round(Math.max(GAP + 48, Math.min(y, document.getElementById("dock").getBoundingClientRect().top - h - GAP)))}px`;
       if (open.at !== at) { open.at = at; open.box.style.translate = at; }
     }
     requestAnimationFrame(follow);

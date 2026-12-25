@@ -136,7 +136,7 @@ window.Review = (() => {
       seg.append(b);
     }
     if (now !== "review") return { seg, next: null };
-    const go = iconed("button", "b main", "next", T.next);
+    const go = iconed("button", "b no", "next", T.next);
     go.disabled = !(pages && folder === id && pages.some((p) => p.state === "to_see"));
     go.addEventListener("click", next);
     return { seg, next: go };

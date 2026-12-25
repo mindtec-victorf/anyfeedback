@@ -54,6 +54,7 @@ impl Store {
     pub(super) fn with_approvals(&self, canvas_id: &str, arts: &mut [Value], comments: &[Value]) -> Result<()> {
         let mut kept: HashMap<String, Map<String, Value>> = self.all("SELECT artboard_id, rev, at, author, words, comment_id FROM approvals WHERE canvas_id=?", params![canvas_id])?
             .into_iter().map(|r| (s(&r, "artboard_id"), r)).collect();
+        let mut old: Vec<(String, i64, Said)> = Vec::new();
         for a in arts.iter_mut() {
             let (id, state) = (a["id"].as_str().unwrap_or("").to_string(), a["state"].as_str().unwrap_or("").to_string());
             let decided = a.as_object_mut().and_then(|o| o.remove("decided")).is_none_or(|d| d == true);
@@ -62,8 +63,8 @@ impl Store {
                 let at = c.and_then(|c| c["created_at"].as_f64());
                 let rev = at.map_or(a["rev"].as_i64().unwrap_or(0), |t| version_at(a, t));
                 let said = Said { at, by: c.and_then(|c| c["author"].as_str()).unwrap_or(""), words: "", comment: c.and_then(|c| c["id"].as_i64()) };
-                self.write("INSERT OR IGNORE INTO approvals VALUES (?,?,?,?,?,?,?)", params![canvas_id, id, rev, said.at, said.by, said.words, said.comment])?;
                 kept.insert(id.clone(), json!({"rev": rev, "at": said.at, "author": said.by, "words": "", "comment_id": said.comment}).as_object().cloned().unwrap_or_default());
+                old.push((id.clone(), rev, said));
             }
             let Some(r) = kept.remove(&id).filter(|r| r["rev"].as_i64() != Some(-1)) else { continue };
             let changed = match state.as_str() {
@@ -74,6 +75,14 @@ impl Store {
             if state == "active" && !changed { continue; }
             if changed && state == "approved" { a["state"] = json!("active"); }
             a["approval"] = json!({"rev": r["rev"], "at": r["at"], "by": r["author"], "words": r["words"], "comment": r["comment_id"], "changed": changed});
+        }
+        if !old.is_empty() {
+            let mut db = self.db()?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            for (id, rev, said) in &old {
+                tx.execute("INSERT OR IGNORE INTO approvals VALUES (?,?,?,?,?,?,?)", params![canvas_id, id, rev, said.at, said.by, said.words, said.comment])?;
+            }
+            tx.commit()?;
         }
         Ok(())
     }
