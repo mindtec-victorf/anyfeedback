@@ -171,6 +171,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .m .who { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 3px; color: var(--t2); }
 .m .who b { font-weight: 600; }
 .m .who time, .lv time { font: var(--fs-mono) var(--mono); color: var(--t3); }
+.who small { margin-left: 8px; font: 400 var(--fs-help) var(--f); color: var(--t3); white-space: nowrap; } .who time:has(+ small) { margin-left: auto; }
 .m .tx { white-space: pre-wrap; overflow-wrap: anywhere; }
 .files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .files span { font: var(--fs-mono) var(--mono); color: var(--t3); background: var(--s2); border-radius: 4px; padding: 2px 6px; }
@@ -1197,8 +1198,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   Object.assign(STR["pt-BR"], { older: "Versões anteriores" });
   Object.assign(STR.en, { eFreeT: "The agent is free", eFree: "Comment on an artboard and it starts here." });
   Object.assign(STR["pt-BR"], { eFreeT: "O agente está livre", eFree: "Comente em uma prancheta e ele começa aqui." });
-  Object.assign(STR.en, { dragOrder: "drag to reorder", moveTask: "Reorder, with the arrow keys or by dragging" });
-  Object.assign(STR["pt-BR"], { dragOrder: "arraste para reordenar", moveTask: "Reordenar, com as setas ou arrastando" });
+  Object.assign(STR.en, { fromChat: "From chat", dragOrder: "drag to reorder", moveTask: "Reorder, with the arrow keys or by dragging" });
+  Object.assign(STR["pt-BR"], { fromChat: "Do chat", dragOrder: "arraste para reordenar", moveTask: "Reordenar, com as setas ou arrastando" });
   Object.assign(STR.en, { effSlow: "Effects are now light, to keep the canvas smooth", effBack: "Go back", impWait: "waiting", impOpen: "opening", impTitle: "Importing {n} pages", impOne: "Importing 1 page", impCount: "{a} of {n}", stopTheImport: "Stop the import", nobodyAt: "Nothing answers at {url}. Start the system and try again.", lastVer: "Last version", againNow: "Capturing the page again", imgT: "Some images are missing", imgText: "{b} of {n} images did not load. The rest of the screen is fine.", asIs: "Keep as is" });
   Object.assign(STR["pt-BR"], { effSlow: "Os efeitos agora são leves, para o canvas não travar", effBack: "Voltar", impWait: "aguardando", impOpen: "abrindo", impTitle: "Importando {n} páginas", impOne: "Importando 1 página", impCount: "{a} de {n}", stopTheImport: "Parar a importação", nobodyAt: "Nada responde em {url}. Ligue o sistema e tente de novo.", lastVer: "Última versão", againNow: "Capturando a página de novo", imgT: "Faltam imagens", imgText: "{b} de {n} imagens não carregaram. O resto da tela está certo.", asIs: "Deixar assim" });
 
@@ -3601,7 +3602,14 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Build one message of the conversation, with who wrote it and when.
+   * Tell whether comment `c` was said in the agent's chat and put on the page by the agent, with the words of the person.
+   * @param {Object} c comment or reply
+   * @returns {boolean} whether it came from the chat
+   */
+  const fromChat = (c) => !!c.meta && c.meta.via === "chat";
+
+  /**
+   * Build one message of the conversation, with who wrote it, when and, when it was said there, that it came from the chat.
    * @param {Object} c comment or reply: {author, text, created_at, files, images}, the author "agent" for the agent; the files
    *   it touched show as names and its images as thumbnails that open large in a lightbox
    * @returns {HTMLElement} message element
@@ -3610,6 +3618,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     const m = el("div", "m"), head = el("div", "who"), names = [...agents.keys()];
     head.append(el("b", "", c.author === "agent" ? (names.length === 1 ? names[0] : L.agent) : c.author || L.you));
     if (c.created_at) head.append(Object.assign(el("time", "", clock(c.created_at)), { title: new Date(c.created_at * 1000).toLocaleString() }));
+    if (fromChat(c)) head.append(el("small", "", L.fromChat));
     m.append(head, el("div", "tx", c.text));
     if (c.files && c.files.length) {
       const fl = el("div", "files");
@@ -5370,6 +5379,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     const message = (m, mine, who, asked) => {
       const box = el("div", "msg " + (mine ? "me" : "agent")), head = el("span", "who", who);
       head.append(el("time", "", clockOf(m.created_at)));
+      if (fromChat(m)) head.append(el("small", "", L.fromChat));
       const tx = el("div", "tx", titleOf(m));
       tx.dataset.fold = "m" + m.id;
       box.append(head, tx);
