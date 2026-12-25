@@ -136,6 +136,17 @@ fn elements(frag: &str) -> usize {
     v
 }
 
+/// Return whether `html` shows an element `sel` matches: false when it has none, or when the first one or an element around it is hidden in the page itself
+/// (`hidden`, `display:none` in its style, a template or a closed dialog); a style sheet that hides it is not seen. None when
+/// `sel` cannot be looked for (see `find`).
+pub fn shown(html: &str, sel: &str) -> Option<bool> {
+    static OFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)^<[^>]*?\s(?:hidden(?:[\s=>/])|style\s*=\s*["'][^"']*display\s*:\s*none)"#).unwrap());
+    let at = match find(html, sel) { Ok(f) => f, Err(Error::NotFound(_)) => return Some(false), Err(_) => return None };
+    let around = ["[hidden]", "[style*='display:none']", "[style*='display: none']", "template", "dialog:not([open])"];
+    let within = !sel.contains(',') && around.iter().any(|a| find(html, &format!("{a} {sel}")).is_ok_and(|f| f.start == at.start));
+    Some(!OFF.is_match(&html[at.start..at.end]) && !within)
+}
+
 /// Return the outer HTML of the first element `sel` matches in `html`, exactly as its bytes are in the page (with long
 /// `data:` URIs elided, see `elide`, when `short` is set), and the number of elements `sel` matches; fails as `find`.
 pub fn get(html: &str, sel: &str, short: bool) -> Result<(String, usize)> {

@@ -666,7 +666,7 @@ pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Ch
 /// with "-2", "-3" and so on after it while a screen, variant or decision of the flow or `seen`, which gets the id, has it.
 pub fn free_id(folder: &Path, label: &str, seen: &mut HashSet<String>) -> Result<String> {
     let data = read(&canon(folder))?;
-    let base: String = crate::cli::slug(label).chars().take(56).collect();
+    let base: String = short_id(&crate::cli::slug(label));
     let id = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|id| !taken(&data, id) && !seen.contains(id)).unwrap_or(base.clone());
     seen.insert(id.clone());
     Ok(id)
@@ -1087,14 +1087,19 @@ fn ids<'a>(v: &'a Value, key: &str) -> HashSet<&'a str> {
     items(v, key).iter().filter_map(|x| x.get("id").and_then(Value::as_str)).collect()
 }
 
-/// Return `id` after checking it is a valid id of `what` that is not in `seen`, or, when `id` is None, "<from>-<to>" followed
+/// Return the first 30 characters of `id`, without a hyphen at the end, so an id made of two still fits the limit.
+fn short_id(id: &str) -> String {
+    id.chars().take(30).collect::<String>().trim_end_matches('-').to_string()
+}
+
+/// Return `id` after checking it is a valid id of `what` that is not in `seen`, or, when `id` is None, "<from>-<to>", each cut by `short_id`, followed
 /// by -2, -3… until it is not in `seen`; fail with `Bad` for an invalid or taken `id`.
 fn link_id(id: Option<&str>, seen: &HashSet<&str>, from: &str, to: &str, what: &str) -> Result<String> {
     if let Some(i) = id {
         valid(i, what)?;
         return if seen.contains(i) { Err(Error::Bad(format!("{what} id '{i}' is taken"))) } else { Ok(i.to_string()) };
     }
-    let base = format!("{from}-{to}");
+    let base = format!("{}-{}", short_id(from), short_id(to));
     let (mut out, mut n) = (base.clone(), 2);
     while seen.contains(out.as_str()) {
         out = format!("{base}-{n}");
@@ -1727,7 +1732,9 @@ pub fn add_edge(folder: &Path, from: &str, to: &str, label: &str, logic: Option<
 /// from the element `selector` when given) with the question `label` cut to 120 characters. Its id shares the namespace of the
 /// screens; its branches are arrows added with `add_edge` from it. Fail with `Bad` when the screen is unknown or the id is
 /// invalid or taken.
-pub fn add_decision(folder: &Path, id: &str, label: &str, from: &str, selector: Option<&str>) -> Result<Value> {
+pub fn add_decision(folder: &Path, id: Option<&str>, label: &str, from: &str, selector: Option<&str>) -> Result<Value> {
+    let made = if id.is_none() { free_id(folder, label, &mut HashSet::new())? } else { String::new() };
+    let id = id.unwrap_or(&made);
     let mut out = Value::Null;
     edit(folder, |data| {
         if !ids(data, "screens").contains(from) { return Err(Error::Bad(format!("no screen '{from}'"))); }
@@ -1746,12 +1753,15 @@ pub fn add_decision(folder: &Path, id: &str, label: &str, from: &str, selector: 
 /// `rows` is "key=value" and becomes a [key, value] pair, `code` is shown in monospace and `join` says how the node waits for
 /// its incoming wires, "all" of them or "any" one. Fail with `Bad` for an unknown kind, a row without "=", or an invalid or
 /// taken id.
-pub fn add_node(folder: &Path, id: &str, kind: &str, title: &str, rows: &[String], code: Option<&str>, join: Option<&str>) -> Result<Value> {
+pub fn add_node(folder: &Path, id: Option<&str>, kind: &str, title: &str, rows: &[String], code: Option<&str>, join: Option<&str>) -> Result<Value> {
     if !KINDS.contains(&kind) { return Err(Error::Bad(format!("kind must be one of {}: '{kind}'", KINDS.join(", ")))); }
     if rows.iter().any(|r| !r.contains('=')) { return Err(Error::Bad("each --row must be key=value".into())); }
     let mut out = Value::Null;
     edit(folder, |data| {
         let b = back(data);
+        let made = short_id(&crate::cli::slug(title));
+        let made = (1..).map(|n| if n == 1 { made.clone() } else { format!("{made}-{n}") }).find(|i| !ids(b, "nodes").contains(i.as_str())).unwrap_or_default();
+        let id = id.unwrap_or(&made);
         valid(id, "node")?;
         if ids(b, "nodes").contains(id) { return Err(Error::Bad(format!("node id '{id}' is taken"))); }
         let pairs: Vec<Value> = rows.iter().map(|r| { let (k, v) = r.split_once('=').unwrap_or((r, "")); json!([k, v]) }).collect();
@@ -2021,13 +2031,23 @@ pub fn check(folder: &Path) -> Result<Value> {
     let mut loads: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in files {
         let rel = rel_of(&p);
-        let text = built.remove(&p).unwrap_or_else(|| std::fs::read_to_string(&p).unwrap_or_default());
+        let text = built.get(&p).cloned().unwrap_or_else(|| std::fs::read_to_string(&p).unwrap_or_default());
         let mut urls = remote(&text);
         urls.sort();
         urls.dedup();
         for u in urls { loads.entry(u).or_default().push(rel.clone()); }
     }
     let mut warnings: Vec<String> = loads.into_iter().map(|(u, at)| format!("network: {}: {u}", at.join(", "))).collect();
+    let mut bare = Vec::new();
+    for e in fl.data["edges"].as_array().into_iter().flatten() {
+        let (id, from, sel) = (e["id"].as_str().unwrap_or(""), e["from"].as_str().unwrap_or(""), e["from_selector"].as_str().unwrap_or(""));
+        let Some(html) = fl.files.get(from).and_then(|p| built.get(p)) else { continue };
+        if sel.is_empty() { if !id.starts_with("d:") && e["back"] != true { bare.push(id); } continue; }
+        if crate::node::shown(html, sel) == Some(false) {
+            warnings.push(format!("arrow: {id} leaves {sel:?}, which screen {from} does not show: give from_selector the button the person clicks (flow-file --path flow.json)"));
+        }
+    }
+    if !bare.is_empty() { warnings.push(format!("arrow: {} leave no button ({}): give each its from_selector in flow.json, or add it with flow-add-edge --selector", bare.len(), bare.join(", "))); }
     let (_, screens, groups) = repeated(&root)?;
     for (tag, _, members) in &groups {
         let mut ids: Vec<&str> = Vec::new();

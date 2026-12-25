@@ -56,7 +56,7 @@ pub struct Cli {
     #[arg(skip)]
     pub steps: Vec<Value>,
     /// Warning codes to leave out of every `warnings` list of the output (see `sift`).
-    #[arg(long = "ignore-warning", global = true, value_name = "CODE", help = "leave the warnings of this code out of the output (repeatable): localhost, vh, network, height-cap, not-inlined, origin-mismatch, no-hydration, repeated, cut-text")]
+    #[arg(long = "ignore-warning", global = true, value_name = "CODE", help = "leave the warnings of this code out of the output (repeatable): localhost, vh, network, height-cap, not-inlined, origin-mismatch, no-hydration, repeated, arrow, cut-text")]
     pub ignore_warning: Vec<String>,
 }
 
@@ -106,14 +106,14 @@ pub enum Verb {
     FlowInit { #[arg(long)] flow: PathBuf, #[arg(long)] title: String },
     #[command(about = "Add a screen to a flow, copied from --file or frozen from --url with AnySnap (its stylesheet goes to the flow's shared/, and flow-refresh can freeze it again).")]
     FlowAddScreen {
-        #[command(flatten)] at: FlowAt, #[arg(long)] id: String, #[arg(long)] label: String,
+        #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long)] label: String,
         #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
     },
     #[command(about = "Add a variant (another version) of a screen of a flow, copied from --file or frozen from --url; the screen stays the chosen version.")]
     FlowAddVariant {
-        #[command(flatten)] at: FlowAt, #[arg(long)] screen: String, #[arg(long)] id: String, #[arg(long)] label: String,
+        #[command(flatten)] at: FlowAt, #[arg(long)] screen: String, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long)] label: String,
         #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
         #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
         #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
@@ -126,10 +126,10 @@ pub enum Verb {
         #[arg(long)] selector: Option<String>, #[arg(long)] id: Option<String>, #[arg(long, help = "fixed color of this arrow, #rgb or #rrggbb")] color: Option<String>,
     },
     #[command(about = "Add a decision diamond after a screen of a flow; its branches are arrows from it (flow-add-edge --from <decision>).")]
-    FlowAddDecision { #[command(flatten)] at: FlowAt, #[arg(long)] id: String, #[arg(long)] label: String, #[arg(long)] from: String, #[arg(long)] selector: Option<String> },
+    FlowAddDecision { #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long)] label: String, #[arg(long)] from: String, #[arg(long)] selector: Option<String> },
     #[command(about = "Add a back-end node (request, server, service, queue, worker, db or external) to a flow.")]
     FlowAddNode {
-        #[command(flatten)] at: FlowAt, #[arg(long)] id: String, #[arg(long)] kind: String, #[arg(long)] title: String,
+        #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the title when left out")] id: Option<String>, #[arg(long)] kind: String, #[arg(long)] title: String,
         #[arg(long, help = "key=value, repeatable")] row: Vec<String>, #[arg(long)] code: Option<String>,
         #[arg(long, value_parser = ["all", "any"], help = "the node waits for all incoming wires (AND) or any one (OR)")] join: Option<String>,
     },
@@ -158,7 +158,7 @@ pub enum Verb {
         #[arg(long)] canvas: String, #[arg(long, help = "path inside the flow, as in shared/app.css")] path: Option<String>,
         #[arg(long, requires = "path")] out: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with_all = ["out", "delete"])] from: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with = "out")] delete: bool,
     },
-    #[command(about = "Validate a flow as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated).")]
+    #[command(about = "Validate a flow as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated), and each arrow that leaves no button its screen shows (arrow).")]
     FlowCheck { #[command(flatten)] at: FlowAt },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
     PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
@@ -689,6 +689,11 @@ fn data_url(p: &Path) -> String {
 /// Return the comma-separated items of `v`, empty ones dropped.
 fn csv(v: &str) -> Vec<String> {
     v.split(',').filter(|x| !x.is_empty()).map(str::to_string).collect()
+}
+
+/// Return `id`, or a free one of the flow in `folder` made from `label` when it is None (see `crate::flow::free_id`).
+fn named(folder: &Path, id: Option<&str>, label: &str) -> crate::Result<String> {
+    id.map_or_else(|| crate::flow::free_id(folder, label, &mut Default::default()), |i| Ok(i.to_string()))
 }
 
 /// Do `one` for each comment of `list` and return its answer, or, for several, {comments, failed}: the answers, and {comment, error} for each one refused while
@@ -2081,18 +2086,18 @@ pub fn run(cli: Cli) {
         }
         Verb::FlowInit { flow: f, title } => crate::flow::init(&f, &title).unwrap_or_else(|e| die(e)),
         Verb::FlowAddScreen { at, id, label, file, url, width, height, before, state, .. } =>
-            with_flow(&at, |f| crate::flow::add_version(f, None, &id, &label, (width, height), None, flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
+            with_flow(&at, |f| crate::flow::add_version(f, None, &named(f, id.as_deref(), &label)?, &label, (width, height), None, flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
         Verb::FlowAddVariant { at, screen, id, label, file, url, width, height, before, state, .. } =>
-            with_flow(&at, |f| crate::flow::add_version(f, Some(&screen), &id, &label, (width, height), None, flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
+            with_flow(&at, |f| crate::flow::add_version(f, Some(&screen), &named(f, id.as_deref(), &label)?, &label, (width, height), None, flow_html(file.as_deref(), url.as_deref(), width, &before, &steps, state.as_deref()))),
         Verb::FlowImport { at, pages, before, state } => {
             let pages: Value = serde_json::from_str(&read(&pages)).unwrap_or_else(|e| die(format!("--pages: {e}")));
             flow_import(&at, &pages, &before, state.as_deref())
         }
         Verb::FlowAddEdge { at, from, to, label, logic, selector, id, color } =>
             with_flow(&at, |f| crate::flow::add_edge(f, &from, &to, &label, logic.as_deref(), selector.as_deref(), id.as_deref(), color.as_deref())),
-        Verb::FlowAddDecision { at, id, label, from, selector } => with_flow(&at, |f| crate::flow::add_decision(f, &id, &label, &from, selector.as_deref())),
+        Verb::FlowAddDecision { at, id, label, from, selector } => with_flow(&at, |f| crate::flow::add_decision(f, id.as_deref(), &label, &from, selector.as_deref())),
         Verb::FlowAddNode { at, id, kind, title, row, code, join } =>
-            with_flow(&at, |f| crate::flow::add_node(f, &id, &kind, &title, &row, code.as_deref(), join.as_deref())),
+            with_flow(&at, |f| crate::flow::add_node(f, id.as_deref(), &kind, &title, &row, code.as_deref(), join.as_deref())),
         Verb::FlowAddWire { at, from, to, label, step, id, color } =>
             with_flow(&at, |f| crate::flow::add_wire(f, &from, &to, &label, step, id.as_deref(), color.as_deref())),
         Verb::FlowAddStep { at, title, text } => with_flow(&at, |f| crate::flow::add_step(f, &title, &text)),

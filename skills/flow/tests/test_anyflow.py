@@ -290,7 +290,8 @@ def test_a_flow_built_by_anyflow_py_checks_and_opens_in_the_binary(env: dict, tm
                  ["add-edge", "--flow", flow, "--from", "list", "--to", "done", "--label", "Sent"]):
         r = subprocess.run([sys.executable, str(CLI), *map(str, args)], env=py, capture_output=True, text=True, encoding="utf-8", timeout=60)
         assert r.returncode == 0, r.stdout + r.stderr
-    assert run(env, "check", "--flow", flow) == {"ok": True, "screens": 2, "edges": 1, "warnings": []}
+    assert run(env, "check", "--flow", flow) == {"ok": True, "screens": 2, "edges": 1, "warnings": [
+        "arrow: 1 leave no button (list-done): give each its from_selector in flow.json, or add it with flow-add-edge --selector"]}
     canvas = run(env, "open", "--flow", flow, "--chat", "chat-py", "--label", "py")
     assert [a["id"] for a in _api(env, "GET", f"/api/canvas/{canvas['id']}")["artboards"]] == ["list", "done"]
 

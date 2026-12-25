@@ -2180,3 +2180,20 @@ def test_a_canvas_asked_twice_is_one_and_a_failure_says_what_was_saved(env, anyf
     m = _post_comment(env, anyfeedback_home, one["id"])["id"]
     got = fails("finish", "--comment", str(m), "--text", "Done", "--publish", f"{a}={page}", "--publish", f"zzz={page}")
     assert got["message"] == "no artboard zzz" and got["saved"] == [f"canvas/{one['id']}/artboards"]
+
+
+@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="flow verbs are in the Rust engine")
+def test_flow_check_names_the_arrows_that_leave_no_button_and_ids_come_from_the_label(env, tmp_path):
+    page = tmp_path / "a.html"
+    page.write_text('<body><button id="go">Go</button><div hidden><button id="off">Off</button></div></body>', encoding="utf-8")
+    c = cli(env, "open", "--title", "T", "--chat", "chat-x")["id"]
+    long = "The person sees every customer of the branch in a list"
+    a = cli(env, "flow-add-screen", "--canvas", c, "--label", long, "--file", str(page))["id"]
+    b = cli(env, "flow-add-screen", "--canvas", c, "--label", "Customer", "--file", str(page))["id"]
+    assert (a, b) == ("the-person-sees-every-customer", "customer")
+    assert cli(env, "flow-add-variant", "--canvas", c, "--screen", b, "--label", "Two columns", "--file", str(page))["id"] == "two-columns"
+    edge = lambda *more: cli(env, "flow-add-edge", "--canvas", c, "--from", a, "--to", b, "--label", "Opens", *more)["id"]
+    good, gone, off, bare = edge("--selector", "#go"), edge("--selector", "#nope"), edge("--selector", "#off"), edge()
+    got = [w for w in cli(env, "flow-check", "--canvas", c)["warnings"] if w.startswith("arrow:")]
+    assert len(got) == 3 and gone + " leaves" in got[0] and off + " leaves" in got[1] and f"1 leave no button ({bare})" in got[2]
+    assert not any(good + " " in w for w in got)
