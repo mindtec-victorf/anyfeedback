@@ -1771,6 +1771,8 @@ def test_a_release_hands_over_the_layout_contract_of_each_artboard_and_the_rule_
     assert {"kind": "button", "name": "Save"} in one["contract"]["actions"]
     _, dev = run_json(env, "mark", "--canvas", c, "--artboard", ids[0], "--state", "developing")
     assert dev["contract"]["container"]["kind"] == "modal" and dev["rule"] == out["release"]["rule"]
+    code, got = run_json(env, "release", "--canvas", c, "--url", f"{ids[0]}=http://127.0.0.1:9/settings")
+    assert (code, got["rule"], [(a["id"], a["url"]) for a in got["artboards"]]) == (0, dev["rule"], [(ids[0], "http://127.0.0.1:9/settings"), (ids[1], None)])
 
 
 @rust_only
