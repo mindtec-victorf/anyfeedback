@@ -23,10 +23,10 @@
     + ".ac-story [data-main]{display:none!important}"
     + ".ac-wire.ac-ln{stroke:var(--ac-wire,#747a88);--ac-w:calc(1.5px * var(--inv,1))}.ac-wire.ac-ln.ac-hover{stroke:var(--ac-hot,#5aa7ff)}.ac-wire.ac-ln[data-on]{stroke:#e4e8f2}"
     + ".ac-edge-dot.ac-wire:not(.ac-port){display:none}.ac-ln.ac-page[data-on]{stroke:var(--ac-hot,#5aa7ff);stroke-width:calc(var(--ac-w) * 1.35)}.ac-flow{fill:none;stroke:url(#ac-live);stroke-width:calc(3px * var(--inv,1));stroke-linecap:round;stroke-dasharray:22 100;stroke-dashoffset:22;opacity:0;pointer-events:none}"
-    + ".ac-flow[data-on]{opacity:1;animation:ac-flow 1.3s linear infinite}@keyframes ac-flow{to{stroke-dashoffset:-100}}"
+    + ".ac-flow[data-on]{opacity:1;animation:var(--m-wire)}"
     + ".ac-edge-label.ac-wire{opacity:1;transform:translate(-50%,-50%);font:400 calc(11px * var(--ac-u,1)) ui-monospace,monospace;padding:calc(2px * var(--ac-u,1)) calc(5px * var(--ac-u,1));border-radius:calc(4px * var(--ac-u,1));max-width:none;white-space:nowrap;pointer-events:none}"
     + ".ac-node.ac-card{z-index:3}.ac-gate text{font:700 calc(10px * var(--ac-u,1)) system-ui,sans-serif;fill:#0c0d10;text-anchor:middle;dominant-baseline:central}.ac-gate{pointer-events:auto}"
-    + ".ac-lit :is(.ac-wire,.ac-ln,.ac-edge-dot,.ac-gate,.ac-node):not([data-on],.ac-flow,.ac-edge-hit){opacity:.26}.ac-gate,.ac-node{transition:opacity .2s}"
+    + ".ac-lit :is(.ac-wire,.ac-ln,.ac-edge-dot,.ac-gate,.ac-node):not([data-on],.ac-flow,.ac-edge-hit){opacity:.26}.ac-gate,.ac-node{transition:opacity var(--t-in)}"
     + "@media (prefers-reduced-motion:reduce){.ac-flow[data-on]{opacity:0}}"
     + ".ac-edge-label[data-logic]:hover::after{content:attr(data-logic);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);"
     + "font:500 12px system-ui,sans-serif;color:#fff;background:#111827;border-radius:6px;padding:6px 9px;white-space:nowrap}";
@@ -1174,9 +1174,9 @@
       const g = edgeEls.get(id), dot = g && g.dot;
       if (!dot || getComputedStyle(dot).display === "none") return;
       const ring = dot.cloneNode();
-      ring.style.cssText = "fill:none;stroke:var(--ac-hot,#5aa7ff);transform-box:fill-box;transform-origin:center";
+      ring.style.cssText = "fill:none;stroke:var(--ac-hot,#5aa7ff);transform-box:fill-box;transform-origin:center;animation:var(--m-beat)";
       svg.append(ring);
-      ring.animate([{ transform: "scale(.6)", opacity: 1 }, { transform: "scale(3.2)", opacity: 0 }], { duration: 700, iterations: 2, easing: "ease-out" }).finished.finally(() => ring.remove());
+      Promise.allSettled(ring.getAnimations().map((a) => a.finished)).then(() => ring.remove());
     };
 
     /**
