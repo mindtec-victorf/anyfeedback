@@ -721,9 +721,9 @@
         if (pack[0].fork && ids.length > 1) gates.push({ ...gate, kind: pack[0].fork, ids });
       }
       for (const n of nodes.filter((x) => x.join)) {
-        const into = all.filter((e) => e.to === n.id && !e.fork && side.get(e.id) === "right" && routes.get(e.id).q.length > 2);
+        const into = all.filter((e) => e.to === n.id && !e.fork && side.get(e.id) === "right"), bent = into.map((e) => routes.get(e.id).q).filter((q) => q.length > 2);
         const b = border(n.id);
-        if (into.length > 1) gates.push({ x: Math.max(...into.map((e) => { const q = routes.get(e.id).q; return q[q.length - 2].x; })), y: b.cy, kind: n.join, ids: into.map((e) => e.id) });
+        if (into.length > 1 && bent.length) gates.push({ x: Math.max(...bent.map((q) => q[q.length - 2].x)), y: b.cy, kind: n.join, ids: into.map((e) => e.id) });
       }
       return { routes, gates };
     };

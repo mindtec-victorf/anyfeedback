@@ -199,4 +199,5 @@ def test_a_gate_says_where_wires_meet_and_the_arrow_menu_is_kept_per_file(browse
     page.locator('.ac-card[data-id="b:bill"]').wait_for()
     expect(gates).to_have_count(1)
     until(lambda: page.evaluate(colors) == each)
+    __import__('os').makedirs('failures', exist_ok=True); page.screenshot(path='failures/gate.png')
     page.close()
