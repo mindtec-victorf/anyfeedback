@@ -1,12 +1,10 @@
 use crate::{Error, Result};
 use serde_json::{json, Map, Value};
 
-/// Most shapes a canvas holds.
 pub const MAX_SHAPES: usize = 500;
 const MAX_ITEMS: usize = 50;
 const KINDS: [&str; 7] = ["section", "text", "list", "check", "question", "note", "arrow"];
 const COLORS: [&str; 4] = ["blue", "violet", "amber", "green"];
-/// Icons an answer of a question or a back-end node may show, each a name of `PATHS` in assets/ui.js.
 pub const ICONS: [&str; 30] = ["box", "card", "clip", "clock", "cloud", "com", "doc", "eye", "folder", "gear", "grid", "inbox", "lap", "left", "link",
     "mon", "ok", "page", "pen", "people", "pho", "right", "rocket", "save", "search", "send", "shield", "stack", "up", "warn"];
 
@@ -203,7 +201,7 @@ pub fn read(text: &str) -> Result<Vec<Value>> {
 
 /// Return the fields of a question that go to its comment, {options, icons, suggest?}. An option is its text or {text, icon}; `icons` has
 /// the icon of each option, "" for none, and is null when no option has one. Fail with `Bad` unless `v` has 2 to 6 options of at most 200
-/// characters, each icon is one of ICONS and `suggest`, when sent, is the 1-based number of one of them.
+/// characters, each icon is one of ICONS, names of `PATHS` in assets/ui.js, and `suggest`, when sent, is the 1-based number of one of them.
 pub fn options(v: &Value) -> Result<Map<String, Value>> {
     let (mut opts, mut icons) = (Vec::new(), Vec::new());
     for o in v["options"].as_array().into_iter().flatten() {

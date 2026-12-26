@@ -1,6 +1,5 @@
 use super::*;
 
-/// What a person's approval keeps besides the version: who gave it, when, in which words and in which comment (null when none is known).
 pub(super) struct Said<'a> {
     pub at: Option<f64>,
     pub by: &'a str,
@@ -8,8 +7,8 @@ pub(super) struct Said<'a> {
     pub comment: Option<i64>,
 }
 
-/// Keep in `db` that the person approved version `rev` of artboard `id` of canvas `canvas_id`, as `said` tells, in place of any earlier
-/// approval of it. A `rev` of 0 stands for a version that is no longer known, so the artboard counts as changed.
+/// Keep in `db` that the person approved version `rev` of artboard `id` of canvas `canvas_id`, with who gave it, when, in which words and in
+/// which comment as `said` tells (null when none is known), in place of any earlier approval of it. A `rev` of 0 stands for a version that is no longer known, so the artboard counts as changed.
 pub(super) fn stamp(db: &Connection, canvas_id: &str, id: &str, rev: i64, said: &Said) -> Result<()> {
     db.execute("INSERT OR REPLACE INTO approvals VALUES (?,?,?,?,?,?,?)", params![canvas_id, id, rev, said.at, said.by, said.words, said.comment])?;
     Ok(())

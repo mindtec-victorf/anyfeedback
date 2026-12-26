@@ -45,7 +45,6 @@ pub struct App {
     cuts: std::sync::mpsc::Sender<(String, String)>,
 }
 
-/// How long the reading of cut texts waits after a publish for another one, and at most, so it never runs beside a round of them.
 const CUTS: (Duration, Duration) = (Duration::from_millis(1500), Duration::from_secs(20));
 
 /// How many pages left by the person the server holds for their pictures, and the most bytes each may have.
@@ -1413,7 +1412,7 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
 }
 
 /// Read the cut texts and where the arrows leave from (see `crate::cuts::measure`) of each artboard just published or whose arrows changed, named by `due` as its canvas and its id, or the
-/// end of its page's address, one page at a time once the publishing rests (see CUTS), and wake the watch of its chat when there are new
+/// end of its page's address, one page at a time once no publish came for the first time of `CUTS`, or after its second at most, and wake the watch of its chat when there are new
 /// ones. A page that cannot be read, or a computer with no browser, gives no warning.
 fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
     while let Ok(one) = due.recv() {

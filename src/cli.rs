@@ -12,12 +12,9 @@ use crate::flow::Import;
 use std::time::{Duration, Instant};
 
 static WAITING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-/// What this run changed on the server so far, each as its path after /api/, and whether a change sent got no answer, for `fail` to tell.
 static WROTE: std::sync::Mutex<(Vec<String>, bool)> = std::sync::Mutex::new((Vec::new(), false));
-/// The base URL `ensure` last found and when, trusted for `TRUST` so a command of several requests asks once whether the server is alive.
 static FOUND: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
 const TRUST: Duration = Duration::from_secs(2);
-/// How many bytes, from its end, of a conversation are read for what the person said: some conversations pass 400 MB.
 const SAID_TAIL: u64 = 64 * 1024 * 1024;
 const BEAT: Duration = Duration::from_secs(2);
 const STOPPED: &str = "the person stopped the import";
@@ -65,7 +62,6 @@ pub struct Cli {
     pub ignore_warning: Vec<String>,
 }
 
-/// The largest element `start` prints with its comment; `outline` and `get-node` read a larger one.
 const ELEMENT_BYTES: usize = 4096;
 const EDIT_IDLE: Duration = Duration::from_secs(30 * 60);
 
@@ -1035,7 +1031,6 @@ fn plan_of(dir: &Path) -> std::result::Result<serde_json::Map<String, Value>, St
     Ok(all)
 }
 
-/// What `publish_dir` does with a file.
 #[derive(Debug, PartialEq)]
 enum Turn { New, Again, Same, Conflict(&'static str) }
 
@@ -1630,7 +1625,7 @@ fn said_by_person(line: &str) -> Option<String> {
     })))
 }
 
-/// Return what the person said in the chat `chat`, from the last `SAID_TAIL` bytes of the conversation Claude Code keeps on this
+/// Return what the person said in the chat `chat`, from the last `SAID_TAIL` bytes, as some pass 400 MB, of the conversation Claude Code keeps on this
 /// computer, in CLAUDE_CONFIG_DIR or .claude in the user's folder. End the process when there is no such conversation.
 fn said(chat: &str) -> Vec<String> {
     let root = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(PathBuf::from)
