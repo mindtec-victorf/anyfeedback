@@ -67,14 +67,17 @@ def provar(lingua, abrir, do_chat):
     """Prova os três pontos com a interface em `lingua`, em que o link da linha se chama `abrir` e a origem do pino `do_chat`."""
     casa, conversa = AQUI / f"casa-{lingua}", AQUI / f"conversa-{lingua}"
     for d in (casa, conversa): shutil.rmtree(d, ignore_errors=True); d.mkdir()
-    AMB.update({"ANYFEEDBACK_HOME": str(casa), "ANYFEEDBACK_PORT": str(PORTA), "ANYFEEDBACK_LANG": lingua, "CLAUDE_CONFIG_DIR": str(conversa), "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9421"})
+    AMB.update({"ANYFEEDBACK_HOME": str(casa), "ANYFEEDBACK_PORT": str(PORTA), "ANYFEEDBACK_LANG": lingua, "CLAUDE_CONFIG_DIR": str(conversa)})
     p = subprocess.Popen([EXE], env=AMB, stdin=subprocess.DEVNULL)
     try:
         for _ in range(240):
             try: vivo = api("GET", "/api/health"); break
             except OSError: time.sleep(.5)
         ok(f"{lingua}: a janela serve sozinha", vivo["pid"] == p.pid and vivo.get("version") == VERSAO, vivo.get("version")); feito = semear(); time.sleep(3)
-        h, t = janela(p.pid); ok(f"{lingua}: versão no título", t == f"AnyFeedback {VERSAO}", repr(t))
+        h, t = janela(p.pid); ok(f"{lingua}: versão no título", t == f"AnyFeedback {VERSAO}", repr(t)); foto_janela(h, f"{lingua}-0-janela.png")
+        for _ in range(120):
+            try: urllib.request.urlopen("http://127.0.0.1:9421/json/version", timeout=5); break
+            except OSError: time.sleep(.5)
         with sync_playwright() as pw:
             nav = pw.chromium.connect_over_cdp("http://127.0.0.1:9421"); pg = nav.contexts[0].pages[0]; erros = []; pg.on("pageerror", lambda e: erros.append(str(e)))
             quadro = lambda c: next((x for x in pg.frames if x.url.split("?")[0].endswith(f"/c/{c}") and "/app" not in x.url), None)

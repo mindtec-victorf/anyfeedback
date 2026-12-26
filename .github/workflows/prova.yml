@@ -16,6 +16,12 @@ jobs:
           python-version: '3.12'
       - run: pip install playwright==1.65.2 psutil pillow
       - run: cargo build --release --locked
+      - name: Open the inspection port of the window, only in this build
+        shell: bash
+        run: |
+          sed -i 's/additional_browser_args("--disable/additional_browser_args("--remote-debugging-port=9421 --disable/' app/src/main.rs
+          git diff --stat
+          grep -c 'remote-debugging-port=9421' app/src/main.rs
       - run: cargo build --release --locked --manifest-path app/Cargo.toml
         env:
           TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
