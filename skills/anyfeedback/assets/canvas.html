@@ -290,7 +290,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .sectioning .stage { cursor: crosshair; }
 .shape.section.draft { border-style: dashed; border-color: var(--accent); pointer-events: none; }
 .shape.section { border: 2px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--text) 4%, transparent); }
-.shape.section > .tx { position: absolute; z-index: 12; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
+.shape.section > .tx { position: absolute; z-index: 1; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
 .shape .grip { --k: max(1px, var(--inv, 1) * 1px); position: absolute; top: auto; right: auto; margin: 0; width: calc(12 * var(--k)); height: calc(12 * var(--k)); touch-action: none; }
 .shape .grip:is([data-h="n"], [data-h="s"], [data-h="e"], [data-h="w"]) { background: none; border: 0; box-shadow: none; } .shape .grip::after { content: none; }
 .shape .grip:is([data-h="n"], [data-h="s"]) { left: 0; width: 100%; cursor: ns-resize; }
@@ -300,6 +300,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .shape .grip:is([data-h="ne"], [data-h="nw"], [data-h="se"], [data-h="sw"]) { margin: calc(4 * var(--k)); box-sizing: border-box; border-radius: calc(2 * var(--k)); background: var(--bg); border: var(--k) solid var(--sel); cursor: nwse-resize; opacity: 0; transition: opacity var(--t-tint); }
 .shape .grip:is([data-h="ne"], [data-h="sw"]) { cursor: nesw-resize; }
 .shape.section:is(:hover, .sl, .sizing) > .grip { opacity: 1; z-index: 10; } .shape.section:is(.sl, .sizing) > .grip { z-index: 11; }
+.shape.section:not([data-color]) > .grip[data-h="n"] { z-index: 0; }
 body:is(.picking, .sectioning) .shape .grip { display: none; }
 body.picking .shape.section { cursor: inherit; }
 body.picking .shape.section > .tx { cursor: inherit; }
