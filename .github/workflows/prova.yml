@@ -1,0 +1,28 @@
+name: Prova da janela
+on:
+  push:
+    branches: [prova/2.11.0]
+permissions:
+  contents: read
+jobs:
+  janela:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.65.2 psutil pillow
+      - run: cargo build --release --locked
+      - run: cargo build --release --locked --manifest-path app/Cargo.toml
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
+      - run: python -X utf8 prova/prova.py
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos
+          path: prova/fotos
+          if-no-files-found: ignore
