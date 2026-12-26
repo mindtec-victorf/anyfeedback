@@ -171,7 +171,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .m .who { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 3px; color: var(--t2); }
 .m .who b { font-weight: 600; }
 .m .who time, .lv time { font: var(--fs-mono) var(--mono); color: var(--t3); }
-.who small { margin-left: 8px; font: 400 var(--fs-help) var(--f); color: var(--t3); white-space: nowrap; } .who time:has(+ small) { margin-left: auto; }
+.who small { margin-left: 5px; font: 400 var(--fs-help) var(--f); color: var(--t3); white-space: nowrap; } .who small::before, .who small + time::before { content: "· "; } .who small + time { margin: 0 auto 0 5px; }
 .m .tx { white-space: pre-wrap; overflow-wrap: anywhere; }
 .files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .files span { font: var(--fs-mono) var(--mono); color: var(--t3); background: var(--s2); border-radius: 4px; padding: 2px 6px; }
@@ -3618,8 +3618,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   const msg = (c) => {
     const m = el("div", "m"), head = el("div", "who"), names = [...agents.keys()];
     head.append(el("b", "", c.author === "agent" ? (names.length === 1 ? names[0] : L.agent) : c.author || L.you));
-    if (c.created_at) head.append(Object.assign(el("time", "", clock(c.created_at)), { title: new Date(c.created_at * 1000).toLocaleString() }));
     if (fromChat(c)) head.append(el("small", "", L.fromChat));
+    if (c.created_at) head.append(Object.assign(el("time", "", clock(c.created_at)), { title: new Date(c.created_at * 1000).toLocaleString() }));
     m.append(head, el("div", "tx", c.text));
     if (c.files && c.files.length) {
       const fl = el("div", "files");
@@ -5379,8 +5379,8 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (!chat.length) list.append(emptyState("com", L.eChatT, L.eChat));
     const message = (m, mine, who, asked) => {
       const box = el("div", "msg " + (mine ? "me" : "agent")), head = el("span", "who", who);
-      head.append(el("time", "", clockOf(m.created_at)));
       if (fromChat(m)) head.append(el("small", "", L.fromChat));
+      head.append(el("time", "", clockOf(m.created_at)));
       const tx = el("div", "tx", titleOf(m));
       tx.dataset.fold = "m" + m.id;
       box.append(head, tx);

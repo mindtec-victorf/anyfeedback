@@ -52,7 +52,7 @@ window.Review = (() => {
   const keep = () => { asked++; host.post(`/api/folders/${folder}/review`, { pages: pages.map((p) => p.id) }).then((r) => { if (!r) load(); }); };
 
   /**
-   * Build the row of page `p`: its place, a picture of its first artboard, its name and file, the sentence, its situation and the way in.
+   * Build the row of page `p`: its place, a picture of its first artboard, its name and file, the sentence and its situation. A click anywhere on it opens the page.
    * @param {Object} p page
    * @param {number} i its place in the review order, from 0
    * @returns {HTMLElement} row
@@ -79,13 +79,13 @@ window.Review = (() => {
     if (src) { const img = el("img"); img.alt = ""; img.loading = "lazy"; img.decoding = "async"; img.src = src; img.addEventListener("error", () => img.remove(), { once: true }); th.append(img); }
     name.append(el("span", "", p.file_title));
     const line = el("p", "el", say);
-    line.title = say;
     info.append(name, line);
     at.append(el("i", "dot"), T.one[p.state]);
     stand.append(at, el("small", "el", facts));
-    const go = iconed("a", "b w1 s", "next", T.open);
+    const go = iconed("a", "go", "next");
     go.href = `/c/${p.id}`;
     go.draggable = false;
+    go.title = say;
     go.setAttribute("aria-label", `${T.open} ${p.title}`);
     r.append(grip, el("span", "nu", String(i + 1)), th, info, stand, go);
     r.addEventListener("dragstart", (e) => { dragged = p.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", p.title); });
