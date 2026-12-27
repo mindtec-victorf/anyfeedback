@@ -66,6 +66,19 @@
     }
    }
   },
+  "/api/usage": {
+   "get": {
+    "summary": "Work of this server in the last 72 hours, by hour, only on this computer: {hours: [{hour (seconds since 1970), cpu_ms and read_bytes of the whole process, work: {<route or background task>: {times, cpu_ms, bytes}}}]}. No id, name or text is in it, and it never leaves the computer.",
+    "tags": [
+     "server"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     }
+    }
+   }
+  },
   "/api/config": {
    "get": {
     "summary": "Interface language and loading style: {lang, dither}.",

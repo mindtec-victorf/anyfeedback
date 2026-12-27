@@ -9,6 +9,7 @@ pub mod freeze;
 pub mod images;
 pub(crate) mod looks;
 pub mod mcp;
+pub mod meter;
 pub mod migrate;
 pub mod node;
 pub mod parts;

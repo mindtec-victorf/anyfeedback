@@ -285,6 +285,31 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
         .into_iter().map(|(k, r)| (k, Regex::new(r).unwrap())).collect()
 });
 
+/// Return the route that `method` on `path` asks for as the API documents it, such as `GET /api/canvas/{id}`, or, outside the API, its
+/// first part alone, such as `GET /c/…`, and `/f/… page` for a page of a flow; `other` when it is neither. No part of `path`
+/// that names something of the person is in it.
+fn template(method: &str, path: &str) -> String {
+    static PATHS: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let doc: Value = Assets::get("openapi.json").and_then(|f| serde_json::from_slice(&f.data).ok()).unwrap_or(Value::Null);
+        doc["paths"].as_object().map(|p| p.keys().cloned().collect()).unwrap_or_default()
+    });
+    let parts: Vec<&str> = path.split('/').collect();
+    let fits = |t: &&String| t.split('/').count() == parts.len() && t.split('/').zip(&parts).all(|(a, b)| a == *b || a.starts_with('{'));
+    let known = PATHS.iter().filter(fits).min_by_key(|t| t.matches('{').count()).cloned();
+    let route = known.unwrap_or_else(|| match (parts.get(1).copied().unwrap_or(""), path.ends_with(".html")) {
+        ("", _) => "/".into(),
+        ("f", true) => "/f/… page".into(),
+        (first @ ("a" | "c" | "f" | "i"), _) => format!("/{first}/…"),
+        _ => "other".into(),
+    });
+    format!("{method} {route}")
+}
+
+/// Run `f`, which answers `method` on `path`, counting it under its route (see `template`) with the bytes of its answer.
+fn counted(method: &str, path: &str, f: impl FnOnce() -> Resp) -> Resp {
+    crate::meter::run(&template(method, path), |r: &Resp| axum::body::HttpBody::size_hint(r.body()).exact().unwrap_or(0), f)
+}
+
 /// Return the brief kind (file, page or artboard) that the collection `segment` of a brief route (files, canvas or artboards) names.
 fn brief_kind(segment: &str) -> &'static str {
     match segment { "files" => "file", "canvas" => "page", _ => "artboard" }
@@ -1069,6 +1094,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
         app.quit.notify_waiters();
         return js(200, &json!({"ok": true}));
     }
+    if req.uri().path() == "/api/usage" && req.method() == Method::GET && nets.iter().any(|n| n == host) { return js(200, &crate::meter::report()); }
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
     if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
     if req.uri().path() == "/api/app" { return in_app(app, req, &nets).await; }
@@ -1083,7 +1109,7 @@ async fn mcp(req: Request, nets: &[String]) -> Resp {
     if let Some(no) = refused(&parts.headers, nets) { return no; }
     let Ok(raw) = to_bytes(body, MAX_BODY).await else { return fail(Error::TooLarge) };
     let v: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return js(200, &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})) };
-    match tokio::task::spawn_blocking(move || crate::mcp::answer(&v)).await {
+    match tokio::task::spawn_blocking(move || crate::meter::run("POST /mcp", |_| 0, || crate::mcp::answer(&v))).await {
         Ok(Some(r)) => js(200, &r),
         Ok(None) => js(202, &json!({})),
         Err(e) => fail(Error::Internal(e.to_string())),
@@ -1170,7 +1196,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
             match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return fail(Error::Bad(e.to_string())) }
         };
         let a = app.clone();
-        return tokio::task::spawn_blocking(move || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) })
+        return tokio::task::spawn_blocking(move || counted("POST", &path, || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) }))
             .await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
     }
     if parts.method != Method::GET { return js(404, &json!({"error": "not found"})); }
@@ -1180,7 +1206,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
     }
     let a = app.clone();
     let seen = parts.headers.get(header::IF_NONE_MATCH).cloned();
-    let r = tokio::task::spawn_blocking(move || a.get(&path, &q).unwrap_or_else(fail)).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
+    let r = tokio::task::spawn_blocking(move || counted("GET", &path, || a.get(&path, &q).unwrap_or_else(fail))).await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
     unchanged(r, seen.as_ref())
 }
 
@@ -1189,7 +1215,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
 /// as watched (see `background`), and the count drops when it ends.
 async fn events(app: Arc<App>, canvas_id: String) -> Resp {
     let (a, c) = (app.clone(), canvas_id.clone());
-    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.store.get_canvas(&c)).await { return fail(e); }
+    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || crate::meter::run("events: open", |_| 0, || a.store.get_canvas(&c))).await { return fail(e); }
     let mut rx = app.events.subscribe();
     *app.views.lock().unwrap_or_else(|e| e.into_inner()).entry(canvas_id.clone()).or_insert(0) += 1;
     let guard = ViewGuard { app: app.clone(), canvas: canvas_id.clone() };
@@ -1224,14 +1250,14 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
     let (mark, cuts) = (param(q, "mark") == "1", param(q, "cuts") == "1");
-    if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || a.hear(&c)).await; }
+    if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || crate::meter::run("inbox: request", |_| 0, || a.hear(&c))).await; }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
         let notified = app.chat.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
         let (a, c) = (app.clone(), chat.clone());
-        let items = match tokio::task::spawn_blocking(move || a.store.inbox(&c, since)).await {
+        let items = match tokio::task::spawn_blocking(move || crate::meter::run("inbox: look", |_| 0, || a.store.inbox(&c, since))).await {
             Ok(Ok(mut i)) => { if mark { i.retain(|c| !crate::store::answered_release(c)); } i }
             Ok(Err(e)) => return fail(e),
             Err(e) => return fail(Error::Internal(e.to_string())),
@@ -1242,19 +1268,19 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
         let mut news = Vec::new();
         if cuts {
             let (a, c) = (app.clone(), chat.clone());
-            if let Ok(Ok(l)) = tokio::task::spawn_blocking(move || a.store.take_cuts("", &c)).await { news = l; }
+            if let Ok(Ok(l)) = tokio::task::spawn_blocking(move || crate::meter::run("inbox: cuts", |_| 0, || a.store.take_cuts("", &c))).await { news = l; }
         }
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
         if !items.is_empty() || !news.is_empty() || left.is_zero() {
             if mark && !items.is_empty() {
                 let ids: Vec<i64> = items.iter().filter_map(|i| i["id"].as_i64()).collect();
                 let a = app.clone();
-                if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || a.store.deliver(&ids)).await {
+                if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || crate::meter::run("inbox: deliver", |_| 0, || a.store.deliver(&ids))).await {
                     for c in changed { app.emit(&c, "comment"); }
                 }
             }
             let a = app.clone();
-            let items = tokio::task::spawn_blocking(move || { let mut items = items; with_elements(&a.store, &mut items); items.extend(news); items }).await.unwrap_or_default();
+            let items = tokio::task::spawn_blocking(move || crate::meter::run("inbox: answer", |_| 0, || { let mut items = items; with_elements(&a.store, &mut items); items.extend(news); items })).await.unwrap_or_default();
             return js(200, &Value::Array(items));
         }
         let _ = tokio::time::timeout(left.min(Duration::from_secs(1)), notified).await;
@@ -1423,8 +1449,8 @@ fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
             let Ok((cid, at)) = due.recv_timeout(CUTS.0) else { break };
             now.entry(cid).or_default().insert(at);
         }
-        for (cid, at) in now {
-            let Ok(c) = app.store.get_canvas(&cid) else { continue };
+        for (cid, at) in now { crate::meter::run("background: arrows", |_| 0, || {
+            let Ok(c) = app.store.get_canvas(&cid) else { return };
             let arts = c["artboards"].as_array().map(Vec::as_slice).unwrap_or_default();
             for a in arts {
                 let (id, src) = (text(a, "id"), text(a, "src"));
@@ -1437,15 +1463,23 @@ fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
                 if app.store.set_read(&cid, &id, &a["rev"], &cuts["ports"]).unwrap_or(false) && !leave.is_empty() { app.emit(&cid, "artboard"); }
                 if app.store.set_cuts(&cid, &id, &cuts).unwrap_or(false) { app.chat.notify_waiters(); }
             }
-        }
+        }); }
     }
 }
 
 /// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s expired claims reopen and their canvases get a live comment event,
 /// the screens of an import that went silent stop waiting and their canvases get a live artboard event, and every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
-/// first time while watched) gets a live artboard event; a canvas no page watches is not walked.
+/// first time while watched) gets a live artboard event; a canvas no page watches is not walked. The counts of the work
+/// done (see `crate::meter`) are taken from the state directory now and kept there every 5 minutes.
 fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
+    crate::meter::load(&home());
+    tokio::spawn(async {
+        loop {
+            tokio::time::sleep(Duration::from_secs(300)).await;
+            let _ = tokio::task::spawn_blocking(|| crate::meter::save(&home())).await;
+        }
+    });
     let a = app.clone();
     std::thread::spawn(move || read_cuts(&a, &due));
     let a = app.clone();
@@ -1453,7 +1487,7 @@ fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let b = a.clone();
-            if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || b.store.expire_claims()).await {
+            if let Ok(Ok(changed)) = tokio::task::spawn_blocking(move || crate::meter::run("background: claims", |_| 0, || b.store.expire_claims())).await {
                 for c in changed { a.emit(&c, "comment"); }
             }
             for c in a.store.expire_arrivals() { a.emit(&c, "artboard"); }
@@ -1466,9 +1500,9 @@ fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
             let watched: std::collections::HashSet<String> = app.views.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
             if watched.is_empty() { continue; }
             let b = app.clone();
-            let Ok(Ok(list)) = tokio::task::spawn_blocking(move || {
+            let Ok(Ok(list)) = tokio::task::spawn_blocking(move || crate::meter::run("background: flows", |_| 0, || {
                 b.store.flow_canvases().map(|l| l.into_iter().filter(|(c, _)| watched.contains(c)).map(|(c, f)| { let s = flow::signature(Path::new(&f)); (c, s) }).collect::<Vec<_>>())
-            }).await else { continue };
+            })).await else { continue };
             for (cid, sig) in list {
                 if seen.get(&cid) != Some(&sig) { app.emit(&cid, "artboard"); }
                 seen.insert(cid, sig);
@@ -1685,6 +1719,14 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
 #[cfg(test)]
 mod claim_tests {
     use super::*;
+
+    #[test]
+    fn a_route_is_counted_by_its_shape_and_never_by_what_it_names() {
+        for (path, want) in [("/api/files", "GET /api/files"), ("/api/canvas/abc12", "GET /api/canvas/{id}"), ("/f/abc12/screens/client.html", "GET /f/… page"),
+                             ("/f/abc12/shared/client.css", "GET /f/…"), ("/a/abc12", "GET /a/…"), ("/", "GET /"), ("/client/secret", "GET other"), ("/api/client", "GET other")] {
+            assert_eq!(template("GET", path), want);
+        }
+    }
 
     /// Serve `/api/health` with `version` for a stand-in holder of `dir`, which gives its lock up when asked to stop.
     fn holder(dir: &Path, version: &'static str) -> u16 {
