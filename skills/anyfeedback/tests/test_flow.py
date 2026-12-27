@@ -378,6 +378,7 @@ def test_choose_button_on_an_archived_version(browser, base, flow_dir):
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    pan_to(page, "new-b")
     page.locator('.ab[data-id="new-b"]').hover()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
     page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
