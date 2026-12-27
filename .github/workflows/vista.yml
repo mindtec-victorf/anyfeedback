@@ -63,31 +63,25 @@ jobs:
         with: { name: "bins-windows-latest", path: bin }
       - uses: ./.github/actions/browsers
       - run: |
-          for i in $(seq 1 20); do python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py -q --tb=line --durations=1 --durations-min=0 -p no:cacheprovider -k "reload_starts_its_wave" > o.txt 2>&1 || true; echo "STILL ${{ matrix.bin }} ${{ matrix.shard }} $i $(grep -E 'call ' o.txt) $(grep -oE 'test_canvas_e2e.py:[0-9]+: .{0,60}' o.txt | head -1) $(tail -1 o.txt)"; done
+          for i in $(seq 1 12); do python -m pytest skills/anyfeedback/tests/test_flow.py skills/anyfeedback/tests/test_canvas_e2e.py -q --tb=short -rf -p no:cacheprovider -k "hiding_archived or versions_fold or scrolled_by_the_browser or keep_this_one or reload_starts_its_wave" > o.txt 2>&1 || true; echo "MIX ${{ matrix.bin }} ${{ matrix.shard }} $i $(grep -E '^FAILED' o.txt | cut -c1-200 | tr '\n' ' ') $(tail -1 o.txt)"; done
 
-  luck:
+  lucky:
     needs: build
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        part: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/noted${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      PYTHONPATH: .github/suite
-      SUITE_PART: ${{ matrix.part }}
-      SUITE_PARTS: 4
-      SUITE_OUT: suite.json
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/fixed${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: "bins-${{ matrix.os }}", path: bin }
       - run: chmod +x bin/*
       - uses: ./.github/actions/browsers
-      - continue-on-error: true
-        run: python -m pytest skills/anyfeedback/tests hooks/tests -q --tb=line -rf -p parts -p unscroll --ignore=skills/anyfeedback/tests/test_reach.py
-      - run: sort unscroll.txt | uniq -c || true
+      - run: |
+          for i in $(seq 1 12); do python -m pytest skills/anyfeedback/tests -q --tb=short -rf -p no:cacheprovider -k "question_options_answer or long_chat_name or shift_groups_targets or choose_button_on or written_past or scrolls_itself or hiding_archived or versions_fold" > o.txt 2>&1 || true; echo "LUCKY ${{ matrix.os }} $i $(grep -E '^FAILED' o.txt | cut -c1-200 | tr '\n' ' ') $(tail -1 o.txt)"; done
