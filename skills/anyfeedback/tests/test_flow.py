@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api, click_still, live, open_canvas, until
+from conftest import api, click_still, live, open_canvas, pan_to, until
 import flow
 import shot
 from test_canvas_e2e import _board_pixels
@@ -324,6 +324,7 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     open_canvas(page, f"{base}/c/{c}")
+    pan_to(page, "new-b")
     page.locator('.ab[data-id="new-b"] .frame').hover()
     page.locator('.ab[data-id="new-b"] .ve').click()
     page.locator('.ab[data-id="new"]').wait_for()
@@ -377,6 +378,7 @@ def test_choose_button_on_an_archived_version(browser, base, flow_dir):
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
+    pan_to(page, "new-b")
     page.locator('.ab[data-id="new-b"]').hover()
     assert not page.locator('.ab[data-id="new-b"] .pick').is_visible()
     page.locator('.ab-pile [data-id="new"]').dispatch_event("click")
@@ -604,6 +606,7 @@ def test_versions_fold_into_one_screen_that_cycles_and_unfolds(browser, base, fl
     assert page.locator('.ab[data-id="new"] .ab-pile [data-id="new-b"]').count() == 1
     assert not page.evaluate("document.querySelector('.ab[data-id=\"new\"]').classList.contains('archived')")
     page.wait_for_function("document.querySelectorAll('.ac-edge').length === 1")
+    pan_to(page, "new")
     page.locator('.ab[data-id="new"] .frame').hover()
     page.locator('.ab[data-id="new"] .ve').click()
     page.locator('.ab[data-id="new-b"]').wait_for()
