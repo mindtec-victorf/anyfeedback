@@ -13,86 +13,99 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        ref: [v2.9.3, 3e9cd79be52b3d1c2a18dc7caf210d821f710051, 41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
-    env:
-      EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      F: skills/anyfeedback/assets/canvas.html
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}" }
       - uses: dtolnay/rust-toolchain@stable
       - run: |
-          mkdir out
-          build() { touch src/main.rs; cargo build --release --locked && cp target/release/anyfeedback$EXE out/$1$EXE; }
-          build fixed
-          cat > note.py <<'P'
-          import os
-          p = os.environ["F"]
-          s = open(p, encoding="utf-8", newline="").read()
-          assert s.count("stage.scrollTo(0, 0);") == 1 and s.count("const render = () => {") == 1
-          s = s.replace("stage.scrollTo(0, 0);", 'console.log("UNSCROLL " + x + " " + y); stage.scrollTo(0, 0);')
-          s = s.replace("const render = () => {", 'const render = () => { console.log("RENDER " + Math.round(performance.now()) + " cam " + [cv.cam.x, cv.cam.y, cv.cam.s].map((v) => v.toFixed(1)) + new Error().stack.split("\\n").slice(2, 6).map((l) => l.trim().replace(/https?:[^)]*:(\\d+):\\d+/, "$1")).join(" / "));')
-          open(p, "w", encoding="utf-8", newline="").write(s)
-          P
-          python note.py
-          build noted
-          git fetch --depth=1 origin 3e9cd79be52b3d1c2a18dc7caf210d821f710051 && git checkout FETCH_HEAD -- $F && python note.py && build before
-          sha256sum out/*
+          cargo build --release --locked
+          mkdir out && cp target/release/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }} out/ && sha256sum out/*
       - uses: actions/upload-artifact@v4
         with:
-          name: bins-${{ matrix.os }}
+          name: bin-${{ matrix.os }}-${{ matrix.ref }}
           path: out
 
-  storm:
+  smoke:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
-        load: [0, 4]
-        bin: [before, noted]
-        shard: [1, 2]
+        os: [ubuntu-latest, windows-latest]
+        test: [test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_a_screen_without_its_picture, test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged]
+        ref: [41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      PYTHONPATH: .github/suite
-      LOAD: ${{ matrix.load }}
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      PYTHONPATH: diag/.github/suite
+      MIX_TARGET: ${{ matrix.test }}
+      MIX_OUT: evidence
+      MIX_RUNS: 1
+      MIX_CAST: 1
+      MIX_INJECT: 1
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}" }
+      - uses: actions/checkout@v4
+        with: { path: diag }
       - uses: actions/download-artifact@v4
-        with: { name: "bins-${{ matrix.os }}", path: bin }
+        with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
       - run: chmod +x bin/*
-      - uses: ./.github/actions/browsers
+      - uses: ./diag/.github/actions/browsers
       - run: |
-          for n in $(seq 1 $LOAD); do python -c "while True: pass" & done; for i in $(seq 1 30); do python -m pytest skills/anyfeedback/tests/test_storm.py::test_storm -q -s --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "STORM load${{ matrix.load }} ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; grep -E 'RENDERS|WHO' o.txt || true; if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-480 | tail -70; fi; done; true
+          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix > o.txt 2>&1 || true
+          tail -40 o.txt
+          grep -q "MIX 1 " o.txt
+          if [[ "$MIX_TARGET" == *cascades* ]]; then test -s evidence/1/log.json && ls evidence/1 | grep -q film && python -c "import json; b = json.load(open('evidence/1/log.json'))['log']['black']; print(b[0]); assert b"; else grep -q TONE o.txt; fi
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-smoke-${{ strategy.job-index }}
+          path: evidence
+          if-no-files-found: ignore
 
-  reopens:
-    needs: build
+  mix:
+    needs: smoke
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        load: [0, 4]
-        bin: [before, noted]
-        shard: [1, 2]
+        os: [ubuntu-latest, windows-latest]
+        test: [test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_a_screen_without_its_picture, test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged]
+        ref: [v2.9.3, 3e9cd79be52b3d1c2a18dc7caf210d821f710051, 41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
+        n: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      PYTHONPATH: .github/suite
-      LOAD: ${{ matrix.load }}
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      PYTHONPATH: diag/.github/suite
+      MIX_TARGET: ${{ matrix.test }}
+      MIX_OUT: evidence
+      MIX_CAST: ${{ (matrix.n == 1 || matrix.n == 3 || matrix.n == 5) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}" }
+      - uses: actions/checkout@v4
+        with: { path: diag }
       - uses: actions/download-artifact@v4
-        with: { name: "bins-${{ matrix.os }}", path: bin }
+        with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
       - run: chmod +x bin/*
-      - uses: ./.github/actions/browsers
+      - uses: ./diag/.github/actions/browsers
       - run: |
-          for n in $(seq 1 $LOAD); do python -c "while True: pass" & done; for i in $(seq 1 30); do python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py::test_answer_in_thread_reopens -q -s --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "REOPEN load${{ matrix.load }} ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; grep -E 'RENDERS|WHO' o.txt || true; if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-480 | tail -70; fi; done; true
+          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix > o.txt 2>&1 || true
+          grep -E "MIX|WHY|TONE" o.txt | sed "s/^[^MWT]*/ROW ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
+          tail -3 o.txt | cut -c1-300
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-mix-${{ strategy.job-index }}
+          path: evidence
+          if-no-files-found: ignore
