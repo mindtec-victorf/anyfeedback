@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        bin: [before, fixed, noted]
+        bin: [fixed, noted]
         shard: [1, 2]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -66,4 +66,4 @@ jobs:
       - run: chmod +x bin/*
       - uses: ./.github/actions/browsers
       - run: |
-          for i in $(seq 1 30); do rm -f unscroll.txt boxes.txt; python -m pytest skills/anyfeedback/tests/test_backend.py -q --tb=short -p unscroll -p no:cacheprovider -k "question_options_answer" > o.txt 2>&1 || true; echo "OPT ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; if grep -q failed o.txt; then sed 's/^/DET /' o.txt | cut -c1-220 | tail -45; sed 's/^/DET /' unscroll.txt; fi; [ $i = 1 ] && cat boxes.txt; done; true
+          for i in $(seq 1 30); do rm -f unscroll.txt boxes.txt; python -m pytest skills/anyfeedback/tests/test_backend.py -q --tb=short -p unscroll -p no:cacheprovider -k "question_options_answer" > o.txt 2>&1 || true; echo "OPT ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; if grep -q failed o.txt; then sed 's/^/DET /' o.txt | cut -c1-220 | tail -45; fi; done; sed 's/^/NOTE /' unscroll.txt || true
