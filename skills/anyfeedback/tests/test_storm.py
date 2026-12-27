@@ -19,6 +19,12 @@ def test_storm(browser, base, tmp_path):
         test_backend.test_question_options_answer_with_one_click_and_comments_land_on_nodes(Slow(), base, tmp_path)
     finally:
         r = [t for t in seen if t.startswith("RENDER")]
-        print("RENDERS", len(r))
+        who = {}
+        for t in r:
+            k = t.split(" cam ")[1].split(" ", 1)[-1][:150].replace("\n", " < ")
+            who[k] = who.get(k, 0) + 1
+        print("RENDERS", len(r), "UNSCROLLS", len([t for t in seen if t.startswith("UNSCROLL")]))
+        for k, n in sorted(who.items(), key=lambda x: -x[1]):
+            print("WHO", n, k)
         for t in r[-14:]:
             print("LAST", t[:420].replace("\n", " < "))
