@@ -56,7 +56,7 @@ def arrives(page, pin, at):
     out = {"pin": first(lambda w, m: w == "pins" and " ok" in m), "event": first(lambda w, m: w == "event comment"), "read": first(lambda w, m: w == "read answered" and "resolved" in m),
            "came": pin.count() == 1, "resolve took": round(at[1] - at[0]), "errors": sum(w == "stream error" for _, w, _ in log)}
     print("\nPIN", COUNT[0], json.dumps(out))
-    if out["pin"] is None or out["pin"] > 1500 or not out["came"]:
+    if out["pin"] is None or out["pin"] > 400 or not out["came"]:
         print("\nLOG", COUNT[0], json.dumps([[round(t - at[1]), w, m] for t, w, m in log if t > at[0] - 4000])[:6000])
         d = Path(os.environ["MIX_OUT"]) / f"pin-{COUNT[0]}"
         d.mkdir(parents=True, exist_ok=True)
