@@ -46,6 +46,7 @@ def setup(browser, base):
     _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
+    page.unroute_all(behavior="wait")
     page.close()
 
 

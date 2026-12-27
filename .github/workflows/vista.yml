@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
-        ref: [v2.9.3, 36d83282f808491f11bd53b4bcea743c9085e746]
+        os: [ubuntu-latest, windows-latest]
+        ref: [36d83282f808491f11bd53b4bcea743c9085e746]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -30,56 +30,13 @@ jobs:
           name: bin-${{ matrix.os }}-${{ matrix.ref }}
           path: out
 
-  smoke:
+  pair:
     needs: build
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        test: [test_resolved_pins_stay_with_their_card_then_follow_the_switch_of_the_timeline]
-        ref: [v2.9.3, 36d83282f808491f11bd53b4bcea743c9085e746]
-        n: [1]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      PYTHONPATH: diag/.github/suite
-      MIX_TARGET: ${{ matrix.test }}
-      MIX_OUT: evidence
-      MIX_CAST: 0
-      MIX_RUNS: 1
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.ref }}" }
-      - uses: actions/checkout@v4
-        with: { path: diag }
-      - uses: actions/download-artifact@v4
-        with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
-      - run: chmod +x bin/*
-      - run: python diag/.github/suite/arrive.py skills/anyfeedback/tests/test_canvas_e2e.py
-      - uses: ./diag/.github/actions/browsers
-      - run: |
-          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix -p arrive > o.txt 2>&1 || true
-          grep -E "^(MIX|WHY|PIN|LOG) " o.txt | sed "s/^/ROW ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
-          tail -3 o.txt | cut -c1-300
-          grep -q '"came": true' o.txt
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: evidence-smoke-${{ strategy.job-index }}
-          path: evidence
-          if-no-files-found: ignore
-
-  mix:
-    needs: smoke
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-        test: [test_resolved_pins_stay_with_their_card_then_follow_the_switch_of_the_timeline]
-        ref: [v2.9.3, 36d83282f808491f11bd53b4bcea743c9085e746]
         n: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -87,27 +44,58 @@ jobs:
         shell: bash
     env:
       ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      PYTHONPATH: diag/.github/suite
-      MIX_TARGET: ${{ matrix.test }}
-      MIX_OUT: evidence
-      MIX_CAST: 0
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.ref }}" }
-      - uses: actions/checkout@v4
-        with: { path: diag }
       - uses: actions/download-artifact@v4
-        with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
+        with: { name: "bin-${{ matrix.os }}-36d83282f808491f11bd53b4bcea743c9085e746", path: bin }
       - run: chmod +x bin/*
-      - run: python diag/.github/suite/arrive.py skills/anyfeedback/tests/test_canvas_e2e.py
-      - uses: ./diag/.github/actions/browsers
+      - uses: ./.github/actions/browsers
       - run: |
-          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix -p arrive > o.txt 2>&1 || true
-          grep -E "^(MIX|WHY|PIN|LOG) " o.txt | sed "s/^/ROW ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
-          tail -3 o.txt | cut -c1-300
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: evidence-mix-${{ strategy.job-index }}
-          path: evidence
-          if-no-files-found: ignore
+          for i in $(seq 1 10); do python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py::test_a_canvas_from_an_engine_without_releases_opens skills/anyfeedback/tests/test_canvas_e2e.py::test_the_keyboard_comes_back_to_the_canvas_when_the_person_leaves_an_artboard -q --tb=line -p no:cacheprovider > o.txt 2>&1 || true; echo "ROW pair $(tail -1 o.txt)"; grep -E "Error|FAILED|ERROR" o.txt | cut -c1-260 | head -4 || true; done
+  late:
+    needs: build
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        how: ["late unfixed", "late", "raise"]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "bin-${{ matrix.os }}-36d83282f808491f11bd53b4bcea743c9085e746", path: bin }
+      - run: chmod +x bin/*
+      - uses: ./.github/actions/browsers
+      - run: |
+          python .github/suite/late.py skills/anyfeedback/tests/test_canvas_e2e.py ${{ matrix.how }}
+          for i in $(seq 1 10); do python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py::test_a_canvas_from_an_engine_without_releases_opens skills/anyfeedback/tests/test_canvas_e2e.py::test_the_keyboard_comes_back_to_the_canvas_when_the_person_leaves_an_artboard -q --tb=line -p no:cacheprovider > o.txt 2>&1 || true; echo "ROW ${{ matrix.how }} | $(tail -1 o.txt)"; grep -E "Error|FAILED|ERROR" o.txt | cut -c1-260 | head -4 || true; done
+  whole:
+    needs: build
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        n: [1]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "bin-${{ matrix.os }}-36d83282f808491f11bd53b4bcea743c9085e746", path: bin }
+      - run: chmod +x bin/*
+      - uses: ./.github/actions/browsers
+      - run: |
+          python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py -q --tb=short -p no:cacheprovider > o.txt 2>&1 || true
+          grep -E "^(E  |FAILED|ERROR)" o.txt | cut -c1-260 || true
+          echo "ROW whole ${{ matrix.os }} $(tail -1 o.txt)"
