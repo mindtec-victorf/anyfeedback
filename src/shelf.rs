@@ -18,7 +18,7 @@ END;
 
 pub type Change = (String, Option<Vec<u8>>);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stat {
     pub len: u64,
     pub ns: u128,
