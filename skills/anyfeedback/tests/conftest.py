@@ -171,9 +171,21 @@ def pan_to(page, a):
 def click_still(loc):
     """Click the middle of an element that pulses, once the view stopped moving it and drew it: its place stayed the same for
     400 ms and the mouse over it reaches it, not the artboard page behind it, which gets the mouse until the browser draws the element.
+    An element of the canvas that the window or a side panel cuts is first brought 40 px inside with the wheel.
 
     :param Locator loc: the element
     """
+    cut = loc.evaluate("""(e) => {
+        const stage = e.closest("#stage");
+        if (!stage) return [0, 0];
+        const v = stage.getBoundingClientRect(), r = e.getBoundingClientRect();
+        const past = (a, b, from, to) => (a < from ? a - from - 40 : b > to ? b - to + 40 : 0);
+        return [past(r.left, r.right, v.left, v.right), past(r.top, r.bottom, v.top, v.bottom)];
+    }""")
+    if any(cut):
+        size = loc.page.viewport_size
+        loc.page.mouse.move(size["width"] / 2, size["height"] / 2)
+        loc.page.mouse.wheel(*cut)
     loc.evaluate("""(e) => new Promise((done) => {
         let at = "", since = 0;
         const look = (now) => {

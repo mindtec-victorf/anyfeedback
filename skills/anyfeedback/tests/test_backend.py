@@ -149,8 +149,6 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     assert page.locator("#t-q b").text_content() == "1"
     page.locator('.bp-tabs button[data-tab="you"]').click()
     assert page.locator(".bp-q .opts button.sug").text_content().startswith("SQLite")
-    page.mouse.move(700, 300)
-    page.mouse.wheel(200, 0)
     click_still(page.locator(".canvas-pin.ask"))
     page.locator(".thread .opts button", has_text="Postgres").click()
     page.wait_for_function("!document.querySelector('.canvas-pin.ask')", timeout=10000)

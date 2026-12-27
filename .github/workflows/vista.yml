@@ -44,13 +44,13 @@ jobs:
           name: bins-${{ matrix.os }}
           path: out
 
-  options:
+  person:
     needs: build
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        bin: [fixed, noted]
+        bin: [before, noted]
         shard: [1, 2]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -66,4 +66,29 @@ jobs:
       - run: chmod +x bin/*
       - uses: ./.github/actions/browsers
       - run: |
-          for i in $(seq 1 30); do rm -f unscroll.txt boxes.txt; python -m pytest skills/anyfeedback/tests/test_backend.py -q --tb=short -p unscroll -p no:cacheprovider -k "question_options_answer" > o.txt 2>&1 || true; echo "OPT ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; if grep -q failed o.txt; then sed 's/^/DET /' o.txt | cut -c1-220 | tail -45; fi; done; sed 's/^/NOTE /' unscroll.txt || true
+          for i in $(seq 1 30); do python -m pytest skills/anyfeedback/tests/test_person.py -q -s --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "PER ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; [ $i = 1 ] && grep -E 'PERSON' o.txt || true; if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-260 | tail -70; fi; done; true
+
+  adjusted:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        bin: [fixed]
+        shard: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      PYTHONPATH: .github/suite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "bins-${{ matrix.os }}", path: bin }
+      - run: chmod +x bin/*
+      - uses: ./.github/actions/browsers
+      - run: |
+          for i in $(seq 1 20); do python -m pytest skills/anyfeedback/tests/test_backend.py skills/anyfeedback/tests/test_canvas_e2e.py skills/anyfeedback/tests/test_flow.py -q -k "question_options_answer or answered_with_its_number or shift_groups_targets or long_chat_name or choose_button_on or hiding_archived or versions_fold or written_past or scrolls_itself or scrolled_by_the_browser or test_answer_in_thread_reopens or test_agent_question_shows_as_a_question_pin_and_takes_an_answer" --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "ADJ ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)";  if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-260 | tail -70; fi; done; true
+
