@@ -150,6 +150,24 @@ def until(read, ok=bool, timeout=5.0):
         time.sleep(0.05)
 
 
+def pan_to(page, a):
+    """Pan the canvas with the wheel, as a person does, until the middle of an artboard is in the middle of the window.
+
+    :param Page page: the canvas
+    :param str a: artboard id
+    """
+    size, frame = page.viewport_size, page.locator(f'.ab[data-id="{a}"] .frame')
+
+    def off():
+        b = frame.bounding_box()
+        return b["x"] + b["width"] / 2 - size["width"] / 2, b["y"] + b["height"] / 2 - size["height"] / 2
+
+    page.mouse.move(size["width"] / 2, size["height"] / 2)
+    page.mouse.wheel(*off())
+    left = until(off, lambda d: max(map(abs, d)) < 2)
+    assert max(map(abs, left)) < 2, f"the wheel left the artboard {left} px from the middle"
+
+
 def click_still(loc):
     """Click the middle of an element that pulses, once the view stopped moving it and drew it: its place stayed the same for
     400 ms and the mouse over it reaches it, not the artboard page behind it, which gets the mouse until the browser draws the element.

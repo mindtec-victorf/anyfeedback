@@ -3641,6 +3641,23 @@ def test_a_stage_scrolled_by_the_browser_moves_the_camera_instead(setup):
     assert abs(before["y"] - 300 - page.locator(f'.ab[data-id="{a}"]').bounding_box()["y"]) < 2
 
 
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
+def test_the_camera_follows_a_text_written_past_the_bottom_of_the_window(setup):
+    page, base, c, a = setup
+    page.keyboard.press("KeyT")
+    page.mouse.click(1200, 780)
+    editor = page.locator('.shape.text [contenteditable="plaintext-only"]')
+    expect(editor).to_be_focused()
+    top = editor.bounding_box()["y"]
+    for n in range(12):
+        page.keyboard.type(f"line {n}")
+        page.keyboard.press("Shift+Enter")
+    page.keyboard.type("end")
+    page.wait_for_timeout(300)
+    b = editor.bounding_box()
+    assert b["y"] < top - 50 and b["y"] + b["height"] <= 905
+
+
 def test_an_artboard_that_scrolls_itself_into_view_leaves_the_camera_still_when_it_loads_and_when_it_is_republished(setup):
     page, base, c, a = setup
     page.route("**/api/shot*", lambda r: r.fulfill(status=404, body="{}", content_type="application/json"))

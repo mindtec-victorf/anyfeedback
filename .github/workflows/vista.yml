@@ -8,36 +8,88 @@ permissions:
   contents: read
 
 jobs:
-  view:
+  build:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, channel: '' }
-          - { os: windows-latest, channel: msedge }
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/target/release/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      VISTA_CHANNEL: ${{ matrix.channel }}
+      EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      F: skills/anyfeedback/assets/canvas.html
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v4
+      - run: |
+          mkdir out
+          build() { touch src/main.rs; cargo build --release --locked && cp target/release/anyfeedback$EXE out/$1$EXE; }
+          build fixed
+          python - <<'P'
+          import os
+          p = os.environ["F"]
+          s = open(p, encoding="utf-8", newline="").read()
+          assert s.count("stage.scrollTo(0, 0);") == 1
+          s = s.replace("stage.scrollTo(0, 0);", 'console.log("UNSCROLL " + x + " " + y + " followed " + (performance.now() - keyAt < 500)); stage.scrollTo(0, 0);')
+          open(p, "w", encoding="utf-8", newline="").write(s)
+          P
+          build noted
+          git fetch --depth=1 origin 3e9cd79be52b3d1c2a18dc7caf210d821f710051 && git checkout FETCH_HEAD -- $F && build before
+          git fetch --depth=1 origin 3eae13d46680a6f5551927bd1fc8ba08fe1a114b && git checkout FETCH_HEAD -- $F && build current
+          sha256sum out/*
+      - uses: actions/upload-artifact@v4
         with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: vista-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'src/**') }}
-          restore-keys: vista-${{ matrix.os }}-
-      - run: cargo build --release --locked
+          name: bins-${{ matrix.os }}
+          path: out
+
+  compare:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        bin: [before, current, fixed]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "bins-${{ matrix.os }}", path: bin }
+      - run: chmod +x bin/*
       - uses: ./.github/actions/browsers
-      - name: Fixed
-        continue-on-error: true
-        run: >-
-          python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py -q -rA --tb=line -p no:cacheprovider -k "scrolled_by_the_browser or scrolls_itself or keyboard or camera"
-      - run: git fetch --depth=1 origin 3e9cd79be52b3d1c2a18dc7caf210d821f710051
-      - run: git checkout FETCH_HEAD -- skills/anyfeedback/assets/canvas.html && cargo build --release --locked
-      - name: Before
-        continue-on-error: true
-        run: >-
-          python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py -q -rA --tb=line -p no:cacheprovider -k "scrolls_itself"
+      - continue-on-error: true
+        run: python -m pytest skills/anyfeedback/tests/test_reach.py -q -s -p no:cacheprovider
+      - name: Repeat
+        run: |
+          for i in 1 2 3 4 5 6; do python -m pytest skills/anyfeedback/tests/test_flow.py skills/anyfeedback/tests/test_canvas_e2e.py -q --tb=line -rf -p no:cacheprovider -k "hiding_archived or versions_fold or scrolls_itself or scrolled_by_the_browser or written_past or keep_this_one or reload_starts_its_wave" || true; done
+
+  luck:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/noted${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      PYTHONPATH: .github/suite
+      SUITE_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "bins-${{ matrix.os }}", path: bin }
+      - run: chmod +x bin/*
+      - uses: ./.github/actions/browsers
+      - continue-on-error: true
+        run: python -m pytest skills/anyfeedback/tests hooks/tests -q --tb=line -rf -p parts -p unscroll --ignore=skills/anyfeedback/tests/test_reach.py
+      - run: sort unscroll.txt | uniq -c || true

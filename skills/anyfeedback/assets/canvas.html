@@ -1165,21 +1165,21 @@ body.be #t-width, body.be #t-arch { display: none; }
   }).observe(stage);
   Waves.mount(stage, () => ({ slow: L.effSlow, back: L.effBack, one: L.impOne, many: L.impTitle, count: L.impCount, stop: L.stop, stopLabel: L.stopTheImport }), stopImport);
   const cv = AnyCanvas.mount(stage, { unit: 1 / 0.26, invUsers: ".ab.sel .frame, .ab.cov .frame, .pin, .pin-sub, .agent-cursor .wob, .agent-sel .dim, .glow, .ab.rel-in .frame, .rel-why span, .sh-wires, .shape.sl", busy: () => !!ctx, panel: () => dockEnd(), fold: () => foldSteps(), extra: () => (S ? S.comments : []).filter((c) => canvasPins.has(c.id) && c.anchor.kind === "canvas" && levelOf(c) === level).map((c) => ({ x: c.anchor.x, y: c.anchor.y - 40, w: 1, h: 40 })).concat(level ? levelFrame() : [...shapeEls.values()].map((n) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight - 40 }))), renderNode: (n, sec) => (n.b ? drawNode(n.b, sec) : n.d ? drawDecision(n.d, sec) : drawArtboard(n.a, sec)) });
-  let tabAt = -Infinity;
+  let keyAt = -Infinity;
 
   /**
-   * Put the stage back at zero when the browser scrolls it. Up to 500 ms after a Tab pressed on the canvas the camera moves by what the stage
-   * scrolled, which brings the element that took the focus into view; at any other time, as when the page of an artboard calls
-   * `scrollIntoView`, the camera stays where it is.
+   * Put the stage back at zero when the browser scrolls it. Up to 500 ms after a Tab, or after any key while the keyboard is in something of
+   * the stage, as a text being written, the camera moves by what the stage scrolled, which brings what took the focus or the caret into view;
+   * at any other time, as when the page of an artboard calls `scrollIntoView`, the camera stays where it is.
    * @returns {void}
    */
   const unscroll = () => {
     const x = stage.scrollLeft, y = stage.scrollTop;
     if (!x && !y) return;
     stage.scrollTo(0, 0);
-    if (performance.now() - tabAt < 500) cv.panBy(-x, -y);
+    if (performance.now() - keyAt < 500) cv.panBy(-x, -y);
   };
-  addEventListener("keydown", (e) => { if (e.key === "Tab") tabAt = performance.now(); }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Tab" || stage.matches(":focus-within")) keyAt = performance.now(); }, true);
   stage.addEventListener("scroll", unscroll);
   cv.on("camera", () => onCamera());
   cv.on("camera", () => { if (cv.travelling) { cancelAnimationFrame(boardFrame); drawBoard(); } });
