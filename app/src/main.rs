@@ -1,30 +1,55 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicU16, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 use anyfeedback::server::is_newer;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 static PORT: AtomicU16 = AtomicU16::new(0);
-static ASKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static ASKED: Mutex<Option<String>> = Mutex::new(None);
+
+/// How many times the window was asked for or closed: a window closed at count N is let go only while the count is still N.
+static TURN: AtomicU64 = AtomicU64::new(0);
+
+/// How long a closed window stays loaded, so opening it again right away is instant.
+const LINGER: Duration = Duration::from_secs(30);
+
+/// JavaScript that gives the fragment of the address of the frame page, or null while a page inside it holds something typed and
+/// not sent: a text field that differs from what it opened with, a text being edited in place, an attached image, or the drafts
+/// the page itself knows of (its `unsent`).
+const REST: &str = r#"(() => {
+  const typed = (d) => [...d.querySelectorAll('textarea, input')].some((e) => /^(textarea|text|url|email)$/.test(e.type) && e.value.trim() && e.value !== e.defaultValue)
+    || !!d.querySelector('[contenteditable]:not([contenteditable="false"]), .att > *');
+  return [...document.querySelectorAll('iframe')].some((f) => typed(f.contentDocument) || (f.contentWindow.unsent && f.contentWindow.unsent())) ? null : location.hash;
+})()"#;
+
+/// Where the window was when it was let go: the path of the server it showed, and its position, size and whether it was
+/// maximized (None when it was minimized, which has no place on the screen).
+struct Place {
+    path: String,
+    frame: Option<(PhysicalPosition<i32>, PhysicalSize<u32>, bool)>,
+}
+
+/// The place of the last window let go, until a new one takes it.
+static PLACE: Mutex<Option<Place>> = Mutex::new(None);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
 /// else `~/.anyfeedback`) when it answers, else serves it inside this process; opens its home page in a window, always inside
 /// the server's frame page (`/app#<path>`, a full-window frame, so a touchpad's scroll and pinch reach every part of a page as
-/// they reach a frame, which the webview does not do for its top page) (hidden when
+/// they reach a frame, which the webview does not do for its top page) (created only when it is first asked for when
 /// started with `--hidden`, as the system does at login; the page always stays at 100%: the webview's zoom and pinch stay on,
 /// so a touchpad pinch reaches the page as Ctrl+wheel events, which the canvas turns into its own zoom, while the webview
 /// honours the viewport meta tag of each page, which every page sets to a scale of exactly 1, so the pinch cannot scale the
 /// interface; Ctrl+wheel and Ctrl+plus, minus and zero are cancelled in every frame, and any pinch scale left on the page is
 /// set back to 100% (see `capture`)) and adds a tray icon that counts the agents' questions waiting for a
-/// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray; starting the app again
-/// brings the window forward; links to other sites open in the default browser. While no server can be reached or started, the
+/// person (see `watch`, which keeps that count in `WAITING`). Closing the window hides it to the tray and, after a while, frees
+/// its memory (see `rest`); the server goes on. Starting the app again brings the window forward; links to other sites open in the default browser. While no server can be reached or started, the
 /// window says it is starting and keeps trying (see `open_when_served`). An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/c/<id>`, as `anyfeedback
 /// open-canvas` passes it) opens that path of the server instead of the home page, also when the app already runs: the running
 /// window goes there and comes forward; while it is still starting, the last address asked for is the one it opens. On start the app records where it is installed in `app.json` of the state directory
@@ -32,50 +57,19 @@ static ASKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
-            show(app);
-            if let (Some(p), Some(w)) = (target(&args), app.get_webview_window("main")) {
-                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
-                match PORT.load(Ordering::Relaxed) {
-                    0 => *asked = Some(p),
-                    port => if let Ok(u) = format!("http://127.0.0.1:{port}/app#{p}").parse() {
-                        let _ = w.navigate(u);
-                    },
-                }
+            match target(&args) {
+                Some(p) => bring(app, Some(p)),
+                None => show(app),
             }
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .setup(move |app| {
             record();
-            let path = target(&std::env::args().collect::<Vec<_>>()).unwrap_or_else(|| "/".into());
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse()?))
-                .title(format!("AnyFeedback {}", app.package_info().version))
-                .inner_size(1440.0, 900.0)
-                .min_inner_size(800.0, 560.0)
-                .visible(!std::env::args().any(|a| a == "--hidden"))
-                .zoom_hotkeys_enabled(true)
-                .background_color(tauri::window::Color(11, 11, 15, 255))
-                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=viewportEnabled=true,viewportMetaEnabled=true")
-                .initialization_script_for_all_frames(
-                    "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
-                     addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);
-                     if (window === top) addEventListener('DOMContentLoaded', () => { const m = document.querySelector('meta[name=viewport]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })); if (!/maximum-scale=1/.test(m.content)) m.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'; });
-                     if (window === top && window.chrome && chrome.webview) visualViewport.addEventListener('resize', () => { if (visualViewport.scale !== 1) chrome.webview.postMessage(JSON.stringify({ anyfeedback: 'unpinch' })); });",
-                )
-                .on_navigation(move |u| {
-                    let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
-                    if !local && matches!(u.scheme(), "http" | "https" | "mailto" | "claude") {
-                        open_browser(u.as_str());
-                    }
-                    local || u.as_str() == "about:blank"
-                })
-                .build()?;
-            open_when_served(win.clone(), path);
-            #[cfg(windows)]
-            {
-                capture(&win);
-                recover(&win);
-                reconnect(&win);
+            let args: Vec<String> = std::env::args().collect();
+            if !args.iter().any(|a| a == "--hidden") {
+                build(app.handle(), target(&args))?;
             }
+            open_when_served(app.handle().clone());
             tray(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
@@ -85,22 +79,146 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 let _ = w.hide();
+                rest(w.app_handle());
             }
         })
-        .run(tauri::generate_context!())
-        .expect("anyfeedback app");
+        .build(tauri::generate_context!())
+        .expect("anyfeedback app")
+        .run(|_, e| {
+            if let RunEvent::ExitRequested { code: None, api, .. } = e {
+                api.prevent_exit();
+            }
+        });
 }
 
-/// Shows that AnyFeedback is starting in the window `win` while no server can be reached or started, writing it again every
-/// 500 ms and trying again 2 s after a failure (see `serve`), then opens there the path of the server last asked for by another
-/// start of the app, or else `path`.
-fn open_when_served(win: tauri::WebviewWindow, path: String) {
+/// Creates the window on the path `path` of the server, else on the page the last window let go showed, else on the home page,
+/// with the position and size of that window when they are still on a screen. While no server answers yet, the path is left in
+/// `ASKED` for `open_when_served`. The window shows at once, empty, while its page loads.
+fn build(app: &AppHandle, path: Option<String>) -> tauri::Result<WebviewWindow> {
+    let last = PLACE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let path = path.or_else(|| last.as_ref().map(|p| p.path.clone())).unwrap_or_else(|| "/".into());
+    let frame = last.and_then(|p| p.frame).and_then(|f| {
+        let on = app.monitor_from_point(f64::from(f.0.x + 40), f64::from(f.0.y + 10)).ok().flatten()?;
+        Some((f, on.scale_factor()))
+    });
+    let size = frame.map_or((1440.0, 900.0), |((_, s, _), scale)| (f64::from(s.width) / scale, f64::from(s.height) / scale));
+    let mut win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse().map_err(|_| tauri::Error::WindowNotFound)?))
+        .title(format!("AnyFeedback {}", app.package_info().version))
+        .inner_size(size.0, size.1)
+        .min_inner_size(800.0, 560.0)
+        .zoom_hotkeys_enabled(true)
+        .background_color(tauri::window::Color(11, 11, 15, 255))
+        .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=viewportEnabled=true,viewportMetaEnabled=true")
+        .initialization_script_for_all_frames(
+            "addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
+             addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)) e.preventDefault(); }, true);
+             if (window === top) addEventListener('DOMContentLoaded', () => { const m = document.querySelector('meta[name=viewport]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })); if (!/maximum-scale=1/.test(m.content)) m.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'; });
+             if (window === top && window.chrome && chrome.webview) visualViewport.addEventListener('resize', () => { if (visualViewport.scale !== 1) chrome.webview.postMessage(JSON.stringify({ anyfeedback: 'unpinch' })); });",
+        )
+        .on_navigation(move |u| {
+            let local = u.host_str() == Some("127.0.0.1") && u.port() == Some(PORT.load(Ordering::Relaxed));
+            if !local && matches!(u.scheme(), "http" | "https" | "mailto" | "claude") {
+                open_browser(u.as_str());
+            }
+            local || u.as_str() == "about:blank"
+        });
+    if let Some(((at, _, maximized), scale)) = frame {
+        win = win.position(f64::from(at.x) / scale, f64::from(at.y) / scale).maximized(maximized);
+    }
+    let win = win.build()?;
+    #[cfg(windows)]
+    {
+        capture(&win);
+        recover(&win);
+        reconnect(&win);
+    }
+    if let Some(((at, size, false), _)) = frame {
+        let _ = win.set_position(at);
+        let _ = win.set_size(size);
+    }
+    go(&win, path);
+    Ok(win)
+}
+
+/// Opens the path `path` of the server in the window `win`, or leaves it in `ASKED` while no server answers yet.
+fn go(win: &WebviewWindow, path: String) {
+    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    match PORT.load(Ordering::Relaxed) {
+        0 => *asked = Some(path),
+        port => if let Ok(u) = format!("http://127.0.0.1:{port}/app#{path}").parse() {
+            let _ = win.navigate(u);
+        },
+    }
+}
+
+/// Brings the window forward, on the path `path` of the server when given: restores it when minimized, makes it visible and gives
+/// it the focus. When there is none it is created (see `build`) from a thread of its own, one at a time.
+fn bring(app: &AppHandle, path: Option<String>) {
+    TURN.fetch_add(1, Ordering::SeqCst);
+    let front = |w: &WebviewWindow| {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        if let Some(p) = path { go(&w, p); }
+        return front(&w);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock();
+        match app.get_webview_window("main") {
+            Some(w) => {
+                if let Some(p) = path { go(&w, p); }
+                front(&w);
+            }
+            None => match build(&app, path) {
+                Ok(w) => front(&w),
+                Err(e) => eprintln!("anyfeedback: the window did not open: {e}"),
+            },
+        }
+    });
+}
+
+/// Frees the memory of the closed window: `LINGER` after this call, and while nobody asked for it or closed it since, keeps its
+/// page, size and position in `PLACE` and destroys it, page included. While the page holds something typed and not sent (see
+/// `REST`), or does not answer, it stays loaded and is looked at again every `LINGER`.
+fn rest(app: &AppHandle) {
+    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(LINGER);
+        let Some(w) = app.get_webview_window("main").filter(|_| TURN.load(Ordering::SeqCst) == turn) else { return };
+        let (tx, rx) = mpsc::channel();
+        let _ = w.eval_with_callback(REST, move |v| drop(tx.send(v)));
+        let hash = rx.recv_timeout(Duration::from_secs(5)).ok().and_then(|v| serde_json::from_str::<Option<String>>(&v).ok().flatten());
+        let Some(hash) = hash else { continue };
+        let _ = app.run_on_main_thread(move || {
+            if TURN.load(Ordering::SeqCst) == turn { let _ = let_go(&w, &hash); }
+        });
+        return;
+    });
+}
+
+/// Keeps the place of the window `w`, whose frame page is at the fragment `hash`, in `PLACE` and destroys it.
+fn let_go(w: &WebviewWindow, hash: &str) -> tauri::Result<()> {
+    let path = Some(hash.trim_start_matches('#')).filter(|p| p.starts_with('/')).unwrap_or("/").to_string();
+    let frame = if w.is_minimized()? { None } else { Some((w.outer_position()?, w.inner_size()?, w.is_maximized()?)) };
+    *PLACE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Place { path, frame });
+    w.destroy()
+}
+
+/// Finds or starts the server (see `serve`), trying again 2 s after a failure, and then opens in the window, when there is one, the
+/// path of the server left in `ASKED`. Until then the window says that AnyFeedback is starting, written again every 500 ms.
+fn open_when_served(app: AppHandle) {
     std::thread::spawn(move || loop {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || drop(tx.send(serve())));
         let served = loop {
             match rx.recv_timeout(Duration::from_millis(500)) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let Some(win) = app.get_webview_window("main") else { continue };
                     let _ = win.eval("document.documentElement.style.cssText = 'background:#0b0b0f;color:#c9c9d1;font:15px system-ui'; if (document.body) document.body.textContent = 'Starting AnyFeedback…'");
                 }
                 got => break got.unwrap_or_else(|e| Err(e.to_string())),
@@ -110,8 +228,10 @@ fn open_when_served(win: tauri::WebviewWindow, path: String) {
             Ok(p) => {
                 let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
                 PORT.store(p, Ordering::Relaxed);
-                if let Ok(u) = format!("http://127.0.0.1:{p}/app#{}", asked.take().unwrap_or(path)).parse() {
-                    let _ = win.navigate(u);
+                if let (Some(win), Some(path)) = (app.get_webview_window("main"), asked.take()) {
+                    if let Ok(u) = format!("http://127.0.0.1:{p}/app#{path}").parse() {
+                        let _ = win.navigate(u);
+                    }
                 }
                 return;
             }
@@ -129,7 +249,7 @@ fn open_when_served(win: tauri::WebviewWindow, path: String) {
 /// `{"anyfeedback": "unpinch"}` sets the pinch scale of the page back to 1 through the same protocol; a web message holding
 /// `{"anyfeedback": "computer", "op": <operation>}` runs `computer`. Other web messages are left to Tauri.
 #[cfg(windows)]
-fn capture(win: &tauri::WebviewWindow) {
+fn capture(win: &WebviewWindow) {
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, WebMessageReceivedEventHandler};
     use windows::core::{HSTRING, PWSTR};
     let app = win.app_handle().clone();
@@ -247,7 +367,7 @@ fn tell(app: &AppHandle, mut message: serde_json::Value) {
 /// another port): finds the running server again, or starts one (see `serve`), records its port as the one the window may
 /// browse, and opens the same path, query and fragment there.
 #[cfg(windows)]
-fn reconnect(win: &tauri::WebviewWindow) {
+fn reconnect(win: &WebviewWindow) {
     use webview2_com::NavigationCompletedEventHandler;
     use windows::core::PWSTR;
     let me = win.clone();
@@ -286,7 +406,7 @@ fn reconnect(win: &tauri::WebviewWindow) {
 /// Reloads the page of the window `win` when its page process exits or stops answering, so a crashed or hung page comes back
 /// by itself instead of staying blank.
 #[cfg(windows)]
-fn recover(win: &tauri::WebviewWindow) {
+fn recover(win: &WebviewWindow) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
     };
@@ -354,7 +474,7 @@ fn serve() -> Result<u16, String> {
     let (tx, rx) = mpsc::channel::<Result<u16, String>>();
     let ready = tx.clone();
     std::thread::spawn(move || {
-        let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        let rt = match anyfeedback::server::runtime() {
             Ok(rt) => rt,
             Err(e) => return drop(tx.send(Err(e.to_string()))),
         };
@@ -380,31 +500,43 @@ fn open_browser(url: &str) {
     let _ = cmd;
 }
 
-/// Shows the window: restores it when minimized, makes it visible and gives it the focus. When it was hidden and questions
-/// wait, it opens the home page first, where each file shows how many questions wait in it.
+/// Shows the window (see `bring`). When it was closed and questions wait, it opens the home page, where each file shows how many
+/// questions wait in it.
 fn show(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        if !w.is_visible().unwrap_or(true) && WAITING.load(Ordering::Relaxed) > 0 {
-            let _ = w.eval("location.hash = '/'");
-        }
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    let closed = app.get_webview_window("main").is_none_or(|w| !w.is_visible().unwrap_or(true));
+    bring(app, (closed && WAITING.load(Ordering::Relaxed) > 0).then(|| "/".to_string()));
 }
 
-/// Returns how many agents' questions wait for a person across every file of the database in the state directory, or 0 when it
-/// cannot be read.
-fn waiting() -> usize {
-    let db = anyfeedback::home().join("anyfeedback.db");
-    if !db.exists() {
-        return 0;
+/// The state database, kept open between two counts, and what the last count found: the version of the database (see
+/// `anyfeedback::store::Store::version`) and how many agents' questions waited.
+#[derive(Default)]
+struct Questions {
+    store: Option<anyfeedback::store::Store>,
+    last: Option<(i64, usize)>,
+}
+
+impl Questions {
+    /// Returns how many agents' questions wait for a person across every file of the database in the state directory, or 0 when
+    /// it cannot be read. They are counted again only when the database changed since the last call.
+    fn waiting(&mut self) -> usize {
+        self.count().unwrap_or_else(|| {
+            *self = Self::default();
+            0
+        })
     }
-    anyfeedback::store::Store::open(&db)
-        .and_then(|s| s.list_files("", false))
-        .ok()
-        .and_then(|v| v.as_array().map(|a| a.iter().map(|f| f["asking"].as_u64().unwrap_or(0) as usize).sum()))
-        .unwrap_or(0)
+
+    /// Returns the count of `waiting`, or None when the database cannot be read.
+    fn count(&mut self) -> Option<usize> {
+        if self.store.is_none() {
+            let db = anyfeedback::home().join("anyfeedback.db");
+            if !db.exists() { return None; }
+            self.store = anyfeedback::store::Store::open(&db).ok();
+        }
+        let st = self.store.as_ref()?;
+        let version = st.version().ok()?;
+        if self.last.is_none_or(|(v, _)| v != version) { self.last = Some((version, st.asking().ok()?)); }
+        self.last.map(|(_, n)| n)
+    }
 }
 
 /// Counts the agents' questions waiting for a person every 5 seconds, keeps the count in `WAITING` and mirrors it on the tray:
@@ -414,8 +546,9 @@ fn watch(app: AppHandle) {
     let (base, w, h) = (icon.rgba().to_vec(), icon.width(), icon.height());
     let marked = dotted(&base, w, h);
     let mut shown = usize::MAX;
+    let mut questions = Questions::default();
     loop {
-        let n = waiting();
+        let n = anyfeedback::meter::run("tray: questions", |_| 0, || questions.waiting());
         WAITING.store(n, Ordering::Relaxed);
         if n != shown {
             if let Some(t) = app.tray_by_id("main") {
@@ -607,7 +740,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotted, is_newer, target, tooltip, waiting};
+    use super::{dotted, is_newer, target, tooltip, Questions};
 
     #[test]
     fn only_a_higher_release_tag_is_newer() {
@@ -643,15 +776,24 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anyfeedback-app-{}", std::process::id()));
         std::env::set_var("ANYFEEDBACK_HOME", &dir);
         std::env::remove_var("ANYFEEDBACK_LANG");
-        assert_eq!(waiting(), 0);
+        let mut q = Questions::default();
+        assert_eq!(q.waiting(), 0);
         let st = anyfeedback::store::Store::open(&dir.join("anyfeedback.db")).unwrap();
-        let c = st.create_canvas("Customers", "s1", "proto", "").unwrap()["id"].as_str().unwrap().to_string();
+        let c = st.create_canvas("Customers", "s1", "proto", "", true).unwrap()["id"].as_str().unwrap().to_string();
         st.ask(&c, "Which region?", None, None, None, 0.5, None, None, &[], None).unwrap();
         st.ask(&c, "Cancel after 8 s?", None, None, None, 0.5, None, None, &[], None).unwrap();
-        assert_eq!(waiting(), 2);
+        assert_eq!(q.waiting(), 2);
+        let other = st.create_canvas("Orders", "s1", "proto", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        st.ask(&other, "Which bank?", None, None, None, 0.5, None, None, &[], None).unwrap();
+        assert_eq!(q.waiting(), 3);
+        let of_files = |st: &anyfeedback::store::Store| st.list_files("", false).unwrap().as_array().unwrap().iter().map(|f| f["asking"].as_u64().unwrap()).sum::<u64>() as usize;
+        st.trash_canvas(&other).unwrap();
+        assert_eq!(q.waiting(), of_files(&st));
+        st.purge_canvas(&other).unwrap();
+        assert_eq!(q.waiting(), 2);
         assert_eq!(tooltip(0), "AnyFeedback");
         assert_eq!(tooltip(1), "AnyFeedback — 1 question waiting for you");
-        assert_eq!(tooltip(waiting()), "AnyFeedback — 2 questions waiting for you");
+        assert_eq!(tooltip(q.waiting()), "AnyFeedback — 2 questions waiting for you");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

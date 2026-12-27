@@ -3573,6 +3573,12 @@ body.be #t-width, body.be #t-arch { display: none; }
     return { strip, clip };
   };
   const imgDrafts = new Map();
+  /**
+   * Return whether this page keeps a text or an image that the person started and did not send, even one whose field is not on the
+   * screen now. The desktop app asks before it frees a closed window.
+   * @returns {boolean} true while something is kept
+   */
+  window.unsent = () => [...drafts.values()].some((t) => t.trim()) || [...imgDrafts.values()].some((p) => p.length);
 
   /**
    * Build the thumbnails of the images attached to a message; each opens large in the lightbox.

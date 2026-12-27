@@ -432,6 +432,18 @@ impl Store {
         f(g.as_ref().expect("opened above"))
     }
 
+    /// Return a number that changes whenever another connection, of this process or of another, commits a change to the database, so what was
+    /// read is still current while it stays the same.
+    pub fn version(&self) -> Result<i64> {
+        self.read(|db| Ok(db.query_row("PRAGMA data_version", [], |r| r.get(0))?))
+    }
+
+    /// Return how many agents' questions wait for a person in the files outside the trash.
+    pub fn asking(&self) -> Result<usize> {
+        self.read(|db| Ok(db.query_row("SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id JOIN files f ON f.id=v.file_id \
+                                        WHERE f.deleted_at IS NULL AND c.parent_id IS NULL AND c.state='asking'", [], |r| r.get::<_, i64>(0))? as usize))
+    }
+
     /// Return the single row selected by `sql` as an object; fail with `NotFound(key)` when there is none.
     fn one<P: Params>(&self, sql: &str, p: P, key: &str) -> Result<Map<String, Value>> {
         self.read(|db| db.prepare_cached(sql)?.query_row(p, row_map).optional()?.ok_or_else(|| Error::NotFound(key.to_string())))
@@ -2565,7 +2577,7 @@ impl Store {
     pub fn list_files(&self, q: &str, trash: bool) -> Result<Value> {
         self.expire_claims()?;
         self.purge_expired()?;
-        let version: i64 = self.read(|db| Ok(db.query_row("PRAGMA data_version", [], |r| r.get(0))?))?;
+        let version = self.version()?;
         if let Some((v, cq, ct, list)) = &*self.files.lock().unwrap_or_else(|e| e.into_inner()) {
             if *v == version && cq == q && *ct == trash { return Ok(list.clone()); }
         }

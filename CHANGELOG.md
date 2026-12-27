@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.11.1
+
+- **A closed window frees its memory:** 30 seconds after you close it, the page is let go, and the server goes on in the tray. Opening it
+  again brings back the same canvas, place and size. A text you typed and did not send keeps the page loaded.
+- **Less work at rest:** a canvas made of a flow is read again only when one of its files changes, waiting for comments no longer reads every
+  comment, and the tray counts the questions again only after a change.
+- **Where the work goes:** `GET /api/usage`, only on this computer, tells the processor time of each route and background task by hour,
+  without any id, name or text.
+
 ## 2.11.0
 
 - **The agent writes on the page:** sections, texts, lists, items to tick, questions, notes and arrows that point at a part of an
