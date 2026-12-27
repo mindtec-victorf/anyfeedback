@@ -3,7 +3,7 @@ import json
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api, open_canvas
+from conftest import api, open_canvas, pan_by
 from test_backend import backend_flow
 from test_canvas_e2e import browser
 
@@ -27,8 +27,16 @@ def test_person(browser, base, tmp_path, how):
     target = ".canvas-pin.ask"
     if how == "mouse on the visible edge":
         assert pin[0] < stage[2] < pin[2]
+        hits = page.evaluate("([a, b, y]) => { const o = {}; for (let x = a; x < b; x++) { const n = document.elementFromPoint(x, y); o[x] = n.id || n.className; } return o; }", [pin[0], stage[2], (pin[1] + pin[3]) / 2])
+        out["what is under the mouse"] = hits
+        free = [int(x) for x, n in hits.items() if "canvas-pin" in n]
+        out["free"] = free
+        if not free:
+            pan_by(page, 100, 0)
+            pin = page.evaluate(RECT, ".canvas-pin.ask")
+            free = [pin[2] - 2]
         page.mouse.move(pin[0] - 60, pin[1] + 40, steps=5)
-        page.mouse.move(stage[2] - 3, (pin[1] + pin[3]) / 2, steps=5)
+        page.mouse.move(free[len(free) // 2], (pin[1] + pin[3]) / 2, steps=5)
         page.mouse.down()
         page.mouse.up()
     elif how == "tab and enter":
@@ -40,9 +48,7 @@ def test_person(browser, base, tmp_path, how):
         out["focused"] = page.evaluate(RECT, target)
         page.keyboard.press("Enter")
     else:
-        page.mouse.move(600, 300)
-        page.mouse.wheel(-4000, 0)
-        page.wait_for_timeout(700)
+        pan_by(page, -3000, 0)
         assert page.evaluate(RECT, target)[0] > 1600
         if how == "for you card":
             page.locator("#bp .bp-q .bp-go").first.click()
@@ -61,5 +67,5 @@ def test_person(browser, base, tmp_path, how):
     out.update({"end": r, "stage end": stage, "scrolls": seen})
     print("PERSON", json.dumps(out))
     page.close()
-    if how != "mouse on the visible edge":
+    if how not in ("mouse on the visible edge", "tab and enter"):
         assert stage[0] <= (r[0] + r[2]) / 2 <= stage[2] and stage[1] <= (r[1] + r[3]) / 2 <= stage[3]

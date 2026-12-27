@@ -27,17 +27,18 @@ jobs:
           mkdir out
           build() { touch src/main.rs; cargo build --release --locked && cp target/release/anyfeedback$EXE out/$1$EXE; }
           build fixed
-          python - <<'P'
+          cat > note.py <<'P'
           import os
           p = os.environ["F"]
           s = open(p, encoding="utf-8", newline="").read()
-          assert s.count("stage.scrollTo(0, 0);") == 1
-          s = s.replace("stage.scrollTo(0, 0);", 'console.log("UNSCROLL " + x + " " + y + " followed " + (performance.now() - keyAt < 500)); stage.scrollTo(0, 0);')
+          assert s.count("stage.scrollTo(0, 0);") == 1 and s.count("const render = () => {") == 1
+          s = s.replace("stage.scrollTo(0, 0);", 'console.log("UNSCROLL " + x + " " + y); stage.scrollTo(0, 0);')
+          s = s.replace("const render = () => {", 'const render = () => { console.log("RENDER " + Math.round(performance.now()) + " cam " + [cv.cam.x, cv.cam.y, cv.cam.s].map((v) => v.toFixed(1)) + new Error().stack.split("\\n").slice(2, 6).map((l) => l.trim().replace(/https?:[^)]*:(\\d+):\\d+/, "$1")).join(" / "));')
           open(p, "w", encoding="utf-8", newline="").write(s)
           P
+          python note.py
           build noted
-          git fetch --depth=1 origin 3e9cd79be52b3d1c2a18dc7caf210d821f710051 && git checkout FETCH_HEAD -- $F && build before
-          git fetch --depth=1 origin 3eae13d46680a6f5551927bd1fc8ba08fe1a114b && git checkout FETCH_HEAD -- $F && build current
+          git fetch --depth=1 origin 3e9cd79be52b3d1c2a18dc7caf210d821f710051 && git checkout FETCH_HEAD -- $F && python note.py && build before
           sha256sum out/*
       - uses: actions/upload-artifact@v4
         with:
@@ -66,7 +67,7 @@ jobs:
       - run: chmod +x bin/*
       - uses: ./.github/actions/browsers
       - run: |
-          for i in $(seq 1 30); do python -m pytest skills/anyfeedback/tests/test_person.py -q -s --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "PER ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; [ $i = 1 ] && grep -E 'PERSON' o.txt || true; if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-260 | tail -70; fi; done; true
+          for i in $(seq 1 30); do python -m pytest skills/anyfeedback/tests/test_person.py -q -s --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "PER ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; [ $i = 1 ] && grep -E 'PERSON' o.txt || true; if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-480 | tail -70; fi; done; true
 
   adjusted:
     needs: build
@@ -90,5 +91,31 @@ jobs:
       - run: chmod +x bin/*
       - uses: ./.github/actions/browsers
       - run: |
-          for i in $(seq 1 20); do python -m pytest skills/anyfeedback/tests/test_backend.py skills/anyfeedback/tests/test_canvas_e2e.py skills/anyfeedback/tests/test_flow.py -q -k "question_options_answer or answered_with_its_number or shift_groups_targets or long_chat_name or choose_button_on or hiding_archived or versions_fold or written_past or scrolls_itself or scrolled_by_the_browser or test_answer_in_thread_reopens or test_agent_question_shows_as_a_question_pin_and_takes_an_answer" --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "ADJ ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)";  if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-260 | tail -70; fi; done; true
+          for i in $(seq 1 20); do python -m pytest skills/anyfeedback/tests/test_backend.py skills/anyfeedback/tests/test_canvas_e2e.py skills/anyfeedback/tests/test_flow.py -q -k "question_options_answer or answered_with_its_number or shift_groups_targets or long_chat_name or choose_button_on or hiding_archived or versions_fold or written_past or scrolls_itself or scrolled_by_the_browser or test_answer_in_thread_reopens or test_agent_question_shows_as_a_question_pin_and_takes_an_answer" --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "ADJ ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)";  if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-480 | tail -70; fi; done; true
+
+  storm:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        slow: [1, 6]
+        bin: [before, noted]
+        shard: [1, 2]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      PYTHONPATH: .github/suite
+      SLOW: ${{ matrix.slow }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "bins-${{ matrix.os }}", path: bin }
+      - run: chmod +x bin/*
+      - uses: ./.github/actions/browsers
+      - run: |
+          for i in $(seq 1 30); do python -m pytest skills/anyfeedback/tests/test_storm.py::test_storm -q -s --tb=short -p no:cacheprovider > o.txt 2>&1 || true; echo "STORM slow${{ matrix.slow }} ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; grep -E 'RENDERS' o.txt || true; if grep -qE 'failed|error' o.txt; then sed 's/^/DET /' o.txt | cut -c1-480 | tail -70; fi; done; true
 
