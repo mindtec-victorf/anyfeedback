@@ -31,11 +31,13 @@ jobs:
           restore-keys: vista-${{ matrix.os }}-
       - run: cargo build --release --locked
       - uses: ./.github/actions/browsers
-      - name: As it is
+      - name: Fixed
         continue-on-error: true
-        run: python -m pytest skills/anyfeedback/tests/test_view_pulled.py -q -rA --tb=line -p no:cacheprovider
-      - name: With the candidate
+        run: >-
+          python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py -q -rA --tb=line -p no:cacheprovider -k "scrolled_by_the_browser or scrolls_itself or keyboard or camera"
+      - run: git fetch --depth=1 origin 3e9cd79be52b3d1c2a18dc7caf210d821f710051
+      - run: git checkout FETCH_HEAD -- skills/anyfeedback/assets/canvas.html && cargo build --release --locked
+      - name: Before
         continue-on-error: true
-        env:
-          VISTA_FIX: '1'
-        run: python -m pytest skills/anyfeedback/tests/test_view_pulled.py -q -rA --tb=line -p no:cacheprovider
+        run: >-
+          python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py -q -rA --tb=line -p no:cacheprovider -k "scrolls_itself"
