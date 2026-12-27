@@ -26,6 +26,7 @@
   less, with everything under `--json`; publishing warns when text is cut.
 - **Removed `release --card`:** AnyFeedback no longer runs `devboard`. `release` without a card is unchanged; to tie an artboard to an
   AnyBoard card, link one to the other.
+- **The canvas no longer moves by itself** when an artboard loads.
 - Opening a file before the home page loads keeps the canvas open, and moving the canvas while it loads no longer fails.
 
 ## 2.9.3
