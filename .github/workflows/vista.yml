@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        ref: [v2.9.3, 3e9cd79be52b3d1c2a18dc7caf210d821f710051, 41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
+        os: [windows-latest]
+        ref: [v2.9.3, 36d83282f808491f11bd53b4bcea743c9085e746]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -35,9 +35,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        test: [test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_a_screen_without_its_picture, test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged]
-        ref: [41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
+        os: [windows-latest]
+        test: [test_resolved_pins_stay_with_their_card_then_follow_the_switch_of_the_timeline]
+        ref: [v2.9.3, 36d83282f808491f11bd53b4bcea743c9085e746]
+        n: [1]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -47,9 +48,8 @@ jobs:
       PYTHONPATH: diag/.github/suite
       MIX_TARGET: ${{ matrix.test }}
       MIX_OUT: evidence
-      MIX_RUNS: 1
       MIX_CAST: 0
-      MIX_INJECT: 1
+      MIX_RUNS: 1
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ matrix.ref }}" }
@@ -58,13 +58,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
       - run: chmod +x bin/*
-      - run: rm -rf skills/anyfeedback/tests && cp -r diag/skills/anyfeedback/tests skills/anyfeedback/tests
+      - run: python diag/.github/suite/arrive.py skills/anyfeedback/tests/test_canvas_e2e.py
       - uses: ./diag/.github/actions/browsers
       - run: |
-          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix > o.txt 2>&1 || true
-          tail -40 o.txt
-          grep -q "MIX 1 " o.txt
-          if [[ "$MIX_TARGET" == *cascades* ]]; then test -s evidence/1/log.json && grep -q "WHY .* showed (0, 0, 0)" o.txt && python -c "import json; b = json.load(open('evidence/1/log.json'))['log']['black']; print(b[0]); assert b"; else grep -q TONE o.txt; fi
+          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix -p arrive > o.txt 2>&1 || true
+          grep -E "^(MIX|WHY|PIN|LOG) " o.txt | sed "s/^/ROW ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
+          tail -3 o.txt | cut -c1-300
+          grep -q '"came": true' o.txt
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
@@ -77,9 +77,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        test: [test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_a_screen_without_its_picture, test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged]
-        ref: [41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
+        os: [windows-latest]
+        test: [test_resolved_pins_stay_with_their_card_then_follow_the_switch_of_the_timeline]
+        ref: [v2.9.3, 36d83282f808491f11bd53b4bcea743c9085e746]
         n: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -90,7 +90,7 @@ jobs:
       PYTHONPATH: diag/.github/suite
       MIX_TARGET: ${{ matrix.test }}
       MIX_OUT: evidence
-      MIX_CAST: ${{ (matrix.n == 1 || matrix.n == 3 || matrix.n == 5) && '1' || '0' }}
+      MIX_CAST: 0
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ matrix.ref }}" }
@@ -99,94 +99,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
       - run: chmod +x bin/*
-      - run: rm -rf skills/anyfeedback/tests && cp -r diag/skills/anyfeedback/tests skills/anyfeedback/tests
+      - run: python diag/.github/suite/arrive.py skills/anyfeedback/tests/test_canvas_e2e.py
       - uses: ./diag/.github/actions/browsers
       - run: |
-          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix > o.txt 2>&1 || true
-          grep -E "MIX|WHY|TONE" o.txt | sed "s/^[^MWT]*/ROW ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
+          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix -p arrive > o.txt 2>&1 || true
+          grep -E "^(MIX|WHY|PIN|LOG) " o.txt | sed "s/^/ROW ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
           tail -3 o.txt | cut -c1-300
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: evidence-mix-${{ strategy.job-index }}
-          path: evidence
-          if-no-files-found: ignore
-
-  inject:
-    needs: smoke
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        test: [test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_a_screen_without_its_picture]
-        ref: [41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
-        n: [1]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      PYTHONPATH: diag/.github/suite
-      MIX_TARGET: ${{ matrix.test }}
-      MIX_OUT: evidence
-      MIX_INJECT: 1
-      MIX_CAST: ${{ (matrix.n == 1 || matrix.n == 3 || matrix.n == 5) && '1' || '0' }}
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.ref }}" }
-      - uses: actions/checkout@v4
-        with: { path: diag }
-      - uses: actions/download-artifact@v4
-        with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
-      - run: chmod +x bin/*
-      - run: rm -rf skills/anyfeedback/tests && cp -r diag/skills/anyfeedback/tests skills/anyfeedback/tests
-      - uses: ./diag/.github/actions/browsers
-      - run: |
-          python -m pytest skills/anyfeedback/tests hooks/tests -q -s --tb=no -p no:cacheprovider -p mix > o.txt 2>&1 || true
-          grep -E "MIX|WHY|TONE" o.txt | sed "s/^[^MWT]*/INJ ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
-          tail -3 o.txt | cut -c1-300
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: evidence-inject-${{ strategy.job-index }}
-          path: evidence
-          if-no-files-found: ignore
-
-  film:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        ref: [v2.9.3, 3e9cd79be52b3d1c2a18dc7caf210d821f710051, 41ca85a9f482117bf65eed6e3d4d587193a5a0f9]
-        n: [1, 2]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      PYTHONPATH: diag/.github/film
-      FILM_OUT: evidence
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.ref }}" }
-      - uses: actions/checkout@v4
-        with: { path: diag }
-      - uses: actions/download-artifact@v4
-        with: { name: "bin-${{ matrix.os }}-${{ matrix.ref }}", path: bin }
-      - run: chmod +x bin/*
-      - uses: ./diag/.github/actions/browsers
-      - run: |
-          pip install pillow
-          cp diag/.github/film/test_film.py skills/anyfeedback/tests/
-          python -m pytest skills/anyfeedback/tests/test_film.py -q -s --tb=short -p no:cacheprovider > o.txt 2>&1 || true
-          grep "FILM {" o.txt | sed "s/^[^F]*/ROW ${{ matrix.os }} ${{ matrix.ref }} ${{ matrix.n }} /" || true
-          grep -E "^E  |passed|failed" o.txt | tail -8 | cut -c1-300
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: film-${{ strategy.job-index }}
           path: evidence
           if-no-files-found: ignore
