@@ -126,11 +126,11 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg("about:blank")
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            spawn_tied(cmd)?;
+            let mut child = spawn_tied(cmd)?;
             let start = Instant::now();
             loop {
                 if let Some(p) = read() { break p; }
-                if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal("the browser did not start".into())); }
+                if start.elapsed() > Duration::from_secs(30) { return Err(Error::Internal(format!("the browser did not start: exit={:?} port_file={:?} answers={:?} dir={:?}", child.try_wait(), std::fs::read_to_string(&file), std::fs::read_to_string(&file).ok().and_then(|t| t.lines().next().map(|p| ureq::get(&format!("http://127.0.0.1:{p}/json/version")).timeout(Duration::from_secs(5)).call().map(|r| r.status()).map_err(|e| e.to_string()))), std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())))); }
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
