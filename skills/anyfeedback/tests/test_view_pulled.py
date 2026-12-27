@@ -156,3 +156,48 @@ def test_the_keyboard_still_brings_what_it_focuses_into_view(browser, base):
     print("RESULT", json.dumps({"window.find": found, "camera": _cam(page), "scrolls": page.evaluate("__scrolls")}))
     page.close()
     assert after != before and 0 <= b["x"] < 1600 and 0 <= b["y"] < 900
+
+
+@pytest.mark.parametrize("case", ["autofocus", "late focus", "showModal", "scrollIntoView"])
+@pytest.mark.parametrize("how", ["clicked another", "clicked it, then republished"])
+def test_the_camera_stays_after_the_person_clicked_into_an_artboard(browser, base, case, how):
+    page, c, ids = _open(browser, base, {"Seen": ("", 0, 0), "Loading": (PULLS[case] if how == "clicked another" else "", 1800, 500)}, slow="Loading" if how == "clicked another" else None)
+    if how == "clicked another":
+        before = _look_closer(page, ids["Seen"])
+        page.mouse.click(800, 450)
+        page.wait_for_timeout(600)
+        active = page.evaluate("document.activeElement.tagName")
+        page.evaluate("__scrolls.length = 0")
+        for r in page.held:
+            r.continue_()
+        page.unroute_all(behavior="ignoreErrors")
+    else:
+        _look_closer(page, ids["Loading"])
+        page.mouse.click(800, 450)
+        page.wait_for_timeout(600)
+        active = page.evaluate("document.activeElement.tagName")
+        page.mouse.move(800, 5)
+        page.evaluate("(() => { const s = document.getElementById('stage'), r = s.getBoundingClientRect(); s.dispatchEvent(new WheelEvent('wheel', { deltaX: -1500, deltaY: -300, clientX: 5, clientY: r.top + 5, bubbles: true, cancelable: true })); })()")
+        before = _rest(page)
+        page.evaluate("__scrolls.length = 0")
+        api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Loading", "artboard_id": ids["Loading"], "html": FILL.format("Loading", PULLS[case]), "width": 1200, "height": 760})
+    off = _off_view(page, ids["Loading"])
+    page.wait_for_timeout(3000)
+    after = _rest(page)
+    print("RESULT", json.dumps({"case": case, "how": how, "active before": active, "off view": off, "before": before, "after": after, "moved": [round(after[i] - before[i], 1) for i in (0, 1)], "scrolls": page.evaluate("__scrolls"), "active after": page.evaluate("document.activeElement.tagName")}))
+    page.close()
+    assert after == before
+
+
+@pytest.mark.parametrize("person", ["never moved", "moved", "moved, then fit all"])
+def test_what_an_arriving_artboard_does_to_the_camera(browser, base, person):
+    page, c, ids = _open(browser, base, {"Seen": ("", 0, 0)})
+    if person != "never moved":
+        _look_closer(page, ids["Seen"])
+    if person == "moved, then fit all":
+        page.keyboard.press("Shift+Digit1")
+    before = _rest(page)
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Late", "html": FILL.format("Late", ""), "width": 1200, "height": 760, "x": 1800, "y": 500})
+    page.wait_for_timeout(1500)
+    print("RESULT", json.dumps({"arrives": person, "before": before, "after": _rest(page)}))
+    page.close()
