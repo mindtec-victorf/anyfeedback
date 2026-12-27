@@ -149,12 +149,14 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     assert page.locator("#t-q b").text_content() == "1"
     page.locator('.bp-tabs button[data-tab="you"]').click()
     assert page.locator(".bp-q .opts button.sug").text_content().startswith("SQLite")
+    open("boxes.txt", "a").write("BOX " + str(page.evaluate("[...document.querySelectorAll('#stage, .canvas-pin.ask, .ac-card .nd, .ac-card')].map((n) => { const r = n.getBoundingClientRect(); return [n.id || n.className, n.dataset.id || '', Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)].join(' '); })")) + "\n")
     click_still(page.locator(".canvas-pin.ask"))
     page.locator(".thread .opts button", has_text="Postgres").click()
     page.wait_for_function("!document.querySelector('.canvas-pin.ask')", timeout=10000)
     after = until(lambda: next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"]), lambda x: x["replies"])
     assert after["state"] == "open" and after["replies"][-1]["text"] == "Postgres"
     page.locator("#t-com").click()
+    open("boxes.txt", "a").write("BOX " + str(page.evaluate("[...document.querySelectorAll('#stage, .canvas-pin.ask, .ac-card .nd, .ac-card')].map((n) => { const r = n.getBoundingClientRect(); return [n.id || n.className, n.dataset.id || '', Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)].join(' '); })")) + "\n")
     page.locator('.ac-card[data-id="b:api"] .nd').click()
     page.locator(".composer textarea").fill("Rate limit here")
     page.locator(".composer .send").click()

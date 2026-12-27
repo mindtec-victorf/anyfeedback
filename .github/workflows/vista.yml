@@ -44,39 +44,21 @@ jobs:
           name: bins-${{ matrix.os }}
           path: out
 
-  still:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        bin: [before, fixed]
-        shard: [1, 2, 3, 4]
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}.exe
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: "bins-windows-latest", path: bin }
-      - uses: ./.github/actions/browsers
-      - run: |
-          for i in $(seq 1 12); do python -m pytest skills/anyfeedback/tests/test_flow.py skills/anyfeedback/tests/test_canvas_e2e.py -q --tb=short -rf -p no:cacheprovider -k "hiding_archived or versions_fold or scrolled_by_the_browser or keep_this_one or reload_starts_its_wave" > o.txt 2>&1 || true; echo "MIX ${{ matrix.bin }} ${{ matrix.shard }} $i $(grep -E '^FAILED' o.txt | cut -c1-200 | tr '\n' ' ') $(tail -1 o.txt)"; done
-
-  lucky:
+  options:
     needs: build
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        bin: [before, fixed, noted]
+        shard: [1, 2]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/fixed${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      PYTHONPATH: .github/suite
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -84,4 +66,4 @@ jobs:
       - run: chmod +x bin/*
       - uses: ./.github/actions/browsers
       - run: |
-          for i in $(seq 1 12); do python -m pytest skills/anyfeedback/tests -q --tb=short -rf -p no:cacheprovider -k "question_options_answer or long_chat_name or shift_groups_targets or choose_button_on or written_past or scrolls_itself or hiding_archived or versions_fold" > o.txt 2>&1 || true; echo "LUCKY ${{ matrix.os }} $i $(grep -E '^FAILED' o.txt | cut -c1-200 | tr '\n' ' ') $(tail -1 o.txt)"; done
+          for i in $(seq 1 30); do rm -f unscroll.txt boxes.txt; python -m pytest skills/anyfeedback/tests/test_backend.py -q --tb=short -p unscroll -p no:cacheprovider -k "question_options_answer" > o.txt 2>&1 || true; echo "OPT ${{ matrix.os }} ${{ matrix.bin }} $i $(tail -1 o.txt)"; if grep -q failed o.txt; then sed 's/^/DET /' o.txt | cut -c1-220 | tail -45; sed 's/^/DET /' unscroll.txt; fi; [ $i = 1 ] && cat boxes.txt; done; true
