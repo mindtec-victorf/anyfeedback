@@ -1,0 +1,41 @@
+name: View pulled
+
+on:
+  push:
+    branches: [fix/vista-puxada]
+
+permissions:
+  contents: read
+
+jobs:
+  view:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, channel: '' }
+          - { os: windows-latest, channel: msedge }
+    runs-on: ${{ matrix.os }}
+    env:
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/target/release/anyfeedback${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      VISTA_CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: vista-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'src/**') }}
+          restore-keys: vista-${{ matrix.os }}-
+      - run: cargo build --release --locked
+      - uses: ./.github/actions/browsers
+      - name: As it is
+        continue-on-error: true
+        run: python -m pytest skills/anyfeedback/tests/test_view_pulled.py -q -rA --tb=line -p no:cacheprovider
+      - name: With the candidate
+        continue-on-error: true
+        env:
+          VISTA_FIX: '1'
+        run: python -m pytest skills/anyfeedback/tests/test_view_pulled.py -q -rA --tb=line -p no:cacheprovider
