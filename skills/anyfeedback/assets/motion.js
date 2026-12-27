@@ -5,8 +5,8 @@
  * reduced motion things only fade.
  */
 const Motion = (() => {
-  const TIMES = { in: 180, out: 120, move: 220, tint: 140, fly: 280, soft: 300, page: 380, far: 420, dim: 600, camera: 700, agent: 750, hold: 1000, travel: 1300 };
-  const CURVES = { "": "cubic-bezier(.2,.8,.2,1)", camera: "cubic-bezier(.65,0,.25,1)", agent: "cubic-bezier(.65,0,.35,1)", flight: "cubic-bezier(.5,0,.3,1)", spring: "cubic-bezier(.2,1.6,.4,1)" };
+  const TIMES = { in: 180, out: 120, move: 220, tint: 140, fly: 280, soft: 300, page: 380, far: 420, dim: 600, camera: 700, agent: 750, hold: 1000, travel: 1300, inward: 190, outward: 230, carry: 130, trace: 240, unfold: 260 };
+  const CURVES = { "": "cubic-bezier(.2,.8,.2,1)", camera: "cubic-bezier(.65,0,.25,1)", agent: "cubic-bezier(.65,0,.35,1)", flight: "cubic-bezier(.5,0,.3,1)", spring: "cubic-bezier(.2,1.6,.4,1)", dive: "cubic-bezier(.4,0,.15,1)", carry: "cubic-bezier(.4,0,.2,1)", unfold: "cubic-bezier(.3,.1,.2,1)" };
   const STEP = 25, FIRST = 8;
 
   const NAMED = {
@@ -17,6 +17,7 @@ const Motion = (() => {
     shine: "tl-shine 1.8s ease-in-out infinite", step: "tl-shine 1.6s ease-in-out infinite", wobble: "wob 2.4s ease-in-out infinite", caret: "blink 1s steps(1) infinite",
     ping: "wave 1.3s ease-out 3", "ping-fast": "wave .9s ease-out 3", "ping-ok": "wave .8s ease-out 2", ring: "ring .7s ease-out both", ripple: "ring .6s ease-out both", snap: "snap .55s var(--ease-spring) both",
     hit: "hit .55s var(--ease-spring)", "pin-hit": "pinhit .6s ease 3", changed: "chg 1.8s ease-out",
+    wire: "wire-run 1.3s linear infinite", beat: "beat .7s ease-out 2",
   };
 
   const KEYFRAMES = `
@@ -44,6 +45,8 @@ const Motion = (() => {
 @keyframes ring { from { transform: scale(1); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
 @keyframes snap { 0% { transform: translate(0, -44px) scale(.4); opacity: 0; } 60% { transform: translate(0, -22px) scale(1.06); opacity: 1; } 100% { transform: translate(0, -24px) scale(1); } }
 @keyframes hit { 30% { transform: scale(1.12); box-shadow: 0 0 0 8px var(--sel-soft); } }
+@keyframes wire-run { to { stroke-dashoffset: -100; } }
+@keyframes beat { from { transform: scale(.6); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
 @keyframes pinhit { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); } }
 @keyframes chg { 0% { box-shadow: 0 0 0 0 var(--sel); } 100% { box-shadow: 0 0 0 22px transparent; } }`;
 
@@ -295,5 +298,61 @@ const Motion = (() => {
     leave(n);
   };
 
-  return { CURVES, TIMES, level, play, done, enter, leave, cascade, swap, hold, flow, vanish };
+  const REST = { translate: "0px 0px", scale: "1", opacity: 1 };
+
+  /**
+   * Take `node` from one place to another through a change of what it shows: it goes to `gone`, `change` runs, and it comes from what `from`
+   * returns then.
+   * @param {Element} node node
+   * @param {Object} gone keyframe it leaves to
+   * @param {function(): void} change the change, applied while nothing shows
+   * @param {function(): Object} from returns the keyframe it arrives from, read after the change
+   * @returns {Promise<void>} resolves once it has arrived
+   */
+  const pass = (node, gone, change, from) => {
+    const away = play(node, [REST, gone], "inward", { easing: "ease-in", fill: "forwards" });
+    return done(away).then(() => {
+      change();
+      const first = from();
+      if (away) away.cancel();
+      return done(play(node, [first, REST], "outward", { easing: CURVES.dive }));
+    });
+  };
+
+  /**
+   * Carry `node`, placed by its left and top, from one point to another, where it stays.
+   * @param {HTMLElement} node node
+   * @param {{x: number, y: number}} from start, in px
+   * @param {{x: number, y: number}} to end, in px
+   * @param {number} [ms] time, the one of `TIMES` unless given
+   * @returns {Promise<void>} resolves on arrival
+   */
+  const carry = (node, from, to, ms = TIMES.carry) => {
+    const spot = (p) => ({ left: p.x + "px", top: p.y + "px" });
+    Object.assign(node.style, spot(to));
+    return done(play(node, [spot(from), spot(to)], "carry", { duration: ms, easing: CURVES.carry }));
+  };
+
+  /**
+   * Draw the line `path` from its start to its end.
+   * @param {SVGGeometryElement} path line
+   * @param {number} [ms] time, the one of `TIMES` unless given
+   * @returns {Promise<void>} resolves once it is whole
+   */
+  const trace = (path, ms = TIMES.trace) => {
+    const len = path.getTotalLength(), strokeDasharray = `${len} ${len}`;
+    return done(play(path, [{ strokeDasharray, strokeDashoffset: len }, { strokeDasharray, strokeDashoffset: 0 }], "trace", { duration: ms, easing: "ease-out" }));
+  };
+
+  /**
+   * Show `node` as it is written: a box grows from its corner to its size, and a text appears from left to right.
+   * @param {HTMLElement} node node
+   * @param {?{w: number, h: number}} box size of a box in px, null for a text
+   * @param {number} ms time
+   * @returns {Promise<void>} resolves once it is whole
+   */
+  const unfold = (node, box, ms) => done(play(node, box ? [{ width: "80px", height: "80px" }, { width: box.w + "px", height: box.h + "px" }]
+    : [{ clipPath: "inset(-24px 100% -24px -24px)" }, { clipPath: "inset(-24px -24px -24px -24px)" }], "unfold", { duration: ms, easing: box ? CURVES.unfold : "linear" }));
+
+  return { CURVES, TIMES, level, play, done, enter, leave, cascade, swap, hold, flow, vanish, pass, carry, trace, unfold };
 })();

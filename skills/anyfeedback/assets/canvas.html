@@ -290,7 +290,7 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .sectioning .stage { cursor: crosshair; }
 .shape.section.draft { border-style: dashed; border-color: var(--accent); pointer-events: none; }
 .shape.section { border: 2px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--text) 4%, transparent); }
-.shape.section > .tx { position: absolute; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
+.shape.section > .tx { position: absolute; z-index: 1; left: 0; bottom: 100%; margin-bottom: 10px; font: 600 26px var(--f); color: var(--muted); padding: 2px 8px; border-radius: 6px; cursor: move; white-space: nowrap; }
 .shape .grip { --k: max(1px, var(--inv, 1) * 1px); position: absolute; top: auto; right: auto; margin: 0; width: calc(12 * var(--k)); height: calc(12 * var(--k)); touch-action: none; }
 .shape .grip:is([data-h="n"], [data-h="s"], [data-h="e"], [data-h="w"]) { background: none; border: 0; box-shadow: none; } .shape .grip::after { content: none; }
 .shape .grip:is([data-h="n"], [data-h="s"]) { left: 0; width: 100%; cursor: ns-resize; }
@@ -300,13 +300,14 @@ body.picking .stage { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3
 .shape .grip:is([data-h="ne"], [data-h="nw"], [data-h="se"], [data-h="sw"]) { margin: calc(4 * var(--k)); box-sizing: border-box; border-radius: calc(2 * var(--k)); background: var(--bg); border: var(--k) solid var(--sel); cursor: nwse-resize; opacity: 0; transition: opacity var(--t-tint); }
 .shape .grip:is([data-h="ne"], [data-h="sw"]) { cursor: nesw-resize; }
 .shape.section:is(:hover, .sl, .sizing) > .grip { opacity: 1; z-index: 10; } .shape.section:is(.sl, .sizing) > .grip { z-index: 11; }
+.shape.section:not([data-color]) > .grip[data-h="n"] { z-index: 0; }
 body:is(.picking, .sectioning) .shape .grip { display: none; }
 body.picking .shape.section { cursor: inherit; }
 body.picking .shape.section > .tx { cursor: inherit; }
 body.picking .shape.section:hover { box-shadow: 0 0 0 calc(1.5px * var(--inv, 1)) var(--sel); }
 .shape [contenteditable="plaintext-only"] { outline: 2px solid var(--accent); outline-offset: 2px; cursor: text; background: var(--panel); }
 .shape.section[data-color] { --u: 3.846px; border: var(--u) solid var(--line2); border-radius: calc(12 * var(--u)); background: var(--hl0, #ffffff05); }
-.shape.section[data-color] > .tx { bottom: auto; top: 0; margin: 0; padding: calc(11 * var(--u)) calc(16 * var(--u)); border-radius: calc(12 * var(--u)) calc(12 * var(--u)) 0 0; font-size: calc(13 * var(--u)); line-height: 1.45; color: var(--c); cursor: grab; }
+.shape.section[data-color] > .tx { z-index: auto; bottom: auto; top: 0; margin: 0; padding: calc(11 * var(--u)) calc(16 * var(--u)); border-radius: calc(12 * var(--u)) calc(12 * var(--u)) 0 0; font-size: calc(13 * var(--u)); line-height: 1.45; color: var(--c); cursor: grab; }
 .shape.section[data-color] > .tx:hover { outline: 0; }
 .shape[data-color="blue"] { --c: #8fc1ff; } .shape[data-color="violet"] { --c: #c9b6ff; } .shape[data-color="amber"] { --c: #ffc56b; } .shape[data-color="green"] { --c: #7fe0b4; }
 .shape.wr { --u: 3.846px; z-index: 1; border-radius: calc(6 * var(--u)); font: 400 calc(13.5 * var(--u))/1.5 var(--f); color: var(--t1); overflow-wrap: anywhere; cursor: grab; outline: 0; touch-action: none; }
@@ -698,7 +699,7 @@ body.be #t-width, body.be #t-arch { display: none; }
 .phone :is(.thread, .composer, .bp) textarea { font-size: 16px; min-height: 44px; }
 .phone .thread .mf textarea { padding-block: 13px; }
 .ac-card { width: calc(190 * var(--ac-u) * 1px); }
-.nd { position: relative; display: flex; align-items: center; gap: calc(11 * var(--ac-u) * 1px); width: 100%; height: calc(64 * var(--ac-u) * 1px); padding: 0 calc(12 * var(--ac-u) * 1px); border: calc(1 * var(--ac-u) * 1px) solid var(--line2); border-radius: calc(9 * var(--ac-u) * 1px); background: var(--s1); color: var(--t1); font: 400 calc(13 * var(--ac-u) * 1px)/1.45 var(--f); cursor: pointer; outline: 0; transition: border-color .14s, background .14s; }
+.nd { position: relative; display: flex; align-items: center; gap: calc(11 * var(--ac-u) * 1px); width: 100%; height: calc(64 * var(--ac-u) * 1px); padding: 0 calc(12 * var(--ac-u) * 1px); border: calc(1 * var(--ac-u) * 1px) solid var(--line2); border-radius: calc(9 * var(--ac-u) * 1px); background: var(--s1); color: var(--t1); font: 400 calc(13 * var(--ac-u) * 1px)/1.45 var(--f); cursor: pointer; outline: 0; transition: border-color var(--t-tint), background var(--t-tint); }
 .nd .ti { flex: none; display: grid; place-items: center; width: calc(32 * var(--ac-u) * 1px); height: calc(32 * var(--ac-u) * 1px); border-radius: calc(7 * var(--ac-u) * 1px); color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
 .nd .ti .i { width: calc(18 * var(--ac-u) * 1px); height: calc(18 * var(--ac-u) * 1px); }
 .nd-tx { min-width: 0; }
@@ -4321,15 +4322,9 @@ body.be #t-width, body.be #t-arch { display: none; }
       const s = cv.cam.s, x = cv.cam.x + b.x * s, y = cv.cam.y + (b.y + 32 * CARD_U) * s, q = W / (b.w * s);
       return { near: { translate: `${-x * q}px ${H / 2 - y * q}px`, scale: String(q), opacity: 0 }, far: { translate: `${x}px ${y - H / 2 / q}px`, scale: String(1 / q), opacity: 0 } };
     };
-    const rest = { translate: "0px 0px", scale: "1", opacity: 1 }, first = down && frame(), ease = "cubic-bezier(.4,0,.15,1)";
+    const first = down && frame();
     if (now || still() || (down && !first)) return enter();
-    const away = world.animate([rest, down ? first.near : { translate: `${W * 0.2}px ${H * 0.2}px`, scale: "0.6", opacity: 0 }], { duration: 190, easing: "ease-in", fill: "forwards" });
-    away.finished.then(() => {
-      enter();
-      const back = down ? first : frame();
-      away.cancel();
-      world.animate([down ? first.far : back ? back.near : { opacity: 0 }, rest], { duration: 230, easing: ease });
-    });
+    Motion.pass(world, down ? first.near : { translate: `${W * 0.2}px ${H * 0.2}px`, scale: "0.6", opacity: 0 }, enter, () => (down ? first.far : (frame() || { near: { opacity: 0 } }).near));
   };
 
   /**
@@ -8414,7 +8409,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     const go = (x, y, ms) => {
       const from = at || { x, y };
       at = { x, y };
-      return writer.animate([{ left: from.x + "px", top: from.y + "px" }, { left: x + "px", top: y + "px" }], { duration: ms, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }).finished;
+      return Motion.carry(writer, from, at, ms);
     };
     while (writing.length) {
       const k = Math.min(1, 8000 / (writing.length * 450)), s = writing.shift(), n = nodeOf(s);
@@ -8422,14 +8417,13 @@ body.be #t-width, body.be #t-arch { display: none; }
       if (s.kind === "arrow") {
         const line = n.firstChild, len = line.getTotalLength(), end = len && line.getPointAtLength(len);
         n.classList.remove("vai");
-        if (end) await Promise.all([line.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }], { duration: 240 * k, easing: "ease-out" }).finished, go(end.x, end.y, 240 * k)]);
+        if (end) await Promise.all([Motion.trace(line, Motion.TIMES.trace * k), go(end.x, end.y, Motion.TIMES.trace * k)]);
         continue;
       }
-      const b = shapeBox(s.id), sec = s.kind === "section", ms = (sec ? 260 : Math.min(420, 120 + (b.h / 3.846) * 3)) * k;
-      await go(b.x, b.y, 130 * k);
+      const b = shapeBox(s.id), sec = s.kind === "section", ms = (sec ? Motion.TIMES.unfold : Math.min(420, 120 + (b.h / 3.846) * 3)) * k;
+      await go(b.x, b.y, Motion.TIMES.carry * k);
       n.classList.remove("vai");
-      const grow = sec ? [{ width: "80px", height: "80px" }, { width: b.w + "px", height: b.h + "px" }] : [{ clipPath: "inset(-24px 100% -24px -24px)" }, { clipPath: "inset(-24px -24px -24px -24px)" }];
-      await Promise.all([n.animate(grow, { duration: ms, easing: sec ? "cubic-bezier(.3,.1,.2,1)" : "linear" }).finished, go(b.x + b.w, b.y + (sec ? b.h : b.h / 2), ms)]);
+      await Promise.all([Motion.unfold(n, sec ? b : null, ms), go(b.x + b.w, b.y + (sec ? b.h : b.h / 2), ms)]);
     }
     writer.remove();
     writer = null;

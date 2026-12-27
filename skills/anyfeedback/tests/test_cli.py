@@ -1815,6 +1815,7 @@ def test_verify_passes_the_same_screen_with_other_texts_and_records(env, anyfeed
     c, (a,) = released(env, anyfeedback_home, tmp_path, "Settings")
     (root / "s.html").write_text(settings("Preferences of the whole workspace", [f"Person {i}" for i in range(17)]), encoding="utf-8")
     code, v = run_json(env, "verify", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", f"{base}/s.html")
+    assert "ok" in v, v
     assert (code, v["ok"], v["differences"], v["log"]) == (0, True, [], [])
 
 

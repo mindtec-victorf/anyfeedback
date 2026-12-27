@@ -81,7 +81,8 @@ def test_builds_a_flow_folder_that_checks(env, tmp_path, pages):
     assert data["screens"][2]["width"] == 390 and data["edges"][0]["from_selector"] == "a.go" and data["edges"][0]["logic"] == "managers only"
     assert (flow / "variants" / "new-b.html").read_text(encoding="utf-8") == PAGE.replace("Next", "new-b")
     checked = run(env, "check", "--flow", flow)
-    assert (checked["ok"], checked["screens"], checked["edges"], checked.get("warnings", [])) == (True, 4, 2, [])
+    assert (checked["ok"], checked["screens"], checked["edges"]) == (True, 4, 2)
+    assert [w.split(":")[0] for w in checked["warnings"]] == ["arrow"] and "1 leave no button (new-done)" in checked["warnings"][0]
     assert run(env, "add-edge", "--flow", flow, "--from", "new", "--to", "done", "--label", "Again", "--color", "#0a0") == {"id": "new-done-2", "from": "new", "to": "done", "label": "Again", "color": "#0a0"}
 
 

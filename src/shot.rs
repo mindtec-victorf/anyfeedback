@@ -101,6 +101,7 @@ fn warm(exe: &Path, home: &Path) -> Result<(u16, String)> {
 
 /// Return the DevTools port and browser WebSocket path of the browser kept in `slot`, starting `exe` headless with the
 /// extra arguments `extra` and its profile in `dir` when none answers (a browser left from an earlier run is used again).
+/// Of two processes that start it at the same time, the second uses the browser of the first, which holds the profile and writes the port file.
 /// The browser closes itself after two idle minutes. Fails with Internal when it does not start within 30 s.
 fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, extra: &[&str]) -> Result<(u16, String)> {
     let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
@@ -119,7 +120,6 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
         Some(p) => p,
         None => {
             std::fs::create_dir_all(&dir)?;
-            let _ = std::fs::remove_file(&file);
             let mut cmd = Command::new(exe);
             cmd.args(["--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"])
                 .args(extra)
