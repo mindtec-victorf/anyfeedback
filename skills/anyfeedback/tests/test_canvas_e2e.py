@@ -1571,7 +1571,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page.route("**/api/render**", lambda r: held.append(r))
 
     def one_picture(w, label):
-        page.mouse.move(5, 880)
+        page.mouse.move(1300, 880)
         page.wait_for_timeout(300)
         _settled_board(page)
         b = frame.bounding_box()
@@ -1586,7 +1586,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page.mouse.down()
     page.mouse.move(g["x"] + g["width"] / 2 - 300, g["y"] + g["height"] / 2, steps=8)
     page.mouse.up()
-    page.mouse.move(5, 880)
+    page.mouse.move(1300, 880)
     page.wait_for_timeout(250)
     _steady_frames(page, frame, 1.5, "archived, grip released")
     w = frame.evaluate("n => parseInt(n.style.width)")
@@ -1615,7 +1615,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     k = b["width"] / 768
     spots = [(b["x"] + 150 * k, b["y"] + 40 * k), (b["x"] + 600 * k, b["y"] + 40 * k)]
     live = _board_pixels(page, spots, world=True)
-    page.mouse.move(5, 500)
+    page.mouse.move(1300, 500)
     for _ in range(2):
         page.keyboard.down("Control")
         page.mouse.wheel(0, 100)
@@ -1626,7 +1626,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     assert page.evaluate("document.getElementById('stage').classList.contains('far')")
     b = frame.bounding_box()
     k = b["width"] / 768
-    page.mouse.move(5, 880)
+    page.mouse.move(1300, 880)
     page.wait_for_timeout(300)
     _settled_board(page)
     board = _board_pixels(page, [(b["x"] + 150 * k, b["y"] + 40 * k), (b["x"] + 600 * k, b["y"] + 40 * k)], world=True)

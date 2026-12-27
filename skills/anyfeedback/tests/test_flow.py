@@ -925,7 +925,7 @@ window.__watch = () => {
 
 
 def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path, **context: object) -> tuple["playwright.sync_api.Page", list[str], list[str]]:
-    """Open a flow of 18 screens in 3 rows that share a header, with the waves off and red fake stills that turn blue once edited, and touch screen s8.
+    """Open a flow of 18 screens in 3 rows that share a header, with the waves off and red fake stills that turn blue once edited, wait until every screen has left its placeholder, and touch screen s8.
 
     Args:
         browser: Playwright browser.
@@ -948,6 +948,7 @@ def _open_cascade(browser: "playwright.sync_api.Browser", base: str, flow_dir: P
         page.close()
         pytest.skip("no WebGL2 in this browser")
     expect(page.locator(".ab .frame.has-still")).to_have_count(18, timeout=20000)
+    expect(page.locator(".ab .sk")).to_have_count(0, timeout=20000)
     live(page, "s8")
     expect(page.locator(".ab iframe")).to_have_count(1, timeout=8000)
     at = page.evaluate("""() => { const s = document.getElementById("stage").getBoundingClientRect();
