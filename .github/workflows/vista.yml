@@ -44,30 +44,26 @@ jobs:
           name: bins-${{ matrix.os }}
           path: out
 
-  compare:
+  still:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        bin: [before, current, fixed]
-    runs-on: ${{ matrix.os }}
+        bin: [before, fixed]
+        shard: [1, 2, 3, 4]
+    runs-on: windows-latest
     defaults:
       run:
         shell: bash
     env:
-      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/${{ matrix.bin }}.exe
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: "bins-${{ matrix.os }}", path: bin }
-      - run: chmod +x bin/*
+        with: { name: "bins-windows-latest", path: bin }
       - uses: ./.github/actions/browsers
-      - continue-on-error: true
-        run: python -m pytest skills/anyfeedback/tests/test_reach.py -q -s -p no:cacheprovider
-      - name: Repeat
-        run: |
-          for i in 1 2 3 4 5 6; do python -m pytest skills/anyfeedback/tests/test_flow.py skills/anyfeedback/tests/test_canvas_e2e.py -q --tb=line -rf -p no:cacheprovider -k "hiding_archived or versions_fold or scrolls_itself or scrolled_by_the_browser or written_past or keep_this_one or reload_starts_its_wave" || true; done
+      - run: |
+          for i in $(seq 1 20); do python -m pytest skills/anyfeedback/tests/test_canvas_e2e.py -q --tb=line --durations=1 --durations-min=0 -p no:cacheprovider -k "reload_starts_its_wave" > o.txt 2>&1 || true; echo "STILL ${{ matrix.bin }} ${{ matrix.shard }} $i $(grep -E 'call ' o.txt) $(grep -oE 'test_canvas_e2e.py:[0-9]+: .{0,60}' o.txt | head -1) $(tail -1 o.txt)"; done
 
   luck:
     needs: build
@@ -84,6 +80,8 @@ jobs:
       ANYFEEDBACK_BIN: ${{ github.workspace }}/bin/noted${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
       PYTHONPATH: .github/suite
       SUITE_PART: ${{ matrix.part }}
+      SUITE_PARTS: 4
+      SUITE_OUT: suite.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
