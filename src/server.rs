@@ -310,6 +310,12 @@ fn counted(method: &str, path: &str, f: impl FnOnce() -> Resp) -> Resp {
     crate::meter::run(&template(method, path), |r: &Resp| axum::body::HttpBody::size_hint(r.body()).exact().unwrap_or(0), f)
 }
 
+/// Return a new runtime for the server (see `run`). Its threads for blocking work end after half a second without any, so the memory
+/// each one holds, its database connection above all, goes away after a burst even while watches keep asking.
+pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread().thread_keep_alive(Duration::from_millis(500)).enable_all().build()
+}
+
 /// Return the brief kind (file, page or artboard) that the collection `segment` of a brief route (files, canvas or artboards) names.
 fn brief_kind(segment: &str) -> &'static str {
     match segment { "files" => "file", "canvas" => "page", _ => "artboard" }
