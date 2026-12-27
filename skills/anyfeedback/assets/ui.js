@@ -16,12 +16,22 @@ window.UI = (() => {
     stack: "M10 2.5l7.5 4-7.5 4-7.5-4zM2.5 10.5l7.5 4 7.5-4M2.5 14l7.5 4 7.5-4", full: "M4 8V4h4M12 4h4v4M16 12v4h-4M8 16H4v-4",
     redo: "M15 6a6 6 0 1 0 1 6M15 2v4h-4", stop: "M5 5h10v10H5z", gear: "M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.2 2.2M13.5 13.5l2.2 2.2M4.3 15.7l2.2-2.2M13.5 6.5l2.2-2.2",
     page: "M4 3h12v14H4zM4 7h12", warn: "M10 3l8 14H2zM10 8v4M10 14.5h.01", eyeOff: "M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5zM4 16L16 4",
-    box: "M3 3h14v5H3zM4.5 8v9h11V8M8 11.5h4", arrow: "M3 15c6 0 5-10 12-10M12 2l3.5 3L12 8", time: "M3 14h14M6 14v-3M10 14V8M14 14V5",
+    box: "M3 3h14v5H3zM4.5 8v9h11V8M8 11.5h4", arrow: "M3 5h4a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h4M14 12l3 3-3 3", time: "M3 14h14M6 14v-3M10 14V8M14 14V5",
     center: "M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4", many: "M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM14 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM10 11.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z", pen: "M4 16h3l9-9-3-3-9 9z",
-    play: "M6 4l10 6-10 6z", dl: "M10 3v10M6 9l4 4 4-4M3 13v4h14v-4",
+    play: "M6 4l10 6-10 6z", both: "M3 3h9v9H3zM8 8h9v9H8z", dl: "M10 3v10M6 9l4 4 4-4M3 13v4h14v-4",
   };
 
+  Object.assign(PATHS, {
+    shield: "M10 2.500l6 2.500v5c0 4-3 6-6 7.500-3-1.500-6-3.500-6-7.500V5z", card: "M3 5h14v10H3zM3 8.500h14",
+  });
   PATHS.copy = "M7 7h10v10H7zM13 7V3H3v10h4";
+
+  /**
+   * Return the drawing of the line icon `name`, or "" when there is none.
+   * @param {string} name icon name
+   * @returns {string} SVG path data
+   */
+  const path = (name) => PATHS[name] || "";
 
   /**
    * Return the markup of the line icon `name`, drawn on a 20 × 20 grid in the text color and sized by the `.i` rule.
@@ -329,5 +339,7 @@ window.UI = (() => {
     input.addEventListener("blur", () => finish(true));
   };
 
-  return { icon, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear };
+  return { icon, path, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear };
 })();
+
+if (parent !== window) parent.postMessage({ anyfeedback: "here" }, location.origin);

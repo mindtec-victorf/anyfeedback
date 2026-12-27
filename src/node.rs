@@ -136,6 +136,19 @@ fn elements(frag: &str) -> usize {
     v
 }
 
+/// Return whether `html` shows an element `sel` matches: false when it has none, or when the first one or an element around it is hidden or disabled in the page itself
+/// (`hidden`, `display:none` in its style, a template or a closed dialog); a style sheet that hides it is not seen. None when
+/// `sel` cannot be looked for (see `find`).
+pub fn shown(html: &str, sel: &str) -> Option<bool> {
+    static OFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)^<[^>]*?\s(?:hidden(?:[\s=>/])|style\s*=\s*["'][^"']*display\s*:\s*none)"#).unwrap());
+    static DISABLED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)^<[^>]*?\s(?:disabled(?:[\s=>/])|aria-disabled\s*=\s*["']?true)"#).unwrap());
+    let at = match find(html, sel) { Ok(f) => f, Err(Error::NotFound(_)) => return Some(false), Err(_) => return None };
+    let around = ["[hidden]", "[style*='display:none']", "[style*='display: none']", "template:not([shadowrootmode])", "dialog:not([open])"];
+    if DISABLED.is_match(&html[at.start..at.end]) { return Some(false); }
+    let within = !sel.contains(',') && around.iter().any(|a| find(html, &format!("{a} {sel}")).is_ok_and(|f| f.start == at.start));
+    Some(!OFF.is_match(&html[at.start..at.end]) && !within)
+}
+
 /// Return the outer HTML of the first element `sel` matches in `html`, exactly as its bytes are in the page (with long
 /// `data:` URIs elided, see `elide`, when `short` is set), and the number of elements `sel` matches; fails as `find`.
 pub fn get(html: &str, sel: &str, short: bool) -> Result<(String, usize)> {
@@ -177,6 +190,16 @@ pub fn patch(html: &str, sel: &str, op: &Op) -> Result<(String, String, String, 
 pub fn node_json(html: &str, sel: &str) -> Result<Value> {
     let (outer, count) = get(html, sel, true)?;
     Ok(json!({"selector": sel.trim(), "matches": count, "html": outer}))
+}
+
+/// Return the text a person reads in the HTML fragment `html`, on one line with no control character: that of its elements, or,
+/// when they have none, the value, placeholder or alt of the first one that carries it.
+pub(crate) fn text_of(html: &str) -> String {
+    static OFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<script\b.*?</script>|<style\b.*?</style>|<template\b.*?</template>|<!--.*?-->|<[^>]*>").unwrap());
+    static SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\s(?:value|placeholder|alt)\s*=\s*"([^"]+)""#).unwrap());
+    let shown = squash(&OFF.replace_all(html, " "));
+    let said = if shown.is_empty() { SAID.captures(html).map(|c| squash(&c[1])).unwrap_or_default() } else { shown };
+    said.chars().filter(|c| !c.is_control()).collect()
 }
 
 pub(crate) const SKIP: [&str; 9] = ["head", "script", "style", "template", "noscript", "svg", "math", "iframe", "object"];

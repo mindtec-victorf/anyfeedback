@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "AnyFeedback local API",
-  "version": "2.9.3",
+  "version": "2.11.0",
   "description": "The local server behind the canvas, on 127.0.0.1. Every POST takes and returns JSON; errors are {error}. Pages: / (files), /c/{canvas} (canvas), /a/{artboard} (artboard HTML), /a/{artboard}/v/{rev} (an earlier version of it, still kept)."
  },
  "servers": [
@@ -141,6 +141,13 @@
     "parameters": [
      {
       "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "places",
       "in": "query",
       "schema": {
        "type": "string"
@@ -582,6 +589,83 @@
     }
    }
   },
+  "/api/folders/{id}/review": {
+   "get": {
+    "summary": "The pages of a folder in review order, each with what is left to see, commented, approved and changed after an approval.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "post": {
+    "summary": "Keep the review order of a folder.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "pages": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "pages"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/folders/{id}/delete": {
    "post": {
     "summary": "Delete a folder; its files go back to Drafts.",
@@ -629,7 +713,7 @@
   },
   "/api/canvas": {
    "post": {
-    "summary": "Create a canvas for a chat, in its file or in `file` (title or id).",
+    "summary": "Create a canvas for a chat, in its file or in `file` (title or id). `listen` in the answer means nobody listens for the chat, with the command to run.",
     "tags": [
      "canvas"
     ],
@@ -651,6 +735,10 @@
        "schema": {
         "type": "object",
         "properties": {
+         "once": {
+          "type": "boolean",
+          "description": "true returns the canvas this chat made with the same title in the last 10 minutes and left empty, with existing true, instead of a second one"
+         },
          "title": {
           "type": "string"
          },
@@ -676,7 +764,7 @@
   },
   "/api/flows": {
    "post": {
-    "summary": "Open a new flow canvas kept in the app: empty with title, a copy of files ({path: base64}, from naming the folder they were read from, which opens the same canvas again), or bound to a flow folder on this machine with dir.",
+    "summary": "Open a new flow canvas kept in the app: empty with title, a copy of files ({path: base64}, from naming the folder they were read from, which opens the same canvas again), or bound to a flow folder on this machine with dir. `listen` in the answer means nobody listens for the chat, with the command to run.",
     "tags": [
      "flows"
     ],
@@ -698,6 +786,10 @@
        "schema": {
         "type": "object",
         "properties": {
+         "once": {
+          "type": "boolean",
+          "description": "true returns the canvas this chat made with the same title in the last 10 minutes and left empty, with existing true, instead of a second one"
+         },
          "dir": {
           "type": "string"
          },
@@ -919,6 +1011,10 @@
          "height": {
           "type": "integer"
          },
+         "file": {
+          "type": "string",
+          "description": "folder and name of the file it comes from, so publishing the folder again skips it while unchanged"
+         },
          "x": {
           "type": "number"
          },
@@ -1088,9 +1184,62 @@
     }
    }
   },
+  "/api/canvas/{id}/visit": {
+   "post": {
+    "summary": "Keep that the person saw this page as it is now.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
   "/api/canvas/{id}/arrange": {
    "post": {
-    "summary": "Forget every position and arrange the screens again.",
+    "summary": "Forget every position and arrange the screens again; with `places` ({id, x, y}), set those positions and the boxes of the sections and texts in `shapes` ({id, x, y, w, h}) instead.",
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "places": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "shapes": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
     "tags": [
      "canvas"
     ],
@@ -1202,11 +1351,93 @@
         "properties": {
          "artboard_id": {
           "type": "string"
+         },
+         "author": {
+          "type": "string"
+         },
+         "rev": {
+          "type": "integer",
+          "description": "the version the person had on show; the one of now when absent"
          }
         },
         "required": [
          "artboard_id"
         ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/approve": {
+   "post": {
+    "summary": "Make a person's comment or reply the approval of exactly these artboards of its canvas, on the version on show when it was written: {comment, canvas_id, approved: [{id, label, rev, changed}], undone: [id]}. An empty list undoes it. With `author`, each artboard left out gets a verdict comment with `text`, where {label} is its name.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "the comment is the agent's or does not approve, or the person decided later, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "comment",
+         "artboards"
+        ],
+        "properties": {
+         "comment": {
+          "type": "integer"
+         },
+         "artboards": {
+          "type": "array",
+          "items": {
+           "oneOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "object",
+             "properties": {
+              "id": {
+               "type": "string"
+              },
+              "rev": {
+               "type": "integer"
+              }
+             }
+            }
+           ]
+          }
+         },
+         "author": {
+          "type": "string"
+         },
+         "text": {
+          "type": "string"
+         }
+        }
        }
       }
      }
@@ -1406,6 +1637,94 @@
          "key",
          "pairs"
         ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/canvas/{id}/page": {
+   "get": {
+    "summary": "The whole page in text, without a photo: each artboard with its place and size, what overlaps, the texts that are cut and the arrows whose start is missing, hidden, disabled or out of view; empty lists are left out and `reading` names the artboards still being read.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/pins": {
+   "post": {
+    "summary": "Move the comments of the artboard `from`, of this canvas or of `from_canvas`, to `artboard_id`, the artboard that takes its place, and archive `from`. With `pins`, a list of {artboard_id, selector, text}, and `chat_id` instead: add what the person said in that chat as their comments, all or none, already in progress.",
+    "tags": [
+     "canvas"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "pins": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "chat_id": {
+          "type": "string"
+         },
+         "artboard_id": {
+          "type": "string"
+         },
+         "from": {
+          "type": "string"
+         },
+         "from_canvas": {
+          "type": "string"
+         }
+        }
        }
       }
      }
@@ -1846,6 +2165,64 @@
     }
    }
   },
+  "/api/canvas/{id}/sent": {
+   "get": {
+    "summary": "The files published by name on a canvas: {file: {artboard, sha, label, edited}}.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/canvas/{id}/cuts": {
+   "get": {
+    "summary": "The cut texts of a canvas its agent has not heard of, as warnings; they count as heard from then on. `new` names an artboard just published, whose old warning is forgotten.",
+    "tags": [
+     "agent"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
   "/api/canvas/{id}/notes": {
    "get": {
     "summary": "The notes the agent left on a canvas.",
@@ -2280,7 +2657,7 @@
   },
   "/api/canvas/{id}/handover": {
    "get": {
-    "summary": "What a release for development would cover, by scope: {approved, page, file}, each {scope, total, approves, pages: [{canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label, why}]}]}; `why` is delivered, developing, generating, archived, rejected, unchosen or unapproved.",
+    "summary": "What a release for development would cover, by scope: {approved, page, file}, each {scope, total, approves, pages: [{canvas_id, title, artboards: [{id, label, state, rev, approves}], skipped: [{id, label, why}]}]}; `why` is delivered, developing, generating, archived, rejected, changed (after its approval), unchosen or unapproved.",
     "tags": [
      "comments"
     ],
@@ -2935,7 +3312,7 @@
   },
   "/api/canvas/{id}/shapes": {
    "post": {
-    "summary": "Put a shape on the canvas (`shape` {id, kind text|section, x, y, w, h, text}: replaced in place when its id exists, added otherwise) or remove shape `drop`; returns {shapes}.",
+    "summary": "Write on the canvas, all or nothing: add or change `shapes` (a list; `shape` for one) and remove the ones in `drop` (an id or a list), with the arrows that end on them; returns {shapes}. An id that exists changes only the fields sent. kind is section {color}, text {size}, list {items}, check {items: [{id, text, done}]}, question {options, suggest}, note {detail} or arrow {from, to, label}, each end {shape} or {artboard, selector}. `by` agent or person; ticks by a person reach the agent's inbox signed `author`.",
     "tags": [
      "canvas"
     ],
@@ -2949,6 +3326,43 @@
      "404": {
       "description": "unknown id, {error}"
      }
+    },
+    "requestBody": {
+      "required": false,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "shapes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "shape": {
+                "type": "object"
+              },
+              "drop": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "agent",
+                  "person"
+                ]
+              },
+              "author": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
     },
     "parameters": [
      {

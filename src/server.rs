@@ -42,7 +42,10 @@ pub struct App {
     watchers: Mutex<HashMap<String, (u128, u32)>>,
     kept: Mutex<std::collections::VecDeque<(String, String)>>,
     quit: Notify,
+    cuts: std::sync::mpsc::Sender<(String, String)>,
 }
+
+const CUTS: (Duration, Duration) = (Duration::from_millis(1500), Duration::from_secs(20));
 
 /// How many pages left by the person the server holds for their pictures, and the most bytes each may have.
 const KEPT: usize = 16;
@@ -272,7 +275,7 @@ fn param(q: &str, key: &str) -> String {
 static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [("file", r"^/api/files/([a-z0-9]+)$"), ("download", r"^/api/files/([a-z0-9]+)/download$"), ("rename", r"^/api/files/([a-z0-9]+)/rename$"),
      ("fbin", r"^/api/files/([a-z0-9]+)/(trash|restore|purge|archive|unarchive)$"), ("fmove", r"^/api/files/([a-z0-9]+)/move$"), ("fstatus", r"^/api/files/([a-z0-9]+)/status$"),
-     ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"),
+     ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"), ("freview", r"^/api/folders/([a-z0-9]+)/review$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("artv", r"^/a/([a-z0-9]+)/v/(\d{1,9})$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
      ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state|stop|order)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
@@ -299,6 +302,48 @@ fn shown(st: &Store, cid: &str, aid: &str) -> Result<(String, (String, String, O
     let src = st.artboard_source(cid, aid)?;
     let html = match &src.2 { Some((_, dir)) => flow::assemble(dir, &src.0).0, None => src.0.clone() };
     Ok((html, src))
+}
+
+/// Give each comment of `items` on an artboard of a flow its `artboard_label`, and each that sits on an element of an artboard its `element`, as the artboard has it now: {selector, text: what
+/// it says, cut to 120 characters, null when it cannot be read, gone: true when the artboard no longer has it}. A comment on
+/// an area gets the element that fills most of it, and the last decision of the person on each canvas `page`: {approved, of, left}, how many artboards of that page are
+/// approved, out of how many, and the labels of the others.
+fn with_elements(st: &Store, items: &mut [Value]) {
+    let mut flows: HashMap<String, Option<(std::path::PathBuf, Value)>> = HashMap::new();
+    let mut pages: HashMap<(String, String), Option<String>> = HashMap::new();
+    let mut last: HashMap<String, usize> = HashMap::new();
+    for (i, it) in items.iter_mut().enumerate() {
+        let at = (text(it, "canvas_id"), text(it, "artboard_id"));
+        if it["artboard_label"].is_null() && !at.1.is_empty() {
+            let flow = flows.entry(at.0.clone()).or_insert_with(|| st.flow_data(&at.0).ok().flatten());
+            let of = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+            let screens = flow.iter().flat_map(|(_, d)| of(d, "screens"));
+            if let Some(s) = screens.flat_map(|s| of(&s, "variants").into_iter().chain([s])).find(|s| s["id"] == at.1) { it["artboard_label"] = s["label"].clone(); }
+        }
+        if it["anchor"]["kind"] == "verdict" {
+            last.insert(at.0, i);
+            continue;
+        }
+        let sel = it["anchor"]["selector"].as_str().or(it["anchor"]["base"]["selector"].as_str()).unwrap_or("").to_string();
+        if sel.is_empty() || sel == "body" || at.1.is_empty() { continue; }
+        let flow = flows.entry(at.0.clone()).or_insert_with(|| st.flow_data(&at.0).ok().flatten());
+        let Some(html) = pages.entry(at.clone()).or_insert_with(|| {
+            let html = st.page(&at.0, flow, &at.1).ok()?.0;
+            Some(match flow { Some((dir, _)) => flow::assemble(dir, &html).0, None => html })
+        }) else { continue };
+        it["element"] = match crate::node::get(html, &sel, true) {
+            Ok((h, _)) => json!({"selector": sel, "text": crate::node::cut(&crate::node::text_of(&h), 120)}),
+            Err(Error::NotFound(_)) => json!({"selector": sel, "text": null, "gone": true}),
+            Err(_) => json!({"selector": sel, "text": null}),
+        };
+    }
+    for (cid, i) in last {
+        let Ok(c) = st.get_canvas(&cid) else { continue };
+        let r = crate::store::review(&c);
+        let of = |k: &str| r[k].as_array().cloned().unwrap_or_default();
+        let left: Vec<Value> = ["rejected", "commented", "to_see"].into_iter().flat_map(of).map(|a| a["label"].clone()).collect();
+        items[i]["page"] = json!({"approved": of("approved").len(), "of": of("approved").len() + left.len(), "left": left});
+    }
 }
 
 /// Return the files of the JSON object `v`, {path: base64 bytes, or null for a deleted file}, as changes of a flow; fail with
@@ -422,6 +467,10 @@ impl App {
             }
         };
         self.emit(cid, "artboard");
+        let f = st.flow_data(cid)?.map(|f| f.1).unwrap_or_default();
+        let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+        let from = list(&f, "screens").iter().find(|s| s["id"] == aid || list(s, "variants").iter().any(|v| v["id"] == aid)).map(|s| s["id"].clone());
+        if from.is_some_and(|id| list(&f, "edges").iter().any(|e| e["from"] == id && !text(e, "from_selector").is_empty())) { let _ = self.cuts.send((cid.to_string(), aid.clone())); }
         Ok(json!({"artboard": aid, "file": file, "matches": n, "bytes_before": old.len(), "bytes_after": new.len()}))
     }
 
@@ -456,6 +505,13 @@ impl App {
             if let Some(f) = spec { let _ = std::fs::remove_file(f); }
         });
         Ok(json!({"id": aid}))
+    }
+
+    /// Return as warnings (`cut-text: ...`) the cut texts of canvas `cid` its agent has not heard of, which count as heard from now on, so
+    /// a watch and a publish never tell the same one twice.
+    fn missed_cuts(&self, cid: &str) -> Result<Vec<Value>> {
+        Ok(self.store.take_cuts(cid, "")?.iter()
+            .map(|c| json!(format!("cut-text: artboard {} {}: {}", text(c, "artboard_id"), c["label"], crate::cuts::said(c)))).collect())
     }
 
     /// Send `event` to every live page of canvas `canvas_id` and wake every inbox long-poll.
@@ -519,6 +575,7 @@ impl App {
         let page = Some("frame-ancestors 'none'");
         if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", Some("frame-ancestors 'self'"))); }
         if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
+        if path == "/api/files" && param(q, "places") == "1" { return Ok(js(200, &self.store.places(&param(q, "q"))?)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.brief_of(brief_kind(m[0]), m[1])?)); }
@@ -530,6 +587,7 @@ impl App {
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
         if path == "/api/folders" { return Ok(js(200, &self.store.list_folders()?)); }
+        if let Some(m) = route("freview", path) { return Ok(js(200, &self.store.review_folder(m[0])?)); }
         if path == "/api/agents" {
             let mut list = self.store.agents()?;
             for a in list.as_array_mut().into_iter().flatten() {
@@ -558,6 +616,8 @@ impl App {
         if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8", None)); }
         if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
         if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/review.js" { return Ok(asset("review.js", "text/javascript; charset=utf-8", None)); }
+        if path == "/approval.js" { return Ok(asset("approval.js", "text/javascript; charset=utf-8", None)); }
         if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }
         if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
         if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
@@ -609,6 +669,16 @@ impl App {
             if m[1] == "changes" { return Ok(js(200, &self.read_changes(m[0], &param(q, "artboard"))?)); }
             if m[1] == "outline" || m[1] == "node" { return Ok(js(200, &self.read_node(m[0], m[1], q)?)); }
             if m[1] == "presence" { return Ok(js(200, &self.live_presence(m[0]))); }
+            if m[1] == "cuts" {
+                self.store.drop_cuts(m[0], &param(q, "new"))?;
+                return Ok(js(200, &json!(self.missed_cuts(m[0])?)));
+            }
+            if m[1] == "page" {
+                let r = self.store.page_report(m[0])?;
+                for a in r["reading"].as_array().into_iter().flatten().filter_map(Value::as_str) { let _ = self.cuts.send((m[0].to_string(), a.to_string())); }
+                return Ok(js(200, &r));
+            }
+            if m[1] == "sent" { return Ok(js(200, &self.store.sent(m[0])?)); }
             if m[1] == "notes" { return Ok(js(200, &self.store.notes(m[0])?)); }
             if m[1] == "handover" {
                 let plan = |scope: &str| self.store.handover_plan(m[0], scope);
@@ -739,7 +809,10 @@ impl App {
             return Ok(json!({"ok": true}));
         }
         if path == "/api/canvas" || path == "/api/flows" {
-            let mut r = if path == "/api/canvas" {
+            let twin = if b["once"] == true { st.twin(&text(b, "title"), &text(b, "chat_id"), &text(b, "file"), path == "/api/flows")? } else { None };
+            let mut r = if let Some(t) = twin {
+                t
+            } else if path == "/api/canvas" {
                 st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             } else if b.get("dir").is_some() {
                 st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
@@ -747,6 +820,8 @@ impl App {
                 let title = if b["files"].is_object() { text(b, "title") } else { need(b, "title")? };
                 st.open_app(&title, &text(b, "from"), sent_files(&b["files"])?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             };
+            let chat = text(b, "chat_id");
+            if !self.listening(&chat) { r["listen"] = json!(listen_hint(&chat)); }
             r["folder_id"] = st.file_to_folder(r["file_id"].as_str().unwrap_or(""), &text(b, "folder"))?;
             return Ok(r);
         }
@@ -760,6 +835,10 @@ impl App {
         if let Some(m) = route("fmove", path) { return st.move_file(m[0], &text(b, "folder_id")); }
         if let Some(m) = route("fstatus", path) { return st.set_file_status(m[0], &text(b, "status")); }
         if path == "/api/folders" { return st.create_folder(&text(b, "name")); }
+        if let Some(m) = route("freview", path) {
+            let pages: Vec<String> = b["pages"].as_array().ok_or_else(|| Error::Bad("missing pages".into()))?.iter().filter_map(|p| p.as_str().map(String::from)).collect();
+            return st.set_review_order(m[0], &pages);
+        }
         if let Some(m) = route("folder", path) {
             return if m[1] == "rename" { st.rename_folder(m[0], &text(b, "name")) } else { st.delete_folder(m[0]) };
         }
@@ -806,7 +885,7 @@ impl App {
             if r["anchor"]["kind"] == "release" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
             return Ok(r);
         }
-        let Some(m) = route("cv", path) else { return Err(Error::NotFound("route".into())) };
+        let Some(m) = route("cv", path) else { return Err(Error::NotFound(path.into())) };
         let (id, verb) = (m[0], m[1]);
         if verb == "patch" { return self.patch_node(id, b); }
         if verb == "parts" { return self.change_part(id, b); }
@@ -818,8 +897,15 @@ impl App {
                 };
                 if html.as_ref().is_some_and(|h| h.len() > MAX_HTML) { return Err(Error::TooLarge); }
                 let int = |k: &str| b.get(k).and_then(Value::as_i64).filter(|n| *n != 0);
-                let mut r = st.publish(id, &need(b, "label")?, html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
+                if some(b, "artboard_id").is_none() { need(b, "label")?; }
+                let mut r = st.publish(id, &text(b, "label"), html.as_deref(), some(b, "artboard_id").as_deref(), int("width"), int("height"),
                                        num(b, "x")?, num(b, "y")?, num(b, "viewport_height")?)?;
+                if let (Some(f), Some(h), Some(aid)) = (some(b, "file"), &html, r["id"].as_str()) { st.set_sent(id, &f, aid, h)?; }
+                let aid = text(&r, "id");
+                let mut warnings: Vec<Value> = warnings.into_iter().map(Value::String).collect();
+                if html.is_some() { st.drop_cuts(id, &aid)?; }
+                warnings.extend(self.missed_cuts(id)?);
+                if html.is_some() { let _ = self.cuts.send((id.to_string(), aid)); }
                 r["warnings"] = json!(warnings);
                 (r, "artboard")
             }
@@ -834,14 +920,52 @@ impl App {
                 if ["screens", "failed", "error", "done", "stop", "unfrozen", "settled"].iter().all(|k| b[*k].is_null()) { return Ok(r); }
                 (r, "artboard")
             }
+            "pins" if b["pins"].is_array() => {
+                let mut pages: HashMap<String, String> = HashMap::new();
+                let mut pins = Vec::new();
+                for (i, p) in b["pins"].as_array().into_iter().flatten().enumerate() {
+                    let (aid, sel) = (text(p, "artboard_id"), text(p, "selector"));
+                    let wrong = |e: Error| Error::Bad(format!("pin {}: {e}; nothing was pinned", i + 1));
+                    if aid.is_empty() && !sel.is_empty() { return Err(wrong(Error::Bad("a selector needs its artboard".into()))); }
+                    if !aid.is_empty() && !pages.contains_key(&aid) { pages.insert(aid.clone(), shown(st, id, &aid).map_err(wrong)?.0); }
+                    if !sel.is_empty() { crate::node::get(&pages[&aid], &sel, true).map_err(wrong)?; }
+                    let anchor = if aid.is_empty() { json!({"kind": "canvas"}) }
+                        else { json!({"selector": if sel.is_empty() { "body" } else { sel.as_str() }, "rel": {"x": 0.5, "y": 0.5}}) };
+                    pins.push(((!aid.is_empty()).then_some(aid), anchor, need(p, "text")?));
+                }
+                (st.pin_said(id, &need(b, "chat_id")?, &pins)?, "comment")
+            }
+            "pins" => {
+                let of = text(b, "from_canvas");
+                let r = st.take_pins(id, &need(b, "artboard_id")?, if of.is_empty() { id } else { &of }, &need(b, "from")?)?;
+                if !of.is_empty() && of != id { self.emit(&of, "artboard"); }
+                (r, "artboard")
+            }
             "capture" => (self.capture(id, &need(b, "artboard_id")?)?, "artboard"),
-            "arrange" => (st.arrange(id)?, "artboard"),
+            "arrange" => {
+                let list = |k: &str| b[k].as_array().cloned().unwrap_or_default();
+                (st.arrange(id, &list("places"), &list("shapes"))?, "artboard")
+            }
+            "visit" => return st.visit(id),
             "notes" => return st.note(id, &text(b, "text"), &text(b, "artboard_id"), b.get("drop").and_then(Value::as_i64)),
             "width" => (st.resize(id, &need(b, "artboard_id")?, b.get("width").unwrap_or(&Value::Null))?, "artboard"),
-            "choose" => (st.choose(id, &need(b, "artboard_id")?)?, "artboard"),
+            "choose" => (st.choose(id, &need(b, "artboard_id")?, &cut(&text(b, "author"), 80), b["rev"].as_i64())?, "artboard"),
+            "approve" => {
+                let arts: Vec<(String, Option<i64>)> = b["artboards"].as_array().ok_or_else(|| Error::Bad("missing artboards".into()))?
+                    .iter().map(|a| (a.as_str().map_or_else(|| text(a, "id"), str::to_string), a["rev"].as_i64())).collect();
+                let comment = b["comment"].as_i64().ok_or_else(|| Error::Bad("missing comment".into()))?;
+                let (who, say) = (cut(&text(b, "author"), 80), text(b, "text"));
+                (st.approve_by(id, comment, &arts, (!who.is_empty()).then_some((who.as_str(), say.as_str())))?, "artboard")
+            }
             "layout" => (st.layout(id, &need(b, "artboard_id")?, &need(b, "layout")?)?, "artboard"),
             "label" => (st.relabel(id, &need(b, "artboard_id")?, &need(b, "label")?)?, "artboard"),
-            "shapes" => (json!({"shapes": st.shape(id, b.get("shape").unwrap_or(&Value::Null), b.get("drop").and_then(Value::as_str))?}), "artboard"),
+            "shapes" => {
+                let mut put: Vec<Value> = b.get("shapes").and_then(Value::as_array).cloned().unwrap_or_default();
+                put.extend(b.get("shape").filter(|s| !s.is_null()).cloned());
+                let drop: Vec<String> = match b.get("drop") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(str::to_string).collect(), Some(Value::String(d)) => vec![d.clone()], _ => Vec::new() };
+                let by = if text(b, "by") == "agent" { "agent" } else { "person" };
+                (json!({"shapes": st.draw(id, &put, &drop, by, &cut(&text(b, "author"), 80))?}), "artboard")
+            }
             "links" => {
                 let pairs: Vec<(String, String)> = b.get("pairs").and_then(Value::as_array).ok_or_else(|| Error::Bad("missing pairs".into()))?
                     .iter().map(|x| (text(x, "artboard"), text(x, "selector"))).collect();
@@ -902,7 +1026,13 @@ impl App {
             "rename" => (st.rename_canvas(id, &need(b, "title")?)?, "artboard"),
             "files" => {
                 let files = sent_files(b.get("files").ok_or_else(|| Error::Bad("missing files".into()))?)?;
-                (if b["app"] == true { st.into_app(id, files)? } else { st.apply_files(id, &b["base"], &b["flow"], files)? }, "artboard")
+                for (rel, _) in files.iter().filter(|(rel, d)| d.is_some() && rel.ends_with(".html")) { let _ = self.cuts.send((id.to_string(), format!("/{rel}"))); }
+                let r = if b["app"] == true { st.into_app(id, files)? } else { st.apply_files(id, &b["base"], &b["flow"], files)? };
+                let c = st.get_canvas(id)?;
+                let arts = c["artboards"].as_array().map(Vec::as_slice).unwrap_or_default();
+                let new: HashSet<String> = c["edges"].as_array().into_iter().flatten().filter(|e| e["port"].is_null() && !text(e, "from_selector").is_empty()).map(|e| crate::store::lead(arts, e["from"].as_str().unwrap_or(""))).collect();
+                for a in new { let _ = self.cuts.send((id.to_string(), a)); }
+                (r, "artboard")
             }
             "relink" => (st.relink_flow(id, &need(b, "dir")?)?, "artboard"),
             "move" => (st.move_canvas(id, &text(b, "file"), b.get("position").and_then(Value::as_i64))?, "artboard"),
@@ -1085,7 +1215,7 @@ async fn events(app: Arc<App>, canvas_id: String) -> Resp {
 }
 
 /// Answer the inbox long-poll: return as soon as `chat` has open comments after `since`, or [] after `wait` seconds (30 at most);
-/// with mark=1 the returned comments are marked as received by the agent and their canvases get a live comment event. With
+/// each comment on an element carries it (see `with_elements`), and with mark=1 a release its agent answered does not come back (see `crate::store::answered_release`) and the returned comments are marked as received by the agent and their canvases get a live comment event. With cuts=1 the cut texts nobody told of come too, after the comments (see `Store::take_cuts`). With
 /// `watcher=<start time in nanoseconds>-<process id>` the poll belongs to that watch process: the newest watcher seen for the
 /// chat wins, and a poll of an older one (waiting or new) is answered at once with 410 {error, superseded: true} and marks nothing.
 async fn inbox(app: Arc<App>, q: &str) -> Resp {
@@ -1093,7 +1223,7 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
     let watcher = param(q, "watcher").split_once('-').and_then(|(t, p)| Some((t.parse::<u128>().ok()?, p.parse::<u32>().ok()?)));
     let since: i64 = param(q, "since").parse().unwrap_or(0);
     let wait: f64 = param(q, "wait").parse::<f64>().unwrap_or(0.0).clamp(0.0, 30.0);
-    let mark = param(q, "mark") == "1";
+    let (mark, cuts) = (param(q, "mark") == "1", param(q, "cuts") == "1");
     if wait > 0.0 { let (a, c) = (app.clone(), chat.clone()); let _ = tokio::task::spawn_blocking(move || a.hear(&c)).await; }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
     loop {
@@ -1102,15 +1232,20 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
         notified.as_mut().enable();
         let (a, c) = (app.clone(), chat.clone());
         let items = match tokio::task::spawn_blocking(move || a.store.inbox(&c, since)).await {
-            Ok(Ok(i)) => i,
+            Ok(Ok(mut i)) => { if mark { i.retain(|c| !crate::store::answered_release(c)); } i }
             Ok(Err(e)) => return fail(e),
             Err(e) => return fail(Error::Internal(e.to_string())),
         };
         if watcher.is_some_and(|w| !app.current_watch(&chat, w)) {
             return js(410, &json!({"error": format!("a newer watch of chat {chat} took over"), "superseded": true}));
         }
+        let mut news = Vec::new();
+        if cuts {
+            let (a, c) = (app.clone(), chat.clone());
+            if let Ok(Ok(l)) = tokio::task::spawn_blocking(move || a.store.take_cuts("", &c)).await { news = l; }
+        }
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if !items.is_empty() || left.is_zero() {
+        if !items.is_empty() || !news.is_empty() || left.is_zero() {
             if mark && !items.is_empty() {
                 let ids: Vec<i64> = items.iter().filter_map(|i| i["id"].as_i64()).collect();
                 let a = app.clone();
@@ -1118,6 +1253,8 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
                     for c in changed { app.emit(&c, "comment"); }
                 }
             }
+            let a = app.clone();
+            let items = tokio::task::spawn_blocking(move || { let mut items = items; with_elements(&a.store, &mut items); items.extend(news); items }).await.unwrap_or_default();
             return js(200, &Value::Array(items));
         }
         let _ = tokio::time::timeout(left.min(Duration::from_secs(1)), notified).await;
@@ -1249,6 +1386,9 @@ async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// Return what an agent runs so that the comments reach the chat `chat`, for the answer of a command it runs anyway while nobody listens there.
+pub fn listen_hint(chat: &str) -> String { format!("nobody listens for this chat: run in the background, with no time limit, watch --chat {chat} --once") }
+
 /// Turn the local network access off: stop listening, forget the admitted devices and record `{"on": false, "port"}` in
 /// `lan.json`, so the next links get a new key on the same port.
 fn lan_stop(app: &App) {
@@ -1271,11 +1411,43 @@ async fn bind(start: u16) -> std::io::Result<(tokio::net::TcpListener, u16)> {
     Err(last.unwrap_or_else(|| std::io::Error::other("no free port")))
 }
 
-/// Start the background loops of `app`: every 5 s expired claims reopen and their canvases get a live comment event,
+/// Read the cut texts and where the arrows leave from (see `crate::cuts::measure`) of each artboard just published or whose arrows changed, named by `due` as its canvas and its id, or the
+/// end of its page's address, one page at a time once no publish came for the first time of `CUTS`, or after its second at most, and wake the watch of its chat when there are new
+/// ones. A page that cannot be read, or a computer with no browser, gives no warning.
+fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
+    while let Ok(one) = due.recv() {
+        let start = std::time::Instant::now();
+        let mut now: std::collections::BTreeMap<String, HashSet<String>> = std::collections::BTreeMap::new();
+        now.entry(one.0).or_default().insert(one.1);
+        while start.elapsed() < CUTS.1 {
+            let Ok((cid, at)) = due.recv_timeout(CUTS.0) else { break };
+            now.entry(cid).or_default().insert(at);
+        }
+        for (cid, at) in now {
+            let Ok(c) = app.store.get_canvas(&cid) else { continue };
+            let arts = c["artboards"].as_array().map(Vec::as_slice).unwrap_or_default();
+            for a in arts {
+                let (id, src) = (text(a, "id"), text(a, "src"));
+                if src.is_empty() || !at.iter().any(|k| *k == id || (k.starts_with('/') && src.ends_with(k.as_str()))) { continue; }
+                let url = format!("http://127.0.0.1:{}{src}?r={}", app.port, text(a, "rev"));
+                let mut leave: Vec<String> = c["edges"].as_array().into_iter().flatten().filter(|e| crate::store::lead(arts, e["from"].as_str().unwrap_or("")) == id).map(|e| text(e, "from_selector")).filter(|s| !s.is_empty()).collect();
+                leave.sort();
+                leave.dedup();
+                let Ok(cuts) = crate::cuts::measure(&home(), &url, a["width"].as_i64().unwrap_or(1440), a["height"].as_i64().unwrap_or(900), &leave) else { continue };
+                if app.store.set_read(&cid, &id, &a["rev"], &cuts["ports"]).unwrap_or(false) && !leave.is_empty() { app.emit(&cid, "artboard"); }
+                if app.store.set_cuts(&cid, &id, &cuts).unwrap_or(false) { app.chat.notify_waiters(); }
+            }
+        }
+    }
+}
+
+/// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s expired claims reopen and their canvases get a live comment event,
 /// the screens of an import that went silent stop waiting and their canvases get a live artboard event, and every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
 /// first time while watched) gets a live artboard event; a canvas no page watches is not walked.
-fn background(app: Arc<App>) {
+fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
+    let a = app.clone();
+    std::thread::spawn(move || read_cuts(&a, &due));
     let a = app.clone();
     tokio::spawn(async move {
         loop {
@@ -1492,9 +1664,10 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let store = Store::open(&dir.join("anyfeedback.db"))?;
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
-    let app = Arc::new(App { store, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
+    let (cuts, due) = std::sync::mpsc::channel();
+    let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
-    background(app.clone());
+    background(app.clone(), due);
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     if saved["on"] == true {
         let _ = lan_start(&app, saved["key"].as_str().map(str::to_string)).await;

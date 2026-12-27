@@ -150,12 +150,58 @@ def until(read, ok=bool, timeout=5.0):
         time.sleep(0.05)
 
 
+def pan_by(page, dx, dy):
+    """Pan the canvas with the wheel, as a person does, with the mouse on an empty point of it, and wait until the camera has moved that much.
+
+    :param Page page: the canvas
+    :param float dx: pixels to the right
+    :param float dy: pixels down
+    """
+    def at():
+        return page.evaluate("(() => { const m = new DOMMatrix(getComputedStyle(document.getElementById('world')).transform); return [m.e, m.f]; })()")
+
+    spot = page.evaluate("""() => {
+        const v = document.getElementById("stage").getBoundingClientRect();
+        for (let y = v.top + 20; y < v.bottom; y += 20) for (let x = v.left + 20; x < v.right; x += 20) {
+            const n = document.elementFromPoint(x, y);
+            if (n && n.closest("#stage") && !n.closest(".ab, .ac-node, .shape, button")) return [x, y];
+        }
+        return null;
+    }""")
+    assert spot, "the canvas has no empty point in view"
+    page.mouse.move(*spot)
+    x, y = at()
+    page.mouse.wheel(dx, dy)
+    left = until(lambda: [b - a for a, b in zip((x - dx, y - dy), at())], lambda d: max(map(abs, d)) < 2)
+    assert max(map(abs, left)) < 2, f"the wheel left the camera {left} px from where it was going"
+
+
+def pan_to(page, a):
+    """Pan the canvas until the middle of an artboard is in the middle of the window (see `pan_by`).
+
+    :param Page page: the canvas
+    :param str a: artboard id
+    """
+    size, b = page.viewport_size, page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    pan_by(page, b["x"] + b["width"] / 2 - size["width"] / 2, b["y"] + b["height"] / 2 - size["height"] / 2)
+
+
 def click_still(loc):
     """Click the middle of an element that pulses, once the view stopped moving it and drew it: its place stayed the same for
     400 ms and the mouse over it reaches it, not the artboard page behind it, which gets the mouse until the browser draws the element.
+    An element of the canvas that the window or a side panel cuts is first brought 40 px inside (see `pan_by`).
 
     :param Locator loc: the element
     """
+    cut = loc.evaluate("""(e) => {
+        const stage = e.closest("#stage");
+        if (!stage) return [0, 0];
+        const v = stage.getBoundingClientRect(), r = e.getBoundingClientRect();
+        const past = (a, b, from, to) => (a < from ? a - from - 40 : b > to ? b - to + 40 : 0);
+        return [past(r.left, r.right, v.left, v.right), past(r.top, r.bottom, v.top, v.bottom)];
+    }""")
+    if any(cut):
+        pan_by(loc.page, *cut)
     loc.evaluate("""(e) => new Promise((done) => {
         let at = "", since = 0;
         const look = (now) => {

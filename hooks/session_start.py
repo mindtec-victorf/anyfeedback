@@ -20,7 +20,7 @@ def context(session_id: str) -> str:
         for c in Store(db).canvases_for_chat(session_id):
             if c["pending"] > 0:
                 lines.append(f'AnyFeedback: {c["pending"]} pending comment(s) on canvas "{c["title"]}" (http://127.0.0.1:{port}/c/{c["id"]}). '
-                             "Use the anyfeedback skill: read the inbox and re-arm the watcher.")
+                             "Use the anyfeedback skill: read the inbox and listen again (watch --once).")
     except Exception:
         return lines[0]
     return "\n".join(lines)

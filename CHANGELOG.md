@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.11.0
+
+- **The agent writes on the page:** sections, texts, lists, items to tick, questions, notes and arrows that point at a part of an
+  artboard, all with one command, `write`. You move, edit, comment on and delete each one; a tick or an answer reaches the agent.
+  What you moved, edited or ticked stays when the agent writes the same list again.
+- **An approval is of one version:** the artboard shows who approved it, when and with which words, and you can change what the approval
+  covers or undo it. When the artboard changes afterwards, it says so, shows both versions and stays out of the release until you approve again.
+- **Approve in words:** write "this one is good" in a comment and the agent records it with `approve`, on the version you saw.
+- **Review a folder:** its pages in one list, to see, commented or approved, with what each one waits for. A click on the row opens the
+  page, **Next to see** goes to the next one, and you drag the rows into the order you want.
+- **What you say in the chat becomes a pin:** the agent pins your feedback on the canvas in your exact words, with `pin`, and the
+  conversation says **From chat** next to your name. A quote you did not write is refused. Works in Claude Code; the message is read from
+  the conversation on your computer and not copied anywhere else.
+- **Back-end diagrams with levels, on the page:** a card opens its summary and goes inside with a double click; AND and OR show where lines
+  part and meet, the steps play in order and **What changed** marks what came in, changed and left. The Wireframes | Back-end switch is gone.
+- **Walk a path:** the camera goes from artboard to artboard along the arrows, saying what the person clicks at each stop. A click on an arrow
+  shows how and when, arrows that return are dashed, and an arrow can join an artboard to a back-end node.
+- **Sections:** resize from every side and corner, comment on them, and **Auto arrange** moves them with their artboards and keeps the layout
+  of the page.
+- **Names, bars and handles on an artboard keep one size** at any zoom, and arrows stay thin when you come close.
+- An arrow leaves from its button at any zoom, and follows it when the artboard is republished.
+- **For agents:** a whole folder is published at once and only what changed goes up again; a comment arrives with its element and the text it
+  has now, and those waiting arrive together; `files --places` finds a text in every artboard and comment; `inbox`, `wait` and `start` print
+  less, with everything under `--json`; publishing warns when text is cut.
+- **Removed `release --card`:** AnyFeedback no longer runs `devboard`. `release` without a card is unchanged; to tie an artboard to an
+  AnyBoard card, link one to the other.
+- **The canvas no longer moves by itself** when an artboard loads.
+- Opening a file before the home page loads keeps the canvas open, and moving the canvas while it loads no longer fails.
+
 ## 2.9.3
 
 - **Updating while the app is in use:** one server runs per data folder, a newer version takes over after the requests in

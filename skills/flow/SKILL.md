@@ -59,21 +59,21 @@ A piece shared by several screens (header, menu, modal, card, button) lives once
 
 ```bash
 $RF flow-add-edge --canvas <canvas> --from list --to new --label "Clicked New import" --logic "managers only" --selector "a[href$='/new']"
-$RF flow-add-decision --canvas <canvas> --id valid --label "File valid?" --from new
+$RF flow-add-decision --canvas <canvas> --id valid --label "File valid?" --from new --selector "button.send"
 $RF flow-add-variant --canvas <canvas> --screen new --id new-upload --label "Upload first" --file drafts/new-upload.html
 ```
 
-`--selector` is the element the arrow leaves from; `--logic` is the condition, shown on hover. Add a decision only where the flow really branches, then one `flow-add-edge` per branch from it. People choose a variant on the canvas.
+`--selector` is the element the arrow leaves from; `--selector "text=Send"` picks the button by what it says, also inside a web component; of several matches the visible one counts, so one arrow serves the phone and the desktop. `--logic` is the condition, shown on hover. Without `--id`, a short id is made from the label. Add a decision only where the flow really branches, then one `flow-add-edge` per branch from it. People choose a variant on the canvas.
 
 ## 6. Back end (optional)
 
-`flow-add-node --id api --kind server --title "imports-api" [--row k=v] [--code ...] [--join all|any]`, `flow-add-step --title ... --text ...` (prints `number`), `flow-add-wire --from req --to api --label HTTPS --step 1`. Kinds: request, server, service, queue, worker, db, external. The canvas gets a Wireframes | Back-end switch.
+`flow-add-node --id api --kind server --title "imports-api" [--row k=v] [--code ...] [--join all|any]`, `flow-add-step --title ... --text ...` (prints `number`), `flow-add-wire --from req --to api --label HTTPS --step 1`. Kinds: request, server, service, queue, worker, db, external, done, fail, wait. Levels, AND and OR, summaries and changes go in the `backend` of flow.json (see the anyfeedback skill, references/flow.md).
 
 ## 7. Refresh and share
 
 - `$RF flow-refresh --canvas <canvas> [--id <screen>]` freezes the imported screens again from their URLs, in place of the edited ones. Each edited page stays in `$RF history --canvas <canvas> --artboard <screen>`, and `kept` in the answer lists them with their edits. Run it only when the user asks, never on your own.
 - `$RF changes --canvas <canvas> --screen <screen>` lists what was edited since the screen was frozen from its URL: texts, classes, styles, elements added or removed, stylesheet rules. The frozen pages are in `base/`; never edit them.
-- `$RF flow-check --canvas <canvas>` validates the flow. It must print no `warnings` (each is `network: <file>: <url>`, a `localhost` or app URL left) before exporting.
+- `$RF flow-check --canvas <canvas>` validates the flow. It must print no `warnings` (`network: <files>: <url>` is a `localhost` or app URL left; `arrow: ...` an arrow that leaves no button the screen shows) before exporting.
 - `$RF export --file <file id> --out flow.anyc` writes a `.anyc` with the whole flow; it opens elsewhere with no app and no network.
 
 ## Rules

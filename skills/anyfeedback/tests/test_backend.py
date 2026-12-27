@@ -116,25 +116,26 @@ def browser():
         b.close()
 
 
-def test_backend_view_draws_nodes_wires_and_walks_the_steps(browser, base, tmp_path):
+def test_the_back_end_is_on_the_page_beside_the_artboards_and_plays_its_steps(browser, base, tmp_path):
     backend_flow(tmp_path)
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto(f"{base}/c/{c}")
-    page.locator('#t-mode button[data-m="backend"]').click()
-    page.locator('.bn[data-id="b:api"]').wait_for()
-    assert page.locator(".bn").count() == 3 and page.locator(".ab").count() == 0
-    assert page.locator('.bn[data-id="b:req"] .bn-r code').text_content() == "{items}"
-    assert page.locator('.ac-edge-label[data-id="w:w1"]').text_content() == "1 · JSON"
-    page.locator(".bp-walk").click()
-    page.wait_for_function("document.querySelector('.bn[data-id=\"b:req\"]').classList.contains('hot')")
-    assert page.locator('.ac-edge.hot[data-id="w:w1"]').count() == 1
-    page.locator(".bp-walk").click()
+    open_canvas(page, f"{base}/c/{c}")
+    page.locator('.ac-card[data-id="b:api"]').wait_for()
+    assert page.locator(".ac-card").count() == 3 and page.locator('.ab[data-id="list"]').count() == 1 and page.locator("#t-mode").count() == 0
+    assert page.locator('.ac-card[data-id="b:req"] small').text_content() == "body {items}"
+    assert page.locator('.ac-edge-label[data-id="w:w1"]').text_content() == "JSON"
+    steps = page.locator(".be-steps:not(.be-paths)")
+    assert steps.locator(".p b").all_text_contents() == ["Request", "Save"]
+    lit = "(id) => ['b:req', 'b:api', 'b:db'].filter((n) => document.querySelector(`.ac-card[data-id=\"${n}\"]`).hasAttribute('data-on')).join() === id"
+    steps.locator(".be-play").click()
+    page.wait_for_function(lit, arg="b:req,b:api", timeout=5000)
+    assert page.locator('.ac-edge[data-on][data-id="w:w1"]').count() == 1
+    page.wait_for_function(lit, arg="b:api,b:db", timeout=5000)
+    page.wait_for_function(lit, arg="", timeout=5000)
     page.reload()
-    page.locator('.bn[data-id="b:db"]').wait_for()
-    page.locator('#t-mode button[data-m="wire"]').click()
-    page.locator('.ab[data-id="list"]').wait_for()
-    assert page.locator(".bn").count() == 0
+    page.locator('.ac-card[data-id="b:db"]').wait_for()
+    expect(page.locator('.ab[data-id="list"]')).to_have_count(1)
     page.close()
 
 
@@ -144,7 +145,6 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     q = api(base, "POST", f"/api/canvas/{c}/ask", {"node": "db", "text": "Postgres or SQLite?", "options": ["Postgres", "SQLite"], "suggest": 2})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     open_canvas(page, f"{base}/c/{c}")
-    page.locator('#t-mode button[data-m="backend"]').click()
     page.locator(".canvas-pin.ask").wait_for()
     assert page.locator("#t-q b").text_content() == "1"
     page.locator('.bp-tabs button[data-tab="you"]').click()
@@ -155,7 +155,7 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     after = until(lambda: next(x for x in api(base, "GET", f"/api/canvas/{c}")["comments"] if x["id"] == q["id"]), lambda x: x["replies"])
     assert after["state"] == "open" and after["replies"][-1]["text"] == "Postgres"
     page.locator("#t-com").click()
-    page.locator('.bn[data-id="b:api"] .bn-b').click()
+    page.locator('.ac-card[data-id="b:api"] .nd').click()
     page.locator(".composer textarea").fill("Rate limit here")
     page.locator(".composer .send").click()
     page.wait_for_function("document.querySelectorAll('.canvas-pin').length === 2", timeout=10000)
@@ -164,7 +164,7 @@ def test_question_options_answer_with_one_click_and_comments_land_on_nodes(brows
     page.close()
 
 
-def test_join_symbols_follow_the_arrow_menu_and_stay_per_file(browser, base, tmp_path):
+def test_a_gate_says_where_wires_meet_and_the_arrow_menu_is_kept_per_file(browser, base, tmp_path):
     data = write_flow(tmp_path)
     data["backend"] = {
         "nodes": [{"id": "pay", "kind": "service", "title": "Payment"}, {"id": "stock", "kind": "service", "title": "Stock"},
@@ -172,15 +172,18 @@ def test_join_symbols_follow_the_arrow_menu_and_stay_per_file(browser, base, tmp
         "wires": [{"id": "p", "from": "pay", "to": "bill"}, {"id": "s", "from": "stock", "to": "bill"}],
         "steps": [],
     }
+    data["edges"].append({"id": "new-list", "from": "new", "to": "list", "label": "Back"})
     (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
     c = api(base, "POST", "/api/flows", {"dir": str(tmp_path), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.goto(f"{base}/c/{c}")
-    page.locator('#t-mode button[data-m="backend"]').click()
-    page.locator('.bn[data-id="b:bill"]').wait_for()
-    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 1")
-    bar = page.evaluate("(() => { const r = document.querySelector('.ac-joins rect'); return [+r.getAttribute('width'), +r.getAttribute('height')]; })()")
-    assert bar == [6, 44]
+    open_canvas(page, f"{base}/c/{c}")
+    page.locator('.ac-card[data-id="b:bill"]').wait_for()
+    gates = page.locator(".ac-joins .ac-gate")
+    expect(gates).to_have_count(1)
+    assert gates.get_attribute("data-kind") == "all" and gates.locator("text").text_content() == "AND"
+    colors = "() => ['list-new', 'new-list'].map((id) => getComputedStyle(document.querySelector(`.ac-edge[data-id=\"${id}\"]`)).stroke)"
+    one = page.evaluate(colors)
+    assert one[0] == one[1]
 
     def pick(value):
         if not page.locator(".ctx:not(.closing)").count():
@@ -188,16 +191,12 @@ def test_join_symbols_follow_the_arrow_menu_and_stay_per_file(browser, base, tmp
         page.locator(f'.ctx:not(.closing) button[data-value="{value}"]').click()
         expect(page.locator(f'.ctx:not(.closing) button[data-value="{value}"]')).to_have_attribute("aria-checked", "true")
 
-    pick("bpmn")
-    page.wait_for_function("document.querySelectorAll('.ac-joins polygon').length === 1 && !document.querySelector('.ac-joins rect')")
-    assert page.locator('.ac-edge[data-id="w:p"]').get_attribute("marker-end") is None
-    pick("label")
-    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 2")
-    assert page.locator(".ac-joins text").all_text_contents() == ["AND", "AND"]
     pick("each")
-    colors = page.evaluate("['w:p','w:s'].map((id) => getComputedStyle(document.querySelector(`.ac-edge[data-id=\"${id}\"]`)).stroke)")
-    assert colors[0] != colors[1]
+    each = page.evaluate(colors)
+    assert each[0] != each[1]
+    expect(gates).to_have_count(1)
     page.reload()
-    page.locator('.bn[data-id="b:bill"]').wait_for()
-    page.wait_for_function("document.querySelectorAll('.ac-joins rect').length === 2")
+    page.locator('.ac-card[data-id="b:bill"]').wait_for()
+    expect(gates).to_have_count(1)
+    until(lambda: page.evaluate(colors) == each)
     page.close()

@@ -81,7 +81,8 @@ def test_builds_a_flow_folder_that_checks(env, tmp_path, pages):
     assert data["screens"][2]["width"] == 390 and data["edges"][0]["from_selector"] == "a.go" and data["edges"][0]["logic"] == "managers only"
     assert (flow / "variants" / "new-b.html").read_text(encoding="utf-8") == PAGE.replace("Next", "new-b")
     checked = run(env, "check", "--flow", flow)
-    assert (checked["ok"], checked["screens"], checked["edges"], checked.get("warnings", [])) == (True, 4, 2, [])
+    assert (checked["ok"], checked["screens"], checked["edges"]) == (True, 4, 2)
+    assert [w.split(":")[0] for w in checked["warnings"]] == ["arrow"] and "1 leave no button (new-done)" in checked["warnings"][0]
     assert run(env, "add-edge", "--flow", flow, "--from", "new", "--to", "done", "--label", "Again", "--color", "#0a0") == {"id": "new-done-2", "from": "new", "to": "done", "label": "Again", "color": "#0a0"}
 
 
@@ -290,7 +291,8 @@ def test_a_flow_built_by_anyflow_py_checks_and_opens_in_the_binary(env: dict, tm
                  ["add-edge", "--flow", flow, "--from", "list", "--to", "done", "--label", "Sent"]):
         r = subprocess.run([sys.executable, str(CLI), *map(str, args)], env=py, capture_output=True, text=True, encoding="utf-8", timeout=60)
         assert r.returncode == 0, r.stdout + r.stderr
-    assert run(env, "check", "--flow", flow) == {"ok": True, "screens": 2, "edges": 1, "warnings": []}
+    assert run(env, "check", "--flow", flow) == {"ok": True, "screens": 2, "edges": 1, "warnings": [
+        "arrow: 1 leave no button (list-done): give each its from_selector in flow.json, or add it with flow-add-edge --selector"]}
     canvas = run(env, "open", "--flow", flow, "--chat", "chat-py", "--label", "py")
     assert [a["id"] for a in _api(env, "GET", f"/api/canvas/{canvas['id']}")["artboards"]] == ["list", "done"]
 

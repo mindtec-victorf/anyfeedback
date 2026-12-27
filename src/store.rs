@@ -1,6 +1,7 @@
 use crate::anyc::{self, row_map, Rows};
 use crate::blob::{self, Blob};
 use crate::flow::{self, Flow};
+use crate::shapes::{self, MAX_SHAPES};
 use crate::shelf;
 use crate::{Error, Result};
 use rand::Rng;
@@ -12,6 +13,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+mod approval;
+mod review;
+use approval::{stamp, unstamp, Said};
 
 /// Seconds a claim lasts after the last sign of life of its agent (claim, `set_step`, or its chat long-polling the inbox): the
 /// value of ANYFEEDBACK_CLAIM_TTL when it is a positive number, 900 otherwise.
@@ -51,6 +56,8 @@ CREATE TABLE IF NOT EXISTS refs (artboard_id TEXT, sha TEXT, PRIMARY KEY (artboa
 CREATE INDEX IF NOT EXISTS refs_sha ON refs(sha);
 CREATE TABLE IF NOT EXISTS versions (artboard_id TEXT, rev INTEGER, at REAL, html TEXT, PRIMARY KEY (artboard_id, rev));
 CREATE TRIGGER IF NOT EXISTS versions_ref AFTER DELETE ON versions BEGIN DELETE FROM refs WHERE artboard_id='v:'||OLD.artboard_id||':'||OLD.rev; END;
+CREATE TABLE IF NOT EXISTS approvals (canvas_id TEXT, artboard_id TEXT, rev INTEGER, at REAL, author TEXT, words TEXT, comment_id INTEGER, PRIMARY KEY (canvas_id, artboard_id));
+CREATE TRIGGER IF NOT EXISTS approvals_gone AFTER DELETE ON canvases BEGIN DELETE FROM approvals WHERE canvas_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS versions_gone AFTER DELETE ON artboards BEGIN DELETE FROM versions WHERE artboard_id=OLD.id; END;
 ";
 
@@ -109,21 +116,6 @@ fn ended(state: &str) -> bool {
     ["resolved", "delivered", "failed"].contains(&state)
 }
 
-const MAX_SHAPES: usize = 500;
-
-/// Return the shape described by `v` as {id, kind, x, y, w, h, text} with id `id`, its numbers rounded and its text trimmed; fail
-/// with `Bad` when `kind` is not "text" or "section", x or y is not a number, w or h is not a number from 1 to 100000 or the
-/// text is longer than 4000 characters.
-fn shape_of(v: &Value, id: String) -> Result<Value> {
-    let kind = v["kind"].as_str().filter(|k| *k == "text" || *k == "section").ok_or_else(|| Error::Bad("kind must be text or section".into()))?;
-    let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite()).ok_or_else(|| Error::Bad(format!("{k} must be a number")));
-    let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
-    if !(1.0..=100000.0).contains(&w) || !(1.0..=100000.0).contains(&h) { return Err(Error::Bad("w and h go from 1 to 100000".into())); }
-    let text = v["text"].as_str().unwrap_or("").trim();
-    if text.chars().count() > 4000 { return Err(Error::Bad("text holds at most 4000 characters".into())); }
-    Ok(json!({"id": id, "kind": kind, "x": x.round(), "y": y.round(), "w": w.round(), "h": h.round(), "text": text}))
-}
-
 /// Add a top-level comment (see `Store::add_comment_with`) inside the open transaction `tx` and return its id; fail with
 /// `NotFound` for an unknown canvas.
 #[allow(clippy::too_many_arguments)]
@@ -165,6 +157,60 @@ fn reopen_rows(tx: &Connection, where_: &str, args: Vec<Sql>) -> Result<Vec<(i64
         tx.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, meta=json_remove(COALESCE(meta, '{}'), '$.stopped'), seq=? WHERE id=?", params![seq, id])?;
     }
     Ok(rows)
+}
+
+/// Return the part of `text` around the first place it says `what` (in lower case), whatever the case of `text`: up to 60 characters
+/// on each side, "…" where it was cut; None when it does not say it.
+fn around(text: &str, what: &str) -> Option<String> {
+    let low = text.to_lowercase();
+    let at = low[..low.find(what)?].chars().count();
+    let all: Vec<char> = text.chars().collect();
+    let (from, to) = (at.saturating_sub(60).min(all.len()), (at + what.chars().count() + 60).min(all.len()));
+    Some(format!("{}{}{}", if from > 0 { "…" } else { "" }, all[from..to].iter().collect::<String>().trim(), if to < all.len() { "…" } else { "" }))
+}
+
+/// Return the id of the version of `arts` that shows for screen `screen`: its chosen variant, or the screen itself.
+pub(crate) fn lead(arts: &[Value], screen: &str) -> String {
+    arts.iter().find(|a| a["group"] == screen && a["state"] == "chosen").and_then(|a| a["id"].as_str()).unwrap_or(screen).to_string()
+}
+
+/// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
+/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the developing and delivered ones too, and the chosen ones that did not change after the approval, commented the ones with a
+/// comment of the person and no decision, and to_see the ones with neither. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}, and `changed` when it changed after the approval. `choose` lists
+/// each group of versions of one screen with two or more approved and none chosen, by label: a choice left to make; it is left out when there is none.
+pub fn review(canvas: &Value) -> Value {
+    let mut out = json!({"approved": [], "rejected": [], "commented": [], "to_see": []});
+    let mut kin: Vec<(Value, Vec<Value>, bool)> = Vec::new();
+    for a in canvas["artboards"].as_array().into_iter().flatten().filter(|a| a["state"] != "archived") {
+        let said: Vec<&Value> = canvas["comments"].as_array().into_iter().flatten()
+            .filter(|c| c["artboard_id"] == a["id"] && c["author"] != "agent" && c["anchor"]["kind"] != "verdict" && c["anchor"]["kind"] != "release").collect();
+        let mut one = json!({"id": a["id"], "label": a["label"]});
+        if a["approval"]["changed"] == true { one["changed"] = json!(true); }
+        let at = match a["state"].as_str().unwrap_or("") {
+            "chosen" if a["approval"]["changed"] != true => "approved",
+            "approved" | "developing" | "delivered" => "approved",
+            "rejected" => "rejected",
+            _ if said.is_empty() => "to_see",
+            _ => "commented",
+        };
+        let wait: Vec<Value> = said.iter().filter(|c| !["resolved", "answered", "delivered"].contains(&c["state"].as_str().unwrap_or("")))
+            .map(|c| json!({"id": c["id"], "text": crate::node::cut(c["text"].as_str().unwrap_or(""), 120)})).collect();
+        if !wait.is_empty() { one["requests"] = json!(wait); }
+        let of = if a["group"].is_null() { a["id"].clone() } else { a["group"].clone() };
+        let i = kin.iter().position(|k| k.0 == of).unwrap_or_else(|| { kin.push((of, Vec::new(), false)); kin.len() - 1 });
+        if at == "approved" { kin[i].1.push(a["label"].clone()); }
+        kin[i].2 |= ["chosen", "developing", "delivered"].contains(&a["state"].as_str().unwrap_or(""));
+        if let Some(l) = out[at].as_array_mut() { l.push(one); }
+    }
+    let choose: Vec<Value> = kin.into_iter().filter(|k| k.1.len() > 1 && !k.2).map(|k| json!(k.1)).collect();
+    if !choose.is_empty() { out["choose"] = json!(choose); }
+    out
+}
+
+/// Tell whether `item` of the inbox is a release its agent already received and answered, with nothing new from the person since: it stays open until its agent closes it, but it is not
+/// news.
+pub fn answered_release(item: &Value) -> bool {
+    item["anchor"]["kind"] == "release" && item["redelivered"] == true && item["thread"].as_array().and_then(|t| t.last()).is_some_and(|l| l["author"] == "agent")
 }
 
 /// Take out of the agent's queue the requests of the rejected artboard `artboard_id` of canvas `canvas_id`: each one held, sent, being
@@ -576,6 +622,22 @@ impl Store {
         Ok(())
     }
 
+    /// Return the canvas chat `chat_id` made with this `title` in the last 10 minutes and left empty (no artboard, no comment), as
+    /// `create_canvas` returns it with `existing` true, so a request sent again after its answer was lost makes no second one: of the same kind, a flow canvas when `flow`, and in
+    /// `file` (id or title) when given. None when there is none.
+    pub fn twin(&self, title: &str, chat_id: &str, file: &str, flow: bool) -> Result<Option<Value>> {
+        let rows = self.all("SELECT v.id, v.title, v.chat_id, v.chat_label, v.file_id FROM canvases v JOIN files f ON f.id=v.file_id WHERE v.title=?1 AND v.chat_id=?2 AND v.deleted_at IS NULL AND f.deleted_at IS NULL \
+                             AND v.created_at>?3 AND (?4='' OR f.id=?4 OR f.title=?4) AND NOT EXISTS (SELECT 1 FROM artboards a WHERE a.canvas_id=v.id) \
+                             AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.canvas_id=v.id) ORDER BY v.created_at DESC", params![title, chat_id, now() - 600.0, file])?;
+        for mut r in rows {
+            let data = self.flow_data(&s(&r, "id"))?;
+            if data.is_some() != flow || data.is_some_and(|(_, d)| d["screens"].as_array().is_some_and(|l| !l.is_empty())) { continue; }
+            r.insert("existing".into(), json!(true));
+            return Ok(Some(Value::Object(r)));
+        }
+        Ok(None)
+    }
+
     /// Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, name, new_file)` and return
     /// {id, title, chat_id, chat_label, file_id}; `name` is `title` for a new file and the chat label (or `title`) otherwise.
     pub fn create_canvas(&self, title: &str, chat_id: &str, chat_label: &str, file: &str, new_file: bool) -> Result<Value> {
@@ -638,6 +700,7 @@ impl Store {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         if c["flow_dir"] == shelf::APP { return Err(Error::Bad(format!("the flow of canvas {canvas_id} already lives in the app"))); }
         for (rel, _) in &files { flow::check_rel(rel)?; }
+        let standing = self.standing(canvas_id)?;
         let root = shelf::root(&self.path, canvas_id);
         let made = (|| -> Result<(String, usize, usize)> {
             shelf::write_all(&root, &files)?;
@@ -658,7 +721,10 @@ impl Store {
             Ok((title, fl.files.len(), old.len()))
         })();
         match made {
-            Ok((title, n, old)) => Ok(json!({"id": canvas_id, "title": title, "artboards": n, "replaced": old})),
+            Ok((title, n, old)) => {
+                self.restamp(canvas_id, &standing)?;
+                Ok(json!({"id": canvas_id, "title": title, "artboards": n, "replaced": old}))
+            }
             Err(e) => {
                 let gone: Vec<shelf::Change> = files.into_iter().map(|(rel, _)| (rel, None)).collect();
                 shelf::write_all(&root, &gone)?;
@@ -843,23 +909,24 @@ impl Store {
     /// doing or replied on it, 0 when never, and `live_until`, `claim_ttl()` seconds later, until when it counts as being worked on), live status, flow error, `chat_host` (the app session id
     /// recorded for its chat by [`Store::set_host`], empty when none), `agent` (the name recorded by [`Store::set_agent`], empty when none) and `file_held`, the number of held
     /// comments in every canvas of its file. A canvas bound to a flow folder
-    /// takes its artboards (with `group`), edges and `backend` from flow.json, or from its last valid flow.json while the file is
+    /// takes its artboards (with `group`), edges, `paths` and `backend` from flow.json, or from its last valid flow.json while the file is
     /// invalid, and `flow_error` names the problem (when the folder is not on this machine, the folder and how to relink it, see
     /// `missing_flow`), with `flow_limit` {kind, max, value} when the problem is a page limit (see
     /// [`crate::check_page`]) and null otherwise; other canvases have their published artboards, no edges, a null `backend`,
     /// an empty `flow_error` and a null `flow_limit`. `decisions` lists the decision points of the flow (see `flow::load`), empty for other canvases.
+    /// An artboard a person approved has `approval`, and one that changed after it is active again (see `with_approvals`).
     /// Each published artboard has `updated_at`, when its revision was published, and `versions`, the earlier ones still kept as
     /// {rev, at}, oldest first (see `version_html`).
     /// The screens an import announced and did not bring yet are among the artboards (see `with_arrivals`).
     /// An artboard of a flow has `captured`, whether it was taken from a running page, and `history`, the edited pages kept from before each new capture (see `flow::history`);
     /// one whose last new capture failed has `trouble`, why (see `recaptured`).
     /// `releases` lists the releases for development of its file (see `releases`).
-    /// `flow` tells whether the canvas shows a flow. `shapes` lists the texts and sections drawn on the canvas (see `shapes`).
+    /// `flow` tells whether the canvas shows a flow. `shapes` lists what is written on the canvas (see `shapes`).
     /// Fail with `NotFound` for an unknown canvas.
     pub fn get_canvas(&self, canvas_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut c = self.one("SELECT * FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
-        let (mut edges, mut decisions, mut flow_error, mut flow_limit, mut backend) = (json!([]), json!([]), String::new(), Value::Null, Value::Null);
+        let (mut edges, mut decisions, mut flow_error, mut flow_limit, mut backend, mut paths) = (json!([]), json!([]), String::new(), Value::Null, Value::Null, json!([]));
         let flow_at = c.get("flow_dir").and_then(Value::as_str).map(|d| self.at(canvas_id, d));
         let mut arts: Vec<Value> = if let Some(dir) = flow_at.as_deref() {
             let (fl, err) = self.flow_of(canvas_id, dir);
@@ -873,6 +940,7 @@ impl Store {
                     decisions = f.data["decisions"].clone();
                     c.insert("title".into(), f.data["title"].clone());
                     backend = f.data["backend"].clone();
+                    paths = f.data["paths"].clone();
                     f.data["screens"].as_array().cloned().unwrap_or_default().into_iter().enumerate().map(|(i, mut sc)| {
                         let src = format!("/f/{canvas_id}/{}", sc["path"].as_str().unwrap_or(""));
                         sc["canvas_id"] = json!(canvas_id);
@@ -903,6 +971,7 @@ impl Store {
             if let Some(a) = arts.iter_mut().find(|a| a["id"] == id.as_str() && a["rev"] == *rev) { a["trouble"] = json!(why); }
         }
         self.with_arrivals(canvas_id, &mut arts);
+        if edges != json!([]) { self.with_ports(canvas_id, &arts, &mut edges)?; }
         let mut links = Map::new();
         for r in self.all("SELECT key, artboard_id, selector FROM links WHERE canvas_id=? ORDER BY rowid", params![canvas_id])? {
             let e = links.entry(s(&r, "key")).or_insert_with(|| json!([]));
@@ -929,6 +998,7 @@ impl Store {
             t["queue"] = t["id"].as_i64().and_then(|id| queue.get(&id)).cloned().unwrap_or(Value::Null);
             t["replies"] = Value::Array(t["id"].as_i64().and_then(|id| replies.remove(&id)).unwrap_or_default());
         }
+        self.with_approvals(canvas_id, &mut arts, &top)?;
         let until = c.get("status_until").and_then(Value::as_f64).unwrap_or(0.0);
         let active = !s(&c, "status_text").is_empty() && until > now();
         let file_held = self.all("SELECT COUNT(*) n FROM comments WHERE parent_id IS NULL AND state='held' AND canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?))", params![canvas_id])?[0]["n"].clone();
@@ -939,7 +1009,7 @@ impl Store {
         Ok(json!({
             "id": c["id"], "title": c["title"], "chat_id": c["chat_id"], "chat_label": c["chat_label"], "chat_host": host, "agent": agent,
             "file_id": c["file_id"], "file_title": ftitle, "file_held": file_held, "releases": self.releases(canvas_id)?, "checks": self.checks(canvas_id, &arts, flow_at.is_some())?, "shapes": self.shapes(canvas_id)?,
-            "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
+            "flow": flow_at.is_some(), "artboards": arts, "decisions": decisions, "edges": edges, "paths": paths, "backend": backend, "flow_error": flow_error, "flow_limit": flow_limit, "links": links, "comments": top,
             "status": {"text": if active { c["status_text"].clone() } else { json!("") },
                        "artboards": if active { decoded(&c, "status_artboards", json!([])) } else { json!([]) }},
         }))
@@ -947,10 +1017,10 @@ impl Store {
 
     /// Create or republish an artboard of `canvas_id` and return it without its HTML: `html` None marks it generating; HTML takes a
     /// generating artboard to active and keeps any other state of a republished one (approved, chosen, rejected, developing, delivered
-    /// or archived), so a republish with HTML never drops a decision; its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
+    /// or archived), so a republish with HTML never drops a decision, though an approval stays on the version it was given to unless the HTML is the same (see `with_approvals`); its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
     /// is laid out by the canvas and a republished one keeps its place. `width`, `height` and `view_h` (the viewport height its
     /// `vh` lengths are shown with, 0 to keep them as they are) default to 1100, 700 and none for a new artboard, and a
-    /// republished one keeps the values that are None. Fail with `NotFound` for an unknown canvas or an artboard of another canvas,
+    /// republished one keeps the values that are None, and its label when `label` is empty. Fail with `NotFound` for an unknown canvas or an artboard of another canvas,
     /// and with `Bad` when the canvas or its file would pass a limit (see `check_publish`). Each base64 data: URI of at least
     /// [`blob::MIN_BLOB`] characters in `html` is stored once in `blobs` and replaced by its `/b/<sha>` address (see
     /// [`blob::extract`]); the artboard's `refs` become the stored blobs its HTML names, and blobs no artboard names are deleted.
@@ -987,7 +1057,8 @@ impl Store {
                 tx.execute("INSERT OR IGNORE INTO refs SELECT 'v:'||a.id||':'||a.rev, r.sha FROM artboards a JOIN refs r ON r.artboard_id=a.id WHERE a.id=?", params![aid])?;
                 tx.execute("DELETE FROM versions WHERE artboard_id=?1 AND rev NOT IN (SELECT rev FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT ?2)", params![aid, MAX_VERSIONS])?;
             }
-            tx.execute("UPDATE artboards SET label=?, html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
+            tx.execute("UPDATE approvals SET rev=rev+1 WHERE canvas_id=?1 AND artboard_id=?2 AND EXISTS (SELECT 1 FROM artboards a WHERE a.id=?2 AND a.rev=approvals.rev AND a.html=?3)", params![canvas_id, aid, html])?;
+            tx.execute("UPDATE artboards SET label=COALESCE(NULLIF(?, ''), label), html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
                        params![label, html, html.is_none(), width, height, now(), x, y, view_h, aid])?;
             aid.to_string()
@@ -1162,8 +1233,16 @@ impl Store {
     }
 
     /// Forget every position set on canvas `canvas_id` (removed from flow.json for a flow canvas, cleared in the database
-    /// otherwise), so the canvas lays all its artboards out again, and return {id}; fail with `NotFound` for an unknown canvas.
-    pub fn arrange(&self, canvas_id: &str) -> Result<Value> {
+    /// otherwise), so the canvas lays all its artboards out again, and return {id}. With `places`, a list of {id, x, y} as `move_to` takes
+    /// them, set those positions instead, with the boxes {id, x, y, w, h} of the sections and texts in `shapes`, and leave every other
+    /// position as it is. Fail with `NotFound` for an unknown canvas or place and `Bad` for a place without numbers.
+    pub fn arrange(&self, canvas_id: &str, places: &[Value], shapes: &[Value]) -> Result<Value> {
+        if !places.is_empty() {
+            if places.iter().any(|p| !p["x"].is_number() || !p["y"].is_number()) { return Err(Error::Bad("each place needs id, x and y".into())); }
+            for p in places { self.move_to(canvas_id, p["id"].as_str().unwrap_or(""), &p["x"], &p["y"])?; }
+            if !shapes.is_empty() { self.draw(canvas_id, shapes, &[], "person", "")?; }
+            return Ok(json!({"id": canvas_id}));
+        }
         match self.flow_dir(canvas_id)? {
             Some(d) => flow::unplace(Path::new(&d))?,
             None => { self.write("UPDATE artboards SET x=NULL, y=NULL WHERE canvas_id=?", params![canvas_id])?; }
@@ -1206,10 +1285,13 @@ impl Store {
     }
 
     /// Make version `artboard_id` the chosen one of its screen in the flow canvas `canvas_id`, written into flow.json, and return
-    /// {id}; fail with `NotFound` when the canvas has no folder or the flow has no such version in a screen with variants.
-    pub fn choose(&self, canvas_id: &str, artboard_id: &str) -> Result<Value> {
+    /// {id}; the choice is also the approval by `author` of its version `rev`, or of the one of now when None. Fail with `NotFound`
+    /// when the canvas has no folder or the flow has no such version in a screen with variants.
+    pub fn choose(&self, canvas_id: &str, artboard_id: &str, author: &str, rev: Option<i64>) -> Result<Value> {
         let d = self.flow_dir(canvas_id)?.ok_or_else(|| Error::NotFound(canvas_id.into()))?;
         flow::choose(Path::new(&d), artboard_id)?;
+        let rev = match rev { Some(r) => r, None => self.rev_now(canvas_id, artboard_id)? };
+        stamp(&self.db()?, canvas_id, artboard_id, rev, &Said { at: Some(now()), by: author, words: "", comment: None })?;
         Ok(json!({"id": artboard_id}))
     }
 
@@ -1238,15 +1320,23 @@ impl Store {
         Ok(Some((self.flow_dir(cid)?.ok_or_else(|| Error::NotFound(cid.into()))?.into(), id)))
     }
 
-    /// Return whether a person approved or chose artboard `art` (see `ref_of`) by the state it is in now.
+    /// Return (canvas id, artboard id) for artboard `art` (see `ref_of`); fail with `NotFound` for an unknown one.
+    fn place_of(&self, art: &str) -> Result<(String, String)> {
+        if let Some((cid, id)) = art.split_once('/') { return Ok((cid.into(), id.into())); }
+        Ok((s(&self.one("SELECT canvas_id FROM artboards WHERE id=?", params![art], art)?, "canvas_id"), art.into()))
+    }
+
+    /// Return whether a person approved or chose the version artboard `art` (see `ref_of`) shows now, by the state it is in; false
+    /// once it changed after that (see `with_approvals`).
     fn decided(&self, art: &str) -> Result<bool> {
-        if let Some((d, id)) = self.in_flow(art)? { return flow::decided(&d, id); }
-        let st = s(&self.one("SELECT state FROM artboards WHERE id=?", params![art], art)?, "state");
-        Ok(st == "approved" || st == "chosen")
+        let (cid, id) = self.place_of(art)?;
+        let c = self.get_canvas(&cid)?;
+        let a = c["artboards"].as_array().and_then(|l| l.iter().find(|a| a["id"] == id.as_str())).ok_or_else(|| Error::NotFound(id.clone()))?;
+        Ok((a["state"] == "approved" || a["state"] == "chosen") && a["approval"]["changed"] == false)
     }
 
     /// Set the display state of artboard `artboard_id` (see `ref_of`) and return it with `approved` (see `approved`); developing and delivered
-    /// keep its HTML on show and keep an approval it had (approved or chosen) while the agent builds it, any other state drops
+    /// keep its HTML on show and keep an approval that stands (approved or chosen) while the agent builds it, any other state drops
     /// that kept approval. Delivered needs a delivery proof and an answer to every difference (see `require_delivery`). Fail with `Bad` for a state other than
     /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without them, and
     /// `NotFound` for an unknown artboard.
@@ -1261,6 +1351,12 @@ impl Store {
             self.write("DELETE FROM meta WHERE k=?", params![key])?;
         } else if was {
             self.write("INSERT OR REPLACE INTO meta VALUES (?, 'approved')", params![key])?;
+        }
+        let (cid, id) = self.place_of(artboard_id)?;
+        match state {
+            "approved" | "chosen" => stamp(&self.db()?, &cid, &id, self.rev_now(&cid, &id)?, &Said { at: Some(now()), by: "", words: "", comment: None })?,
+            "developing" | "delivered" => {}
+            _ => unstamp(&self.db()?, &cid, &id)?,
         }
         let mut a = match self.in_flow(artboard_id)? {
             Some((d, id)) => {
@@ -1439,6 +1535,186 @@ impl Store {
         Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
     }
 
+    /// Return the folder and the flow.json of the flow canvas `canvas_id` shows, for `page`; None when it shows none.
+    pub(crate) fn flow_data(&self, canvas_id: &str) -> Result<Option<(PathBuf, Value)>> {
+        let Some(dir) = self.flow_dir(canvas_id)?.map(PathBuf::from) else { return Ok(None) };
+        let data = flow::read(&dir)?;
+        Ok(Some((dir, data)))
+    }
+
+    /// Return the HTML and the label of artboard `aid` of canvas `canvas_id`, whose `flow_data` is `flow`, reading only its file, so many can
+    /// be read in a row; fail with `NotFound` when it is not there.
+    pub(crate) fn page(&self, canvas_id: &str, flow: &Option<(PathBuf, Value)>, aid: &str) -> Result<(String, String)> {
+        if let Some((dir, data)) = flow { return flow::page(dir, data, aid); }
+        let a = self.artboard_source(canvas_id, aid)?;
+        Ok((a.0, a.1))
+    }
+
+    /// Keep `cuts`, the texts artboard `artboard_id` of canvas `canvas_id` shows cut (see `crate::cuts::measure`, null for none), and
+    /// return whether the agent has yet to hear of them: once it heard, the same texts cut at the same widths are not news.
+    pub fn set_cuts(&self, canvas_id: &str, artboard_id: &str, cuts: &Value) -> Result<bool> {
+        let key = format!("cuts:{canvas_id}/{artboard_id}");
+        if cuts["found"].as_array().is_none_or(Vec::is_empty) { self.write("DELETE FROM meta WHERE k=?", params![key])?; return Ok(false); }
+        let old = self.all("SELECT v FROM meta WHERE k=?", params![key])?.first().map(|r| decoded(r, "v", json!({}))).unwrap_or(Value::Null);
+        let texts = |v: &Value| v["found"].as_array().into_iter().flatten().map(|f| (f["width"].clone(), f["text"].clone())).collect::<Vec<_>>();
+        let told = old["told"] == true && texts(&old) == texts(cuts) && old["more"] == cuts["more"];
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, json!({"found": cuts["found"], "more": cuts["more"], "told": told}).to_string()])?;
+        Ok(!told)
+    }
+
+    /// Keep that artboard `artboard_id` of canvas `canvas_id` was read at its revision `rev`, with `ports`, where the arrows that leave from its elements
+    /// start (see `crate::cuts::measure`), and return whether that is new.
+    pub fn set_read(&self, canvas_id: &str, artboard_id: &str, rev: &Value, ports: &Value) -> Result<bool> {
+        let (key, new) = (format!("read:{canvas_id}/{artboard_id}"), json!({"rev": rev, "ports": ports}).to_string());
+        if self.all("SELECT v FROM meta WHERE k=?", params![key])?.first().is_some_and(|r| s(r, "v") == new) { return Ok(false); }
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, new])?;
+        Ok(true)
+    }
+
+    /// Give each edge of `edges` its `port`, where it leaves its screen, read at the revision the version on show in `arts` has now (see `set_read`): {x, y,
+    /// off, hidden}, or false when the page has no such element; an edge whose page was not read yet gets none. Return the ids of the artboards read at that revision.
+    fn with_ports(&self, canvas_id: &str, arts: &[Value], edges: &mut Value) -> Result<Vec<String>> {
+        let head = format!("read:{canvas_id}/");
+        let read: HashMap<String, Value> = self.all("SELECT k, v FROM meta WHERE k >= ? AND k < ?", params![head, format!("read:{canvas_id}0")])?
+            .iter().map(|r| (s(r, "k")[head.len()..].to_string(), decoded(r, "v", json!({})))).collect();
+        let fresh = |id: &str| read.get(id).filter(|v| arts.iter().any(|a| a["id"] == id && a["rev"] == v["rev"]));
+        for e in edges.as_array_mut().into_iter().flatten() {
+            let (at, sel) = (lead(arts, e["from"].as_str().unwrap_or("")), e["from_selector"].as_str().unwrap_or("").to_string());
+            if let Some(p) = fresh(&at).and_then(|v| v["ports"].get(&sel)) { e["port"] = if p.is_null() { json!(false) } else { p.clone() }; }
+        }
+        Ok(arts.iter().filter_map(|a| a["id"].as_str()).filter(|id| fresh(id).is_some()).map(str::to_string).collect())
+    }
+
+    /// Return what is to check on the page of canvas `canvas_id` without a picture, from what the server knows: `artboards`, one line each, "<id> <x>,<y>
+    /// <width>x<height> <label>" ("auto" for a place the canvas picks), those archived left out; `overlap`, the pairs a person put one over the other, versions stacked on their screen aside; `cut`, the texts
+    /// shown cut; `arrows`, those that leave no button a person can click on the part of the screen that shows; and `reading`, the artboards whose
+    /// page the server has not read yet, about which `cut` and `arrows` say nothing. An empty list is left out.
+    pub fn page_report(&self, canvas_id: &str) -> Result<Value> {
+        let c = self.get_canvas(canvas_id)?;
+        let arts: Vec<Value> = c["artboards"].as_array().into_iter().flatten().filter(|a| a["state"] != "archived").cloned().collect();
+        let txt = |v: &Value| v.as_str().unwrap_or("").to_string();
+        let name = |a: &Value| format!("{} {:?}", txt(&a["id"]), txt(&a["label"]));
+        let lines: Vec<String> = arts.iter().map(|a| {
+            let at = match (a["x"].as_f64(), a["y"].as_f64()) { (Some(x), Some(y)) => format!("{x:.0},{y:.0}"), _ => "auto".into() };
+            format!("{} {at} {}x{} {}", txt(&a["id"]), a["width"], a["height"], txt(&a["label"]))
+        }).collect();
+        let boxes: Vec<(&Value, [f64; 4])> = arts.iter().filter_map(|a| {
+            let (x, y) = (a["x"].as_f64()?, a["y"].as_f64()?);
+            Some((a, [x, y, x + a["width"].as_f64()?, y + a["height"].as_f64()?]))
+        }).collect();
+        let kin = |a: &Value| if a["group"].is_null() { a["id"].clone() } else { a["group"].clone() };
+        let mut overlap = Vec::new();
+        for (i, (a, p)) in boxes.iter().enumerate() {
+            for (b, q) in &boxes[i + 1..] {
+                if kin(a) != kin(b) && p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3] { overlap.push(format!("{} and {}", name(a), name(b))); }
+            }
+        }
+        let head = format!("cuts:{canvas_id}/");
+        let cut: Vec<String> = self.all("SELECT k, v FROM meta WHERE k >= ? AND k < ? ORDER BY k", params![head, format!("cuts:{canvas_id}0")])?.iter()
+            .filter(|r| arts.iter().any(|a| a["id"] == s(r, "k")[head.len()..]))
+            .map(|r| format!("{}: {}", &s(r, "k")[head.len()..], crate::cuts::said(&decoded(r, "v", json!({}))))).collect();
+        let all = c["artboards"].as_array().cloned().unwrap_or_default();
+        let arrows: Vec<String> = c["edges"].as_array().into_iter().flatten().filter_map(|e| {
+            let (sel, from) = (txt(&e["from_selector"]), txt(&e["from"]));
+            let a = all.iter().find(|a| a["id"] == lead(&all, &from))?;
+            let (p, id) = (&e["port"], txt(&e["id"]));
+            let out = |p: &Value, k: &str, side: &str| p[k].as_f64().is_some_and(|v| v < 0.0 || v > a[side].as_f64().unwrap_or(f64::MAX));
+            let why = if sel.is_empty() {
+                if e["back"] == true || id.starts_with("d:") { return None; }
+                "has no from_selector, so it leaves the edge of the artboard".to_string()
+            } else if p.is_null() { return None; }
+            else if *p == json!(false) { format!("leaves {sel:?}, which the page does not have") }
+            else if p["hidden"] == true { format!("leaves {sel:?}, which does not show") }
+            else if p["off"] == true { format!("leaves {sel:?}, which is disabled") }
+            else if out(p, "x", "width") || out(p, "y", "height") { format!("leaves {sel:?}, outside the part of the page that shows: at {},{} of {}x{}", p["x"], p["y"], a["width"], a["height"]) }
+            else { return None };
+            Some(format!("{id}: {why}"))
+        }).collect();
+        let read: Vec<String> = self.with_ports(canvas_id, &all, &mut json!([]))?;
+        let reading: Vec<&str> = arts.iter().filter_map(|a| a["id"].as_str()).filter(|id| !read.iter().any(|r| r == id)).collect();
+        let mut out = json!({"artboards": lines, "overlap": overlap, "cut": cut, "arrows": arrows, "reading": reading});
+        if let Some(o) = out.as_object_mut() { o.retain(|k, v| k == "artboards" || *v != json!([])); }
+        Ok(out)
+    }
+
+    /// Move the comments of artboard `from` of canvas `of` to artboard `to` of canvas `canvas_id`, with their replies and numbered again when the canvas is
+    /// another one, archive `from`, and return {id: `to`, pins: how many moved, archived: `from`}. The person's decisions stay with the artboard they were about. Fail with `NotFound`
+    /// when either artboard is not there and `Bad` when both are the same.
+    pub fn take_pins(&self, canvas_id: &str, to: &str, of: &str, from: &str) -> Result<Value> {
+        let (old, _) = (self.ref_of(of, from)?, self.ref_of(canvas_id, to)?);
+        if of == canvas_id && from == to { return Err(Error::Bad("an artboard cannot replace itself".into())); }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids: Vec<(i64, i64)> = {
+            let mut q = tx.prepare("SELECT id, number FROM comments WHERE canvas_id=? AND artboard_id=? AND parent_id IS NULL AND COALESCE(json_extract(anchor, '$.kind'), '')<>'verdict' ORDER BY id")?;
+            let r = q.query_map(params![of, from], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            r
+        };
+        for (id, was) in &ids {
+            let mut n = *was;
+            if of != canvas_id {
+                n = tx.query_row("SELECT next_number FROM canvases WHERE id=?", params![canvas_id], |r| r.get(0))?;
+                tx.execute("UPDATE canvases SET next_number=? WHERE id=?", params![n + 1, canvas_id])?;
+            }
+            tx.execute("UPDATE comments SET canvas_id=?1, artboard_id=?2, number=?3 WHERE id=?4 OR parent_id=?4", params![canvas_id, to, n, id])?;
+            tx.execute("UPDATE comments SET meta=json_set(meta, '$.targets', (SELECT json_group_array(CASE WHEN json_extract(t.value, '$.artboard_id')=?2 THEN json_set(t.value, '$.artboard_id', ?1) ELSE json(t.value) END) \
+                        FROM json_each(comments.meta, '$.targets') t)) WHERE id=?3 AND json_type(meta, '$.targets')='array'", params![to, from, id])?;
+        }
+        tx.commit()?;
+        drop(db);
+        self.set_artboard_state(&old, "archived")?;
+        Ok(json!({"id": to, "pins": ids.len(), "archived": from}))
+    }
+
+    /// Forget the cut texts of artboard `artboard_id` of canvas `canvas_id` the agent has not heard of, as when a new page takes its place.
+    pub fn drop_cuts(&self, canvas_id: &str, artboard_id: &str) -> Result<()> {
+        let key = format!("cuts:{canvas_id}/{artboard_id}");
+        if !self.all("SELECT 1 FROM meta WHERE k=? AND json_extract(v, '$.told')=0", params![key])?.is_empty() { self.write("DELETE FROM meta WHERE k=?", params![key])?; }
+        Ok(())
+    }
+
+    /// Return the cut texts (see `set_cuts`) the agent has not heard of on canvas `canvas_id`, or on every canvas of the chat `chat`,
+    /// as {canvas_id, artboard_id, label, found, more}, which count as heard from now on. Those of an
+    /// artboard that is gone are forgotten.
+    pub fn take_cuts(&self, canvas_id: &str, chat: &str) -> Result<Vec<Value>> {
+        let rows = self.all("SELECT m.k, m.v, v.id FROM meta m JOIN canvases v ON v.id=substr(m.k, 6, instr(m.k, '/') - 6) \
+                             WHERE m.k >= 'cuts:' AND m.k < 'cuts;' AND json_extract(m.v, '$.told')=0 AND (v.id=?1 OR (?2<>'' AND v.chat_id=?2)) ORDER BY m.k", params![canvas_id, chat])?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (key, cid, mut v) = (s(&r, "k"), s(&r, "id"), decoded(&r, "v", json!({})));
+            let aid = key.split_once('/').map_or("", |k| k.1);
+            let Ok((_, label)) = self.flow_data(&cid).and_then(|f| self.page(&cid, &f, aid)) else { self.write("DELETE FROM meta WHERE k=?", params![key])?; continue };
+            v["told"] = json!(true);
+            self.write("UPDATE meta SET v=? WHERE k=?", params![v.to_string(), key])?;
+            out.push(json!({"canvas_id": cid, "artboard_id": aid, "label": label, "found": v["found"], "more": v["more"]}));
+        }
+        Ok(out)
+    }
+
+    /// Keep that artboard `artboard_id` of canvas `canvas_id` shows the file `file` (its folder and name, as `screens/a.html`), whose
+    /// self-contained HTML is `html`, with the HTML the artboard has now, so `sent` tells a later change made on the canvas.
+    pub fn set_sent(&self, canvas_id: &str, file: &str, artboard_id: &str, html: &str) -> Result<()> {
+        let kept = shelf::sha(self.page(canvas_id, &self.flow_data(canvas_id)?, artboard_id)?.0.as_bytes());
+        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("sent:{canvas_id}/{file}"),
+            json!({"artboard": artboard_id, "sha": shelf::sha(html.as_bytes()), "kept": kept}).to_string()])?;
+        Ok(())
+    }
+
+    /// Return the files published on canvas `canvas_id` (see `set_sent`) by their folder and name, each {artboard, sha: the SHA-256 of
+    /// its self-contained HTML, label: that of the artboard, null when the canvas no longer has it, edited: whether the HTML of
+    /// the artboard changed since}.
+    pub fn sent(&self, canvas_id: &str) -> Result<Value> {
+        let head = format!("sent:{canvas_id}/");
+        let flow = self.flow_data(canvas_id)?;
+        let rows = self.all("SELECT k, v FROM meta WHERE k >= ? AND k < ?", params![head, format!("sent:{canvas_id}0")])?;
+        Ok(Value::Object(rows.iter().map(|r| {
+            let v = decoded(r, "v", json!({}));
+            let now = self.page(canvas_id, &flow, v["artboard"].as_str().unwrap_or("")).ok();
+            let edited = now.as_ref().is_some_and(|n| v["kept"] != shelf::sha(n.0.as_bytes()));
+            (s(r, "k")[head.len()..].to_string(), json!({"artboard": v["artboard"], "sha": v["sha"], "label": now.map(|n| n.1), "edited": edited}))
+        }).collect()))
+    }
+
     /// Return the latest verify kept for artboard `artboard_id` by `record_verify`, or null when there is none.
     pub fn last_verify(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("verify:{artboard_id}")])?;
@@ -1461,6 +1737,7 @@ impl Store {
             tx.execute("DELETE FROM comments WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
             tx.execute("DELETE FROM links WHERE canvas_id=?1 AND artboard_id=?2", params![canvas_id, g])?;
             for kind in ["approved", "verify", "check", "built"] { tx.execute("DELETE FROM meta WHERE k=?", params![format!("{kind}:{canvas_id}/{g}")])?; }
+            tx.execute("DELETE FROM approvals WHERE canvas_id=? AND artboard_id=?", params![canvas_id, g])?;
         }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
@@ -1476,7 +1753,7 @@ impl Store {
         let mine = "SELECT id FROM comments WHERE artboard_id=?1 UNION SELECT id FROM comments WHERE parent_id IN (SELECT id FROM comments WHERE artboard_id=?1)";
         tx.execute(&format!("DELETE FROM refs WHERE artboard_id=?1 OR artboard_id IN (SELECT 'c:'||id FROM ({mine}))"), params![artboard_id])?;
         tx.execute(&format!("DELETE FROM comments WHERE id IN ({mine})"), params![artboard_id])?;
-        tx.execute("DELETE FROM links WHERE artboard_id=?1", params![artboard_id])?;
+        for t in ["links", "approvals"] { tx.execute(&format!("DELETE FROM {t} WHERE artboard_id=?1"), params![artboard_id])?; }
         tx.execute("DELETE FROM artboards WHERE id=?1", params![artboard_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
@@ -1504,7 +1781,8 @@ impl Store {
     /// it was made (for example via=context-menu for an explicit layer choice); `number` counts from 1 within the canvas. A comment
     /// whose anchor has kind "verdict" is a person's decision on artboard `artboard_id`: it also sets that artboard's state to the
     /// anchor's `verdict`, "approved", "rejected" or "active" (decision undone), and drops any approval kept from a development
-    /// round, so a "rejected" or "active" verdict no longer counts as approved. A "rejected" one also takes the requests of that
+    /// round, so a "rejected" or "active" verdict no longer counts as approved. An "approved" one approves the version `rev` of the anchor, the
+    /// one the person had on show, or the one of now without it. A "rejected" one also takes the requests of that
     /// artboard out of the agent's queue (see `stop_requests`), and another verdict brings them back (see `resume_requests`). Fail with `NotFound` for an unknown canvas and
     /// `Bad` for a verdict without an artboard or with another value. `imgs` (see `images`) are attached in the same transaction,
     /// so the comment never reaches the chat inbox without them. `key` names this sending: the same one again changes nothing and
@@ -1519,6 +1797,10 @@ impl Store {
             Some((artboard_id.ok_or_else(|| Error::Bad("a verdict needs an artboard".into()))?, v))
         } else { None };
         let root = if verdict.is_some() { self.flow_dir(canvas_id)? } else { None };
+        let seen = match verdict {
+            Some((aid, "approved")) => match anchor["rev"].as_i64() { Some(r) => r, None => self.rev_now(canvas_id, aid).unwrap_or(0) },
+            _ => -1,
+        };
         if let (Some((aid, v)), Some(d)) = (verdict, &root) { flow::set_state(Path::new(d), aid, v)?; }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1528,6 +1810,7 @@ impl Store {
             tx.execute("UPDATE artboards SET state=? WHERE id=? AND canvas_id=?", params![v, aid, canvas_id])?;
             let art = if root.is_some() { format!("{canvas_id}/{aid}") } else { aid.to_string() };
             tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?;
+            if v == "approved" { stamp(&tx, canvas_id, aid, seen, &Said { at: Some(now()), by: author, words: "", comment: Some(cid) })?; } else { unstamp(&tx, canvas_id, aid)?; }
             if v == "rejected" { stop_requests(&tx, canvas_id, aid, cid)?; } else { resume_requests(&tx, canvas_id, aid)?; }
         }
         self.attach_rows(&tx, cid, imgs)?;
@@ -1540,6 +1823,27 @@ impl Store {
     pub fn add_comment(&self, canvas_id: &str, artboard_id: Option<&str>, anchor: &Value, text: &str, author: &str, held: bool,
                        meta: &Value) -> Result<Value> {
         self.add_comment_with(canvas_id, artboard_id, anchor, text, author, held, meta, &[], None)
+    }
+
+    /// Add to canvas `canvas_id`, all or none, one comment for each of `pins` (artboard or None for the canvas, anchor, text): what the
+    /// person said in the chat `chat_id`, with no author name and `meta.via` "chat". Each is born "doing" and received by that chat, so it is
+    /// not news to it until the person replies. Return {pins: [{id, number, artboard_id, text}]}; fail with `Bad` when `pins` is empty or
+    /// the canvas belongs to another chat, which would get the replies, and `NotFound` for an unknown canvas.
+    pub fn pin_said(&self, canvas_id: &str, chat_id: &str, pins: &[(Option<String>, Value, String)]) -> Result<Value> {
+        if pins.is_empty() { return Err(Error::Bad("no pins".into())); }
+        let of = self.one("SELECT chat_id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        if s(&of, "chat_id") != chat_id { return Err(Error::Bad(format!("canvas {canvas_id} belongs to another chat, which would get the replies: adopt it first"))); }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut out = Vec::new();
+        for (art, anchor, text) in pins {
+            let id = insert_comment(&tx, canvas_id, art.as_deref(), anchor, text, "", false, &json!({"via": "chat"}), None)?;
+            tx.execute("UPDATE comments SET state='doing', claimed_by=?1, claimed_at=?2, delivered_at=?2 WHERE id=?3", params![chat_id, now(), id])?;
+            let number: i64 = tx.query_row("SELECT number FROM comments WHERE id=?", params![id], |r| r.get(0))?;
+            out.push(json!({"id": id, "number": number, "artboard_id": art, "text": text}));
+        }
+        tx.commit()?;
+        Ok(json!({"pins": out}))
     }
 
     /// Post a question from the agent and return it: a top-level comment by "agent" in state "asking", kept out of the chat inbox
@@ -1639,7 +1943,7 @@ impl Store {
     }
 
     /// Mark the open comments `ids` as received by the agent now (first delivery only) and return the ids of the canvases that
-    /// changed.
+    /// changed. An approval, or a decision undone, asks for no work: received, it is resolved, unless someone wrote on its thread.
     pub fn deliver(&self, ids: &[i64]) -> Result<Vec<String>> {
         if ids.is_empty() { return Ok(Vec::new()); }
         let q = vec!["?"; ids.len()].join(",");
@@ -1647,6 +1951,8 @@ impl Store {
         let mut args: Vec<Sql> = vec![Sql::Real(now())];
         args.extend(ids.iter().map(|i| Sql::Integer(*i)));
         self.write(&format!("UPDATE comments SET delivered_at=? WHERE id IN ({q}) AND delivered_at IS NULL"), params_from_iter(args))?;
+        self.write(&format!("UPDATE comments SET state='resolved' WHERE id IN ({q}) AND state='open' AND json_extract(anchor, '$.kind')='verdict' AND json_extract(anchor, '$.verdict')<>'rejected' \
+                             AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id=comments.id)"), params_from_iter(ids.iter()))?;
         Ok(rows.iter().map(|r| s(r, "canvas_id")).collect())
     }
 
@@ -1707,11 +2013,11 @@ impl Store {
 
     /// Return what a release for development of `scope` asked on canvas `canvas_id` covers: "approved", the approved artboards of
     /// the canvas; "page", every artboard of it; "file", every artboard of every canvas of its file outside the trash. The answer is
-    /// {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, approves}], skipped: [{id, label,
+    /// {scope, total, approves, pages}, each page {canvas_id, title, artboards: [{id, label, state, rev, approves}], skipped: [{id, label,
     /// why}]}, in the order of `ordered`. `approves` is true for an artboard not approved yet, which the release approves, and at the
     /// top counts them. `why` says what keeps an artboard out: "delivered" (it is, it is the copy a verify republished, or the
     /// agent finished its latest release and no person commented on it since), "developing" (in a release the agent did not end, or marked developing with no release), "generating", "archived",
-    /// "rejected", "unchosen" (another version of its screen was chosen) or, only for "approved", "unapproved". Fail with `Bad`
+    /// "rejected", "changed" (the person approved an earlier version and not this one), "unchosen" (another version of its screen was chosen) or, only for "approved", "unapproved". Fail with `Bad`
     /// for another scope and `NotFound` for an unknown canvas.
     pub fn handover_plan(&self, canvas_id: &str, scope: &str) -> Result<Value> {
         if !["approved", "page", "file"].contains(&scope) { return Err(Error::Bad(format!("scope must be approved, page or file: {scope}"))); }
@@ -1732,7 +2038,7 @@ impl Store {
             for a in &arts {
                 let id = text(a, "id");
                 let art = if c["flow"] == true { format!("{cid}/{id}") } else { id.clone() };
-                let yes = match text(a, "state").as_str() { "approved" => true, "chosen" => self.decided(&art)?, "developing" | "delivered" => kept.contains(&art), _ => false };
+                let yes = match text(a, "state").as_str() { "approved" => true, "chosen" => a["approval"]["changed"] == false, "developing" | "delivered" => kept.contains(&art), _ => false };
                 decided.insert(id, yes);
             }
             let settled: HashSet<String> = arts.iter().filter(|a| decided[&text(a, "id")]).map(screen).collect();
@@ -1748,6 +2054,7 @@ impl Store {
                     "delivered" | "generating" | "archived" | "rejected" => state.as_str(),
                     _ if finished || label.ends_with(" · Delivered") => "delivered",
                     _ if release.is_some_and(|(_, st)| !ended(st)) || (state == "developing" && release.is_none()) => "developing",
+                    "active" | "chosen" if a["approval"]["changed"] == true => "changed",
                     _ if !ok && (settled.contains(&of) || (shown.contains(&of) && state != "chosen")) => "unchosen",
                     _ if !ok && scope == "approved" => "unapproved",
                     _ => "",
@@ -1755,7 +2062,7 @@ impl Store {
                 if why.is_empty() {
                     total += 1;
                     if !ok { approves += 1; }
-                    list.push(json!({"id": id, "label": label, "state": state, "approves": !ok}));
+                    list.push(json!({"id": id, "label": label, "state": state, "rev": a["rev"], "approves": !ok}));
                 } else {
                     skipped.push(json!({"id": id, "label": label, "why": why}));
                 }
@@ -1812,6 +2119,11 @@ impl Store {
             for id in &loose { tx.execute("UPDATE artboards SET state='approved' WHERE id=?", params![id])?; }
             for art in &arts { tx.execute("DELETE FROM meta WHERE k=?", params![format!("approved:{art}")])?; }
             let id = insert_comment(&tx, canvas_id, None, &anchor, text, author, false, &json!({"via": "release"}), None)?;
+            for p in plan["pages"].as_array().into_iter().flatten() {
+                for a in p["artboards"].as_array().into_iter().flatten().filter(|a| a["approves"] == true) {
+                    stamp(&tx, p["canvas_id"].as_str().unwrap_or(""), a["id"].as_str().unwrap_or(""), a["rev"].as_i64().unwrap_or(0), &Said { at: Some(now()), by: author, words: "", comment: Some(id) })?;
+                }
+            }
             tx.commit()?;
             Ok(id)
         };
@@ -2094,35 +2406,110 @@ impl Store {
         Ok(Value::Array(out))
     }
 
-    /// Return the shapes drawn on canvas `canvas_id`, in drawing order, as [{id, kind, x, y, w, h, text}]: a "text" is a free
-    /// text on the canvas, a "section" a titled frame that groups the screens inside it; fail with `NotFound` for an unknown
-    /// canvas.
+    /// Return the shapes drawn on canvas `canvas_id`, in drawing order: the sections, texts, lists, checks, questions, notes and arrows
+    /// written on the page, each as `shapes::shape_of` describes it; fail with `NotFound` for an unknown canvas.
     pub fn shapes(&self, canvas_id: &str) -> Result<Value> {
         self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         let v = self.all("SELECT v FROM meta WHERE k=?", params![format!("shapes:{canvas_id}")])?.first().map(|r| s(r, "v"));
         Ok(v.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| json!([])))
     }
 
-    /// Put `shape` {id, kind, x, y, w, h, text} on canvas `canvas_id`, replacing the shape with its id in place or adding it at
-    /// the end with a new id when it has none or an unknown one, or remove shape `drop` when given; return the shapes as `shapes`
-    /// does. `kind` is "text" or "section", x and y are numbers, w and h numbers from 1 to 100000, and `text` (trimmed) holds at
-    /// most 4000 characters; a canvas holds at most 500 shapes. Fail with `NotFound` for an unknown canvas and `Bad` for a shape
-    /// outside these bounds.
-    pub fn shape(&self, canvas_id: &str, shape: &Value, drop: Option<&str>) -> Result<Value> {
-        let mut out: Vec<Value> = self.shapes(canvas_id)?.as_array().cloned().unwrap_or_default();
-        match drop {
-            Some(d) => out.retain(|x| x["id"].as_str() != Some(d)),
-            None => {
-                let id = shape["id"].as_str().filter(|i| out.iter().any(|x| x["id"].as_str() == Some(i))).map(str::to_string);
-                let item = shape_of(shape, id.clone().unwrap_or_else(new_id))?;
-                match id.and_then(|i| out.iter().position(|x| x["id"].as_str() == Some(&i))) {
-                    Some(p) => out[p] = item,
-                    None if out.len() >= MAX_SHAPES => return Err(Error::Bad(format!("a canvas holds at most {MAX_SHAPES} shapes"))),
-                    None => out.push(item),
+    /// Write the shapes `put` on canvas `canvas_id` and remove the ones whose id is in `drop`, all or nothing, and return the shapes as
+    /// `shapes` does. A shape whose id is there changes only in the fields sent (see `shapes::merged`); any other is added at the end, with
+    /// the id sent or a new one, as written by `by` ("agent" or "person"). A canvas holds at most 500 shapes.
+    ///
+    /// A new question posts its text as a comment of the agent in state "asking", with its `options` and `suggest` (see
+    /// `shapes::options`), so the person can answer it from the page or from the panel; while it waits, a new text or new options change that
+    /// comment, and removing the question resolves it. When a person (`author`) ticks a check, its state (see `shapes::ticks`) goes to the
+    /// agent's inbox as a comment on the shape; until the agent receives it, the next ticks change that same comment. Removing a shape
+    /// removes the arrows that end on it. What a person moved, edited or ticked stays when the agent writes the same shape again as it was
+    /// before (see `shapes::respecting`); the agent changes it by sending another value. A shape of the agent that a person removed stays
+    /// out when the agent writes it again, with the arrows sent to end on it, until the agent names it in `drop` or a person puts it back.
+    ///
+    /// Fail with `NotFound` for an unknown canvas, or an arrow that ends on a shape or artboard that does not exist, and `Bad` for a
+    /// shape outside the bounds of `shapes::shape_of`.
+    pub fn draw(&self, canvas_id: &str, put: &[Value], drop: &[String], by: &str, author: &str) -> Result<Value> {
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        let arts = if put.iter().any(|v| !v["from"]["artboard"].is_null() || !v["to"]["artboard"].is_null()) { self.get_canvas(canvas_id)?["artboards"].take() } else { Value::Null };
+        let key = format!("shapes:{canvas_id}");
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let was: Option<String> = tx.query_row("SELECT v FROM meta WHERE k=?", params![key], |r| r.get(0)).optional()?;
+        let mut out: Vec<Value> = was.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let cut = format!("shapes-cut:{canvas_id}");
+        let was: Option<String> = tx.query_row("SELECT v FROM meta WHERE k=?", params![cut], |r| r.get(0)).optional()?;
+        let before: Vec<String> = was.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let mut gone = before.clone();
+        if by == "agent" { gone.retain(|g| !drop.contains(g)); }
+        else {
+            gone.retain(|g| !put.iter().any(|v| v["id"] == g.as_str()));
+            gone.extend(out.iter().filter(|x| x["by"] == "agent").filter_map(|x| x["id"].as_str()).filter(|i| drop.iter().any(|d| d == i)).map(String::from));
+        }
+        let lost = |v: &Value| by == "agent" && [&v["id"], &v["from"]["shape"], &v["to"]["shape"]].iter().any(|i| gone.iter().any(|g| **i == g.as_str()));
+        for x in out.iter().filter(|x| drop.iter().any(|d| x["id"] == d.as_str())) {
+            tx.execute("UPDATE comments SET state='resolved' WHERE id=? AND canvas_id=? AND state='asking'", params![x["ask"].as_i64(), canvas_id])?;
+        }
+        out.retain(|x| !drop.iter().any(|d| x["id"] == d.as_str()));
+        let mut arrows = Vec::new();
+        for v in put.iter().filter(|v| !lost(v)) {
+            let at = v["id"].as_str().and_then(|i| out.iter().position(|x| x["id"] == i));
+            let mut item = match at {
+                Some(p) => {
+                    let (put, was) = if by == "agent" { shapes::respecting(&out[p], v) } else { (v.clone(), Value::Null) };
+                    let mut x = shapes::merged(&out[p], &put)?;
+                    let was = if by == "agent" { was } else { shapes::remember(&out[p], &x) };
+                    if was.as_object().is_some_and(|w| !w.is_empty()) { x["was"] = was; }
+                    x
+                }
+                None if out.len() >= MAX_SHAPES => return Err(Error::Bad(format!("a canvas holds at most {MAX_SHAPES} shapes"))),
+                None => {
+                    let mut x = shapes::shape_of(v, shapes::id_of(v, new_id)?)?;
+                    x["by"] = json!(by);
+                    if by == "agent" && x["kind"] == "section" && x["color"].is_null() { x["color"] = json!("blue"); }
+                    if let Some(o) = x.as_object_mut() { o.remove("ask"); }
+                    x
+                }
+            };
+            let anchor = json!({"kind": "shape", "shape": item["id"]});
+            if item["kind"] == "arrow" { arrows.push(item.clone()); }
+            if item["kind"] == "question" {
+                let text = item["text"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| Error::Bad("a question needs a text".into()))?;
+                match item["ask"].as_i64() {
+                    Some(q) => {
+                        tx.execute("UPDATE comments SET text=? WHERE id=? AND canvas_id=? AND state='asking'", params![text, q, canvas_id])?;
+                        if !v["options"].is_null() {
+                            tx.execute("UPDATE comments SET meta=json_patch(COALESCE(meta, '{}'), ?) WHERE id=? AND canvas_id=? AND state='asking'", params![Value::Object(shapes::options(v)?).to_string(), q, canvas_id])?;
+                        }
+                    }
+                    None => {
+                        let mut meta = shapes::options(v)?;
+                        meta.retain(|_, x| !x.is_null());
+                        meta.insert("via".into(), json!("agent"));
+                        let q = insert_comment(&tx, canvas_id, None, &anchor, text, "agent", false, &Value::Object(meta), None)?;
+                        tx.execute("UPDATE comments SET state='asking' WHERE id=?", params![q])?;
+                        item["ask"] = json!(q);
+                    }
                 }
             }
+            if let (Some(p), "person", "check") = (at, by, item["kind"].as_str().unwrap_or("")) {
+                let done = |x: &Value| x["items"].as_array().into_iter().flatten().map(|i| i["done"].clone()).collect::<Vec<_>>();
+                if done(&out[p]) != done(&item) {
+                    let text = shapes::ticks(&item);
+                    let n = tx.execute("UPDATE comments SET text=? WHERE canvas_id=? AND state='open' AND delivered_at IS NULL AND json_extract(meta, '$.via')='ticks' AND json_extract(anchor, '$.shape')=?",
+                                       params![text, canvas_id, item["id"].as_str()])?;
+                    if n == 0 { insert_comment(&tx, canvas_id, None, &anchor, &text, author, false, &json!({"via": "ticks"}), None)?; }
+                }
+            }
+            match at { Some(p) => out[p] = item, None => out.push(item) }
         }
-        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("shapes:{canvas_id}"), Value::Array(out.clone()).to_string()])?;
+        for (a, k) in arrows.iter().flat_map(|a| [(a, "from"), (a, "to")]) {
+            let (list, id) = if a[k]["shape"].is_null() { (arts.as_array().cloned().unwrap_or_default(), &a[k]["artboard"]) } else { (out.iter().filter(|x| x["kind"] != "arrow").cloned().collect(), &a[k]["shape"]) };
+            if !list.iter().any(|x| x["id"] == *id) { return Err(Error::NotFound(format!("{k} of arrow {}: {id}", a["id"]))); }
+        }
+        shapes::prune(&mut out);
+        tx.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, Value::Array(out.clone()).to_string()])?;
+        if gone != before { tx.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![cut, json!(gone).to_string()])?; }
+        tx.commit()?;
         Ok(Value::Array(out))
     }
 
@@ -2211,6 +2598,42 @@ impl Store {
         let out = Value::Array(out);
         *self.files.lock().unwrap_or_else(|e| e.into_inner()) = Some((version, q.to_string(), trash, out.clone()));
         Ok(out)
+    }
+
+    /// Return where the files outside the trash say `q`, whatever its case, in the name or the text an artboard shows and in the comments and their
+    /// replies, as {places, more}: each place is {file, title, canvas, page, artboard, label, text} with the words around it (see
+    /// `around`) and, in a comment, its number `comment` (of the comment, for a reply); `more` is true when there are over 100, the most it returns.
+    pub fn places(&self, q: &str) -> Result<Value> {
+        let what = q.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        if what.is_empty() { return Err(Error::Bad("give the text to look for".into())); }
+        let mut out = Vec::new();
+        for c in self.all("SELECT v.id, v.title page, f.id file, f.title FROM canvases v JOIN files f ON f.id=v.file_id WHERE v.deleted_at IS NULL AND f.deleted_at IS NULL ORDER BY v.created_at DESC", params![])? {
+            let id = s(&c, "id");
+            let flow = self.flow_data(&id).unwrap_or(None);
+            let boards: Vec<(String, String)> = match &flow {
+                Some((_, data)) => data["screens"].as_array().into_iter().flatten().flat_map(|x| std::iter::once(x).chain(x["variants"].as_array().into_iter().flatten()))
+                    .map(|x| (x["id"].as_str().unwrap_or("").to_string(), x["label"].as_str().unwrap_or("").to_string())).collect(),
+                None => self.all("SELECT id, label FROM artboards WHERE canvas_id=? ORDER BY pos", params![id])?.iter().map(|a| (s(a, "id"), s(a, "label"))).collect(),
+            };
+            let mut put = |artboard: &Value, comment: Option<&Value>, text: &str| {
+                let Some(found) = around(text, &what) else { return };
+                let label = boards.iter().find(|b| *artboard == json!(b.0)).map(|b| b.1.clone());
+                let mut p = json!({"file": c["file"], "title": c["title"], "canvas": id, "page": c["page"], "artboard": artboard, "label": label, "text": found});
+                if let Some(n) = comment { p["comment"] = n.clone(); }
+                out.push(p);
+            };
+            for (aid, label) in &boards {
+                let html = self.page(&id, &flow, aid).map(|(h, _)| match &flow { Some((dir, _)) => flow::assemble(dir, &h).0, None => h }).unwrap_or_default();
+                put(&json!(aid), None, &format!("{label} · {}", crate::node::text_of(&html)));
+            }
+            for r in self.all("SELECT COALESCE(parent_id, id) at, artboard_id, text FROM comments WHERE canvas_id=? ORDER BY id", params![id])? {
+                put(&r["artboard_id"], Some(&r["at"]), &s(&r, "text"));
+            }
+            if out.len() > 100 { break; }
+        }
+        let more = out.len() > 100;
+        out.truncate(100);
+        Ok(json!({"places": out, "more": more}))
     }
 
     /// Return the agents, one per chat that owns a file, as {chat_id, label, active, status, files, questions, host, pending, updated_at}:
@@ -2390,7 +2813,9 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
         for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
+        tx.execute("DELETE FROM meta WHERE k IN ('shapes:'||?1, 'shapes-cut:'||?1, 'visit:'||?1)", params![canvas_id])?;
         tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
+        for kind in ["sent", "cuts"] { tx.execute("DELETE FROM meta WHERE k >= ?1 AND k < ?2", params![format!("{kind}:{canvas_id}/"), format!("{kind}:{canvas_id}0")])?; }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
         Ok(json!({"id": canvas_id}))
@@ -2441,6 +2866,7 @@ impl Store {
         for t in ["comments", "links", "artboards"] {
             tx.execute(&format!("DELETE FROM {t} WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1)"), params![file_id])?;
         }
+        tx.execute("DELETE FROM meta WHERE k IN (SELECT 'shapes:'||id FROM canvases WHERE file_id=?1 UNION SELECT 'shapes-cut:'||id FROM canvases WHERE file_id=?1)", params![file_id])?;
         tx.execute("DELETE FROM canvases WHERE file_id=?1", params![file_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.execute("DELETE FROM files WHERE id=?1", params![file_id])?;
@@ -2703,6 +3129,8 @@ impl Store {
         if !images.is_empty() { meta.insert("comment_images".into(), Value::Object(images)); }
         let notes = self.notes_of(file_id, &ids, &q)?;
         if !notes.is_empty() { meta.insert("briefs".into(), Value::Object(notes)); }
+        let approvals = self.approvals_of(&canvases.iter().map(|c| s(c, "id")).collect::<Vec<_>>())?;
+        if !approvals.is_empty() { meta.insert("approvals".into(), Value::Object(approvals)); }
         let mut shapes = Map::new();
         for c in &canvases {
             let list = self.shapes(&s(c, "id"))?;
@@ -2718,7 +3146,7 @@ impl Store {
     /// {canvas} for those canvases. Any other canvas has no folder: the folder path a version 1 or 2 file was saved
     /// with is ignored, and `warnings` names each canvas that came without its flow folder that way. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
     /// their SHA-256 are stored too, each artboard's `refs` are the blobs its HTML names, and each comment gets back the images
-    /// the file lists for it under the meta key `comment_images`. The texts and sections of each canvas come back too, `warnings` telling
+    /// the file lists for it under the meta key `comment_images`. The shapes of each canvas come back too, `warnings` telling
     /// how many were refused (see `restore_shapes`). Fail with `Bad` when `data` is not
     /// a valid .anyc file or one of its flow files has a path refused by [`flow::check_rel`], appears twice in its canvas, belongs
     /// to no canvas of the file or has no matching asset, or the file holds more than [`MAX_FLOW_FILES`] flow files, writing
@@ -2787,23 +3215,34 @@ impl Store {
         }
         let notes: Map<String, Value> = d.meta.get("briefs").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         self.restore_notes(&fid, &notes, &cmap, &amap)?;
+        let approvals: Map<String, Value> = d.meta.get("approvals").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+        self.restore_approvals(&approvals, &cmap, &amap, &mmap)?;
         let flows: Vec<Value> = d.canvases.iter().filter_map(|c| { let cid = &cmap[&s(c, "id")]; tree.contains_key(cid).then(|| json!({"canvas": cid})) }).collect();
         let mut warnings: Vec<String> = d.canvases.iter().filter(|c| d.version < 3 && c["flow_dir"].as_str().is_some_and(|f| !f.is_empty()))
             .map(|c| format!("canvas {} came without its flow folder: this .anyc was saved before flow folders travelled; copy that folder here and run: anyfeedback relink-flow --canvas {} --flow <folder>", cmap[&s(c, "id")], cmap[&s(c, "id")])).collect();
-        warnings.extend(self.restore_shapes(&d, &cmap)?);
+        warnings.extend(self.restore_shapes(&d, &cmap, &amap, &mmap)?);
         Ok(json!({"id": fid, "title": title, "canvases": cmap.len(), "flows": flows, "warnings": warnings}))
     }
 
-    /// Write the texts and sections of the unpacked .anyc `d`, kept under its meta key `shapes` as {canvas id: [shape]}, onto the
-    /// imported canvases (old to new ids in `cmap`), each with a new id. The ones `shape_of` refuses and those past MAX_SHAPES of
-    /// a canvas are left out, and so are canvases the file does not hold; return one warning per canvas that lost any.
-    fn restore_shapes(&self, d: &anyc::Unpacked, cmap: &HashMap<String, String>) -> Result<Vec<String>> {
+    /// Write the shapes of the unpacked .anyc `d`, kept under its meta key `shapes` as {canvas id: [shape]}, onto the imported canvases
+    /// (old to new ids in `cmap`), with the same ids and what a person had changed in them (see `shapes::was_of`): arrows end on the new ids of the artboards (`amap`) and questions name the new id of their
+    /// comment (`mmap`). The ones `shapes::shape_of` refuses, those with the id of another and those past MAX_SHAPES of a canvas are left out, and so are
+    /// arrows that lost an end and canvases the file does not hold; return one warning per canvas that lost any.
+    fn restore_shapes(&self, d: &anyc::Unpacked, cmap: &HashMap<String, String>, amap: &HashMap<String, String>, mmap: &HashMap<i64, i64>) -> Result<Vec<String>> {
         let shapes: Map<String, Value> = d.meta.get("shapes").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         let mut warnings = Vec::new();
         for (old, list) in &shapes {
             let (Some(cid), Some(list)) = (cmap.get(old), list.as_array()) else { continue };
-            let kept: Vec<Value> = list.iter().filter_map(|v| shape_of(v, new_id()).ok()).take(MAX_SHAPES).collect();
-            if kept.len() < list.len() { warnings.push(format!("canvas {cid}: {} texts or sections of the file are not valid and were left out", list.len() - kept.len())); }
+            let mut ids = HashSet::new();
+            let mut kept: Vec<Value> = list.iter().filter_map(|v| {
+                let mut x = shapes::shape_of(v, shapes::id_of(v, new_id).ok()?).ok()?;
+                if let Some(w) = shapes::was_of(&x, v) { x["was"] = w; }
+                for k in ["from", "to"] { if let Some(a) = x[k]["artboard"].as_str().and_then(|a| amap.get(a)) { x[k]["artboard"] = json!(a); } }
+                if x["kind"] == "question" { x["ask"] = json!(mmap.get(&x["ask"].as_i64()?)?); }
+                ids.insert(s(x.as_object()?, "id")).then_some(x)
+            }).take(MAX_SHAPES).collect();
+            shapes::prune(&mut kept);
+            if kept.len() < list.len() { warnings.push(format!("canvas {cid}: {} shapes of the file are not valid and were left out", list.len() - kept.len())); }
             if !kept.is_empty() { self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("shapes:{cid}"), Value::Array(kept).to_string()])?; }
         }
         Ok(warnings)
@@ -2901,11 +3340,25 @@ impl Store {
         Ok((fid, mmap))
     }
 
-    /// Return [{id, title, pending}] for every canvas bound to `chat_id`, oldest first, `pending` being its open comment count.
+    /// Return [{id, title, pending}] for every canvas bound to `chat_id` that is not in the trash, oldest first, `pending` being its open comment count, without a release the agent received and answered last (see `answered_release`).
     pub fn canvases_for_chat(&self, chat_id: &str) -> Result<Value> {
         self.expire_claims()?;
-        Ok(list(self.all("SELECT v.id, v.title, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') pending \
-                          FROM canvases v WHERE v.chat_id=? ORDER BY v.created_at", params![chat_id])?))
+        Ok(list(self.all("SELECT v.id, v.title, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open' \
+                          AND NOT (json_extract(c.anchor, '$.kind')='release' AND c.delivered_at IS NOT NULL \
+                                   AND COALESCE((SELECT r.author FROM comments r WHERE r.parent_id=c.id ORDER BY r.id DESC LIMIT 1), '')='agent')) pending \
+                          FROM canvases v WHERE v.chat_id=? AND v.deleted_at IS NULL ORDER BY v.created_at", params![chat_id])?))
+    }
+}
+
+#[cfg(test)]
+mod around_tests {
+    /// The words around the match are cut to 60 characters on each side, whatever the case and the accents.
+    #[test]
+    fn around_cuts_the_text_on_both_sides() {
+        assert_eq!(super::around("Total da AÇÃO", "ação").as_deref(), Some("Total da AÇÃO"));
+        let got = super::around(&format!("{} Meta {}", "é".repeat(90), "b".repeat(90)), "meta").unwrap();
+        assert!(got.starts_with("…é") && got.ends_with("b…") && got.chars().count() == 126, "{got}");
+        assert_eq!(super::around("nothing", "meta"), None);
     }
 }
 
@@ -3226,18 +3679,99 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anyfeedback-shapes-{}", rand::random::<u64>()));
         let st = Store::open(&dir.join("a.db")).unwrap();
         let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
-        let out = st.shape(&cid, &json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "  Login flow "}), None).unwrap();
+        let out = st.draw(&cid, &[json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "  Login flow "})], &[], "person", "").unwrap();
         let id = out[0]["id"].as_str().unwrap().to_string();
         assert_eq!(out[0]["text"], json!("Login flow"));
-        st.shape(&cid, &json!({"id": id, "kind": "text", "x": 30, "y": 0, "w": 200, "h": 40, "text": "Sign in"}), None).unwrap();
-        st.shape(&cid, &json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"}), None).unwrap();
+        st.draw(&cid, &[json!({"id": id, "kind": "text", "x": 30, "y": 0, "w": 200, "h": 40, "text": "Sign in"})], &[], "person", "").unwrap();
+        st.draw(&cid, &[json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"})], &[], "person", "").unwrap();
         let all = st.get_canvas(&cid).unwrap()["shapes"].clone();
         assert_eq!(all.as_array().unwrap().len(), 2);
         assert_eq!(all[0]["text"], json!("Sign in"));
-        assert!(st.shape(&cid, &json!({"kind": "circle", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
-        assert!(st.shape(&cid, &json!({"kind": "text", "x": 0, "y": 0, "w": 0, "h": 1, "text": "x"}), None).is_err());
-        assert_eq!(st.shape(&cid, &json!({}), Some(&id)).unwrap().as_array().unwrap().len(), 1);
-        assert!(st.shape("nope", &json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"}), None).is_err());
+        assert!(st.draw(&cid, &[json!({"kind": "circle", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"})], &[], "person", "").is_err());
+        assert!(st.draw(&cid, &[json!({"kind": "text", "x": 0, "y": 0, "w": 0, "h": 1, "text": "x"})], &[], "person", "").is_err());
+        assert_eq!(st.draw(&cid, &[], &[id.clone()], "person", "").unwrap().as_array().unwrap().len(), 1);
+        assert!(st.draw("nope", &[json!({"kind": "text", "x": 0, "y": 0, "w": 1, "h": 1, "text": "x"})], &[], "person", "").is_err());
+    }
+
+    #[test]
+    fn the_agent_writes_on_the_page_and_hears_ticks_and_answers() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-write-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("t", "chat", "", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        let aid = st.publish(&cid, "one", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let page = [
+            json!({"id": "s", "kind": "section", "x": 0, "y": 0, "w": 900, "h": 700, "text": "Your call", "color": "amber"}),
+            json!({"id": "n", "kind": "note", "x": 10, "y": 60, "w": 300, "text": "No way in"}),
+            json!({"id": "c", "kind": "check", "x": 10, "y": 120, "w": 300, "items": ["Keep the blocks", "Late in red"]}),
+            json!({"id": "q", "kind": "question", "x": 10, "y": 300, "w": 300, "text": "Where?", "options": ["Right", "Top"]}),
+            json!({"id": "a", "kind": "arrow", "from": {"shape": "n"}, "to": {"artboard": aid, "selector": "p"}}),
+        ];
+        let write = |put: &[Value], by: &str| st.draw(&cid, put, &[], by, "Ana");
+        let get = |id: &str| st.shapes(&cid).unwrap().as_array().unwrap().iter().find(|x| x["id"] == id).cloned();
+        write(&page, "agent").unwrap();
+        write(&[json!({"id": "plain", "kind": "section", "x": 0, "y": 900, "w": 900, "h": 300})], "agent").unwrap();
+        assert_eq!(get("plain").unwrap()["color"], json!("blue"));
+        write(&[json!({"id": "n", "x": 500})], "person").unwrap();
+        write(&[json!({"id": "n", "text": "Only a number"})], "agent").unwrap();
+        let n = get("n").unwrap();
+        assert_eq!((&n["x"], &n["text"], &n["by"]), (&json!(500.0), &json!("Only a number"), &json!("agent")));
+        for bad in [json!({"kind": "arrow", "from": {"shape": "zz"}, "to": {"shape": "n"}}), json!({"kind": "arrow", "from": {"shape": "a"}, "to": {"shape": "n"}}),
+                    json!({"kind": "question", "x": 0, "y": 0, "w": 9, "text": "?"}), json!({"id": "n", "kind": "text"}), json!({"id": "a b", "kind": "text", "x": 0, "y": 0, "w": 9})] {
+            assert!(write(&[json!({"id": "n", "text": "lost"}), bad.clone()], "agent").is_err(), "{bad}");
+        }
+        assert_eq!(get("n").unwrap()["text"], json!("Only a number"));
+
+        let tick = |a: bool, b: bool| write(&[json!({"id": "c", "items": [{"id": "i1", "text": "Keep the blocks", "done": a}, {"id": "i2", "text": "Late in red", "done": b}]})], "person").unwrap();
+        tick(true, false);
+        tick(true, true);
+        let inbox = st.inbox("chat", 0).unwrap();
+        assert_eq!((inbox.len(), &inbox[0]["text"]), (1, &json!("☑ Keep the blocks · ☑ Late in red")));
+        st.deliver(&[inbox[0]["id"].as_i64().unwrap()]).unwrap();
+        tick(false, true);
+        assert_eq!(st.inbox("chat", 0).unwrap().len(), 2);
+
+        write(&page, "agent").unwrap();
+        assert_eq!(st.shapes(&cid).unwrap().as_array().unwrap().len(), 6);
+        assert_eq!(get("n").unwrap()["x"], json!(500.0));
+        write(&[json!({"id": "c", "items": [{"id": "i1", "text": "Keep three blocks", "done": true}, {"id": "i2", "text": "Late in red", "done": true}]})], "person").unwrap();
+        let mut again = page[2].clone();
+        again["items"] = json!(["Keep the blocks", {"text": "Late in red", "done": false}, "One more"]);
+        write(&[again.clone(), json!({"id": "n", "x": 700})], "agent").unwrap();
+        write(&[again], "agent").unwrap();
+        let items = get("c").unwrap()["items"].clone();
+        assert_eq!(items.as_array().unwrap().iter().map(|i| (i["text"].as_str().unwrap(), i["done"] == true)).collect::<Vec<_>>(), vec![("Keep three blocks", true), ("Late in red", true), ("One more", false)]);
+        assert_eq!(get("n").unwrap()["x"], json!(700.0));
+        assert_eq!(get("c").unwrap()["items"][1]["done"], json!(true));
+        let ask = get("q").unwrap()["ask"].as_i64().unwrap();
+        assert_eq!((st.comment(ask).unwrap()["state"].clone(), st.comment(ask).unwrap()["meta"]["options"].clone()), (json!("asking"), json!(["Right", "Top"])));
+
+        let new = st.import_file(&st.export_file(&fid).unwrap().1, "", "").unwrap();
+        assert_eq!(new["warnings"], json!([]));
+        let nid = s(&st.all("SELECT id FROM canvases WHERE file_id=?", params![new["id"].as_str()]).unwrap()[0], "id");
+        let copy = st.get_canvas(&nid).unwrap();
+        let of = |id: &str| copy["shapes"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap().clone();
+        assert_eq!(of("a")["to"]["artboard"], copy["artboards"][0]["id"]);
+        assert_eq!(st.comment(of("q")["ask"].as_i64().unwrap()).unwrap()["canvas_id"], json!(nid));
+
+        st.answer(ask, "Right", "Ana", false).unwrap();
+        assert_eq!(st.comment(ask).unwrap()["state"], json!("open"));
+        write(&[json!({"id": "c", "items": [{"id": "i2", "text": "Late in red", "done": true}]})], "person").unwrap();
+        write(&page[2..3], "agent").unwrap();
+        assert_eq!(get("c").unwrap()["items"].as_array().unwrap().iter().map(|i| i["text"].as_str().unwrap()).collect::<Vec<_>>(), vec!["Late in red"]);
+        st.draw(&cid, &[], &["n".into()], "person", "").unwrap();
+        assert!(get("a").is_none());
+        write(&page, "agent").unwrap();
+        assert!(get("n").is_none() && get("a").is_none() && get("s").is_some());
+        st.draw(&cid, &page[1..2], &["n".into()], "agent", "").unwrap();
+        assert!(get("n").is_some());
+        st.arrange(&cid, &[json!({"id": aid, "x": 90, "y": 170})], &[json!({"id": "s", "x": 20, "y": 30, "w": 1500, "h": 1100})]).unwrap();
+        let a = st.get_canvas(&cid).unwrap()["artboards"][0].clone();
+        assert_eq!((a["x"].as_f64(), a["y"].as_f64(), get("s").unwrap()["w"].as_f64(), get("s").unwrap()["text"].clone()), (Some(90.0), Some(170.0), Some(1500.0), json!("Your call")));
+        st.trash_canvas(&nid).unwrap();
+        st.purge_canvas(&nid).unwrap();
+        assert!(st.all("SELECT k FROM meta WHERE k=?", params![format!("shapes:{nid}")]).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3540,8 +4074,8 @@ mod tests {
         let c = st.create_canvas("t", "chat", "", "", false).unwrap();
         let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
         let bare = st.export_file(&fid).unwrap().1;
-        st.shape(&cid, &json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "Login"}), None).unwrap();
-        st.shape(&cid, &json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"}), None).unwrap();
+        st.draw(&cid, &[json!({"kind": "text", "x": 10, "y": -20, "w": 200, "h": 40, "text": "Login"})], &[], "person", "").unwrap();
+        st.draw(&cid, &[json!({"kind": "section", "x": 0, "y": 0, "w": 1600, "h": 1000, "text": "Checkout"})], &[], "person", "").unwrap();
         let packed = st.export_file(&fid).unwrap().1;
         let import = |data: &[u8]| -> (Vec<Value>, usize) {
             let r = st.import_file(data, "", "").unwrap();

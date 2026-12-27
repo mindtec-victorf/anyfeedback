@@ -124,8 +124,8 @@ The home page (`http://127.0.0.1:4780/`) shows what waits for you and your files
 searches files, artboards, comments and briefs. Download a file as `.anyc`, or import one with the button or by dropping
 it on the page.
 
-A flow can also explain its back end: the **Back-end** switch shows requests, servers, queues, workers and databases
-as cards joined by numbered wires, with a step-by-step panel that walks through them. The agent posts its doubts on
+A flow can also explain its back end on the same page: requests, servers, queues, workers and databases are cards that open to what
+is inside them, with a step-by-step you can play. The agent posts its doubts on
 the canvas, on an artboard, a node, a wire or the canvas as a whole, usually with options to answer in one click.
 
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.

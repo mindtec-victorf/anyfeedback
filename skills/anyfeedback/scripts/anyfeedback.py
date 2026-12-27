@@ -142,8 +142,8 @@ def _line(item: dict) -> str:
     return f'ANYFEEDBACK comment={item["id"]} canvas={item["canvas_id"]} n={item["number"]} artboard="{label}"{extra} :: {text}'
 
 
-def watch(chat: str) -> None:
-    """Print one line per comment that becomes open for `chat` (new, expired claim or adopted), restarting the server whenever it stops answering, until a newer watch of the same chat starts: each poll carries this process's watcher token (start time in nanoseconds and process id), and when the server answers that a newer watch took over, this one prints "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and returns."""
+def watch(chat: str, once: bool = False) -> None:
+    """With `once`, skip the comments an agent already received and return after the first new ones. Print one line per comment that becomes open for `chat` (new, expired claim or adopted), restarting the server whenever it stops answering, until a newer watch of the same chat starts: each poll carries this process's watcher token (start time in nanoseconds and process id), and when the server answers that a newer watch took over, this one prints "anyfeedback: a newer watch of chat <chat> took over; this watch ends" and returns."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     me = f"{time.time_ns()}-{os.getpid()}"
@@ -160,9 +160,12 @@ def watch(chat: str) -> None:
         except OSError:
             time.sleep(1)
             continue
-        for it in items:
+        fresh = [it for it in items if not (once and it.get("redelivered"))]
+        since = max([since, *(it["seq"] for it in items)])
+        for it in fresh:
             print(_line(it), flush=True)
-            since = max(since, it["seq"])
+        if once and fresh:
+            return
 
 
 def wait(chat: str, timeout: int) -> list:
@@ -189,7 +192,7 @@ Pick a stable chat id for this conversation, for example `codex-<topic>` or `cur
    `$AF create-canvas --title "<title>" --chat <chat-id> --label <topic>` and
    `$AF publish --canvas <canvas> --label "<label>" --file <screen.html>`, or `--url <page of a running app>` to freeze a live artboard (add `--before <test-login url>` or `--state <storageState.json>` when it needs a session). Then `$AF open-canvas --canvas <canvas>` opens it for the person in the AnyFeedback desktop app (smooth zoom, the artboards stay live; it falls back to the browser only when the app is not installed): tell them to use the app, and give the printed `url` only as the address to come back to.
 2. Loop: run `$AF wait --chat <chat-id>`. It blocks until comments arrive and prints them as JSON (`[]` after the timeout: run it again).
-3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text "<goal, who it is for, the person's tastes, what matters>"` (about 800 characters). Answer every new comment at once, before working on any: `$AF state --comment <id> --state doing --text "<what you will do>"` replies on its pin and marks it in progress, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
+3. A line with `brief=missing:<levels>` names briefs still empty: write each before working, with `$AF brief --canvas <canvas> [--artboard <id>] [--whole-file] --text "<goal, who it is for, the person's tastes, what matters>"` (about 800 characters). Answer every new comment at once, before working on any: `$AF reply --comment <id> --text "<what you will do>"` answers on its pin and keeps its place in the queue, so no pin waits without an answer (name your task or card when you have one). Then, for each comment, in order (keep tool calls to a minimum):
    - `$AF start --comment <id> --chat <chat-id> --text "<what you are doing>"` claims it and shows your live status (409 = someone else took it, skip). The JSON has `text`, `anchor`, `meta` and `thread`.
    - Edit the files.
    - `$AF finish --comment <id> --text "<what changed>" --publish <artboard id>=<file>` republishes, replies, marks it delivered (resolved) and clears the status. Add `--review` instead when the person must check it before it counts as done: its pin then waits for their review. Work built in the real project is delivered only after `$AF verify` passes against the approved artboard (or the person accepts a divergence you posted with `$AF diverge`): then `$AF state --comment <id> --state delivered`; until then it is `--state review`. A screenshot is not a proof.
@@ -352,7 +355,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("diverge", help="ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard", required=True, help="the delivered or approved artboard"); s.add_argument("--text", required=True, help='"<item>: <reason>"')
     s = sub.add_parser("mark", help="mark an artboard as chosen, archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence)"); s.add_argument("--artboard", required=True); s.add_argument("--state", required=True, choices=["chosen", "archived", "active", "developing", "delivered"])
-    s = sub.add_parser("inbox", help="list the pending comments of this chat without waiting"); s.add_argument("--chat", required=True); s.add_argument("--since", type=int, default=0)
+    s = sub.add_parser("inbox", help="list the pending comments of this chat without waiting"); s.add_argument("--chat", required=True); s.add_argument("--since", type=int, default=0); s.add_argument("--json", action="store_true", help="every field of each comment, as this script always prints")
     s = sub.add_parser("claim", help="claim a comment so no other agent works on it (409 when someone else has it)"); s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True)
     s = sub.add_parser("status", help="show or clear (empty --text) the live status the people see on the canvas"); s.add_argument("--canvas", required=True); s.add_argument("--text", required=True)
     s.add_argument("--artboards", default=""); s.add_argument("--ttl", type=int, default=120)
@@ -381,7 +384,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("brief", help="show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it, or replace it with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed")
     s.add_argument("--canvas", required=True); s.add_argument("--artboard"); s.add_argument("--whole-file", action="store_true"); s.add_argument("--text")
     s = sub.add_parser("open-canvas", help="open the canvas for the person in the AnyFeedback desktop app, else in the browser"); s.add_argument("--canvas", required=True)
-    s = sub.add_parser("start", help="claim a comment and show the live status in one call")
+    s = sub.add_parser("start", help="claim a comment and show the live status in one call"); s.add_argument("--json", action="store_true", help="every field of the comment, as this script always prints")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--chat", required=True); s.add_argument("--text", required=True); s.add_argument("--artboards", default="")
     s = sub.add_parser("finish", help="republish artboards, reply, resolve and clear the status in one call")
     s.add_argument("--comment", type=int, required=True); s.add_argument("--text", required=True); s.add_argument("--files", default="")
@@ -395,8 +398,8 @@ def parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     s = sub.add_parser("cursor", help="show this agent's named cursor on an element of an artboard, or remove it with --leave")
     s.add_argument("--canvas", required=True); s.add_argument("--agent", required=True); s.add_argument("--artboard", default=""); s.add_argument("--selector", default="")
     s.add_argument("--action", default="point", choices=["point", "click", "select", "type"]); s.add_argument("--text", default=""); s.add_argument("--leave", action="store_true")
-    s = sub.add_parser("watch"); s.add_argument("--chat", required=True)
-    s = sub.add_parser("wait", help="block until comments arrive for this chat and return them as JSON ([] after the timeout: call again)"); s.add_argument("--chat", required=True); s.add_argument("--timeout", type=int, default=600)
+    s = sub.add_parser("watch"); s.add_argument("--chat", required=True); s.add_argument("--once", action="store_true", help="end as soon as a comment no agent received arrives")
+    s = sub.add_parser("wait", help="block until comments arrive for this chat and return them as JSON ([] after the timeout: call again)"); s.add_argument("--chat", required=True); s.add_argument("--timeout", type=int, default=600); s.add_argument("--json", action="store_true", help="every field of each comment, as this script always prints")
     sub.add_parser("agent-guide")
     sub.add_parser("mcp", help="serve the verbs of this CLI as MCP tools over stdio, for any agent that speaks MCP")
     return ap, sub
@@ -413,7 +416,7 @@ def main(argv: list[str] | None = None) -> None:
         server.run(a.port)
         return
     if a.verb == "watch":
-        return watch(a.chat)
+        return watch(a.chat, a.once)
     if a.verb == "mcp":
         return mcp(sub)
     if a.verb == "agent-guide":

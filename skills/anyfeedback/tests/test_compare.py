@@ -100,12 +100,12 @@ def test_the_approved_side_says_when_the_person_approved_that_version(page, base
     shot = page.screenshot()
     page.route("**/checks-only", lambda r: r.fulfill(content_type="text/html", body=CHECKS))
     page.route("**/api/shot?*", lambda r: r.fulfill(content_type="image/png", body=shot))
-    said = """([verdict, at]) => { const d = new Date(); d.setHours(12, 0, 0, 0); const noon = d / 1000;
-        Object.assign(S.artboards[0], { updated_at: noon, versions: [] });
-        S.comments = [{ id: 1, artboard_id: "a1", anchor: { kind: "verdict", verdict }, created_at: noon + at }]; Checks.open("a1"); }"""
-    for verdict, at, shown in (("approved", 1200, "v1, today 12:20"), ("approved", -1200, "v1"), ("active", 1200, "v1")):
+    said = """([rev, at]) => { const d = new Date(); d.setHours(12, 0, 0, 0); const noon = d / 1000;
+        Object.assign(S.artboards[0], { updated_at: noon, versions: [], approval: rev === null ? null : { rev, at: noon + at, by: "V", words: "" } });
+        Checks.open("a1"); }"""
+    for rev, at, shown in ((1, 1200, "v1, today 12:20"), (0, -1200, "v1"), (None, 1200, "v1")):
         page.goto(f"{base}/checks-only")
-        page.evaluate(said, [verdict, at])
+        page.evaluate(said, [rev, at])
         expect(page.locator(".ck-pair .ck-cap span").first).to_have_text(shown)
 
 

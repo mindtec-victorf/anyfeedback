@@ -46,6 +46,7 @@ def setup(browser, base):
     _live(page, a)
     page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').wait_for()
     yield page, base, c, a
+    page.unroute_all(behavior="wait")
     page.close()
 
 
@@ -985,13 +986,15 @@ def test_a_finished_change_is_cleared_or_sent_back_from_the_panel(setup):
     expect(cards).to_have_count(0)
 
 
-def test_an_artboard_shows_only_its_name_until_the_mouse_is_on_it(setup):
+def test_an_artboard_shows_only_its_name_and_state_until_the_mouse_is_on_it(setup):
     page, base, c, a = setup
     ab = page.locator(f'.ab[data-id="{a}"]')
     page.mouse.move(5, 5)
-    for part in (".ab-lab .vd", ".ab-ft"):
-        expect(ab.locator(part)).to_be_hidden()
+    expect(ab.locator(".ab-lab .vd")).to_be_hidden()
+    expect(ab.locator(".ab-ft button:not(.ft-by):visible")).to_have_count(0)
     expect(ab.locator(".ab-lab b")).to_be_visible()
+    expect(ab.locator(".ab-ft")).to_be_visible()
+    expect(ab.locator(".ab-ft")).to_contain_text("Draft")
     ab.locator(".frame").hover()
     for part in (".ab-lab .vd", ".ab-ft"):
         expect(ab.locator(part)).to_be_visible()
@@ -1569,7 +1572,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page.route("**/api/render**", lambda r: held.append(r))
 
     def one_picture(w, label):
-        page.mouse.move(5, 880)
+        page.mouse.move(1300, 880)
         page.wait_for_timeout(300)
         _settled_board(page)
         b = frame.bounding_box()
@@ -1584,7 +1587,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     page.mouse.down()
     page.mouse.move(g["x"] + g["width"] / 2 - 300, g["y"] + g["height"] / 2, steps=8)
     page.mouse.up()
-    page.mouse.move(5, 880)
+    page.mouse.move(1300, 880)
     page.wait_for_timeout(250)
     _steady_frames(page, frame, 1.5, "archived, grip released")
     w = frame.evaluate("n => parseInt(n.style.width)")
@@ -1613,7 +1616,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     k = b["width"] / 768
     spots = [(b["x"] + 150 * k, b["y"] + 40 * k), (b["x"] + 600 * k, b["y"] + 40 * k)]
     live = _board_pixels(page, spots, world=True)
-    page.mouse.move(5, 500)
+    page.mouse.move(1300, 500)
     for _ in range(2):
         page.keyboard.down("Control")
         page.mouse.wheel(0, 100)
@@ -1624,7 +1627,7 @@ def test_board_picture_follows_the_artboard_when_dragged_resized_and_arranged(br
     assert page.evaluate("document.getElementById('stage').classList.contains('far')")
     b = frame.bounding_box()
     k = b["width"] / 768
-    page.mouse.move(5, 880)
+    page.mouse.move(1300, 880)
     page.wait_for_timeout(300)
     _settled_board(page)
     board = _board_pixels(page, [(b["x"] + 150 * k, b["y"] + 40 * k), (b["x"] + 600 * k, b["y"] + 40 * k)], world=True)
@@ -2954,7 +2957,7 @@ def test_full_screen_moves_between_artboards_and_leaves_on_escape(setup):
 def test_the_strip_under_an_artboard_says_where_it_stands(setup):
     page, base, c, a = setup
     strip = page.locator(f'.ab[data-id="{a}"] > .ab-ft')
-    expect(strip.locator("span")).to_have_text("Draft, not approved yet")
+    expect(strip.locator("span")).to_have_text("Draft")
     api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved", "chat_id": "chat-x"})
     expect(strip.locator("span")).to_contain_text("Approved", timeout=5000)
 
@@ -3548,6 +3551,25 @@ def test_the_app_keeps_the_canvas_loaded_behind_the_home_page(browser, base):
     page.close()
 
 
+def test_the_app_keeps_the_canvas_when_a_file_is_opened_before_the_home_page_ends_loading(browser, base):
+    ids = [api(base, "POST", "/api/canvas", {"title": t, "chat_id": "chat-early", "chat_label": "p", "new_file": True})["id"] for t in ("Early one", "Early two")]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    seen = page.frame_locator("#page")
+    page.goto(f"{base}/app#/c/{ids[0]}")
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    page.evaluate("document.getElementById('page').contentWindow.kept = 1")
+    held = []
+    page.route("**/local.js*", lambda r: held.append(r))
+    seen.locator("#t-home").click()
+    card = seen.locator(".card", has_text="Early two").first
+    expect(card).to_be_visible(timeout=10000)
+    assert page.evaluate("document.getElementById('page').contentDocument.readyState") == "loading" and held
+    card.click(position={"x": 20, "y": 20})
+    expect(seen.locator("#title")).to_have_text("Early two", timeout=10000)
+    assert page.evaluate("document.getElementById('page').contentWindow.kept") == 1
+    page.close()
+
+
 def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Nothing", "chat_id": "chat-nothing", "chat_label": "p", "new_file": True})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
@@ -3592,14 +3614,63 @@ def test_a_canvas_from_an_engine_without_releases_opens(setup):
     assert errors == []
 
 
+def test_moving_the_canvas_before_its_state_arrives_raises_no_error(setup):
+    page, base, c, a = setup
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    held = []
+    page.route(f"**/api/canvas/{c}", lambda route: held.append(route) if len(held) < 1 else route.continue_())
+    page.reload()
+    page.wait_for_function("document.readyState === 'complete'")
+    page.mouse.move(700, 400)
+    page.mouse.wheel(0, 200)
+    page.wait_for_timeout(400)
+    for route in held:
+        route.continue_()
+    page.unroute(f"**/api/canvas/{c}")
+    expect(page.locator(f'.ab[data-id="{a}"]')).to_be_visible(timeout=10000)
+    assert errors == []
+
+
 def test_a_stage_scrolled_by_the_browser_moves_the_camera_instead(setup):
     page, base, c, a = setup
     page.evaluate("document.getElementById('world').append(Object.assign(document.createElement('i'), { style: 'position:absolute;left:0;top:9000px;width:1px;height:1px' }))")
     before = page.locator(f'.ab[data-id="{a}"]').bounding_box()
-    page.evaluate("document.getElementById('stage').scrollTop = 300")
+    page.evaluate("dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })); document.getElementById('stage').scrollTop = 300")
     page.wait_for_timeout(300)
     assert page.evaluate("document.getElementById('stage').scrollTop") == 0
     assert abs(before["y"] - 300 - page.locator(f'.ab[data-id="{a}"]').bounding_box()["y"]) < 2
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
+def test_the_camera_follows_a_text_written_past_the_bottom_of_the_window(setup):
+    page, base, c, a = setup
+    page.keyboard.press("KeyT")
+    page.mouse.click(1200, 780)
+    editor = page.locator('.shape.text [contenteditable="plaintext-only"]')
+    expect(editor).to_be_focused()
+    top = editor.bounding_box()["y"]
+    for n in range(12):
+        page.keyboard.type(f"line {n}")
+        page.keyboard.press("Shift+Enter")
+    page.keyboard.type("end")
+    page.wait_for_timeout(300)
+    b = editor.bounding_box()
+    assert b["y"] < top - 50 and b["y"] + b["height"] <= 905
+
+
+def test_an_artboard_that_scrolls_itself_into_view_leaves_the_camera_still_when_it_loads_and_when_it_is_republished(setup):
+    page, base, c, a = setup
+    page.route("**/api/shot*", lambda r: r.fulfill(status=404, body="{}", content_type="application/json"))
+    camera = lambda: page.evaluate("getComputedStyle(document.getElementById('world')).transform")
+    before, b = camera(), None
+    for n in ("1", "2"):
+        html = f"<body><p id='spot'>{n}</p><script>spot.scrollIntoView(); setTimeout(() => spot.dataset.went = {n}, 100)</script></body>"
+        b = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Far", "html": html, "width": 1200, "height": 760, "x": 2600, "y": 0, **({"artboard_id": b} if b else {})})["id"]
+        expect(page.frame_locator(f'.ab[data-id="{b}"] iframe:not(.next)').locator(f"#spot[data-went='{n}']")).to_have_count(1, timeout=15000)
+        page.wait_for_timeout(300)
+        assert page.locator(f'.ab[data-id="{b}"] .frame').bounding_box()["x"] >= 1600
+        assert camera() == before
 
 
 def test_the_banner_stays_between_the_open_panels_and_above_the_hint(browser, base):

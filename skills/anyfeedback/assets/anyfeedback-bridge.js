@@ -129,6 +129,24 @@
   };
 
   /**
+   * Find the element an arrow leaves from: the first visible one `sel` picks in the page or in an open shadow root, else the first one
+   * hidden; `text=<words>` picks by what it says, a button or link first, whole text before part of it, whatever the case.
+   * @param {string} sel CSS selector or text=<words>
+   * @returns {(Element|null)} the element, or null when there is none
+   */
+  const seek = (sel) => {
+    const roots = [document], all = [];
+    for (let i = 0; i < roots.length; i++) for (const n of roots[i].querySelectorAll("*")) { all.push(n); if (n.shadowRoot) roots.push(n.shadowRoot); }
+    const seen = (l) => l.find((n) => n.checkVisibility({ visibilityProperty: true }) && n.getClientRects().length) || l[0] || null;
+    if (!sel.startsWith("text=")) { try { return seen(roots.flatMap((r) => [...r.querySelectorAll(sel)])); } catch (e) { return null; } }
+    const want = sel.slice(5).replace(/\s+/g, " ").trim().toLowerCase(), says = (n) => (n.value && n.matches("input") ? n.value : n.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (!want) return null;
+    const keys = all.filter((n) => n.matches("a, button, summary, label, input[type=submit], input[type=button], [role=button], [role=link], [role=tab], [role=menuitem], [onclick]"));
+    const texts = all.filter((n) => !n.matches("html, head, head *, body, script, style, template") && ![...n.children].some((c) => says(c) === want));
+    return seen(keys.filter((n) => says(n) === want)) || seen(texts.filter((n) => says(n) === want)) || seen(keys.filter((n) => says(n).includes(want)));
+  };
+
+  /**
    * Find the element an anchor points to: the body with found "board" for an anchor on the whole artboard, else by selector
    * with the same text, then by same tag and text, then by selector alone (found "changed"); null with found "none" when
    * nothing matches.
@@ -692,7 +710,8 @@
               w: Math.round(rc.w * (b.x1 - b.x0)), h: Math.round(rc.h * (b.y1 - b.y0)) };
           }
           if (a.board) return { id: it.id, x: 14, y: 14, found: "board" };
-          const { el, found } = resolve(a);
+          const port = String(it.id).startsWith("e:") ? seek(a.selector || "") : null;
+          const { el, found } = String(it.id).startsWith("e:") ? { el: port, found: port ? "selector" : "none" } : resolve(a);
           const rel = a.rel || { x: 0.5, y: 0.5 };
           if (el) {
             const r = el.getBoundingClientRect();
