@@ -25,12 +25,11 @@ addEventListener("scroll", (e) => {
 }, true);
 """
 GUARD = """
+let tabAt = -1e4;
+addEventListener("keydown", (e) => { if (e.key === "Tab") tabAt = performance.now(); }, true);
 addEventListener("scroll", (e) => {
-  const stage = e.target, x = stage.scrollLeft, y = stage.scrollTop;
-  if (stage.id !== "stage" || (!x && !y)) return;
-  const a = document.activeElement, v = stage.getBoundingClientRect(), r = a.getBoundingClientRect();
-  const own = stage.contains(a) && (a.tagName !== "IFRAME" || !!a.closest(".frame.touched"));
-  if (own && (r.left + x < v.left || r.top + y < v.top || r.right + x > v.right || r.bottom + y > v.bottom)) return;
+  const stage = e.target;
+  if (stage.id !== "stage" || (!stage.scrollLeft && !stage.scrollTop) || performance.now() - tabAt < 500) return;
   stage.scrollTo(0, 0);
   e.stopImmediatePropagation();
 }, true);
@@ -201,3 +200,38 @@ def test_what_an_arriving_artboard_does_to_the_camera(browser, base, person):
     page.wait_for_timeout(1500)
     print("RESULT", json.dumps({"arrives": person, "before": before, "after": _rest(page)}))
     page.close()
+
+
+def test_what_tab_does_inside_an_artboard_that_is_partly_off_view(browser, base):
+    fields = "<button style='position:absolute;left:20px;top:200px'>one</button><button style='position:absolute;left:1100px;top:200px'>two</button>"
+    page, c, ids = _open(browser, base, {"Seen": ("", 0, 0), "Fields": (fields, 1300, 0)})
+    _look_closer(page, ids["Fields"])
+    page.mouse.move(800, 450)
+    page.mouse.click(800, 450)
+    page.wait_for_timeout(600)
+    b = page.locator(f'.ab[data-id="{ids["Fields"]}"] .frame').bounding_box()
+    frame = next(f for f in page.frames if ids["Fields"] in f.url)
+    seen = []
+    for _ in range(3):
+        before = _cam(page)
+        page.evaluate("__scrolls.length = 0")
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(500)
+        seen.append({"in": frame.evaluate("document.activeElement.textContent.slice(0, 5)"), "before": before, "after": _rest(page), "scrolls": page.evaluate("__scrolls")})
+    print("RESULT", json.dumps({"tab inside": seen, "frame": b}))
+    page.close()
+
+
+def test_a_focused_pin_off_view_does_not_open_the_way(browser, base):
+    page, c, ids = _open(browser, base, {"Seen": ("", 0, 0), "Loading": (PULLS["scrollIntoView"], 1800, 500)}, slow="Loading")
+    page.evaluate("(id) => { const b = document.createElement('button'); b.id = 'kept'; b.style.cssText = 'position:absolute;left:900px;top:0'; document.querySelector(`.ab[data-id=\"${id}\"]`).append(b); }", ids["Loading"])
+    before = _look_closer(page, ids["Seen"])
+    page.evaluate("document.getElementById('kept').focus({ preventScroll: true })")
+    for r in page.held:
+        r.continue_()
+    page.unroute_all(behavior="ignoreErrors")
+    page.wait_for_timeout(3000)
+    after = _rest(page)
+    print("RESULT", json.dumps({"focused pin": True, "before": before, "after": after}))
+    page.close()
+    assert after == before
