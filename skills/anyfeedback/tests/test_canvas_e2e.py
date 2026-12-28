@@ -3585,7 +3585,7 @@ def _titled(base, *titles):
 
 
 @contextmanager
-def _held(page, *ids):
+def _answers_held(page, *ids):
     """Hold the answers about these canvases and give the list of the requests held, by id; those left are let go at the end."""
     held, on = {c: [] for c in ids}, [True]
 
@@ -3637,7 +3637,7 @@ def test_every_canvas_opened_after_another_shows_the_loading_screen_until_it_is_
     page.locator("#t-nav").click()
     expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
     for id, title, leave in ((b, "Switch two", None), (a, "Switch one", page.go_back), (b, "Switch two", page.go_forward), (a, "Switch one", None)):
-        with _held(page, id) as held:
+        with _answers_held(page, id) as held:
             if leave:
                 leave()
                 page.wait_for_function(COVERED, timeout=5000)
@@ -3660,7 +3660,7 @@ def test_the_late_answer_of_a_canvas_left_never_shows_over_the_one_asked_for_las
     page.locator("#t-nav").click()
     expect(page.locator(f'.nav a[data-id="{c}"]')).to_be_visible()
     page.wait_for_timeout(500)
-    with _held(page, a, b, c) as held:
+    with _answers_held(page, a, b, c) as held:
         api(base, "POST", f"/api/canvas/{a}/artboards", {"label": "More", "html": PAGE_A})
         _asked(page, held[a])
         _covered_at_once(page, b)
@@ -3833,12 +3833,12 @@ def test_the_app_shows_the_loading_screen_for_another_canvas_and_none_for_the_on
     assert not page.evaluate(f"() => {{ show('/c/{a}'); return {inside}; }}")
     expect(seen.locator("#title")).to_have_text("App one")
     page.evaluate("() => show('/')")
-    with _held(page, b) as held:
+    with _answers_held(page, b) as held:
         assert page.evaluate(f"() => {{ show('/c/{b}'); return {inside}; }}")
         _asked(page, held[b])
     expect(seen.locator("#title")).to_have_text("App two", timeout=10000)
     expect(seen.locator("#loader")).to_be_hidden(timeout=10000)
-    with _held(page, b) as held:
+    with _answers_held(page, b) as held:
         page.goto("about:blank")
         page.goto(f"{base}/app#/c/{b}", wait_until="commit")
         _asked(page, held[b])
