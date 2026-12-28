@@ -176,7 +176,7 @@
    * Without `renderNode`, each node is a section with a label and a sandboxed iframe of `src` or `srcdoc`;
    * with it, the canvas creates an empty section and calls `renderNode(node, section, isNew)` on every set.
    * The handle exposes `cam` {x, y, s}, `userCam` (true once the person moved the camera), `world`, and
-   * set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, grab and on.
+   * set, fit, look, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, nodeEl, edgePoint, setPort, setPorts, grab and on.
    * The screens of the main path come first in their columns, so the path reads as one row; an edge that skips a column or
    * goes back is dashed. Hovering a screen puts it in focus (see `focus`).
    * @param {HTMLElement} stage element that clips the canvas; its size is the viewport of the camera
@@ -1326,8 +1326,15 @@
      * @param {({x: number, y: number}|null)} p start point in content px, or null
      * @returns {void}
      */
-    const setPort = (id, p) => {
-      if (p) ports.set(id, p); else ports.delete(id);
+    const setPort = (id, p) => setPorts([[id, p]]);
+
+    /**
+     * Do what `setPort` does for many edges, drawing them all once.
+     * @param {Array<[string, ({x: number, y: number}|null)]>} list id and start point of each edge
+     * @returns {void}
+     */
+    const setPorts = (list) => {
+      for (const [id, p] of list) if (p) ports.set(id, p); else ports.delete(id);
       drawEdges();
     };
 
@@ -1501,7 +1508,7 @@
       return new Map([...pos].map(([id, p]) => [id, { x: p.x - x, y: p.y - y }]));
     };
 
-    Object.assign(c, { set, fit, look, travel, pulse, light, plan, tidy, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, origin: () => origin, nodeEl, edgePoint, setPort, grab, on });
+    Object.assign(c, { set, fit, look, travel, pulse, light, plan, tidy, setLook, focus, story, path, panBy, shift, zoomAt, wheel, key, toScreen, toWorld, box, origin: () => origin, nodeEl, edgePoint, setPort, setPorts, grab, on });
     set({ nodes: opts.nodes || [], edges: opts.edges || [] });
     return c;
   };

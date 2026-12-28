@@ -2263,12 +2263,12 @@ body.be #t-width, body.be #t-arch { display: none; }
    * picture for SWAP_MS and starts SWAP_GAP after the frame that first drew the one before; one out of view or under its live page changes at once. A picture
    * waits for the earlier ones that arrived and are being made ready (`f.readying`), and at most SWAP_WAIT for the earlier ones still
    * being taken or loaded; those are late from then on and hold nobody again, so a slow or failed one costs the others one wait at
-   * most. Each change comes with a wave where one runs (see `wave`), and fades otherwise. In a hidden tab the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
+   * most. Each change comes with a wave where one runs (see `wave`), and fades otherwise. In a hidden tab, or behind the home page in the app, the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
    * @returns {void}
    */
   const cascade = () => {
     clearTimeout(swapTimer);
-    const calm = document.hidden;
+    const calm = Waves.away();
     if (swapped && !calm) return;
     for (;;) {
       const order = byRank(), now = performance.now();
@@ -2475,21 +2475,8 @@ body.be #t-width, body.be #t-arch { display: none; }
     }
   };
 
-  let shotsOut = 0, restTimer = 0, leaving = new AbortController();
+  let shotsOut = 0, restTimer = 0;
   const shotWait = [];
-
-  /**
-   * Stop all that the canvas being left still loads, its pictures and the pages of its artboards, so the few connections the browser
-   * opens to one address are free for the canvas that opens. A frame the next canvas keeps, for an artboard of the same id, asks
-   * for its page and its picture again.
-   * @returns {void}
-   */
-  const abandon = () => {
-    leaving.abort();
-    leaving = new AbortController();
-    for (const f of frames.values()) { f.stillWant = f.loadWant = null; f.stillKey = f.cacheTried = ""; }
-    for (const f of frames.values()) unload(f);
-  };
 
   /**
    * Fetch the picture at `url` (`/api/shot` or `/api/render`) for frame `f` and read it whole, with at most STILL_JOBS of these
@@ -2498,7 +2485,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    * cascade. The browser opens six connections to one address and the live events hold one, so a comment or a page always
    * finds one free however many pictures are wanted. A response that is not a picture is read whole too, so its connection is free when its turn ends.
    * A request that ends hands its turn to the next one, so no other gets in between. One that `wanted` no longer answers true
-   * for when its turn comes is not sent and hands the turn on. All of them stop, and fail, when the canvas is left (see `abandon`).
+   * for when its turn comes is not sent and hands the turn on.
    * @param {string} url picture address
    * @param {Object} f frame record the picture is for
    * @param {function(): boolean} [wanted] whether the picture is still of use
@@ -2506,12 +2493,11 @@ body.be #t-width, body.be #t-arch { display: none; }
    * set on one the server took before the way it waits for a page changed
    */
   const shotFetch = async (url, f, wanted = () => true) => {
-    const { signal } = leaving;
     if (shotsOut >= STILL_JOBS) await new Promise((go) => shotWait.push({ go, f, ask: url.endsWith("&only=1") }));
     else shotsOut++;
     try {
       if (!wanted()) return null;
-      const res = await fetch(url, { signal });
+      const res = await fetch(url);
       const body = await res.blob();
       if (res.headers.get("x-old")) body.old = true;
       return res.ok ? body : null;
@@ -2619,7 +2605,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     } catch {}
     stillRunning--;
     f.printing = false;
-    if (!f.still && !f.stillWant && f.stillKey === key) unveil(f);
+    if (!f.still && !f.stillWant) unveil(f);
     pumpStills();
     cascade();
   };
@@ -2721,23 +2707,24 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {void}
    */
   const recallPorts = () => {
+    const found = [];
     for (const e of S.edges || []) {
       const p = e.port;
       if (p == null || (ported.get(e.id) || [])[0] === portKey(e)) continue;
       const at = p && !p.hidden ? [portKey(e), p.x, p.y] : [portKey(e)];
       ported.set(e.id, at);
-      cv.setPort(e.id, at.length > 1 ? { x: p.x, y: p.y } : null);
+      found.push([e.id, at.length > 1 ? { x: p.x, y: p.y } : null]);
     }
-    if (portsOf === ID) return;
-    portsOf = ID;
     let kept = {};
-    try { kept = JSON.parse(getPref("anyfeedback.ports." + ID, "{}")); } catch (e) { return; }
+    if (portsOf !== ID) try { kept = JSON.parse(getPref("anyfeedback.ports." + ID, "{}")); } catch (e) { kept = {}; }
+    portsOf = ID;
     for (const e of S.edges || []) {
       const p = kept[e.id];
       if (!Array.isArray(p) || p[0] !== portKey(e)) continue;
       ported.set(e.id, p);
-      cv.setPort(e.id, p.length > 1 ? { x: p[1], y: p[2] } : null);
+      found.push([e.id, p.length > 1 ? { x: p[1], y: p[2] } : null]);
     }
+    if (found.length) cv.setPorts(found);
   };
 
   /**
@@ -6641,21 +6628,22 @@ body.be #t-width, body.be #t-arch { display: none; }
       const id = ID, mine = ++asked, before = edits, early = EARLY.canvas, at = outbox.begin();
       EARLY.canvas = null;
       try {
-        if (!S) openStep(0.1);
+        if (!S) openStep(0.05);
         const r = await (early || fetch(`/api/canvas/${id}`));
-        if (!S && r.ok && id === ID) openStep(0.4);
+        if (!S && r.ok && id === ID) openStep(0.1);
         const text = await r.text();
         if (id !== ID || (!r.ok && S)) return;
         if (r.status === 404) { missing = true; return; }
         if (!r.ok) throw new Error(r.status);
         const data = JSON.parse(text);
         data.releases = data.releases || [];
-        if (!S) { openStep(0.5, L.openDraw.replace("{m}", data.artboards.length)); await painted(); }
+        if (!S) { openStep(0.15, L.openDraw.replace("{m}", data.artboards.length)); await painted(); }
         if (id !== ID || mine < applied || (S && (saving || before !== edits))) return;
         applied = mine;
         lastRead = text;
         outbox.over(data, ID, at);
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
+        if (!prev) openStep(0.65);
         loadBrief(!prev);
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { (window.requestIdleCallback || setTimeout)(visited); pollAgent(); if (!still() && UI.effects() === "full") Motion.enter(stage, "fade"); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
@@ -8733,7 +8721,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     } else if (m.type === "context") {
       openCtx(id, m);
     } else if (m.type === "positions") {
-      const before = unplaced().size;
+      const before = unplaced().size, found = [];
       for (const it of m.items) {
         if (typeof it.id === "string" && it.id.startsWith("p:")) placeAgent(it.id.slice(2), it);
         else if (typeof it.id === "string" && it.id.startsWith("t:")) subPos.set(it.id, Object.assign({ artboard: id }, it));
@@ -8741,7 +8729,7 @@ body.be #t-width, body.be #t-arch { display: none; }
           const e = (S.edges || []).find((x) => x.id === it.id.slice(2));
           if (e) ported.set(e.id, it.found === "none" ? [portKey(e)] : [portKey(e), it.x, it.y]);
           if (e) setPref("anyfeedback.ports." + ID, JSON.stringify(Object.fromEntries(S.edges.filter((x) => ported.has(x.id)).map((x) => [x.id, ported.get(x.id)]))));
-          cv.setPort(it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y });
+          found.push([it.id.slice(2), it.found === "none" ? null : { x: it.x, y: it.y }]);
         }
         else if (typeof it.id === "string" && it.id.startsWith("a:")) {
           const a = S.artboards.find((x) => x.id === id);
@@ -8749,6 +8737,7 @@ body.be #t-width, body.be #t-arch { display: none; }
         }
         else pos.set(it.id, it);
       }
+      if (found.length) cv.setPorts(found);
       drawWires();
       drawPins();
       if (unplaced().size !== before) { keepCache.key = ""; lazyCheck(); }
@@ -9281,11 +9270,13 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Fill the list of this canvas's artboards in the left menu: state dot, name and state word; a row centers its artboard and
-   * right-click opens the artboard menu. Archived artboards leave the list while they are hidden from the canvas.
+   * right-click opens the artboard menu. Archived artboards leave the list while they are hidden from the canvas. The rows of a canvas
+   * that opens take the place of the ones of the canvas left without moving.
    * @returns {void}
    */
   const drawBoards = () => {
-    const box = $("nav-boards");
+    const box = $("nav-boards"), opens = drawBoards.of !== ID;
+    drawBoards.of = ID;
     const arts = level ? [] : S.artboards.filter((a) => !(hideArchived && a.state === "archived"));
     const focused = box.contains(document.activeElement) && document.activeElement.dataset.board;
     $("nav-boards-l").textContent = L.boardsIn.replace("{page}", S.title);
@@ -9299,8 +9290,8 @@ body.be #t-width, body.be #t-arch { display: none; }
       b.addEventListener("click", () => centerOn(a.id));
       b.addEventListener("contextmenu", (e) => { e.preventDefault(); boardRowMenu(a.id, e.clientX, e.clientY, b); });
       return b;
-    })));
-    filterNav();
+    })), opens);
+    filterNav(opens);
     if (focused) { const b = box.querySelector(`[data-board="${focused}"]`); if (b) b.focus(); }
   };
 
@@ -9325,10 +9316,11 @@ body.be #t-width, body.be #t-arch { display: none; }
    * Run `change` on the left menu and animate what it moved (see `Motion.flow`); the first rows the menu ever shows come in one after
    * the other instead (see `enterRows`).
    * @param {function(): void} change change to the menu's content
+   * @param {boolean} [quiet] whether to change it without moving anything
    * @returns {void}
    */
-  const slide = (change) => {
-    if (cascaded) { Motion.flow($("nav"), change, ROWS); return; }
+  const slide = (change, quiet = false) => {
+    if (cascaded) { Motion.flow($("nav"), change, { ...ROWS, quiet }); return; }
     change();
     enterRows();
   };
@@ -9389,12 +9381,12 @@ body.be #t-width, body.be #t-arch { display: none; }
    * Hide the rows of the left menu whose name does not hold what is typed in its search field, and the pages being trashed.
    * @returns {void}
    */
-  const filterNav = () => slide(() => {
+  const filterNav = (quiet) => slide(() => {
     const q = $("nav-find").value.trim().toLowerCase();
     for (const r of $("nav").querySelectorAll(".nav-list .row")) {
       r.hidden = loadNav.gone.has(r.dataset.id) || !r.querySelector(".t").textContent.toLowerCase().includes(q);
     }
-  });
+  }, quiet);
 
   /**
    * Mark artboard `id` as the selected one, on the canvas, in the left menu and for the brief.
@@ -9422,7 +9414,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     select(id);
   };
 
-  $("nav-find").addEventListener("input", filterNav);
+  $("nav-find").addEventListener("input", () => filterNav());
   $("nav-new").addEventListener("click", async () => {
     if (!S) return;
     const title = `${L.page} ${$("nav-pages").childElementCount + 1}`;
@@ -9478,7 +9470,6 @@ body.be #t-width, body.be #t-arch { display: none; }
     $("roster").replaceChildren();
     $("agent-pic").hidden = true;
     clearTimeout(camSave);
-    if (id !== ID) abandon();
     ID = id;
     S = EARLY.canvas = null;
     openLoader();
@@ -9909,8 +9900,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Move the bar of the loading screen to `part`, a step of the opening that did happen, with what is being done now in words. The bar
    * never goes back: a step already passed changes nothing. The words leave a link to the home page in place.
-   * @param {number} part how much is done, from 0 to 1: 0.1 the canvas was asked for, 0.4 the server answered, 0.5 the answer was read and
-   * 1 the canvas is ready to show; without WebGL, from 0.6 to 1 as the screens in view get ready
+   * @param {number} part how much is done, from 0 to 1, near the share of the time each step takes: 0.05 the canvas was asked for, 0.1 the server
+   * answered, 0.15 the answer was read, 0.65 the artboards are in place and 1 the canvas is ready to show; without WebGL, from 0.65 to 1 as the screens in view get ready
    * @param {string} [text] what is being done now; what was written stays without it
    * @returns {void}
    */
@@ -9969,7 +9960,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       }
       if (!gl) {
         const seen = byRank().filter(({ f, tier }) => tier < 2 && !f.waits), done = seen.filter(({ f }) => f.ready || f.still).length;
-        openStep(seen.length ? 0.6 + 0.4 * (done / seen.length) : 1, L.openReady.replace("{n}", done).replace("{m}", seen.length));
+        openStep(seen.length ? 0.65 + 0.35 * (done / seen.length) : 1, L.openReady.replace("{n}", done).replace("{m}", seen.length));
         if (done < seen.length && performance.now() - t0 < 15000) { openLoader.wait = setTimeout(tick, 100); return; }
       }
       openStep(1);

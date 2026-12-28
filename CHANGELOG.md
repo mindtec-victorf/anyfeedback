@@ -5,7 +5,9 @@
 - **The loading screen shows how far it got:** the bar moves when the canvas was asked for, when the server answered, when the answer was read
   and when the artboards are in place, and says what it is doing. A light runs over it all the while, also when the page is busy, and stays
   still with reduced motion or with the effects off.
-- **Changing canvas stops what the one you left was loading**, its pictures and pages, so they no longer hold the connections the new one needs.
+- **Changing canvas with the left menu open is lighter:** the rows of the new canvas take their place without an animation behind the loading
+  screen, and arrows that leave from an element are drawn once instead of once for each.
+- **A canvas left behind the home page rests:** in the app, its pictures change without the wave nobody sees.
 
 ## 2.11.1
 

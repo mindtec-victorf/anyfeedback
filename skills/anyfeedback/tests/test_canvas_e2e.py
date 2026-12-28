@@ -3676,13 +3676,13 @@ def test_the_bar_of_the_loading_screen_follows_what_happened_and_moves_while_it_
     with _answers_held(page, b) as held:
         assert _covered_at_once(page, b)
         _asked(page, held[b])
-        expect(page.get_by_role("progressbar", name=re.compile("Opening the canvas|Abrindo o canvas"))).to_have_attribute("aria-valuenow", "10")
+        expect(page.get_by_role("progressbar", name=re.compile("Opening the canvas|Abrindo o canvas"))).to_have_attribute("aria-valuenow", "5")
         expect(page.locator("#ld-txt")).to_have_text(re.compile("Fetching the artboards|Buscando as pranchetas"))
-        assert set(page.evaluate("window.steps")) == {0, 10}
+        assert set(page.evaluate("window.steps")) == {0, 5}
         assert page.evaluate(LOADER_MOVES) == [["transform"]]
     expect(page.locator("#loader")).to_be_hidden(timeout=10000)
     steps = page.evaluate("window.steps")
-    assert steps == sorted(steps) and {0, 10, 40, 50, 100} <= set(steps) and steps[-1] == 100
+    assert steps == sorted(steps) and {0, 5, 10, 15, 65, 100} <= set(steps) and steps[-1] == 100
     page.close()
 
 
@@ -3698,30 +3698,52 @@ def test_the_loading_screen_keeps_still_for_who_asks_for_no_motion(browser, base
     with _answers_held(page, b) as held:
         assert _covered_at_once(page, b)
         _asked(page, held[b])
-        expect(page.locator("#ld-bar")).to_have_attribute("aria-valuenow", "10")
+        expect(page.locator("#ld-bar")).to_have_attribute("aria-valuenow", "5")
         assert page.evaluate("document.getElementById('ld-bar').getAnimations({ subtree: true }).length") == 0
     expect(page.locator("#loader")).to_be_hidden(timeout=10000)
     expect(page.locator("#title")).to_have_text("Still two")
     page.close()
 
 
-def test_the_pictures_a_canvas_still_waits_for_stop_when_it_is_left(browser, base):
-    a, b = _titled(base, "Busy one", "Busy two")
+def test_the_rows_of_another_canvas_take_their_place_in_the_menu_without_moving(browser, base):
+    a, b = _titled(base, "Rows one", "Rows two")
+    for c in (a, b):
+        for i in range(6):
+            api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"Row {i}", "html": PAGE_A})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
-    page.add_init_script("""(() => { const real = window.fetch; window.stopped = 0;
-        window.fetch = (url, ...rest) => { const got = real(url, ...rest); if (String(url).includes('/api/shot')) got.catch((e) => { if (e.name === 'AbortError') window.stopped++; }); return got; }; })()""")
-    taken = []
-    page.route("**/api/shot?*", lambda r: r.fulfill(status=404) if "only=1" in r.request.url else taken.append(r))
     open_canvas(page, f"{base}/c/{a}")
-    _asked(page, taken)
     page.locator("#t-nav").click()
     expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
-    assert page.evaluate("window.stopped") == 0
+    expect(page.locator("#nav-boards .brd")).to_have_count(7)
+    page.evaluate("""() => {
+        const real = Element.prototype.animate;
+        window.moved = [];
+        Element.prototype.animate = function (...o) { if (this.matches('.nav .brd')) window.moved.push(this.textContent); return real.apply(this, o); };
+    }""")
     _covered_at_once(page, b)
-    page.wait_for_function("window.stopped > 0", timeout=5000)
-    expect(page.locator("#title")).to_have_text("Busy two", timeout=10000)
-    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
-    expect(page.locator(".ab")).to_have_count(1)
+    expect(page.locator("#title")).to_have_text("Rows two", timeout=10000)
+    expect(page.locator("#loader")).to_be_hidden(timeout=10000)
+    expect(page.locator("#nav-boards .brd")).to_have_count(7)
+    assert page.evaluate("window.moved") == []
+    page.locator("#nav-find").fill("row 1")
+    expect(page.locator("#nav-boards .brd:not([hidden])")).to_have_count(1)
+    assert page.evaluate("window.moved.length") > 0
+    page.close()
+
+
+def test_no_wave_runs_on_a_canvas_left_behind_the_home_page(browser, base):
+    a = _titled(base, "Behind")[0]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    seen = page.frame_locator("#page")
+    wave = """(frame) => document.querySelector(frame).contentWindow.eval("Waves.change(document.querySelector('.ab .frame'), { from: Object.assign(document.createElement('canvas'), { width: 8, height: 8 }) })")"""
+    page.goto(f"{base}/app#/c/{a}")
+    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
+    expect(seen.locator(".ab .frame")).to_be_visible()
+    assert page.evaluate(wave, "#page") is True
+    page.evaluate("() => show('/')")
+    assert page.evaluate(wave, "iframe.away") is False
+    page.evaluate("(path) => show(path)", f"/c/{a}")
+    assert page.evaluate(wave, "#page") is True
     page.close()
 
 
