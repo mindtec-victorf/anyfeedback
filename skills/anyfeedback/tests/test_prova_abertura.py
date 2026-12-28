@@ -200,7 +200,7 @@ def _measured_page(browser: Browser, texts: dict[str, str], headers: dict[str, s
     page.set_default_timeout(45000)
     page.route(re.compile(r"^[^#?]+/c/[a-z0-9]+$"), lambda r: r.fulfill(status=200, headers=headers, body=texts["canvas.html"]))
     for name in SCRIPTS:
-        page.route(f"**/{name}", lambda r, body=texts[name]: r.fulfill(status=200, content_type="text/javascript; charset=utf-8", body=body))
+        page.route(f"**/{name}", lambda r, _, body=texts[name]: r.fulfill(status=200, content_type="text/javascript; charset=utf-8", body=body))
     tools = context.new_cdp_session(page)
     tools.send("Emulation.setCPUThrottlingRate", {"rate": cpu})
     try:
