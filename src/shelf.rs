@@ -1,8 +1,8 @@
 use crate::{Error, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
-use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const APP: &str = "app:";
@@ -55,19 +55,38 @@ pub fn tidy(p: &Path) -> PathBuf {
     out
 }
 
-/// Return what `f` answers with a connection to the database `db` that waits up to 10 s for a lock; each thread keeps the
-/// connection of the last database it used, so reading many files opens it once.
+/// The last connections to databases used, at most 4, the latest last. They belong to no thread, so a thread that ends loses none.
+struct Idle(Mutex<Vec<(PathBuf, Connection)>>);
+
+impl Idle {
+    /// Return what `f` answers with the latest connection to the database `db`, or with a new one that waits up to 10 s for a
+    /// lock when all are in use, and keep it for the next call, with what it has in its cache.
+    fn with<T>(&self, db: &Path, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        let list = || self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = { let mut l = list(); l.iter().rposition(|(p, _)| p == db).map(|n| l.remove(n).1) };
+        let mut c = match kept {
+            Some(c) => c,
+            None => {
+                let c = Connection::open(db)?;
+                c.busy_timeout(Duration::from_secs(10))?;
+                c.execute_batch("PRAGMA synchronous=NORMAL")?;
+                c
+            }
+        };
+        let out = f(&mut c);
+        let mut l = list();
+        l.push((db.to_path_buf(), c));
+        let old = if l.len() > 4 { Some(l.remove(0)) } else { None };
+        drop(l);
+        drop(old);
+        out
+    }
+}
+
+/// Return what `f` answers with a connection to the database `db`, one of those the process keeps (see `Idle::with`).
 fn with<T>(db: &Path, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
-    thread_local! { static LAST: RefCell<Option<(PathBuf, Connection)>> = const { RefCell::new(None) }; }
-    LAST.with_borrow_mut(|last| {
-        if last.as_ref().is_none_or(|(p, _)| p != db) {
-            let c = Connection::open(db)?;
-            c.busy_timeout(Duration::from_secs(10))?;
-            c.execute_batch("PRAGMA synchronous=NORMAL")?;
-            *last = Some((db.to_path_buf(), c));
-        }
-        f(&mut last.as_mut().expect("set above").1)
-    })
+    static IDLE: Idle = Idle(Mutex::new(Vec::new()));
+    IDLE.with(db, f)
 }
 
 /// Return `e` as an I/O error with its message.
@@ -212,6 +231,19 @@ pub fn write(p: &Path, body: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn threads_that_come_and_go_share_one_connection() {
+        let db = std::env::temp_dir().join(format!("anyfeedback-idle-{}.db", rand::random::<u64>()));
+        let idle = Idle(Mutex::new(Vec::new()));
+        idle.with(&db, |c| c.execute_batch("CREATE TEMP TABLE mine (n)")).unwrap();
+        for _ in 0..3 {
+            std::thread::scope(|s| { s.spawn(|| idle.with(&db, |c| c.execute("INSERT INTO temp.mine VALUES (1)", [])).unwrap()); });
+        }
+        assert_eq!(idle.with(&db, |c| c.query_row("SELECT COUNT(*) FROM temp.mine", [], |r| r.get::<_, i64>(0))).unwrap(), 3);
+        for n in 0..6 { idle.with(&db.with_extension(n.to_string()), |_| Ok(())).unwrap(); }
+        assert_eq!(idle.0.lock().unwrap().len(), 4);
+    }
 
     /// Return a new database holding only the tables of the flows and the canvases c1 and c2.
     fn db() -> PathBuf {

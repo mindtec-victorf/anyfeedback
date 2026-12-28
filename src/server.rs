@@ -311,7 +311,7 @@ fn counted(method: &str, path: &str, f: impl FnOnce() -> Resp) -> Resp {
 }
 
 /// Return a new runtime for the server (see `run`). Its threads for blocking work end after half a second without any, so the memory
-/// each one holds, its database connection above all, goes away after a burst even while watches keep asking.
+/// each one holds goes away after a burst even while watches keep asking.
 pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().thread_keep_alive(Duration::from_millis(500)).enable_all().build()
 }
