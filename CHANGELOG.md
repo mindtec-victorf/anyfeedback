@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Windows installs with the setup `.exe` alone:** `install.ps1` is gone, because antivirus programs block a PowerShell script that
+  downloads and runs an installer. The setup no longer uses PowerShell either.
+
 ## 2.11.0
 
 - **The agent writes on the page:** sections, texts, lists, items to tick, questions, notes and arrows that point at a part of an

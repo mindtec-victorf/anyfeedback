@@ -63,22 +63,24 @@ git clone https://github.com/mindtec-victorf/anyfeedback
 claude --plugin-dir ./anyfeedback
 ```
 
-Then run the installer from the plugin folder once. It installs the native binary to `~/.anyfeedback/bin`, after checking
-the download against the release's `SHA256SUMS`, and the hooks and the skills use it from then on. Without it the plugin
-falls back to a smaller Python 3 version, without `patch`, `edit`, shared parts or `release`. On Windows the installer also
-adds the AnyFeedback desktop app (checked the same
-way) and starts it in the tray, so agents open canvases in the app; add `-NoApp` to skip it.
+Then install the native binary once. It goes to `~/.anyfeedback/bin`, and the hooks and the skills use it from then on.
+Without it the plugin falls back to a smaller Python 3 version, without `patch`, `edit`, shared parts or `release`.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
+**Windows:** download
+[AnyFeedback-x86_64-pc-windows-msvc-setup.exe](https://github.com/mindtec-victorf/anyfeedback/releases/latest/download/AnyFeedback-x86_64-pc-windows-msvc-setup.exe)
+in the browser and open it yourself. It installs the desktop app, where agents open canvases, and the binary. Do not have an
+agent run it: from inside the Claude desktop app, Windows puts the app in a private folder that the shortcut does not use.
+The setup is not signed yet, so Windows or the antivirus may ask before running it; `SHA256SUMS` in the
+[release](https://github.com/mindtec-victorf/anyfeedback/releases/latest) has its hash.
+
+**macOS and Linux:** run the installer from the plugin folder. It checks the download against the release's `SHA256SUMS`.
 
 ```bash
 sh install.sh
 ```
 
-With Claude Code in WSL, run only `install.ps1` on Windows: the hook and the skill in WSL use the binary installed
-there, so WSL and the desktop app share one server and one database. `install.sh` in WSL is not needed.
+With Claude Code in WSL, install only on Windows: the hook and the skill in WSL use the binary installed there, so WSL and
+the desktop app share one server and one database. `install.sh` in WSL is not needed.
 
 To freeze pages of a running app (`publish --url`), you also need Node.js and a Chromium:
 `npm i -g playwright && npx playwright install chromium`. AnySnap itself installs on the first freeze.

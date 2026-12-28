@@ -17,6 +17,7 @@ pub mod shapes;
 pub mod shelf;
 pub mod shot;
 pub mod store;
+pub mod watches;
 
 use std::fmt;
 
