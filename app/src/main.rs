@@ -14,29 +14,21 @@ static WAITING: AtomicUsize = AtomicUsize::new(0);
 static PORT: AtomicU16 = AtomicU16::new(0);
 static ASKED: Mutex<Option<String>> = Mutex::new(None);
 
-/// How many times the window was asked for or closed: a window closed at count N is let go only while the count is still N.
 static TURN: AtomicU64 = AtomicU64::new(0);
 
-/// How long a closed window stays loaded, so opening it again right away is instant.
 const LINGER: Duration = Duration::from_secs(30);
 
-/// JavaScript that gives the fragment of the address of the frame page, or null while a page inside it holds something typed and
-/// not sent: a text field that differs from what it opened with, a text being edited in place, an attached image, or the drafts
-/// the page itself knows of (its `unsent`).
 const REST: &str = r#"(() => {
   const typed = (d) => [...d.querySelectorAll('textarea, input')].some((e) => /^(textarea|text|url|email)$/.test(e.type) && e.value.trim() && e.value !== e.defaultValue)
     || !!d.querySelector('[contenteditable]:not([contenteditable="false"]), .att > *');
   return [...document.querySelectorAll('iframe')].some((f) => typed(f.contentDocument) || (f.contentWindow.unsent && f.contentWindow.unsent())) ? null : location.hash;
 })()"#;
 
-/// Where the window was when it was let go: the path of the server it showed, and its position, size and whether it was
-/// maximized (None when it was minimized, which has no place on the screen).
 struct Place {
     path: String,
     frame: Option<(PhysicalPosition<i32>, PhysicalSize<u32>, bool)>,
 }
 
-/// The place of the last window let go, until a new one takes it.
 static PLACE: Mutex<Option<Place>> = Mutex::new(None);
 
 /// Starts AnyFeedback as a desktop app: uses the AnyFeedback server already recorded in the state directory (`ANYFEEDBACK_HOME`,
@@ -182,8 +174,9 @@ fn bring(app: &AppHandle, path: Option<String>) {
 }
 
 /// Frees the memory of the closed window: `LINGER` after this call, and while nobody asked for it or closed it since, keeps its
-/// page, size and position in `PLACE` and destroys it, page included. While the page holds something typed and not sent (see
-/// `REST`), or does not answer, it stays loaded and is looked at again every `LINGER`.
+/// page, size and position in `PLACE` and destroys it, page included. While the page holds something typed and not sent (a text
+/// field that differs from what it opened with, a text being edited in place, an attached image, or a draft its `unsent` tells of;
+/// see `REST`), or does not answer, it stays loaded and is looked at again every `LINGER`.
 fn rest(app: &AppHandle) {
     let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
@@ -507,8 +500,6 @@ fn show(app: &AppHandle) {
     bring(app, (closed && WAITING.load(Ordering::Relaxed) > 0).then(|| "/".to_string()));
 }
 
-/// The state database, kept open between two counts, and what the last count found: the version of the database (see
-/// `anyfeedback::store::Store::version`) and how many agents' questions waited.
 #[derive(Default)]
 struct Questions {
     store: Option<anyfeedback::store::Store>,

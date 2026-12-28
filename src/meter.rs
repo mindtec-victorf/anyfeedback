@@ -4,16 +4,12 @@ use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// How many hours of work are kept.
 const HOURS: usize = 72;
 
-/// How many names of work an hour holds; the work of any other name goes to `other`.
 const NAMES: usize = 128;
 
-/// Name of the file of the state directory that keeps the counts between two runs of the server.
 const FILE: &str = "usage.json";
 
-/// Work done under one name in one hour: how many times, the processor time of its threads in microseconds and the bytes answered.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Work {
     times: u64,
@@ -21,7 +17,6 @@ struct Work {
     bytes: u64,
 }
 
-/// The work of one hour by name, and the processor time in microseconds and the bytes read of the whole process in that hour.
 #[derive(Default)]
 struct Hour {
     work: HashMap<String, Work>,
@@ -29,7 +24,6 @@ struct Hour {
     read: u64,
 }
 
-/// The work of the last `HOURS` hours, by the number of the hour since 1970, and the last totals read of the process.
 #[derive(Default)]
 struct Meter {
     hours: BTreeMap<u64, Hour>,
@@ -39,7 +33,7 @@ struct Meter {
 static METER: LazyLock<Mutex<Meter>> = LazyLock::new(Default::default);
 
 impl Meter {
-    /// Return the counts of the hour `hour`, dropping the oldest hours past `HOURS`.
+    /// Return the counts of the hour `hour` (hours since 1970), dropping the oldest hours past `HOURS`.
     fn at(&mut self, hour: u64) -> &mut Hour {
         if !self.hours.contains_key(&hour) {
             self.hours.insert(hour, Hour::default());
@@ -48,7 +42,8 @@ impl Meter {
         self.hours.entry(hour).or_default()
     }
 
-    /// Add one piece of work `name` of `cpu` microseconds that answered `bytes` to the hour `hour`.
+    /// Add one piece of work `name` of `cpu` microseconds that answered `bytes` to the hour `hour`, under `other` when that
+    /// hour already holds `NAMES` other names.
     fn add(&mut self, hour: u64, name: &str, cpu: u64, bytes: u64) {
         let work = &mut self.at(hour).work;
         let name = if work.contains_key(name) || work.len() < NAMES { name } else { "other" };

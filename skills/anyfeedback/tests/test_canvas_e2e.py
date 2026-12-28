@@ -3574,7 +3574,7 @@ def test_the_app_keeps_the_canvas_when_a_file_is_opened_before_the_home_page_end
 COVERED = "() => { const n = document.getElementById('loader'), r = n.getBoundingClientRect(); return !n.hidden && getComputedStyle(n).opacity === '1' && n.contains(document.elementFromPoint(r.width / 2, r.height / 2)); }"
 
 
-def _titled(base, *titles):
+def _titled(base: str, *titles: str) -> list[str]:
     """Create one file whose pages have these titles, each with one artboard, and return the ids of the pages."""
     ids = []
     for t in titles:
@@ -3585,7 +3585,7 @@ def _titled(base, *titles):
 
 
 @contextmanager
-def _answers_held(page, *ids):
+def _answers_held(page: Page, *ids: str) -> Iterator[dict[str, list[Route]]]:
     """Hold the answers about these canvases and give the list of the requests held, by id; those left are let go at the end."""
     held, on = {c: [] for c in ids}, [True]
 
@@ -3610,7 +3610,7 @@ def _let_go(routes):
         routes.pop(0).continue_()
 
 
-def _answered(page, routes):
+def _answered(page: Page, routes: list[Route]) -> None:
     """Let the requests held go, and wait until the page has had the answer and the time to draw it."""
     with page.expect_response(routes[0].request.url) as got:
         _let_go(routes)
@@ -3625,7 +3625,7 @@ def _asked(page, routes):
     assert routes
 
 
-def _covered_at_once(page, id):
+def _covered_at_once(page: Page, id: str) -> bool:
     """Click page `id` in the left menu and tell, before anything else runs, whether the loading screen covers the canvas."""
     return page.locator(f'.nav a[data-id="{id}"]').evaluate(f"(a) => {{ a.click(); return ({COVERED})(); }}")
 

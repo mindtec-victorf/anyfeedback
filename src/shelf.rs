@@ -55,12 +55,11 @@ pub fn tidy(p: &Path) -> PathBuf {
     out
 }
 
-/// The last connections to databases used, at most 4, the latest last. They belong to no thread, so a thread that ends loses none.
 struct Idle(Mutex<Vec<(PathBuf, Connection)>>);
 
 impl Idle {
     /// Return what `f` answers with the latest connection to the database `db`, or with a new one that waits up to 10 s for a
-    /// lock when all are in use, and keep it for the next call, with what it has in its cache.
+    /// lock when all are in use, and keep it for the next call of any thread, with what it has in its cache. The last 4 used are kept.
     fn with<T>(&self, db: &Path, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
         let list = || self.0.lock().unwrap_or_else(|e| e.into_inner());
         let kept = { let mut l = list(); l.iter().rposition(|(p, _)| p == db).map(|n| l.remove(n).1) };
