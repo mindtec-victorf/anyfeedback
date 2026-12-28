@@ -11,6 +11,8 @@
 - **The loading screen shows every time a canvas opens**, not only the first: from the left menu, Back and Forward, the home page or a link,
   the canvas you left goes at once and the screen stays until the new one is in place. A late answer of a canvas you left no longer shows
   over the one you asked for, and a canvas that cannot be read offers the way to the home page while it is asked for again.
+- **What you were writing stays when you change canvas:** a comment, with its images, becomes a held draft where you were writing it, and a
+  brief that could not be saved is kept and sent again.
 
 ## 2.11.0
 

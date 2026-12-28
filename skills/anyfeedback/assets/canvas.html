@@ -6563,6 +6563,11 @@ body.be #t-width, body.be #t-arch { display: none; }
   outbox.kind("handover", { show: (d, op) => { d.releases = d.releases || []; if (op.state !== "done") showRelease(d, op); } });
   outbox.listen(({ type, op, from, to, quiet }) => {
     if (type === "named") named(from, to);
+    if (op && op.kind === "brief") {
+      if (type === "done") loadBrief();
+      if (type === "failed") { notice(`${L.brief}, ${op.data}: ${L.bFail}`); if (op.status === 404) outbox.drop(op.key); }
+      return;
+    }
     if (op && op.kind.startsWith("page")) {
       if (type === "done") loadNav();
       if (type === "undone") { loadNav.sig = null; drawNav(); if (!quiet) notice(L.undone); }
@@ -7338,7 +7343,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Open the comment composer for a picked target, closing the open conversation: element, chosen layer or area; the checkbox decides between sending now and holding.
    * A target with `pending` set is still being found (see `pickStill`): the composer's `retarget` puts the found one in its place,
-   * and a comment sent before that finds it behind the screen (see `seek`). Sending closes the composer and shows the comment at once.
+   * and a comment sent before that finds it behind the screen (see `seek`). Sending closes the composer and shows the comment at once;
+   * kept without sending, a request for a variation or images alone are a held draft too.
    * @param {string} id artboard id
    * @param {Object} t target: {kind, anchor, x, y, name, label, meta, pending}
    * @param {Array<{id: string, t: Object}>} [many] every target of a Shift group, in the order they were picked; the first is `t`
@@ -7397,15 +7403,16 @@ body.be #t-width, body.be #t-arch { display: none; }
     composer = { node, id, at: { x: t.x, y: t.y }, many, more: !!t.more, card: t.card };
     placeComposer(composer);
     sheet(node, sp);
+    composer.written = () => Boolean(ta.value.trim() || pics.length);
     composer.retarget = (nt) => { t = nt; composer.pending = null; name(); };
     const submit = composer.submit = (now) => {
-      const text = [t.ask ? L.varText.replace("{name}", t.ask) : "", ta.value.trim()].filter(Boolean).join(" ");
+      const text = [t.ask ? L.varText.replace("{name}", t.ask) : "", ta.value.trim() || (!now && pics.length ? "📎" : "")].filter(Boolean).join(" ");
       if (!text || !composer || composer.node !== node) return;
       const ready = t.pending ? seek(id, composer.pending) : undefined;
       const place = t.kind === "area" ? { kind: "area", x: t.x, y: t.y, w: t.w, h: t.h, found: "selector" } : { x: t.x, y: t.y, found: "selector" };
       closeComposer();
       const body = { artboard_id: id, anchor: t.anchor, text, held: !now, meta: { ...meta, ...lookOf(id) }, images: pics.slice() };
-      if (t.ask) {
+      if (t.ask && now) {
         const c = addComment(body, ready);
         later(L.varSent.replace("{name}", t.ask), () => {}, () => {}, () => dropComment(c.id));
         return;
@@ -7996,10 +8003,13 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {Promise<(Object[]|null)>} the shapes, or null when the server refused
    */
   const saveShapes = async (put, drop = []) => {
+    const id = ID;
     try {
       const r = await saveEdit("shapes", { shapes: put, drop, author: author() });
       if (!r || !r.ok) return null;
-      S.shapes = (await r.json()).shapes;
+      const { shapes } = await r.json();
+      if (id !== ID || !S) return null;
+      S.shapes = shapes;
       drawShapes();
       return S.shapes;
     } catch (e) { refresh(); return null; }
@@ -9423,7 +9433,8 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Show canvas `id` in place of this one without reloading the page, behind the loading screen from the start (see `openLoader`):
-   * hold changes are sent, all that is open over the canvas closes, nothing of the canvas left stays, the camera comes back as last
+   * hold changes are sent, a comment being written becomes a held draft of the canvas left, a brief or a text of a shape being edited is
+   * saved there, all that is open over the canvas closes, nothing of the canvas left stays, the camera comes back as last
    * left on that canvas, live events follow it, the left menu marks it, and the address changes (pushed to the history when `push`, so Back returns here).
    * @param {string} id canvas to show
    * @param {boolean} push whether to add the address to the browser history
@@ -9432,9 +9443,11 @@ body.be #t-width, body.be #t-arch { display: none; }
    */
   const go = (id, push, again) => {
     if (!id || (id === ID && !again)) return;
+    if (composer) { if (composer.written()) composer.submit(false); closeComposer(); }
+    if (briefEdit) briefEdit.leave();
+    if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur();
     settle();
     closeCtx();
-    if (composer) closeComposer();
     Checks.close();
     Approval.close();
     closeFull();
@@ -9443,13 +9456,13 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (moment != null) setMoment(null);
     openId = null;
     drawThread();
-    if (briefEdit) briefEdit(true);
     briefArt = briefData = briefEdit = null;
     briefSeq++;
     briefBox.replaceChildren();
     for (const p of agents.values()) for (const n of [p.node, p.sel, p.caret]) if (n) n.remove();
     agents.clear();
     $("roster").replaceChildren();
+    $("agent-pic").hidden = true;
     clearTimeout(camSave);
     ID = id;
     S = EARLY.canvas = null;
@@ -9882,32 +9895,33 @@ body.be #t-width, body.be #t-arch { display: none; }
    * Show the loading screen until the artboards are on the canvas, each in its place, and fade it out: their pictures enter after that
    * (see `enter`), and the side panels and the writing of times are prepared once the opening ends (see `warmPanels`). Without WebGL it stays until every screen in the view, other than the
    * ones still generating, has its page or a still, or for 15 s at most, with how many of them are ready. When the server does not
-   * know the canvas, the screen stays and says so, with a link to the home page; when the canvas cannot be read, the link shows while
+   * know the canvas, the screen says so, with a link to the home page, and stays until it does; when the canvas cannot be read, the link shows while
    * it is asked for again. Every opening of a canvas, the first or a later one, goes through here, and a new one takes over the one before.
    * @returns {void}
    */
   const openLoader = () => {
     const t0 = performance.now(), box = $("loader");
     clearTimeout(openLoader.wait);
+    clearTimeout(openLoader.hide);
     missing = lost = false;
     $("ld-txt").replaceChildren();
     $("ld-bar").style.width = "";
     box.hidden = false;
     box.classList.remove("gone");
-    $("ld-bar").parentElement.hidden = false;
-    const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(() => { warmPanels(); clock(0); clock(Date.now() / 1000); new Date().toLocaleString(); }); };
+    const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(() => { if (!S) return; warmPanels(); clock(0); clock(Date.now() / 1000); new Date().toLocaleString(); }); };
     const tick = () => {
       if (EARLY.config) { openLoader.wait = setTimeout(tick, 16); return; }
-      $("ld-title").textContent = missing ? L.missing : L.opening;
-      if ((missing || lost) && !$("ld-txt").firstElementChild) {
+      const none = missing && !S;
+      $("ld-title").textContent = none ? L.missing : L.opening;
+      $("ld-bar").parentElement.hidden = none;
+      if ((none || lost) && !$("ld-txt").firstElementChild) {
         const home = document.createElement("a");
         home.href = "/";
         home.textContent = L.missingHome;
         home.style.color = "var(--sel)";
         $("ld-txt").replaceChildren(home);
       }
-      if (missing) { $("ld-bar").parentElement.hidden = true; return; }
-      if (!S) { openLoader.wait = setTimeout(tick, 16); return; }
+      if (!S) { openLoader.wait = setTimeout(tick, none ? 200 : 16); return; }
       if (!gl) {
         const seen = byRank().filter(({ f, tier }) => tier < 2 && !f.waits), done = seen.filter(({ f }) => f.ready || f.still).length;
         $("ld-txt").textContent = L.openReady.replace("{n}", done).replace("{m}", seen.length);
@@ -9915,7 +9929,7 @@ body.be #t-width, body.be #t-arch { display: none; }
         if (done < seen.length && performance.now() - t0 < 15000) { openLoader.wait = setTimeout(tick, 100); return; }
       }
       box.classList.add("gone");
-      setTimeout(() => { if (box.classList.contains("gone")) box.hidden = true; }, 300);
+      openLoader.hide = setTimeout(() => { box.hidden = true; }, 300);
       warm();
     };
     tick();
@@ -9992,15 +10006,31 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * POST a link change to the brief of level `lv` and draw the tab again; return the error text the server gave, or "" when it
-   * was saved.
+   * Return the texts of the brief of level `lv` that wait for the server since the person left the canvas while editing them.
+   * @param {Object} lv level, from `briefLevels`
+   * @returns {Object[]} changes (see `Send`), the oldest first
+   */
+  const briefWaits = (lv) => outbox.list().filter((o) => o.kind === "brief" && o.on === lv.url && o.state !== "done");
+
+  /**
+   * Return the brief of level `lv` as the person last wrote it: the text still waiting for the server, else the one read from it.
+   * @param {Object} lv level, from `briefLevels`
+   * @returns {string} text, "" when there is none
+   */
+  const briefText = (lv) => { const op = briefWaits(lv).pop(); return op ? op.body.brief : (briefData || {})[lv.key] || ""; };
+
+  /**
+   * POST a link change to the brief of level `lv` and draw the tab again, unless another canvas is on screen by then; return the
+   * error text the server gave, or "" when it was saved.
    * @param {Object} lv level, from `briefLevels`
    * @param {Object} body {link: {url, label}} or {unlink}
    * @returns {Promise<string>} error text, "" when saved
    */
   const saveLink = async (lv, body) => {
-    const r = await saveEdit(lv.url, body), data = r ? await r.json().catch(() => ({})) : {};
+    const id = ID, r = await saveEdit(lv.url, body), data = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) return data.error || L.bBad;
+    if (body.link) for (const k of ["url", "label"]) drafts.delete(`${lv.url} ${k}`);
+    if (id !== ID || !S) return "";
     mergeBrief(lv.key, data);
     if (!briefEdit) drawBrief();
     return "";
@@ -10009,7 +10039,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Turn the text of level `lv` into a box in the same place, with its character count in place of the pencil. It saves while the
    * person types and when they leave it, by a click elsewhere or Escape, which puts the text back; a text that could not be
-   * saved stays in the box. `briefEdit` closes it and tells whether it was saved.
+   * saved stays in the box. `briefEdit` closes it and tells whether it was saved; its `leave` hands a text not saved yet to the changes
+   * sent behind the screen, which keep it on disk until the server has it.
    * @param {Object} lv level, from `briefLevels`
    * @param {HTMLElement} sec block of the level
    * @returns {Promise<void>}
@@ -10018,7 +10049,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (briefEdit && !(await briefEdit(true))) return;
     if (!sec.isConnected) return;
     const ta = el("textarea"), st = el("span", "st"), old = sec.querySelector(".bt");
-    let saved = (briefData || {})[lv.key] || "", said = "", timer = 0, line = Promise.resolve(true);
+    let saved = briefText(lv), kept = saved, said = "", timer = 0, line = Promise.resolve(true);
     const tell = (text) => { said = text ?? said; st.textContent = [L.bOf.replace("{n}", [...ta.value].length), said].filter(Boolean).join(" · "); };
     const send = () => {
       clearTimeout(timer);
@@ -10026,10 +10057,12 @@ body.be #t-width, body.be #t-arch { display: none; }
       if (now === saved) return line;
       saved = now;
       tell(L.bSaving);
+      for (const o of briefWaits(lv)) outbox.drop(o.key);
       line = line.then(() => saveEdit(lv.url, { brief: now })).then(async (r) => {
         const data = r && r.ok ? await r.json().catch(() => null) : null;
         if (data && briefEdit === close) mergeBrief(lv.key, data);
-        if (!data) saved = null;
+        if (data) kept = now;
+        else saved = null;
         tell(data ? L.bSaved : L.bFail);
         return Boolean(data);
       });
@@ -10043,6 +10076,11 @@ body.be #t-width, body.be #t-arch { display: none; }
       sec.replaceWith(next);
       foldTexts(next);
       return true;
+    };
+    close.leave = () => {
+      clearTimeout(timer);
+      const brief = saved = ta.value;
+      if (brief !== kept) outbox.add({ kind: "brief", scope: ID, on: lv.url, path: lv.url, body: { brief }, data: lv.name, keep: true, ready: line.then(() => null) });
     };
     ta.rows = 1;
     ta.value = saved;
@@ -10066,7 +10104,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {HTMLElement} the block
    */
   const briefBlock = (lv, first) => {
-    const sec = el("section", first ? "first" : ""), head = el("div", "bl"), text = (briefData || {})[lv.key] || "";
+    const sec = el("section", first ? "first" : ""), head = el("div", "bl"), text = briefText(lv);
     const p = el("p", "bt" + (text ? "" : " none"), text || L["bNone_" + lv.key]);
     sec.dataset.level = lv.key;
     sec.dataset.key = "brief" + lv.key;
@@ -10081,7 +10119,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Draw the Brief tab from `briefData`: one block for each level (see `briefBlock`) and the links of all of them, the closest level
    * first, opened in a new tab, each with its site, or the level it comes from when it is not the closest, and a remove button.
-   * "Add link" shows the row that adds one to the closest level. Every text the server gives is shown as text.
+   * "Add link" shows the row that adds one to the closest level, which keeps what was typed in it until it is added. Every text the server gives is shown as text.
    * @returns {void}
    */
   const drawBrief = () => {
@@ -10101,6 +10139,10 @@ body.be #t-width, body.be #t-arch { display: none; }
     u.placeholder = L.bUrl;
     lab.placeholder = L.bLabel;
     go.type = "button";
+    for (const [i, k] of [[u, "url"], [lab, "label"]]) {
+      i.value = drafts.get(`${levels[0].url} ${k}`) || "";
+      i.addEventListener("input", () => drafts.set(`${levels[0].url} ${k}`, i.value));
+    }
     const submit = async () => {
       if (!u.value.trim()) return;
       const err = /^https?:\/\/[^\s\/]/i.test(u.value.trim()) ? await saveLink(levels[0], { link: { url: u.value.trim(), label: lab.value } }) : L.bBad;
@@ -10110,7 +10152,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     go.addEventListener("click", submit);
     for (const i of [u, lab]) i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") submit(); });
     add.append(u, lab, go);
-    add.hidden = true;
+    add.hidden = !u.value && !lab.value;
     const head = el("h3", "h", L.bLinks), more = el("section");
     more.dataset.key = "brieflinks";
     head.append(actButton("s no", "plus", L.bAddLink, "", () => { Motion.flow($("bp"), () => { add.hidden = !add.hidden; }, PANEL); if (!add.hidden) u.focus({ preventScroll: true }); }));

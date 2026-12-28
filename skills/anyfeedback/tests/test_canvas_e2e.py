@@ -3610,6 +3610,14 @@ def _let_go(routes):
         routes.pop(0).continue_()
 
 
+def _answered(page, routes):
+    """Let the requests held go, and wait until the page has had the answer and the time to draw it."""
+    with page.expect_response(routes[0].request.url) as got:
+        _let_go(routes)
+    got.value.finished()
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))")
+
+
 def _asked(page, routes):
     end = time.time() + 10
     while not routes and time.time() < end:
@@ -3657,13 +3665,11 @@ def test_the_late_answer_of_a_canvas_left_never_shows_over_the_one_asked_for_las
         _asked(page, held[a])
         _covered_at_once(page, b)
         _asked(page, held[b])
-        _let_go(held[a])
-        page.wait_for_timeout(300)
+        _answered(page, held[a])
         assert page.evaluate(COVERED)
         _covered_at_once(page, c)
         _asked(page, held[c])
-        _let_go(held[b])
-        page.wait_for_timeout(300)
+        _answered(page, held[b])
         assert page.evaluate(COVERED)
         _let_go(held[c])
         expect(page.locator("#loader")).to_be_hidden(timeout=10000)
@@ -3689,6 +3695,81 @@ def test_a_canvas_that_cannot_be_read_leaves_a_way_out_of_the_loading_screen(bro
         page.go_back()
         expect(page.locator("#title")).to_have_text("Way one", timeout=10000)
         expect(page.locator("#loader")).to_be_hidden(timeout=5000)
+    page.close()
+
+
+def test_a_canvas_not_found_opens_once_the_server_knows_it(browser, base):
+    a, b = _titled(base, "Known one", "Known two")
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{a}")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    page.route(f"**/api/canvas/{b}", lambda r: r.fulfill(status=404, body="{}"))
+    assert _covered_at_once(page, b)
+    expect(page.locator("#ld-title")).to_have_text(re.compile("not found|não encontrado"), timeout=5000)
+    page.unroute(f"**/api/canvas/{b}")
+    api(base, "POST", f"/api/canvas/{b}/artboards", {"label": "More", "html": PAGE_A})
+    expect(page.locator("#loader")).to_be_hidden(timeout=40000)
+    expect(page.locator("#title")).to_have_text("Known two")
+    page.close()
+
+
+def test_a_comment_being_written_stays_as_a_draft_of_the_canvas_left(setup):
+    page, base, c, a = setup
+    b = api(base, "POST", "/api/canvas", {"title": "Elsewhere", "chat_id": "chat-x", "chat_label": "proto"})["id"]
+    page.keyboard.press("KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    box = page.locator(".composer textarea")
+    box.fill("half a thought")
+    box.evaluate("""async (ta) => {
+        const k = document.createElement('canvas'); k.width = k.height = 8; const f = await new Promise((done) => k.toBlob(done, 'image/png'));
+        const dt = new DataTransfer(); dt.items.add(new File([f], 'ref.png', { type: 'image/png' }));
+        ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }""")
+    expect(page.locator(".composer .att img")).to_have_count(1)
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    _covered_at_once(page, b)
+    expect(page.locator("#title")).to_have_text("Elsewhere", timeout=10000)
+    expect(page.locator(".composer")).to_have_count(0)
+    left = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"])
+    assert [(x["text"], x["state"], len(x["images"])) for x in left] == [("half a thought", "held", 1)]
+    assert api(base, "GET", f"/api/canvas/{b}")["comments"] == []
+    page.go_back()
+    expect(page.locator("#title")).to_have_text("Customers", timeout=10000)
+    page.locator(f'#nav-boards [data-board="{a}"]').click(button="right")
+    page.locator('.ctx:not(.closing) button[data-act="variation"]').click()
+    page.locator(".composer textarea").fill("bigger")
+    _covered_at_once(page, b)
+    expect(page.locator("#title")).to_have_text("Elsewhere", timeout=10000)
+    left = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], lambda got: len(got) == 2)
+    assert left[1]["state"] == "held" and left[1]["text"].endswith("bigger")
+    assert api(base, "GET", "/api/inbox?chat=chat-x") == []
+
+
+def test_a_brief_that_could_not_be_saved_is_kept_for_the_canvas_left(browser, base):
+    a, b = _titled(base, "Brief one", "Brief two")
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{a}")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    _open_panel(page)
+    page.locator('#bp [data-tab="brief"]').click()
+    first = page.locator("#brief section.first")
+    first.locator(".bt").click()
+    page.route(f"**/api/canvas/{a}/brief", lambda r: r.fulfill(status=400, body="{}") if r.request.method == "POST" else r.fallback())
+    first.locator("textarea").fill("Words I wrote")
+    _covered_at_once(page, b)
+    expect(page.locator(".undo.said")).to_contain_text(re.compile("Not saved|Não salvo"), timeout=10000)
+    expect(page.locator("#title")).to_have_text("Brief two", timeout=10000)
+    expect(first.locator(".nm")).to_have_text("Brief two")
+    expect(first.locator(".bt")).not_to_contain_text("Words I wrote")
+    page.go_back()
+    expect(page.locator("#title")).to_have_text("Brief one", timeout=10000)
+    expect(first.locator(".bt")).to_have_text("Words I wrote")
+    page.unroute(f"**/api/canvas/{a}/brief")
+    page.reload()
+    assert until(lambda: api(base, "GET", f"/api/canvas/{a}/brief")["page"], timeout=15) == "Words I wrote"
     page.close()
 
 
