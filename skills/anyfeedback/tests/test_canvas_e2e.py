@@ -3731,22 +3731,6 @@ def test_the_rows_of_another_canvas_take_their_place_in_the_menu_without_moving(
     page.close()
 
 
-def test_no_wave_runs_on_a_canvas_left_behind_the_home_page(browser, base):
-    a = _titled(base, "Behind")[0]
-    page = browser.new_page(viewport={"width": 1600, "height": 900})
-    seen = page.frame_locator("#page")
-    wave = """(frame) => document.querySelector(frame).contentWindow.eval("Waves.change(document.querySelector('.ab .frame'), { from: Object.assign(document.createElement('canvas'), { width: 8, height: 8 }) })")"""
-    page.goto(f"{base}/app#/c/{a}")
-    expect(seen.locator("#loader")).to_be_hidden(timeout=20000)
-    expect(seen.locator(".ab .frame")).to_be_visible()
-    assert page.evaluate(wave, "#page") is True
-    page.evaluate("() => show('/')")
-    assert page.evaluate(wave, "iframe.away") is False
-    page.evaluate("(path) => show(path)", f"/c/{a}")
-    assert page.evaluate(wave, "#page") is True
-    page.close()
-
-
 def test_the_late_answer_of_a_canvas_left_never_shows_over_the_one_asked_for_last(browser, base):
     a, b, c = _titled(base, "Late one", "Late two", "Late three")
     page = browser.new_page(viewport={"width": 1600, "height": 900})

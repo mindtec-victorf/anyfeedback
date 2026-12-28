@@ -7,7 +7,6 @@
   still with reduced motion or with the effects off.
 - **Changing canvas with the left menu open is lighter:** the rows of the new canvas take their place without an animation behind the loading
   screen, and arrows that leave from an element are drawn once instead of once for each.
-- **A canvas left behind the home page rests:** in the app, its pictures change without the wave nobody sees.
 
 ## 2.11.1
 

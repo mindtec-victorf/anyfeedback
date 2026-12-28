@@ -2263,12 +2263,12 @@ body.be #t-width, body.be #t-arch { display: none; }
    * picture for SWAP_MS and starts SWAP_GAP after the frame that first drew the one before; one out of view or under its live page changes at once. A picture
    * waits for the earlier ones that arrived and are being made ready (`f.readying`), and at most SWAP_WAIT for the earlier ones still
    * being taken or loaded; those are late from then on and hold nobody again, so a slow or failed one costs the others one wait at
-   * most. Each change comes with a wave where one runs (see `wave`), and fades otherwise. In a hidden tab, or behind the home page in the app, the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
+   * most. Each change comes with a wave where one runs (see `wave`), and fades otherwise. In a hidden tab the pictures change without a fade or a gap. Once none waits, the screens in view get sharp (`sharpen`).
    * @returns {void}
    */
   const cascade = () => {
     clearTimeout(swapTimer);
-    const calm = Waves.away();
+    const calm = document.hidden;
     if (swapped && !calm) return;
     for (;;) {
       const order = byRank(), now = performance.now();
