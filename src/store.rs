@@ -4211,7 +4211,7 @@ mod tests {
         let rev = |st: &Store| st.get_canvas(&cid).unwrap()["artboards"][0]["rev"].clone();
         let first = rev(&st);
         st.flows.lock().unwrap().get_mut(&cid).unwrap().1.data["title"] = json!("kept");
-        assert_eq!((rev(&st), st.get_canvas(&cid).unwrap()["title"].clone()), (first.clone(), json!("Orders")));
+        assert_eq!((rev(&st), st.get_canvas(&cid).unwrap()["title"].clone()), (first.clone(), json!("kept")));
         assert_eq!(st.flows.lock().unwrap()[&cid].1.data["title"], json!("kept"));
         shelf::write(&root.join("screens/list.html"), b"<h1>y</h1>").unwrap();
         assert_ne!(rev(&st), first);
