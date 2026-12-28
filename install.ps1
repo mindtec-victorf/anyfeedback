@@ -9,7 +9,10 @@ AnyFeedback-x86_64-pc-windows-msvc-setup.exe and checks it the same way. A missi
 before anything is replaced. Only then the binary moves to ~/.anyfeedback/bin/anyfeedback.exe (a binary already there is
 renamed to anyfeedback.exe.old-<ticks>, so a running copy does not block the install, and such copies left by earlier
 installs are deleted when no longer running), the app installer runs
-silently for the current user, and the app starts in the tray, so `anyfeedback open-canvas` opens canvases in it. Files
+silently for the current user, and the app starts in the tray, so `anyfeedback open-canvas` opens canvases in it. When the
+script runs from an app whose writes to %LOCALAPPDATA% Windows redirects to the private folder of its package (a chat of the
+Claude desktop app), the app installer and the app start through WMI, outside that app, so the files land where the shortcuts
+point, and the AnyFeedback program folder an earlier install left in that private folder is deleted. Files
 downloaded this way carry no mark of the web, so Windows shows no SmartScreen prompt for the unsigned installer. -NoApp
 installs only the binary. -Base replaces the download location, for a mirror or a local folder of release files.
 #>
@@ -19,6 +22,34 @@ param(
     [switch]$NoApp
 )
 $ErrorActionPreference = "Stop"
+
+<#
+.SYNOPSIS
+Return the private folder that receives what this process writes to %LOCALAPPDATA%, or nothing when the writes are not redirected.
+#>
+function Get-RedirectedLocalAppData {
+    $name = "anyfeedback-probe-" + [guid]::NewGuid()
+    $probe = Join-Path $env:LOCALAPPDATA $name
+    Set-Content -Path $probe -Value ""
+    try {
+        Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Packages\*\LocalCache\Local\$name") -ErrorAction SilentlyContinue |
+            Select-Object -First 1 | ForEach-Object { $_.DirectoryName }
+    } finally {
+        Remove-Item -Force $probe -ErrorAction SilentlyContinue
+    }
+}
+
+<#
+.SYNOPSIS
+Start the program $File with $Arguments and return its process; with -Outside, start it through WMI, out of the app this script runs in.
+#>
+function Start-Program([string]$File, [string]$Arguments, [switch]$Outside) {
+    if (-not $Outside) { return Start-Process -FilePath $File -ArgumentList $Arguments -PassThru }
+    $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$File`" $Arguments" }
+    if ($made.ReturnValue -ne 0) { throw "could not start $File outside this app (WMI returned $($made.ReturnValue))" }
+    Get-Process -Id $made.ProcessId
+}
+
 $asset = "anyfeedback-x86_64-pc-windows-msvc.exe"
 $setup = "AnyFeedback-x86_64-pc-windows-msvc-setup.exe"
 if (-not $Base) {
@@ -58,13 +89,18 @@ try {
     Write-Output "anyfeedback installed: $(Join-Path $dest 'anyfeedback.exe')"
     if ($installer) {
         Get-Process anyfeedback-app -ErrorAction SilentlyContinue | Stop-Process -Force
-        $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+        $private = Get-RedirectedLocalAppData
+        $p = Start-Program $installer "/S" -Outside:([bool]$private)
+        $null = $p.Handle
+        $p.WaitForExit()
         if ($p.ExitCode -ne 0) { throw "the app installer failed with exit code $($p.ExitCode)" }
         $key = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue |
             Get-ItemProperty | Where-Object { $_.DisplayName -eq "AnyFeedback" } | Select-Object -First 1
         if (-not $key) { throw "the app installer finished but AnyFeedback is not installed" }
         $app = Join-Path $key.InstallLocation.Trim('"') "anyfeedback-app.exe"
-        Start-Process -FilePath $app -ArgumentList "--hidden"
+        if ($private) { Remove-Item -Recurse -Force (Join-Path $private "AnyFeedback") -ErrorAction SilentlyContinue }
+        if (-not (Test-Path $app)) { throw "the app installer finished but $app is missing" }
+        $null = Start-Program $app "--hidden" -Outside:([bool]$private)
         Write-Output "AnyFeedback app installed: $app (running in the tray)"
     }
 } finally {
