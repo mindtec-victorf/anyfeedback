@@ -9,7 +9,7 @@
 !macro NSIS_HOOK_POSTINSTALL
   CreateDirectory "$PROFILE\.anyfeedback\bin"
   Delete "$PROFILE\.anyfeedback\bin\anyfeedback.exe.old-*"
-  nsExec::Exec '"$INSTDIR\anyfeedback.exe" stop-old-watches --exe "$PROFILE\.anyfeedback\bin\anyfeedback.exe"'
+  nsExec::Exec '"$INSTDIR\anyfeedback.exe" stop-old-watches'
   Pop $0
   System::Call 'kernel32::GetTickCount() i .r0'
   Rename "$PROFILE\.anyfeedback\bin\anyfeedback.exe" "$PROFILE\.anyfeedback\bin\anyfeedback.exe.old-$0"

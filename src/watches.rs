@@ -17,12 +17,15 @@ fn is_old(said: &str) -> bool {
     said.split_whitespace().last().filter(|v| v.starts_with(|c: char| c.is_ascii_digit())).is_some_and(|v| crate::server::is_newer(FOLLOWS_UPDATES, v))
 }
 
-/// End every `watch` process that runs the program `exe` when that program is older than `FOLLOWS_UPDATES`, and return how many
-/// ended. Does nothing when `exe` is missing, does not tell its version or is recent. Processes of other programs, and those of
-/// `exe` running another verb, are left alone.
-pub fn end_old(exe: &Path) -> usize {
-    let said = std::process::Command::new(exe).arg("--version").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    if is_old(&said) { end(exe) } else { 0 }
+/// End every `watch` process of the command the Windows installer put in `.anyfeedback\bin` of the person's profile, when that
+/// command is older than `FOLLOWS_UPDATES`, and return how many ended. Does nothing when it is missing, does not tell its
+/// version or is recent, and outside Windows. Processes of other programs, and those running another verb, are left alone.
+pub fn end_old() -> usize {
+    if !cfg!(windows) { return 0; }
+    let Some(profile) = std::env::var_os("USERPROFILE") else { return 0 };
+    let exe = Path::new(&profile).join(".anyfeedback").join("bin").join("anyfeedback.exe");
+    let said = std::process::Command::new(&exe).arg("--version").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    if is_old(&said) { end(&exe) } else { 0 }
 }
 
 /// End every `watch` process that runs the program `exe` and return how many ended. Always 0 outside Windows.
@@ -106,6 +109,14 @@ mod tests {
         assert!(!is_old("anyfeedback 2.11.0"));
         assert!(!is_old(""));
         assert!(!is_old("not a version"));
+    }
+
+    #[test]
+    fn agents_are_not_offered_the_installer_verbs() {
+        for name in ["stop", "stop_old_watches", "stop-old-watches"] {
+            assert!(crate::mcp::argv(name, &serde_json::Map::new()).is_none(), "{name}");
+            assert!(crate::mcp::tools().iter().all(|t| t["name"] != name), "{name}");
+        }
     }
 
     #[cfg(windows)]
