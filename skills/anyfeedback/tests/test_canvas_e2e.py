@@ -3767,9 +3767,58 @@ def test_a_brief_that_could_not_be_saved_is_kept_for_the_canvas_left(browser, ba
     page.go_back()
     expect(page.locator("#title")).to_have_text("Brief one", timeout=10000)
     expect(first.locator(".bt")).to_have_text("Words I wrote")
+    expect(first.locator(".st")).to_have_text(re.compile("Not saved|Não salvo"))
     page.unroute(f"**/api/canvas/{a}/brief")
-    page.reload()
-    assert until(lambda: api(base, "GET", f"/api/canvas/{a}/brief")["page"], timeout=15) == "Words I wrote"
+    api(base, "POST", f"/api/canvas/{a}/brief", {"brief": "Words of another"})
+    _covered_at_once(page, b)
+    expect(first.locator(".nm")).to_have_text("Brief two", timeout=10000)
+    page.go_back()
+    expect(first.locator(".bt")).to_have_text("Words I wrote", timeout=10000)
+    page.wait_for_timeout(1000)
+    assert api(base, "GET", f"/api/canvas/{a}/brief")["page"] == "Words of another"
+    assert page.evaluate("window.unsent()")
+    first.locator(".bt").click()
+    expect(first.locator("textarea")).to_have_value("Words I wrote")
+    first.locator("textarea").press("Escape")
+    expect(first.locator(".bt")).to_have_text("Words I wrote")
+    expect(first.locator(".st")).to_have_count(0)
+    assert api(base, "GET", f"/api/canvas/{a}/brief")["page"] == "Words I wrote"
+    assert not page.evaluate("window.unsent()")
+    page.close()
+
+
+def test_the_last_text_of_a_brief_wins_when_the_canvas_is_left_while_an_older_one_travels(browser, base):
+    a, b = _titled(base, "Order one", "Order two")
+    api(base, "POST", f"/api/canvas/{a}/brief", {"brief": "x"})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{a}")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    _open_panel(page)
+    page.locator('#bp [data-tab="brief"]').click()
+    first, held, sent = page.locator("#brief section.first"), [], []
+
+    def hold(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        sent.append(route.request.post_data_json["brief"])
+        if held:
+            route.fallback()
+        else:
+            held.append(route)
+
+    page.route(f"**/api/canvas/{a}/brief", hold)
+    expect(first.locator(".bt")).to_have_text("x")
+    first.locator(".bt").click()
+    first.locator("textarea").fill("y")
+    _asked(page, held)
+    first.locator("textarea").fill("x")
+    _covered_at_once(page, b)
+    held[0].continue_()
+    until(lambda: page.wait_for_timeout(50) or len(sent) == 2)
+    assert sent == ["y", "x"]
+    assert until(lambda: api(base, "GET", f"/api/canvas/{a}/brief")["page"], lambda t: t == "x") == "x"
     page.close()
 
 

@@ -3575,7 +3575,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   const imgDrafts = new Map();
   /**
    * Return whether this page keeps a text or an image that the person started and did not send, even one whose field is not on the
-   * screen now. The desktop app asks before it frees a closed window.
+   * screen now, or a brief that could not be saved when its canvas was left. All of it is in memory only: a reload loses it. The desktop app asks before it frees a closed window.
    * @returns {boolean} true while something is kept
    */
   window.unsent = () => [...drafts.values()].some((t) => t.trim()) || [...imgDrafts.values()].some((p) => p.length);
@@ -6563,11 +6563,6 @@ body.be #t-width, body.be #t-arch { display: none; }
   outbox.kind("handover", { show: (d, op) => { d.releases = d.releases || []; if (op.state !== "done") showRelease(d, op); } });
   outbox.listen(({ type, op, from, to, quiet }) => {
     if (type === "named") named(from, to);
-    if (op && op.kind === "brief") {
-      if (type === "done") loadBrief();
-      if (type === "failed") { notice(`${L.brief}, ${op.data}: ${L.bFail}`); if (op.status === 404) outbox.drop(op.key); }
-      return;
-    }
     if (op && op.kind.startsWith("page")) {
       if (type === "done") loadNav();
       if (type === "undone") { loadNav.sig = null; drawNav(); if (!quiet) notice(L.undone); }
@@ -7238,7 +7233,7 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Handle Escape, one layer at a time: close the context menu; or the left menu that shows only while the mouse is on it; or
-   * keep the open composer's text as a held draft on its pin (an empty composer just closes); or drop the Shift group; or close
+   * keep the open composer's text and images as a held draft on its pin (an empty composer just closes); or drop the Shift group; or close
    * the open conversation card. Comment mode stays as it is.
    * @returns {void}
    */
@@ -7247,7 +7242,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (full) return closeFull();
     if (ctx) return closeCtx();
     if (peekTimer) { peekOff = peekX < EDGE; return closePeek(); }
-    if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
+    if (composer) return composer.written() ? composer.submit(false) : closeComposer();
     if (group.length) return closeComposer();
     if (openId != null) { openId = null; drawThread(); return; }
     if (shapeSel) return pickShape(null);
@@ -10006,20 +10001,6 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Return the texts of the brief of level `lv` that wait for the server since the person left the canvas while editing them.
-   * @param {Object} lv level, from `briefLevels`
-   * @returns {Object[]} changes (see `Send`), the oldest first
-   */
-  const briefWaits = (lv) => outbox.list().filter((o) => o.kind === "brief" && o.on === lv.url && o.state !== "done");
-
-  /**
-   * Return the brief of level `lv` as the person last wrote it: the text still waiting for the server, else the one read from it.
-   * @param {Object} lv level, from `briefLevels`
-   * @returns {string} text, "" when there is none
-   */
-  const briefText = (lv) => { const op = briefWaits(lv).pop(); return op ? op.body.brief : (briefData || {})[lv.key] || ""; };
-
-  /**
    * POST a link change to the brief of level `lv` and draw the tab again, unless another canvas is on screen by then; return the
    * error text the server gave, or "" when it was saved.
    * @param {Object} lv level, from `briefLevels`
@@ -10039,8 +10020,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Turn the text of level `lv` into a box in the same place, with its character count in place of the pencil. It saves while the
    * person types and when they leave it, by a click elsewhere or Escape, which puts the text back; a text that could not be
-   * saved stays in the box. `briefEdit` closes it and tells whether it was saved; its `leave` hands a text not saved yet to the changes
-   * sent behind the screen, which keep it on disk until the server has it.
+   * saved stays in the box. `briefEdit` closes it and tells whether it was saved; its `leave`, for when the canvas goes away, saves
+   * the text without waiting and, when that fails, says so and keeps it in `drafts`, in memory only, until the person edits it again.
    * @param {Object} lv level, from `briefLevels`
    * @param {HTMLElement} sec block of the level
    * @returns {Promise<void>}
@@ -10049,7 +10030,8 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (briefEdit && !(await briefEdit(true))) return;
     if (!sec.isConnected) return;
     const ta = el("textarea"), st = el("span", "st"), old = sec.querySelector(".bt");
-    let saved = briefText(lv), kept = saved, said = "", timer = 0, line = Promise.resolve(true);
+    const draft = drafts.get(lv.url);
+    let saved = draft == null ? (briefData || {})[lv.key] || "" : null, said = "", timer = 0, line = Promise.resolve(true);
     const tell = (text) => { said = text ?? said; st.textContent = [L.bOf.replace("{n}", [...ta.value].length), said].filter(Boolean).join(" · "); };
     const send = () => {
       clearTimeout(timer);
@@ -10057,11 +10039,10 @@ body.be #t-width, body.be #t-arch { display: none; }
       if (now === saved) return line;
       saved = now;
       tell(L.bSaving);
-      for (const o of briefWaits(lv)) outbox.drop(o.key);
       line = line.then(() => saveEdit(lv.url, { brief: now })).then(async (r) => {
         const data = r && r.ok ? await r.json().catch(() => null) : null;
         if (data && briefEdit === close) mergeBrief(lv.key, data);
-        if (data) kept = now;
+        if (data) drafts.delete(lv.url);
         else saved = null;
         tell(data ? L.bSaved : L.bFail);
         return Boolean(data);
@@ -10078,18 +10059,23 @@ body.be #t-width, body.be #t-arch { display: none; }
       return true;
     };
     close.leave = () => {
-      clearTimeout(timer);
-      const brief = saved = ta.value;
-      if (brief !== kept) outbox.add({ kind: "brief", scope: ID, on: lv.url, path: lv.url, body: { brief }, data: lv.name, keep: true, ready: line.then(() => null) });
+      const text = ta.value;
+      send().then((ok) => {
+        if (ok) return;
+        drafts.set(lv.url, text);
+        notice(`${L.brief}, ${lv.name}: ${L.bFail}`);
+        loadBrief();
+      });
     };
     ta.rows = 1;
-    ta.value = saved;
+    ta.value = draft ?? saved;
     ta.setAttribute("aria-label", `${lv.kind}: ${lv.name}`);
     ta.addEventListener("input", () => { tell(""); clearTimeout(timer); timer = setTimeout(send, 700); });
     ta.addEventListener("blur", () => close());
     ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") ta.blur(); });
-    tell();
+    tell(draft == null ? "" : L.bFail);
     briefEdit = close;
+    sec.querySelector(".bl .st")?.remove();
     if (old.nextElementSibling) old.nextElementSibling.remove();
     old.replaceWith(ta);
     sec.querySelector(".bl .q").replaceWith(st);
@@ -10098,18 +10084,19 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Build the block of level `lv`: what it is, with a pencil, its name and its brief, or an invitation to write one. A click on the
-   * text edits it (see `editBrief`). The first block shows its text whole and the others two lines of it, with a button for the rest.
+   * text edits it (see `editBrief`). A text kept because it could not be saved shows in place of the one of the server, marked as not
+   * saved, and goes to the server only once the person opens it and leaves it. The first block shows its text whole and the others two lines of it, with a button for the rest.
    * @param {Object} lv level, from `briefLevels`
    * @param {boolean} first it is the closest level
    * @returns {HTMLElement} the block
    */
   const briefBlock = (lv, first) => {
-    const sec = el("section", first ? "first" : ""), head = el("div", "bl"), text = briefText(lv);
+    const sec = el("section", first ? "first" : ""), head = el("div", "bl"), draft = drafts.get(lv.url), text = draft ?? ((briefData || {})[lv.key] || "");
     const p = el("p", "bt" + (text ? "" : " none"), text || L["bNone_" + lv.key]);
     sec.dataset.level = lv.key;
     sec.dataset.key = "brief" + lv.key;
     head.innerHTML = UI.icon(lv.icon);
-    head.append(lv.kind, headButton("", "pen", L.bEdit, () => editBrief(lv, sec)));
+    head.append(lv.kind, ...(draft == null ? [] : [el("span", "st", L.bFail)]), headButton("", "pen", L.bEdit, () => editBrief(lv, sec)));
     if (!first && text) p.dataset.fold = `brief-${lv.key}`;
     p.addEventListener("click", () => { if (!String(getSelection())) editBrief(lv, sec); });
     sec.append(head, el("h3", "nm", lv.name), p);
