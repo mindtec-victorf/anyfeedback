@@ -168,7 +168,7 @@ const Motion = (() => {
     if (level() === "off") return () => {};
     const st = roots.get(root) || { recs: new Map(), ghosts: new Map(), layer: null };
     roots.set(root, st);
-    const seen = root.getClientRects().length > 0;
+    const seen = !quiet && root.getClientRects().length > 0;
 
     /**
      * Return the keyed nodes in sight of the page by key, each with its place in the root, its height and the key of the one around it.
@@ -192,7 +192,7 @@ const Motion = (() => {
      * @returns {number} share
      */
     const left = (r) => { const t = r.a.effect && r.a.effect.getComputedTiming(); return t && t.progress !== null ? 1 - t.progress : 0; };
-    const before = seen && !quiet ? spots() : new Map();
+    const before = seen ? spots() : new Map();
     for (const [k, b] of before) {
       const r = st.recs.get(k);
       b.cut = r ? r.cut * left(r) : 0;
@@ -203,7 +203,7 @@ const Motion = (() => {
       const old = new Map([...st.recs].map(([k, r]) => [k, { ...r, past: r.a.currentTime }]));
       for (const r of st.recs.values()) r.a.cancel();
       st.recs.clear();
-      if (quiet || !seen || !root.getClientRects().length) {
+      if (!seen || !root.getClientRects().length) {
         for (const g of st.ghosts.values()) g.n.remove();
         st.ghosts.clear();
         return;
@@ -256,9 +256,11 @@ const Motion = (() => {
 
       if (fade) return;
       const v = view() || root, win = v.getBoundingClientRect();
+      let layer = null, l = null;
       for (const [k, b] of before) {
         if (now.has(k) || (b.up && before.has(b.up) && !now.has(b.up)) || b.y + o.top > win.bottom || b.y + b.h + o.top < win.top) continue;
-        const layer = layerOf(root, v, st), l = layer.getBoundingClientRect(), n = b.n.cloneNode(true);
+        if (!layer) { layer = layerOf(root, v, st); l = layer.getBoundingClientRect(); }
+        const n = b.n.cloneNode(true);
         for (const x of [n, ...n.querySelectorAll("*")]) for (const a of GONE) x.removeAttribute(a);
         for (const x of n.querySelectorAll("iframe")) x.remove();
         Object.assign(n.style, { position: "absolute", left: b.x + o.left - l.left + "px", top: b.y + o.top - l.top + "px", width: b.w + "px", height: b.h + "px", margin: "0", boxSizing: "border-box", overflow: "hidden", animation: "none", transition: "none" });
