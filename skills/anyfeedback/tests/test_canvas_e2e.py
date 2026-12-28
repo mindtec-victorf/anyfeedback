@@ -3658,11 +3658,22 @@ LOADER_MOVES = """() => document.getElementById('ld-bar').getAnimations({ subtre
 
 
 def _watch_loader_bar(page: Page) -> None:
-    """Keep in `window.steps` every value the bar of the loading screen takes from now on."""
+    """Keep in `window.steps` every value the bar of the loading screen takes from now on, how much of it is filled then, once its transition ends, in %
+    (null while it is hidden), the frames drawn until then and the time."""
     page.evaluate("""() => {
         const bar = document.getElementById('ld-bar'), set = bar.setAttribute.bind(bar);
+        let frames = 0;
+        const beat = () => { frames++; requestAnimationFrame(beat); };
+        beat();
+        const filled = () => {
+            const u = bar.firstElementChild, whole = bar.getBoundingClientRect().width;
+            u.style.transition = 'none';
+            const part = u.getBoundingClientRect().width;
+            u.style.transition = '';
+            return whole ? 100 * part / whole : null;
+        };
         window.steps = [];
-        bar.setAttribute = (k, v) => { if (k === 'aria-valuenow') window.steps.push(Number(v)); set(k, v); };
+        bar.setAttribute = (k, v) => { set(k, v); if (k === 'aria-valuenow') window.steps.push({ now: Number(v), filled: filled(), frames, at: performance.now() }); };
     }""")
 
 
@@ -3678,11 +3689,15 @@ def test_the_bar_of_the_loading_screen_follows_what_happened_and_moves_while_it_
         _asked(page, held[b])
         expect(page.get_by_role("progressbar", name=re.compile("Opening the canvas|Abrindo o canvas"))).to_have_attribute("aria-valuenow", "5")
         expect(page.locator("#ld-txt")).to_have_text(re.compile("Fetching the artboards|Buscando as pranchetas"))
-        assert set(page.evaluate("window.steps")) == {0, 5}
+        assert {s["now"] for s in page.evaluate("window.steps")} == {0, 5}
         assert page.evaluate(LOADER_MOVES) == [["transform"]]
     expect(page.locator("#loader")).to_be_hidden(timeout=10000)
     steps = page.evaluate("window.steps")
-    assert steps == sorted(steps) and {0, 5, 10, 15, 65, 100} <= set(steps) and steps[-1] == 100
+    now = [s["now"] for s in steps]
+    assert now == sorted(now) and {0, 5, 10, 15, 65, 100} <= set(now) and now[-1] == 100
+    assert all(abs(s["filled"] - s["now"]) < 1 for s in steps if s["now"])
+    placed, ready = (next(s for s in steps if s["now"] == n) for n in (65, 100))
+    assert ready["frames"] > placed["frames"] or ready["at"] - placed["at"] > 90
     page.close()
 
 

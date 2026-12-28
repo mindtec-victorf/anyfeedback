@@ -86,7 +86,7 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .loader b { font-weight: 600; font-size: 14px; }
 .loader i { display: block; position: relative; width: 100%; height: 3px; border-radius: 2px; background: var(--hl2); overflow: hidden; }
 .loader u { display: block; height: 100%; background: var(--sel); transform: scaleX(var(--p, 0)); transform-origin: 0 50%; transition: transform var(--t-in); }
-.loader:not(.gone) i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--sel), transparent); opacity: .6; transform: translateX(-100%); animation: var(--m-shine); }
+.loader:not(.gone) i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--t1), transparent); opacity: .6; transform: translateX(-100%); animation: var(--m-shine); }
 .loader span { color: var(--t3); font-variant-numeric: tabular-nums; }
 .stage { position: fixed; inset: 60px 0 0; background-image: radial-gradient(var(--s3) 1.2px, transparent 1.2px); background-size: 24px 24px; overflow: hidden; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform var(--t-travel) var(--ease-camera); }
@@ -6637,7 +6637,7 @@ body.be #t-width, body.be #t-arch { display: none; }
         if (!r.ok) throw new Error(r.status);
         const data = JSON.parse(text);
         data.releases = data.releases || [];
-        if (!S) { openStep(0.15, L.openDraw.replace("{m}", data.artboards.length)); await painted(); }
+        if (!S) { lost = false; openStep(0.15, L.openDraw.replace("{m}", data.artboards.length)); await painted(); }
         if (id !== ID || mine < applied || (S && (saving || before !== edits))) return;
         applied = mine;
         lastRead = text;
@@ -9899,7 +9899,7 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Move the bar of the loading screen to `part`, a step of the opening that did happen, with what is being done now in words. The bar
-   * never goes back: a step already passed changes nothing. The words leave a link to the home page in place.
+   * never goes back: a step already passed changes only the words.
    * @param {number} part how much is done, from 0 to 1, near the share of the time each step takes: 0.05 the canvas was asked for, 0.1 the server
    * answered, 0.15 the answer was read, 0.65 the artboards are in place and 1 the canvas is ready to show; without WebGL, from 0.65 to 1 as the screens in view get ready
    * @param {string} [text] what is being done now; what was written stays without it
@@ -9907,11 +9907,12 @@ body.be #t-width, body.be #t-arch { display: none; }
    */
   const openStep = (part, text) => {
     const bar = $("ld-bar"), txt = $("ld-txt");
-    if (part < openStep.at) return;
-    openStep.at = part;
-    bar.style.setProperty("--p", part);
-    bar.setAttribute("aria-valuenow", Math.round(part * 100));
-    if (text && !txt.firstElementChild) txt.textContent = text;
+    if (part >= openStep.at) {
+      openStep.at = part;
+      bar.style.setProperty("--p", part);
+      bar.setAttribute("aria-valuenow", Math.round(part * 100));
+    }
+    if (text) txt.textContent = text;
   };
 
   /**
@@ -9921,7 +9922,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   const painted = () => new Promise((done) => { setTimeout(done, 100); requestAnimationFrame(() => setTimeout(done)); });
 
   /**
-   * Show the loading screen until the artboards are on the canvas, each in its place, and fade it out: their pictures enter after that
+   * Show the loading screen until the artboards are on the canvas, each in its place, and that step of the bar was drawn once, and fade it out: their pictures enter after that
    * (see `enter`), and the side panels and the writing of times are prepared once the opening ends (see `warmPanels`). Without WebGL it stays until every screen in the view, other than the
    * ones still generating, has its page or a still, or for 15 s at most, with how many of them are ready. When the server does not
    * know the canvas, the screen says so, with a link to the home page, and stays until it does; when the canvas cannot be read, the link shows while
@@ -9930,12 +9931,13 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {void}
    */
   const openLoader = () => {
-    const t0 = performance.now(), box = $("loader");
+    const t0 = performance.now(), box = $("loader"), fill = document.createElement("u");
+    let placed = false;
     clearTimeout(openLoader.wait);
     clearTimeout(openLoader.hide);
     missing = lost = false;
     $("ld-txt").replaceChildren();
-    $("ld-bar").replaceChildren(document.createElement("u"));
+    $("ld-bar").replaceChildren(fill);
     openStep.at = 0;
     openStep(0);
     box.hidden = false;
@@ -9958,6 +9960,7 @@ body.be #t-width, body.be #t-arch { display: none; }
         openLoader.wait = setTimeout(tick, none ? 200 : 16);
         return;
       }
+      if (!placed) { placed = true; painted().then(() => { if (fill.isConnected) tick(); }); return; }
       if (!gl) {
         const seen = byRank().filter(({ f, tier }) => tier < 2 && !f.waits), done = seen.filter(({ f }) => f.ready || f.still).length;
         openStep(seen.length ? 0.65 + 0.35 * (done / seen.length) : 1, L.openReady.replace("{n}", done).replace("{m}", seen.length));
