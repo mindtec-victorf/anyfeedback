@@ -80,7 +80,8 @@ GPU = """() => {
 
 
 def _swap(text: str, pairs: list[tuple[str, str]]) -> str:
-    """Return `text` with each first item, which has to be there exactly once, replaced by the second."""
+    """Return `text` with each first item, which has to be there exactly once, replaced by the second, and every line ending as `\\n`."""
+    text = text.replace("\r\n", "\n")
     for old, new in pairs:
         assert text.count(old) == 1, f"{text.count(old)} times in the page: {old}"
         text = text.replace(old, new)
