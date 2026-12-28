@@ -2036,7 +2036,7 @@ pub fn run(cli: Cli) {
     let once = matches!(cli.verb, Verb::FlowImport { .. } | Verb::FlowRefresh { .. } | Verb::PublishMany { .. });
     let mut out: Value = match cli.verb {
         Verb::Serve { port } => {
-            let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap_or_else(|e| die(e));
+            let rt = crate::server::runtime().unwrap_or_else(|e| die(e));
             if let Err(e) = rt.block_on(server::run(port, |_| {})) { die(e); }
             return;
         }

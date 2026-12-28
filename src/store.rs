@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS comments (
 CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
 CREATE INDEX IF NOT EXISTS comments_state ON comments(canvas_id, state, parent_id, created_at);
 CREATE INDEX IF NOT EXISTS comments_claimed ON comments(claimed_at) WHERE state='claimed';
+CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS comments_by ON comments(claimed_by) WHERE claimed_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS canvases_chat ON canvases(chat_id);
 CREATE INDEX IF NOT EXISTS artboards_updated ON artboards(canvas_id, updated_at);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, title TEXT, chat_id TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS folders (id TEXT PRIMARY KEY, name TEXT, created_at REAL);
@@ -69,7 +72,7 @@ fn ext_of(mime: &str) -> &'static str {
 pub struct Store {
     path: PathBuf,
     wal: bool,
-    flows: Mutex<HashMap<String, Flow>>,
+    flows: Mutex<HashMap<String, (Option<Vec<(PathBuf, shelf::Stat)>>, Flow)>>,
     reader: Mutex<Option<Connection>>,
     files: Mutex<Option<(i64, String, bool, Value)>>,
     heard: Mutex<HashMap<String, f64>>,
@@ -429,6 +432,18 @@ impl Store {
         f(g.as_ref().expect("opened above"))
     }
 
+    /// Return a number that changes whenever another connection, of this process or of another, commits a change to the database, so what was
+    /// read is still current while it stays the same.
+    pub fn version(&self) -> Result<i64> {
+        self.read(|db| Ok(db.query_row("PRAGMA data_version", [], |r| r.get(0))?))
+    }
+
+    /// Return how many agents' questions wait for a person in the files outside the trash.
+    pub fn asking(&self) -> Result<usize> {
+        self.read(|db| Ok(db.query_row("SELECT COUNT(*) FROM comments c JOIN canvases v ON v.id=c.canvas_id JOIN files f ON f.id=v.file_id \
+                                        WHERE f.deleted_at IS NULL AND c.parent_id IS NULL AND c.state='asking'", [], |r| r.get::<_, i64>(0))? as usize))
+    }
+
     /// Return the single row selected by `sql` as an object; fail with `NotFound(key)` when there is none.
     fn one<P: Params>(&self, sql: &str, p: P, key: &str) -> Result<Map<String, Value>> {
         self.read(|db| db.prepare_cached(sql)?.query_row(p, row_map).optional()?.ok_or_else(|| Error::NotFound(key.to_string())))
@@ -780,7 +795,7 @@ impl Store {
                        params![cid, ftitle, chat_id, chat_label, now(), root, fid])?;
             cid
         };
-        self.flows.lock().unwrap_or_else(|e| e.into_inner()).insert(cid.clone(), fl);
+        self.flows.lock().unwrap_or_else(|e| e.into_inner()).insert(cid.clone(), (None, fl));
         let c = self.one("SELECT id, title, chat_id, chat_label, flow_dir, file_id FROM canvases WHERE id=?", params![cid], &cid)?;
         Ok(Value::Object(c))
     }
@@ -799,7 +814,7 @@ impl Store {
             return Err(Error::Bad(format!("canvas {canvas_id} holds published artboards; only a flow canvas takes a flow folder")));
         }
         self.write("UPDATE canvases SET flow_dir=? WHERE id=?", params![root, canvas_id])?;
-        self.flows.lock().unwrap_or_else(|e| e.into_inner()).insert(canvas_id.into(), fl);
+        self.flows.lock().unwrap_or_else(|e| e.into_inner()).insert(canvas_id.into(), (None, fl));
         Ok(json!({"id": canvas_id, "flow_dir": root}))
     }
 
@@ -811,17 +826,21 @@ impl Store {
 
     /// Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and None, or, when it is invalid, the
     /// last valid flow read by this store (None when there is none) and the error. A valid flow also sets the canvas
-    /// title to the flow's title.
+    /// title to the flow's title. The flow is read again only when a file of it came, went or has another size or modification time.
     fn flow_of(&self, canvas_id: &str, folder: &str) -> (Option<Flow>, Option<Error>) {
         let mut cache = self.flows.lock().unwrap_or_else(|e| e.into_inner());
+        let files = shelf::list(Path::new(folder)).ok();
+        if let Some((kept, f)) = cache.get(canvas_id) {
+            if files.is_some() && *kept == files { return (Some(f.clone()), None); }
+        }
         match flow::load(Path::new(folder)) {
             Ok(f) => {
                 let title = f.data["title"].as_str().unwrap_or("").to_string();
                 let _ = self.write("UPDATE canvases SET title=? WHERE id=? AND title IS NOT ?", params![title, canvas_id, title]);
-                cache.insert(canvas_id.into(), f.clone());
+                cache.insert(canvas_id.into(), (files, f.clone()));
                 (Some(f), None)
             }
-            Err(e) => (cache.get(canvas_id).cloned(), Some(e)),
+            Err(e) => (cache.get(canvas_id).map(|(_, f)| f.clone()), Some(e)),
         }
     }
 
@@ -2558,7 +2577,7 @@ impl Store {
     pub fn list_files(&self, q: &str, trash: bool) -> Result<Value> {
         self.expire_claims()?;
         self.purge_expired()?;
-        let version: i64 = self.read(|db| Ok(db.query_row("PRAGMA data_version", [], |r| r.get(0))?))?;
+        let version = self.version()?;
         if let Some((v, cq, ct, list)) = &*self.files.lock().unwrap_or_else(|e| e.into_inner()) {
             if *v == version && cq == q && *ct == trash { return Ok(list.clone()); }
         }
@@ -4179,6 +4198,38 @@ mod tests {
         assert_eq!(st.get_canvas(&cid).unwrap()["title"], json!("Orders"));
         let on_disk: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(on_disk.is_empty(), "{on_disk:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_flow_is_read_again_only_after_a_change_even_one_of_another_process() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-kept-{}", rand::random::<u64>()));
+        let (st, other) = (Store::open(&dir.join("anyfeedback.db")).unwrap(), Store::open(&dir.join("anyfeedback.db")).unwrap());
+        let cid = st.open_app("Orders", "", Vec::new(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        st.publish(&cid, "List", Some("<h1>x</h1>"), None, None, None, None, None, None).unwrap();
+        let root = PathBuf::from(st.flow_dir(&cid).unwrap().unwrap());
+        let rev = |st: &Store| st.get_canvas(&cid).unwrap()["artboards"][0]["rev"].clone();
+        let first = rev(&st);
+        st.flows.lock().unwrap().get_mut(&cid).unwrap().1.data["title"] = json!("kept");
+        assert_eq!((rev(&st), st.get_canvas(&cid).unwrap()["title"].clone()), (first.clone(), json!("kept")));
+        assert_eq!(st.flows.lock().unwrap()[&cid].1.data["title"], json!("kept"));
+        shelf::write(&root.join("screens/list.html"), b"<h1>y</h1>").unwrap();
+        assert_ne!(rev(&st), first);
+        assert_eq!(rev(&st), rev(&other));
+        assert_eq!(st.flows.lock().unwrap()[&cid].1.data["title"], json!("Orders"));
+        let last = rev(&st);
+        shelf::write(&root.join("flow.json"), b"{").unwrap();
+        assert_eq!(rev(&st), last);
+        assert!(st.flow_of(&cid, &root.to_string_lossy()).1.is_some());
+        let folder = dir.join("flow");
+        sample_flow(&folder, 2);
+        let on_disk = st.open_flow(&folder.to_string_lossy(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        let label = || st.get_canvas(&on_disk).unwrap()["artboards"][0]["label"].clone();
+        assert_eq!(label(), json!("S0"));
+        st.flows.lock().unwrap().get_mut(&on_disk).unwrap().1.data["screens"][0]["label"] = json!("kept");
+        assert_eq!(label(), json!("kept"));
+        std::fs::write(folder.join("screens/new.txt"), "x").unwrap();
+        assert_eq!(label(), json!("S0"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

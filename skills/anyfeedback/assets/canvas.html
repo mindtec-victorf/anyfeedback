@@ -80,8 +80,8 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .pin.recv::after { border-color: var(--rf-2); animation: var(--m-ping-fast); }
 .pin.ok.burst::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; border: 3px solid var(--ok); animation: var(--m-ping-ok); }
 
-.loader { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: var(--bg); color: var(--t1); font: 13px system-ui, sans-serif; transition: opacity var(--t-soft); }
-.loader.gone { opacity: 0; pointer-events: none; }
+.loader { position: fixed; inset: 0; z-index: 210; display: grid; place-items: center; background: var(--bg); color: var(--t1); font: 13px system-ui, sans-serif; }
+.loader.gone { opacity: 0; pointer-events: none; transition: opacity var(--t-soft); }
 .loader .ld { display: grid; gap: 12px; justify-items: center; width: 240px; }
 .loader b { font-weight: 600; font-size: 14px; }
 .loader i { display: block; width: 100%; height: 3px; border-radius: 2px; background: var(--hl2); overflow: hidden; }
@@ -2231,7 +2231,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   const STILL_SCALE = 0.5, LIVE_ZOOM = 0.5, LOADS = 4;
-  let stillRunning = 0, loading = 0, missing = false;
+  let stillRunning = 0, loading = 0, missing = false, lost = false;
   const STILL_JOBS = 4, SWAP_MS = 280, SWAP_GAP = 70, SWAP_WAIT = 400;
   let swapAt = 0, swapTimer = 0, swapped = null;
 
@@ -3573,6 +3573,12 @@ body.be #t-width, body.be #t-arch { display: none; }
     return { strip, clip };
   };
   const imgDrafts = new Map();
+  /**
+   * Return whether this page keeps a text or an image that the person started and did not send, even one whose field is not on the
+   * screen now, or a brief that could not be saved when its canvas was left. All of it is in memory only: a reload loses it. The desktop app asks before it frees a closed window.
+   * @returns {boolean} true while something is kept
+   */
+  window.unsent = () => [...drafts.values()].some((t) => t.trim()) || [...imgDrafts.values()].some((p) => p.length);
 
   /**
    * Build the thumbnails of the images attached to a message; each opens large in the lightbox.
@@ -6593,8 +6599,9 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Fetch the canvas state and re-render, coalescing bursts of live events. An answer older than the one on screen, or asked
-   * for before an edit finished saving (see `saveEdit`, which asks again), is dropped.
+   * Fetch the canvas state and re-render, coalescing bursts of live events. An answer of a canvas already left, older than the one on screen, or asked
+   * for before an edit of the canvas on screen finished saving (see `saveEdit`, which asks again), is read to its end, so its
+   * connection is free again, and dropped.
    * @returns {void}
    */
   /**
@@ -6616,22 +6623,24 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      const mine = ++asked, before = edits, early = EARLY.canvas, at = outbox.begin();
+      const id = ID, mine = ++asked, before = edits, early = EARLY.canvas, at = outbox.begin();
       EARLY.canvas = null;
       try {
-        const r = await (early || fetch(`/api/canvas/${ID}`));
-        if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
-        const text = await r.text(), data = JSON.parse(text);
+        const r = await (early || fetch(`/api/canvas/${id}`)), text = await r.text();
+        if (id !== ID || (!r.ok && S)) return;
+        if (r.status === 404) { missing = true; return; }
+        if (!r.ok) throw new Error(r.status);
+        const data = JSON.parse(text);
         data.releases = data.releases || [];
-        if (mine < applied || saving || before !== edits) return;
+        if (mine < applied || (S && (saving || before !== edits))) return;
         applied = mine;
         lastRead = text;
         outbox.over(data, ID, at);
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
-        loadBrief();
+        loadBrief(!prev);
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { (window.requestIdleCallback || setTimeout)(visited); pollAgent(); if (!still() && UI.effects() === "full") Motion.enter(stage, "fade"); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
-      } catch (e) { setTimeout(refresh, 1000); }
+      } catch (e) { if (id !== ID) return; if (!S) lost = true; setTimeout(refresh, 1000); }
     }, EARLY.canvas ? 0 : 40);
   };
 
@@ -7224,7 +7233,7 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Handle Escape, one layer at a time: close the context menu; or the left menu that shows only while the mouse is on it; or
-   * keep the open composer's text as a held draft on its pin (an empty composer just closes); or drop the Shift group; or close
+   * keep the open composer's text and images as a held draft on its pin (an empty composer just closes); or drop the Shift group; or close
    * the open conversation card. Comment mode stays as it is.
    * @returns {void}
    */
@@ -7233,7 +7242,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (full) return closeFull();
     if (ctx) return closeCtx();
     if (peekTimer) { peekOff = peekX < EDGE; return closePeek(); }
-    if (composer) return composer.node.querySelector("textarea").value.trim() ? composer.submit(false) : closeComposer();
+    if (composer) return composer.written() ? composer.submit(false) : closeComposer();
     if (group.length) return closeComposer();
     if (openId != null) { openId = null; drawThread(); return; }
     if (shapeSel) return pickShape(null);
@@ -7329,7 +7338,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Open the comment composer for a picked target, closing the open conversation: element, chosen layer or area; the checkbox decides between sending now and holding.
    * A target with `pending` set is still being found (see `pickStill`): the composer's `retarget` puts the found one in its place,
-   * and a comment sent before that finds it behind the screen (see `seek`). Sending closes the composer and shows the comment at once.
+   * and a comment sent before that finds it behind the screen (see `seek`). Sending closes the composer and shows the comment at once;
+   * kept without sending, a request for a variation or images alone are a held draft too.
    * @param {string} id artboard id
    * @param {Object} t target: {kind, anchor, x, y, name, label, meta, pending}
    * @param {Array<{id: string, t: Object}>} [many] every target of a Shift group, in the order they were picked; the first is `t`
@@ -7388,15 +7398,16 @@ body.be #t-width, body.be #t-arch { display: none; }
     composer = { node, id, at: { x: t.x, y: t.y }, many, more: !!t.more, card: t.card };
     placeComposer(composer);
     sheet(node, sp);
+    composer.written = () => Boolean(ta.value.trim() || pics.length);
     composer.retarget = (nt) => { t = nt; composer.pending = null; name(); };
     const submit = composer.submit = (now) => {
-      const text = [t.ask ? L.varText.replace("{name}", t.ask) : "", ta.value.trim()].filter(Boolean).join(" ");
+      const text = [t.ask ? L.varText.replace("{name}", t.ask) : "", ta.value.trim() || (!now && pics.length ? "📎" : "")].filter(Boolean).join(" ");
       if (!text || !composer || composer.node !== node) return;
       const ready = t.pending ? seek(id, composer.pending) : undefined;
       const place = t.kind === "area" ? { kind: "area", x: t.x, y: t.y, w: t.w, h: t.h, found: "selector" } : { x: t.x, y: t.y, found: "selector" };
       closeComposer();
       const body = { artboard_id: id, anchor: t.anchor, text, held: !now, meta: { ...meta, ...lookOf(id) }, images: pics.slice() };
-      if (t.ask) {
+      if (t.ask && now) {
         const c = addComment(body, ready);
         later(L.varSent.replace("{name}", t.ask), () => {}, () => {}, () => dropComment(c.id));
         return;
@@ -7426,8 +7437,10 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {Promise<void>} resolves after the cursors were updated
    */
   const fetchAgents = async () => {
+    const id = ID;
     let list = [];
-    try { list = await (await fetch(`/api/canvas/${ID}/presence`)).json(); } catch (e) { return; }
+    try { list = await (await fetch(`/api/canvas/${id}/presence`)).json(); } catch (e) { return; }
+    if (id !== ID) return;
     const seen = new Set();
     for (const d of list) {
       seen.add(d.agent);
@@ -7985,10 +7998,13 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {Promise<(Object[]|null)>} the shapes, or null when the server refused
    */
   const saveShapes = async (put, drop = []) => {
+    const id = ID;
     try {
       const r = await saveEdit("shapes", { shapes: put, drop, author: author() });
       if (!r || !r.ok) return null;
-      S.shapes = (await r.json()).shapes;
+      const { shapes } = await r.json();
+      if (id !== ID || !S) return null;
+      S.shapes = shapes;
       drawShapes();
       return S.shapes;
     } catch (e) { refresh(); return null; }
@@ -9125,6 +9141,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   const loadNav = async () => {
     if (!S || !S.file_id) return;
     const at = outbox.begin(), id = S.file_id;
+    if (loadNav.file && loadNav.file !== id) { loadNav.raw = loadNav.sig = null; $("nav-pages").replaceChildren(); }
+    loadNav.file = id;
     let text = "";
     try { const r = await fetch("/api/files/" + id); if (!r.ok) return; text = await r.text(); } catch (e) { return; }
     if (!S || S.file_id !== id) return;
@@ -9409,9 +9427,10 @@ body.be #t-width, body.be #t-arch { display: none; }
   UI.resizer({ side: "r", name: "bp", def: 348, min: 300, max: 620 });
 
   /**
-   * Show canvas `id` in place of this one without reloading the page: hold changes are sent, the thread and menus close, the
-   * camera, and time window come back as last left on that canvas, live events follow it, the left menu marks it,
-   * and the address changes (pushed to the history when `push`, so Back returns here).
+   * Show canvas `id` in place of this one without reloading the page, behind the loading screen from the start (see `openLoader`):
+   * hold changes are sent, a comment being written becomes a held draft of the canvas left, a brief or a text of a shape being edited is
+   * saved there, all that is open over the canvas closes, nothing of the canvas left stays, the camera comes back as last
+   * left on that canvas, live events follow it, the left menu marks it, and the address changes (pushed to the history when `push`, so Back returns here).
    * @param {string} id canvas to show
    * @param {boolean} push whether to add the address to the browser history
    * @param {boolean} [again] open the canvas from the start even when it is the one on screen
@@ -9419,14 +9438,30 @@ body.be #t-width, body.be #t-arch { display: none; }
    */
   const go = (id, push, again) => {
     if (!id || (id === ID && !again)) return;
+    if (composer) { if (composer.written()) composer.submit(false); closeComposer(); }
+    if (briefEdit) briefEdit.leave();
+    if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur();
     settle();
     closeCtx();
+    Checks.close();
+    Approval.close();
+    closeFull();
+    document.querySelector(".lightbox")?.click();
+    playing++;
+    if (moment != null) setMoment(null);
     openId = null;
     drawThread();
-    briefArt = null;
+    briefArt = briefData = briefEdit = null;
+    briefSeq++;
+    briefBox.replaceChildren();
+    for (const p of agents.values()) for (const n of [p.node, p.sel, p.caret]) if (n) n.remove();
+    agents.clear();
+    $("roster").replaceChildren();
+    $("agent-pic").hidden = true;
     clearTimeout(camSave);
     ID = id;
-    S = null;
+    S = EARLY.canvas = null;
+    openLoader();
     lastRead = "";
     prev = null;
     hideArrows = null;
@@ -9445,15 +9480,11 @@ body.be #t-width, body.be #t-arch { display: none; }
     listen();
     for (const a of $("nav").querySelectorAll("a[data-id]")) a.classList.toggle("on", a.dataset.id === id);
     refresh();
+    fetchAgents();
   };
   addEventListener("message", (e) => {
     if (e.source !== parent || parent === window || e.origin !== location.origin || !e.data || e.data.anyfeedback !== "open") return;
     history.replaceState(null, "", e.data.path);
-    missing = false;
-    if (composer) closeComposer();
-    Checks.close();
-    Approval.close();
-    openLoader();
     go(location.pathname.split("/").filter(Boolean).pop(), false, true);
   });
   addEventListener("popstate", () => go(location.pathname.split("/").filter(Boolean).pop(), false));
@@ -9859,36 +9890,41 @@ body.be #t-width, body.be #t-arch { display: none; }
    * Show the loading screen until the artboards are on the canvas, each in its place, and fade it out: their pictures enter after that
    * (see `enter`), and the side panels and the writing of times are prepared once the opening ends (see `warmPanels`). Without WebGL it stays until every screen in the view, other than the
    * ones still generating, has its page or a still, or for 15 s at most, with how many of them are ready. When the server does not
-   * know the canvas, the screen stays and says so, with a link to the home page.
+   * know the canvas, the screen says so, with a link to the home page, and stays until it does; when the canvas cannot be read, the link shows while
+   * it is asked for again. Every opening of a canvas, the first or a later one, goes through here, and a new one takes over the one before.
    * @returns {void}
    */
   const openLoader = () => {
     const t0 = performance.now(), box = $("loader");
+    clearTimeout(openLoader.wait);
+    clearTimeout(openLoader.hide);
+    missing = lost = false;
+    $("ld-txt").replaceChildren();
+    $("ld-bar").style.width = "";
     box.hidden = false;
     box.classList.remove("gone");
-    $("ld-bar").parentElement.hidden = false;
-    const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(() => { warmPanels(); clock(0); clock(Date.now() / 1000); new Date().toLocaleString(); }); };
+    const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(() => { if (!S) return; warmPanels(); clock(0); clock(Date.now() / 1000); new Date().toLocaleString(); }); };
     const tick = () => {
-      if (missing && L) {
-        $("ld-title").textContent = L.missing;
-        $("ld-bar").parentElement.hidden = true;
+      if (EARLY.config) { openLoader.wait = setTimeout(tick, 16); return; }
+      const none = missing && !S;
+      $("ld-title").textContent = none ? L.missing : L.opening;
+      $("ld-bar").parentElement.hidden = none;
+      if ((none || lost) && !$("ld-txt").firstElementChild) {
         const home = document.createElement("a");
         home.href = "/";
         home.textContent = L.missingHome;
         home.style.color = "var(--sel)";
         $("ld-txt").replaceChildren(home);
-        return;
       }
-      if (!S || !L) { setTimeout(tick, 16); return; }
+      if (!S) { openLoader.wait = setTimeout(tick, none ? 200 : 16); return; }
       if (!gl) {
         const seen = byRank().filter(({ f, tier }) => tier < 2 && !f.waits), done = seen.filter(({ f }) => f.ready || f.still).length;
-        $("ld-title").textContent = L.opening;
         $("ld-txt").textContent = L.openReady.replace("{n}", done).replace("{m}", seen.length);
         $("ld-bar").style.width = (seen.length ? (done / seen.length) * 100 : 100) + "%";
-        if (done < seen.length && performance.now() - t0 < 15000) { setTimeout(tick, 100); return; }
+        if (done < seen.length && performance.now() - t0 < 15000) { openLoader.wait = setTimeout(tick, 100); return; }
       }
       box.classList.add("gone");
-      setTimeout(() => { if (box.classList.contains("gone")) box.hidden = true; }, 300);
+      openLoader.hide = setTimeout(() => { box.hidden = true; }, 300);
       warm();
     };
     tick();
@@ -9965,15 +10001,17 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * POST a link change to the brief of level `lv` and draw the tab again; return the error text the server gave, or "" when it
-   * was saved.
+   * POST a link change to the brief of level `lv` and draw the tab again, unless another canvas is on screen by then; return the
+   * error text the server gave, or "" when it was saved.
    * @param {Object} lv level, from `briefLevels`
    * @param {Object} body {link: {url, label}} or {unlink}
    * @returns {Promise<string>} error text, "" when saved
    */
   const saveLink = async (lv, body) => {
-    const r = await saveEdit(lv.url, body), data = r ? await r.json().catch(() => ({})) : {};
+    const id = ID, r = await saveEdit(lv.url, body), data = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) return data.error || L.bBad;
+    if (body.link) for (const k of ["url", "label"]) drafts.delete(`${lv.url} ${k}`);
+    if (id !== ID || !S) return "";
     mergeBrief(lv.key, data);
     if (!briefEdit) drawBrief();
     return "";
@@ -9982,7 +10020,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Turn the text of level `lv` into a box in the same place, with its character count in place of the pencil. It saves while the
    * person types and when they leave it, by a click elsewhere or Escape, which puts the text back; a text that could not be
-   * saved stays in the box. `briefEdit` closes it and tells whether it was saved.
+   * saved stays in the box. `briefEdit` closes it and tells whether it was saved; its `leave`, for when the canvas goes away, saves
+   * the text without waiting and, when that fails, says so and keeps it in `drafts`, in memory only, until the person edits it again.
    * @param {Object} lv level, from `briefLevels`
    * @param {HTMLElement} sec block of the level
    * @returns {Promise<void>}
@@ -9991,7 +10030,8 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (briefEdit && !(await briefEdit(true))) return;
     if (!sec.isConnected) return;
     const ta = el("textarea"), st = el("span", "st"), old = sec.querySelector(".bt");
-    let saved = (briefData || {})[lv.key] || "", said = "", timer = 0, line = Promise.resolve(true);
+    const draft = drafts.get(lv.url);
+    let saved = draft == null ? (briefData || {})[lv.key] || "" : null, said = "", timer = 0, line = Promise.resolve(true);
     const tell = (text) => { said = text ?? said; st.textContent = [L.bOf.replace("{n}", [...ta.value].length), said].filter(Boolean).join(" · "); };
     const send = () => {
       clearTimeout(timer);
@@ -10001,7 +10041,8 @@ body.be #t-width, body.be #t-arch { display: none; }
       tell(L.bSaving);
       line = line.then(() => saveEdit(lv.url, { brief: now })).then(async (r) => {
         const data = r && r.ok ? await r.json().catch(() => null) : null;
-        if (data) mergeBrief(lv.key, data);
+        if (data && briefEdit === close) mergeBrief(lv.key, data);
+        if (data) drafts.delete(lv.url);
         else saved = null;
         tell(data ? L.bSaved : L.bFail);
         return Boolean(data);
@@ -10017,14 +10058,24 @@ body.be #t-width, body.be #t-arch { display: none; }
       foldTexts(next);
       return true;
     };
+    close.leave = () => {
+      const text = ta.value;
+      send().then((ok) => {
+        if (ok) return;
+        drafts.set(lv.url, text);
+        notice(`${L.brief}, ${lv.name}: ${L.bFail}`);
+        loadBrief();
+      });
+    };
     ta.rows = 1;
-    ta.value = saved;
+    ta.value = draft ?? saved;
     ta.setAttribute("aria-label", `${lv.kind}: ${lv.name}`);
     ta.addEventListener("input", () => { tell(""); clearTimeout(timer); timer = setTimeout(send, 700); });
     ta.addEventListener("blur", () => close());
     ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") ta.blur(); });
-    tell();
+    tell(draft == null ? "" : L.bFail);
     briefEdit = close;
+    sec.querySelector(".bl .st")?.remove();
     if (old.nextElementSibling) old.nextElementSibling.remove();
     old.replaceWith(ta);
     sec.querySelector(".bl .q").replaceWith(st);
@@ -10033,18 +10084,19 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Build the block of level `lv`: what it is, with a pencil, its name and its brief, or an invitation to write one. A click on the
-   * text edits it (see `editBrief`). The first block shows its text whole and the others two lines of it, with a button for the rest.
+   * text edits it (see `editBrief`). A text kept because it could not be saved shows in place of the one of the server, marked as not
+   * saved, and goes to the server only once the person opens it and leaves it. The first block shows its text whole and the others two lines of it, with a button for the rest.
    * @param {Object} lv level, from `briefLevels`
    * @param {boolean} first it is the closest level
    * @returns {HTMLElement} the block
    */
   const briefBlock = (lv, first) => {
-    const sec = el("section", first ? "first" : ""), head = el("div", "bl"), text = (briefData || {})[lv.key] || "";
+    const sec = el("section", first ? "first" : ""), head = el("div", "bl"), draft = drafts.get(lv.url), text = draft ?? ((briefData || {})[lv.key] || "");
     const p = el("p", "bt" + (text ? "" : " none"), text || L["bNone_" + lv.key]);
     sec.dataset.level = lv.key;
     sec.dataset.key = "brief" + lv.key;
     head.innerHTML = UI.icon(lv.icon);
-    head.append(lv.kind, headButton("", "pen", L.bEdit, () => editBrief(lv, sec)));
+    head.append(lv.kind, ...(draft == null ? [] : [el("span", "st", L.bFail)]), headButton("", "pen", L.bEdit, () => editBrief(lv, sec)));
     if (!first && text) p.dataset.fold = `brief-${lv.key}`;
     p.addEventListener("click", () => { if (!String(getSelection())) editBrief(lv, sec); });
     sec.append(head, el("h3", "nm", lv.name), p);
@@ -10054,7 +10106,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Draw the Brief tab from `briefData`: one block for each level (see `briefBlock`) and the links of all of them, the closest level
    * first, opened in a new tab, each with its site, or the level it comes from when it is not the closest, and a remove button.
-   * "Add link" shows the row that adds one to the closest level. Every text the server gives is shown as text.
+   * "Add link" shows the row that adds one to the closest level, which keeps what was typed in it until it is added. Every text the server gives is shown as text.
    * @returns {void}
    */
   const drawBrief = () => {
@@ -10074,6 +10126,10 @@ body.be #t-width, body.be #t-arch { display: none; }
     u.placeholder = L.bUrl;
     lab.placeholder = L.bLabel;
     go.type = "button";
+    for (const [i, k] of [[u, "url"], [lab, "label"]]) {
+      i.value = drafts.get(`${levels[0].url} ${k}`) || "";
+      i.addEventListener("input", () => drafts.set(`${levels[0].url} ${k}`, i.value));
+    }
     const submit = async () => {
       if (!u.value.trim()) return;
       const err = /^https?:\/\/[^\s\/]/i.test(u.value.trim()) ? await saveLink(levels[0], { link: { url: u.value.trim(), label: lab.value } }) : L.bBad;
@@ -10083,7 +10139,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     go.addEventListener("click", submit);
     for (const i of [u, lab]) i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") submit(); });
     add.append(u, lab, go);
-    add.hidden = true;
+    add.hidden = !u.value && !lab.value;
     const head = el("h3", "h", L.bLinks), more = el("section");
     more.dataset.key = "brieflinks";
     head.append(actButton("s no", "plus", L.bAddLink, "", () => { Motion.flow($("bp"), () => { add.hidden = !add.hidden; }, PANEL); if (!add.hidden) u.focus({ preventScroll: true }); }));
@@ -10106,6 +10162,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     openLoader();
     let cfg = {};
     try { cfg = await (await EARLY.config).json(); } catch (e) { cfg = {}; }
+    EARLY.config = null;
     L = STR[cfg.lang] || STR.en;
     Checks.speak(cfg.lang);
     Approval.speak(cfg.lang);
