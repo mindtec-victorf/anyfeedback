@@ -236,16 +236,9 @@ void main() {
   };
 
   /**
-   * Whether nobody sees this page: its tab is hidden, or the app shows the home page over it (class `away` of its frame).
-   * @returns {boolean} whether it is out of sight
-   */
-  const away = () => document.hidden || (!!window.frameElement && window.frameElement.classList.contains("away"));
-
-  /**
    * Run the full wave over `node`: the picture bends under a front of light that rises from the bottom, with the corners lit and
    * dust around it, and shows the new picture behind the front or, when `soft`, the live page under it. The cover shows the old picture until the new one is ready, for
-   * WAIT_MS at most, and then fades out. It lives inside the frame, so it moves with the camera and stays under the pins. It ends as soon as
-   * nobody sees the page (see `away`): the browser goes on asking for its frames, and the GPU would owe them all when the page is back.
+   * WAIT_MS at most, and then fades out. It lives inside the frame, so it moves with the camera and stays under the pins.
    * @param {HTMLElement} node artboard frame
    * @param {number} scale screen px per px of the frame
    * @param {HTMLCanvasElement} old picture shown until now
@@ -282,7 +275,6 @@ void main() {
       over(node);
     };
     const step = (now) => {
-      if (away()) { end(); return; }
       if (!start) start = now;
       else if (now - start > 40) gaps.push(now - last);
       last = now;
@@ -342,7 +334,7 @@ void main() {
    * Change what the artboard frame `node` shows from picture `from` to the page under it with a wave, full or light. It is full while the effects
    * are full, its program is ready (see `compile`), none is running and fewer than BUDGET ran since the canvas was last quiet for REST_MS; light otherwise. A wave already
    * running on the frame ends first. Nothing happens, and the caller changes the page its own way, with reduced motion, effects
-   * off, a page nobody sees (see `away`), a picture that has not loaded, or a frame out of view or smaller than SIDE_MIN px on screen.
+   * off, a hidden tab, a picture that has not loaded, or a frame out of view or smaller than SIDE_MIN px on screen.
    * @param {HTMLElement} node artboard frame
    * @param {Object} o
    * @param {(HTMLImageElement|HTMLCanvasElement|HTMLElement)} o.from picture or placeholder on screen now
@@ -353,7 +345,7 @@ void main() {
    */
   const change = (node, { from, to, swap = () => {}, soft = false }) => {
     const mode = UI.effects(), r = node.getBoundingClientRect(), s = stage.getBoundingClientRect();
-    if (calm.matches || away() || mode === "off" || !from || Math.min(r.width, r.height) < SIDE_MIN) return false;
+    if (calm.matches || document.hidden || mode === "off" || !from || Math.min(r.width, r.height) < SIDE_MIN) return false;
     if (r.right < s.left || r.left > s.right || r.bottom < s.top || r.top > s.bottom) return false;
     const old = copy(node, from);
     if (!old) return false;
@@ -482,5 +474,5 @@ void main() {
     return new Promise((ok) => (window.requestIdleCallback || setTimeout)(() => ok(UI.effects() === "full" && !calm.matches ? ready() : undefined)));
   };
 
-  return { mount, away, change, arrive, glow, work, copy, importing };
+  return { mount, change, arrive, glow, work, copy, importing };
 })();
