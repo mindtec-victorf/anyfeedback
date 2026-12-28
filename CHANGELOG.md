@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The loading screen shows how far it got:** the bar moves when the canvas was asked for, when the server answered, when the answer was read
+  and when the artboards are in place, and says what it is doing. A light runs over it all the while, also when the page is busy, and stays
+  still with reduced motion or with the effects off.
+- **Changing canvas stops what the one you left was loading**, its pictures and pages, so they no longer hold the connections the new one needs.
+
 ## 2.11.1
 
 - **A closed window frees its memory:** 30 seconds after you close it, the page is let go, and the server goes on in the tray. Opening it

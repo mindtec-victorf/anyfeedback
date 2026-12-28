@@ -3653,6 +3653,78 @@ def test_every_canvas_opened_after_another_shows_the_loading_screen_until_it_is_
     page.close()
 
 
+LOADER_MOVES = """() => document.getElementById('ld-bar').getAnimations({ subtree: true }).filter((x) => x.playState === 'running' && x.effect.getComputedTiming().iterations === Infinity)
+    .map((x) => [...new Set(x.effect.getKeyframes().flatMap(Object.keys))].filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k)))"""
+
+
+def _watch_loader_bar(page: Page) -> None:
+    """Keep in `window.steps` every value the bar of the loading screen takes from now on."""
+    page.evaluate("""() => {
+        const bar = document.getElementById('ld-bar'), set = bar.setAttribute.bind(bar);
+        window.steps = [];
+        bar.setAttribute = (k, v) => { if (k === 'aria-valuenow') window.steps.push(Number(v)); set(k, v); };
+    }""")
+
+
+def test_the_bar_of_the_loading_screen_follows_what_happened_and_moves_while_it_waits(browser, base):
+    a, b = _titled(base, "Steps one", "Steps two")
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{a}")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    _watch_loader_bar(page)
+    with _answers_held(page, b) as held:
+        assert _covered_at_once(page, b)
+        _asked(page, held[b])
+        expect(page.get_by_role("progressbar", name=re.compile("Opening the canvas|Abrindo o canvas"))).to_have_attribute("aria-valuenow", "10")
+        expect(page.locator("#ld-txt")).to_have_text(re.compile("Fetching the artboards|Buscando as pranchetas"))
+        assert set(page.evaluate("window.steps")) == {0, 10}
+        assert page.evaluate(LOADER_MOVES) == [["transform"]]
+    expect(page.locator("#loader")).to_be_hidden(timeout=10000)
+    steps = page.evaluate("window.steps")
+    assert steps == sorted(steps) and {0, 10, 40, 50, 100} <= set(steps) and steps[-1] == 100
+    page.close()
+
+
+@pytest.mark.parametrize("quiet", ["reduced motion", "effects off"])
+def test_the_loading_screen_keeps_still_for_who_asks_for_no_motion(browser, base, quiet):
+    a, b = _titled(base, "Still one", "Still two")
+    page = browser.new_page(viewport={"width": 1600, "height": 900}, reduced_motion="reduce" if quiet == "reduced motion" else "no-preference")
+    open_canvas(page, f"{base}/c/{a}")
+    if quiet == "effects off":
+        page.evaluate("UI.effects('off')")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    with _answers_held(page, b) as held:
+        assert _covered_at_once(page, b)
+        _asked(page, held[b])
+        expect(page.locator("#ld-bar")).to_have_attribute("aria-valuenow", "10")
+        assert page.evaluate("document.getElementById('ld-bar').getAnimations({ subtree: true }).length") == 0
+    expect(page.locator("#loader")).to_be_hidden(timeout=10000)
+    expect(page.locator("#title")).to_have_text("Still two")
+    page.close()
+
+
+def test_the_pictures_a_canvas_still_waits_for_stop_when_it_is_left(browser, base):
+    a, b = _titled(base, "Busy one", "Busy two")
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.add_init_script("""(() => { const real = window.fetch; window.stopped = 0;
+        window.fetch = (url, ...rest) => { const got = real(url, ...rest); if (String(url).includes('/api/shot')) got.catch((e) => { if (e.name === 'AbortError') window.stopped++; }); return got; }; })()""")
+    taken = []
+    page.route("**/api/shot?*", lambda r: r.fulfill(status=404) if "only=1" in r.request.url else taken.append(r))
+    open_canvas(page, f"{base}/c/{a}")
+    _asked(page, taken)
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    assert page.evaluate("window.stopped") == 0
+    _covered_at_once(page, b)
+    page.wait_for_function("window.stopped > 0", timeout=5000)
+    expect(page.locator("#title")).to_have_text("Busy two", timeout=10000)
+    expect(page.locator("#loader")).to_be_hidden(timeout=20000)
+    expect(page.locator(".ab")).to_have_count(1)
+    page.close()
+
+
 def test_the_late_answer_of_a_canvas_left_never_shows_over_the_one_asked_for_last(browser, base):
     a, b, c = _titled(base, "Late one", "Late two", "Late three")
     page = browser.new_page(viewport={"width": 1600, "height": 900})
