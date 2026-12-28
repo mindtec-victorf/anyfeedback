@@ -6600,7 +6600,8 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Fetch the canvas state and re-render, coalescing bursts of live events. An answer of a canvas already left, older than the one on screen, or asked
-   * for before an edit of the canvas on screen finished saving (see `saveEdit`, which asks again), is dropped.
+   * for before an edit of the canvas on screen finished saving (see `saveEdit`, which asks again), is read to its end, so its
+   * connection is free again, and dropped.
    * @returns {void}
    */
   /**
@@ -6625,12 +6626,11 @@ body.be #t-width, body.be #t-arch { display: none; }
       const id = ID, mine = ++asked, before = edits, early = EARLY.canvas, at = outbox.begin();
       EARLY.canvas = null;
       try {
-        const r = await (early || fetch(`/api/canvas/${id}`));
+        const r = await (early || fetch(`/api/canvas/${id}`)), text = await r.text();
         if (id !== ID || (!r.ok && S)) return;
         if (r.status === 404) { missing = true; return; }
         if (!r.ok) throw new Error(r.status);
-        const text = await r.text(), data = JSON.parse(text);
-        if (id !== ID) return;
+        const data = JSON.parse(text);
         data.releases = data.releases || [];
         if (mine < applied || (S && (saving || before !== edits))) return;
         applied = mine;
