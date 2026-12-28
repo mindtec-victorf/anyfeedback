@@ -80,8 +80,8 @@ body:not(.touch) .in:not(:empty) + #title { display: none; }
 .pin.recv::after { border-color: var(--rf-2); animation: var(--m-ping-fast); }
 .pin.ok.burst::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; border: 3px solid var(--ok); animation: var(--m-ping-ok); }
 
-.loader { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: var(--bg); color: var(--t1); font: 13px system-ui, sans-serif; transition: opacity var(--t-soft); }
-.loader.gone { opacity: 0; pointer-events: none; }
+.loader { position: fixed; inset: 0; z-index: 210; display: grid; place-items: center; background: var(--bg); color: var(--t1); font: 13px system-ui, sans-serif; }
+.loader.gone { opacity: 0; pointer-events: none; transition: opacity var(--t-soft); }
 .loader .ld { display: grid; gap: 12px; justify-items: center; width: 240px; }
 .loader b { font-weight: 600; font-size: 14px; }
 .loader i { display: block; width: 100%; height: 3px; border-radius: 2px; background: var(--hl2); overflow: hidden; }
@@ -2231,7 +2231,7 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   const STILL_SCALE = 0.5, LIVE_ZOOM = 0.5, LOADS = 4;
-  let stillRunning = 0, loading = 0, missing = false;
+  let stillRunning = 0, loading = 0, missing = false, lost = false;
   const STILL_JOBS = 4, SWAP_MS = 280, SWAP_GAP = 70, SWAP_WAIT = 400;
   let swapAt = 0, swapTimer = 0, swapped = null;
 
@@ -6599,8 +6599,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Fetch the canvas state and re-render, coalescing bursts of live events. An answer older than the one on screen, or asked
-   * for before an edit finished saving (see `saveEdit`, which asks again), is dropped.
+   * Fetch the canvas state and re-render, coalescing bursts of live events. An answer of a canvas already left, older than the one on screen, or asked
+   * for before an edit of the canvas on screen finished saving (see `saveEdit`, which asks again), is dropped.
    * @returns {void}
    */
   /**
@@ -6622,22 +6622,25 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      const mine = ++asked, before = edits, early = EARLY.canvas, at = outbox.begin();
+      const id = ID, mine = ++asked, before = edits, early = EARLY.canvas, at = outbox.begin();
       EARLY.canvas = null;
       try {
-        const r = await (early || fetch(`/api/canvas/${ID}`));
-        if (!r.ok) { if (r.status === 404 && !S) missing = true; return; }
+        const r = await (early || fetch(`/api/canvas/${id}`));
+        if (id !== ID || (!r.ok && S)) return;
+        if (r.status === 404) { missing = true; return; }
+        if (!r.ok) throw new Error(r.status);
         const text = await r.text(), data = JSON.parse(text);
+        if (id !== ID) return;
         data.releases = data.releases || [];
-        if (mine < applied || saving || before !== edits) return;
+        if (mine < applied || (S && (saving || before !== edits))) return;
         applied = mine;
         lastRead = text;
         outbox.over(data, ID, at);
         prev = S; S = data; if (undoable) undoable.mask(S); diffLog(); render();
-        loadBrief();
+        loadBrief(!prev);
         if (!prev || !$("nav").hidden || document.body.classList.contains("sh-pages")) loadNav();
         if (!prev) { (window.requestIdleCallback || setTimeout)(visited); pollAgent(); if (!still() && UI.effects() === "full") Motion.enter(stage, "fade"); openFromLink(); const q = new URLSearchParams(location.search); if (q.get("mode") === "diff" && frames.has(q.get("compare")) && (S.checks || {})[q.get("compare")]) Checks.open(q.get("compare")); else if (q.get("compare")) Checks.compare(q.get("compare").split(","), q.get("mode") || ""); if (q.get("artboard")) centerOn(q.get("artboard")); }
-      } catch (e) { setTimeout(refresh, 1000); }
+      } catch (e) { if (id !== ID) return; if (!S) lost = true; setTimeout(refresh, 1000); }
     }, EARLY.canvas ? 0 : 40);
   };
 
@@ -7432,8 +7435,10 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {Promise<void>} resolves after the cursors were updated
    */
   const fetchAgents = async () => {
+    const id = ID;
     let list = [];
-    try { list = await (await fetch(`/api/canvas/${ID}/presence`)).json(); } catch (e) { return; }
+    try { list = await (await fetch(`/api/canvas/${id}/presence`)).json(); } catch (e) { return; }
+    if (id !== ID) return;
     const seen = new Set();
     for (const d of list) {
       seen.add(d.agent);
@@ -9131,6 +9136,8 @@ body.be #t-width, body.be #t-arch { display: none; }
   const loadNav = async () => {
     if (!S || !S.file_id) return;
     const at = outbox.begin(), id = S.file_id;
+    if (loadNav.file && loadNav.file !== id) { loadNav.raw = loadNav.sig = null; $("nav-pages").replaceChildren(); }
+    loadNav.file = id;
     let text = "";
     try { const r = await fetch("/api/files/" + id); if (!r.ok) return; text = await r.text(); } catch (e) { return; }
     if (!S || S.file_id !== id) return;
@@ -9415,9 +9422,9 @@ body.be #t-width, body.be #t-arch { display: none; }
   UI.resizer({ side: "r", name: "bp", def: 348, min: 300, max: 620 });
 
   /**
-   * Show canvas `id` in place of this one without reloading the page: hold changes are sent, the thread and menus close, the
-   * camera, and time window come back as last left on that canvas, live events follow it, the left menu marks it,
-   * and the address changes (pushed to the history when `push`, so Back returns here).
+   * Show canvas `id` in place of this one without reloading the page, behind the loading screen from the start (see `openLoader`):
+   * hold changes are sent, all that is open over the canvas closes, nothing of the canvas left stays, the camera comes back as last
+   * left on that canvas, live events follow it, the left menu marks it, and the address changes (pushed to the history when `push`, so Back returns here).
    * @param {string} id canvas to show
    * @param {boolean} push whether to add the address to the browser history
    * @param {boolean} [again] open the canvas from the start even when it is the one on screen
@@ -9427,12 +9434,26 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (!id || (id === ID && !again)) return;
     settle();
     closeCtx();
+    if (composer) closeComposer();
+    Checks.close();
+    Approval.close();
+    closeFull();
+    document.querySelector(".lightbox")?.click();
+    playing++;
+    if (moment != null) setMoment(null);
     openId = null;
     drawThread();
-    briefArt = null;
+    if (briefEdit) briefEdit(true);
+    briefArt = briefData = briefEdit = null;
+    briefSeq++;
+    briefBox.replaceChildren();
+    for (const p of agents.values()) for (const n of [p.node, p.sel, p.caret]) if (n) n.remove();
+    agents.clear();
+    $("roster").replaceChildren();
     clearTimeout(camSave);
     ID = id;
-    S = null;
+    S = EARLY.canvas = null;
+    openLoader();
     lastRead = "";
     prev = null;
     hideArrows = null;
@@ -9451,15 +9472,11 @@ body.be #t-width, body.be #t-arch { display: none; }
     listen();
     for (const a of $("nav").querySelectorAll("a[data-id]")) a.classList.toggle("on", a.dataset.id === id);
     refresh();
+    fetchAgents();
   };
   addEventListener("message", (e) => {
     if (e.source !== parent || parent === window || e.origin !== location.origin || !e.data || e.data.anyfeedback !== "open") return;
     history.replaceState(null, "", e.data.path);
-    missing = false;
-    if (composer) closeComposer();
-    Checks.close();
-    Approval.close();
-    openLoader();
     go(location.pathname.split("/").filter(Boolean).pop(), false, true);
   });
   addEventListener("popstate", () => go(location.pathname.split("/").filter(Boolean).pop(), false));
@@ -9865,33 +9882,37 @@ body.be #t-width, body.be #t-arch { display: none; }
    * Show the loading screen until the artboards are on the canvas, each in its place, and fade it out: their pictures enter after that
    * (see `enter`), and the side panels and the writing of times are prepared once the opening ends (see `warmPanels`). Without WebGL it stays until every screen in the view, other than the
    * ones still generating, has its page or a still, or for 15 s at most, with how many of them are ready. When the server does not
-   * know the canvas, the screen stays and says so, with a link to the home page.
+   * know the canvas, the screen stays and says so, with a link to the home page; when the canvas cannot be read, the link shows while
+   * it is asked for again. Every opening of a canvas, the first or a later one, goes through here, and a new one takes over the one before.
    * @returns {void}
    */
   const openLoader = () => {
     const t0 = performance.now(), box = $("loader");
+    clearTimeout(openLoader.wait);
+    missing = lost = false;
+    $("ld-txt").replaceChildren();
+    $("ld-bar").style.width = "";
     box.hidden = false;
     box.classList.remove("gone");
     $("ld-bar").parentElement.hidden = false;
     const warm = () => { if (entering) setTimeout(warm, 200); else (window.requestIdleCallback || setTimeout)(() => { warmPanels(); clock(0); clock(Date.now() / 1000); new Date().toLocaleString(); }); };
     const tick = () => {
-      if (missing && L) {
-        $("ld-title").textContent = L.missing;
-        $("ld-bar").parentElement.hidden = true;
+      if (EARLY.config) { openLoader.wait = setTimeout(tick, 16); return; }
+      $("ld-title").textContent = missing ? L.missing : L.opening;
+      if ((missing || lost) && !$("ld-txt").firstElementChild) {
         const home = document.createElement("a");
         home.href = "/";
         home.textContent = L.missingHome;
         home.style.color = "var(--sel)";
         $("ld-txt").replaceChildren(home);
-        return;
       }
-      if (!S || !L) { setTimeout(tick, 16); return; }
+      if (missing) { $("ld-bar").parentElement.hidden = true; return; }
+      if (!S) { openLoader.wait = setTimeout(tick, 16); return; }
       if (!gl) {
         const seen = byRank().filter(({ f, tier }) => tier < 2 && !f.waits), done = seen.filter(({ f }) => f.ready || f.still).length;
-        $("ld-title").textContent = L.opening;
         $("ld-txt").textContent = L.openReady.replace("{n}", done).replace("{m}", seen.length);
         $("ld-bar").style.width = (seen.length ? (done / seen.length) * 100 : 100) + "%";
-        if (done < seen.length && performance.now() - t0 < 15000) { setTimeout(tick, 100); return; }
+        if (done < seen.length && performance.now() - t0 < 15000) { openLoader.wait = setTimeout(tick, 100); return; }
       }
       box.classList.add("gone");
       setTimeout(() => { if (box.classList.contains("gone")) box.hidden = true; }, 300);
@@ -10007,8 +10028,8 @@ body.be #t-width, body.be #t-arch { display: none; }
       tell(L.bSaving);
       line = line.then(() => saveEdit(lv.url, { brief: now })).then(async (r) => {
         const data = r && r.ok ? await r.json().catch(() => null) : null;
-        if (data) mergeBrief(lv.key, data);
-        else saved = null;
+        if (data && briefEdit === close) mergeBrief(lv.key, data);
+        if (!data) saved = null;
         tell(data ? L.bSaved : L.bFail);
         return Boolean(data);
       });
@@ -10112,6 +10133,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     openLoader();
     let cfg = {};
     try { cfg = await (await EARLY.config).json(); } catch (e) { cfg = {}; }
+    EARLY.config = null;
     L = STR[cfg.lang] || STR.en;
     Checks.speak(cfg.lang);
     Approval.speak(cfg.lang);

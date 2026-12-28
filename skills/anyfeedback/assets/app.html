@@ -31,7 +31,8 @@
 
   /**
    * Show the local `path`. The home page and the canvas keep a frame each, so going from one to the other only changes which is
-   * seen: the one left behind stays loaded, and a canvas already loaded opens another canvas in place (message `open`).
+   * seen: the one left behind stays loaded, and a canvas already loaded opens another canvas in place (message `open`, handled before
+   * the frame is drawn again, so the canvas left is never seen).
    * @param {string} path local path
    * @returns {void}
    */
@@ -48,8 +49,8 @@
       else Motion.enter(page, "fade");
     }
     const at = pathOf(page);
-    if (kind === "canvas" && loaded.has(page) && kindOf(at) === "canvas") {
-      if (at !== path || path.includes("?")) page.contentWindow.postMessage({ anyfeedback: "open", path }, location.origin);
+    if (kind === "canvas" && kindOf(at) === "canvas" && page.contentDocument.readyState !== "loading") {
+      if (at !== path || path.includes("?")) page.contentWindow.dispatchEvent(new MessageEvent("message", { data: { anyfeedback: "open", path }, origin: location.origin, source: window }));
     } else if (at !== path) page.src = path;
     page.focus();
   };

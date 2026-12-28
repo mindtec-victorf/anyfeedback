@@ -8,6 +8,9 @@
   comment, and the tray counts the questions again only after a change.
 - **Where the work goes:** `GET /api/usage`, only on this computer, tells the processor time of each route and background task by hour,
   without any id, name or text.
+- **The loading screen shows every time a canvas opens**, not only the first: from the left menu, Back and Forward, the home page or a link,
+  the canvas you left goes at once and the screen stays until the new one is in place. A late answer of a canvas you left no longer shows
+  over the one you asked for, and a canvas that cannot be read offers the way to the home page while it is asked for again.
 
 ## 2.11.0
 

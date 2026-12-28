@@ -765,6 +765,7 @@ window.Checks = (() => {
     const S = host.state(), a = S.artboards.find((x) => x.id === c.artboard_id), old = c.meta.look;
     const was = shotBefore(a, old);
     const r = await fetch(was).catch(() => null);
+    if (host.state()?.id !== S.id) return;
     if (!r || !r.ok) { host.toast(T.beforeGone); return; }
     const w = show([S.title, a.label, T.beforeAfter], c.text);
     wholes(w.body, [was, host.shot(a)], [T.before, T.after], []);
@@ -891,7 +892,7 @@ window.Checks = (() => {
   const act = ({ a, S, s }) => {
     if (s.key === "changed") { ask([a]); return; }
     const compare = !["now", "none", "fixing", "asked"].includes(s.key) && s.c && s.c.at;
-    const then = () => { if (compare) open(a.id); else { toggle(false); host.center(a.id); if (s.key === "none") host.release(); } };
+    const then = () => { if (compare) { toggle(true); open(a.id); } else { toggle(false); host.center(a.id); if (s.key === "none") host.release(); } };
     if (S.id === host.state().id) then(); else { pending = { id: S.id, then }; host.go(S.id); }
   };
 
@@ -990,5 +991,5 @@ window.Checks = (() => {
    */
   const speak = (lang) => { T = TEXT[lang] || TEXT.en; };
 
-  return { mount, speak, open: tryOpen, compare, waiting, card, foot, beforeButton, beforePair, draw, load, close: () => toggle(false) };
+  return { mount, speak, open: tryOpen, compare, waiting, card, foot, beforeButton, beforePair, draw, load, close: () => { if (dialog) dialog.close(true); toggle(false); } };
 })();
