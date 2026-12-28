@@ -3,34 +3,41 @@ import json
 import os
 import platform
 import re
+import statistics
+import subprocess
 import time
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Error as PlaywrightError, Frame, Page, sync_playwright
+from playwright.sync_api import Browser, CDPSession, Error as PlaywrightError, Frame, Page, sync_playwright
 
-SCREENS, ARROWS, BUDGET = 56, 34, 330
+SCREENS, ARROWS, BUDGET, SWITCHES = 56, 34, 840, 3
 SIZES = ((1440, 900), (390, 844))
-CASES = [(True, 1, True), (True, 4, True), (False, 1, True), (False, 1, False), (False, 4, True), (False, 4, False), (True, 1, False), (True, 4, False)]
+CASES = [(False, 1), (True, 1), (False, 4), (True, 4)]
+ASSETS = "skills/anyfeedback/assets/"
+SCRIPTS = ("anycanvas.js", "motion.js", "waves.js")
 
 PROBE = """<script>
 window.PROVA = (() => {
-  const runs = [], longs = [], now = () => performance.now();
+  const runs = [], longs = [], slow = [], now = () => performance.now();
   let run = null, inside = false;
   performance.setResourceTimingBufferSize(5000);
   new PerformanceObserver((list) => { for (const e of list.getEntries()) longs.push([e.startTime, e.duration]); }).observe({ type: "longtask", buffered: true });
+  if (PerformanceObserver.supportedEntryTypes.includes("long-animation-frame")) new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) slow.push({ at: e.startTime, ms: e.duration, render: e.renderStart, layout: e.styleAndLayoutStart,
+      scripts: e.scripts.map((s) => ({ what: s.invoker, fn: s.sourceFunctionName, url: s.sourceURL.split("/").pop(), ms: s.duration, layout: s.forcedStyleAndLayoutDuration })) });
+  }).observe({ type: "long-animation-frame", buffered: true });
   const P = {
     photos: () => [0, 0],
-    begin: (id) => { run = { id, begin: now(), marks: {}, parts: {}, timed: {}, renders: [], seen: null }; runs.push(run); },
+    begin: (id) => { run = { id, begin: now(), waves: document.querySelectorAll(".wave").length, marks: {}, parts: {}, renders: [], seen: null }; runs.push(run); },
     mark: (k) => { if (run && !(k in run.marks)) run.marks[k] = now(); },
-    timed: (k, fn) => { const t = now(); fn(); run.timed[k] = now() - t; },
     part: (k, fn) => {
       if (!inside) return fn();
       const t = now();
-      try { return fn(); } finally { const p = run.parts[k] = run.parts[k] || [0, 0]; p[0] += now() - t; p[1]++; }
+      try { return fn(); } finally { run.parts[k] = (run.parts[k] || 0) + now() - t; }
     },
     first: (is, fn) => {
       if (!is) return fn();
@@ -40,7 +47,6 @@ window.PROVA = (() => {
       P.mark("render1");
     },
     rendered: (t) => { if (run && run.marks.render1) run.renders.push([t, now() - t]); },
-    board: () => { if (run && run.marks.gone) P.mark("board"); },
     left: () => {
       const mine = run;
       P.mark("gone");
@@ -54,13 +60,12 @@ window.PROVA = (() => {
       };
       look();
     },
-    done: (limit) => !!run && !!run.marks.frame && (!!run.marks.photos || now() - run.marks.gone > limit),
+    done: (limit, id) => !!run && run.id === id && !!run.marks.frame && (!!run.marks.photos || now() - run.marks.gone > limit),
     read: () => {
-      const all = performance.getEntriesByType("resource"), end = run.marks.photos || now();
-      const f = all.find((e) => new URL(e.name).pathname === "/api/canvas/" + run.id && e.startTime >= run.begin - 1);
-      return { ...run, end, longs: longs.filter(([t, d]) => t + d > run.begin && t < end),
-        fetch: f && { start: f.startTime, sent: f.requestStart, first: f.responseStart, end: f.responseEnd },
-        busy: f ? all.filter((e) => e !== f && e.startTime < f.requestStart && e.responseEnd > f.startTime).length : null };
+      const all = performance.getEntriesByType("resource"), end = run.marks.photos || now(), over = (t, d) => t + d > run.begin && t < end;
+      const f = all.find((e) => new URL(e.name).pathname === "/api/canvas/" + run.id && e.startTime >= run.begin - 1), font = all.find((e) => e.name.includes("fonts.googleapis.com"));
+      return { ...run, end, longs: longs.filter(([t, d]) => over(t, d)), slow: slow.filter((e) => over(e.at, e.ms)), font: runs.length === 1 && font ? font.responseEnd - font.startTime : null,
+        fetch: f && { start: f.startTime, sent: f.requestStart, end: f.responseEnd } };
     },
   };
   if (location.pathname.startsWith("/c/")) P.begin(location.pathname.split("/")[2]);
@@ -88,20 +93,16 @@ def _swap(text: str, pairs: list[tuple[str, str]]) -> str:
     return text
 
 
-def _probed(page: str, stops: bool) -> str:
-    """Return the HTML of the canvas with the marks of the measure; without `stops` the canvas left goes on loading, as before `abandon`."""
+def _probed(page: str) -> str:
+    """Return the HTML of the canvas, of before or of now, with the marks of the measure."""
     page = _swap(page, [
         ("<script>window.EARLY", PROBE + "<script>window.EARLY"),
         ("if (!id || (id === ID && !again)) return;", "if (!id || (id === ID && !again)) return;\n    PROVA.begin(id);"),
-        ("if (id !== ID) abandon();", "if (id !== ID) PROVA.timed(\"abandon\", " + ("abandon" if stops else "() => {}") + ");"),
         ('    refresh();\n    fetchAgents();\n  };\n  addEventListener("message"', '    refresh();\n    fetchAgents();\n    PROVA.mark("went");\n  };\n  addEventListener("message"'),
-        ("if (!S) openStep(0.1);", 'if (!S) { PROVA.mark("asked"); openStep(0.1); }'),
-        ("if (!S && r.ok && id === ID) openStep(0.4);", 'if (!S && r.ok && id === ID) { PROVA.mark("answered"); openStep(0.4); }'),
-        ("await painted(); }", 'PROVA.mark("parsed"); await painted(); PROVA.mark("painted"); }'),
+        ("data.releases = data.releases || [];", 'data.releases = data.releases || [];\n        if (!S) PROVA.mark("parsed");'),
         ("diffLog(); render();", "diffLog(); PROVA.first(!prev, render);"),
-        ("drawArtboard(n.a, sec)) });", 'PROVA.part("cv.set > drawArtboard", () => drawArtboard(n.a, sec))) });'),
-        ("drawPixels({ x, y, s });", "drawPixels({ x, y, s });\n    PROVA.board();"),
-        ('openStep(1);\n      box.classList.add("gone");', 'openStep(1);\n      box.classList.add("gone");\n      PROVA.left();'),
+        ("drawArtboard(n.a, sec)) });", 'PROVA.part("drawArtboard", () => drawArtboard(n.a, sec))) });'),
+        ('box.classList.add("gone");', 'box.classList.add("gone");\n      PROVA.left();'),
     ])
     at = page.index("  const render = () => {")
     end = page.index("\n  };\n", at)
@@ -119,8 +120,8 @@ def _probed(page: str, stops: bool) -> str:
 def _probed_library(text: str) -> str:
     """Return anycanvas.js with the parts of `set` measured."""
     return _swap(text, [
-        ("const pos = layout();", 'const probe = window.PROVA ? window.PROVA.part : (k, fn) => fn(), pos = probe("cv.set > layout", layout);'),
-        ("      drawGroups();\n      drawEdges();\n      const key", '      probe("cv.set > drawGroups", drawGroups);\n      probe("cv.set > drawEdges", drawEdges);\n      const key'),
+        ("const pos = layout();", 'const probe = window.PROVA ? window.PROVA.part : (k, fn) => fn(), pos = probe("layout", layout);'),
+        ("      drawGroups();\n      drawEdges();\n      const key", '      probe("drawGroups", drawGroups);\n      probe("drawEdges", drawEdges);\n      const key'),
     ])
 
 
@@ -175,32 +176,50 @@ def _set_pictures(base: str, home: Path, states: list[dict], pictures: dict[int,
         _ask(base, "/api/shot", {"src": a["src"], "r": str(a["rev"]), "w": a["width"], "h": a["height"], "s": 0.5, "data": pictures[a["width"]]})
 
 
+def _texts(root: Path, before: bool) -> dict[str, str]:
+    """Return the page of the canvas and the scripts it shares its motion with, by name, as they are in the main branch, or in this checkout."""
+    def read(name: str) -> str:
+        """Return the text of asset `name`."""
+        if not before:
+            return (root / ASSETS / name).read_text(encoding="utf-8")
+        return subprocess.run(["git", "show", f"FETCH_HEAD:{ASSETS}{name}"], cwd=root, check=True, capture_output=True, timeout=60).stdout.decode()
+
+    if before:
+        subprocess.run(["git", "fetch", "--depth", "1", "origin", "main"], cwd=root, check=True, capture_output=True, timeout=120)
+    out = {name: read(name) for name in SCRIPTS}
+    out["anycanvas.js"] = _probed_library(out["anycanvas.js"])
+    out["canvas.html"] = _probed(read("canvas.html"))
+    return out
+
+
 @contextmanager
-def _measured_page(browser: Browser, html: str, library: str, headers: dict[str, str], cpu: int) -> Iterator[Page]:
-    """Give a page of its own where every canvas loads with the marks of the measure and the processor is `cpu` times slower."""
+def _measured_page(browser: Browser, texts: dict[str, str], headers: dict[str, str], cpu: int) -> Iterator[tuple[Page, CDPSession]]:
+    """Give a page of its own, and its DevTools session, where the first canvas loads from `texts` and the processor is `cpu` times slower."""
     context = browser.new_context(viewport={"width": 1600, "height": 900})
     page = context.new_page()
     page.set_default_timeout(45000)
-    page.route(re.compile(r"^[^#?]+/c/[a-z0-9]+$"), lambda r: r.fulfill(status=200, headers=headers, body=html))
-    page.route("**/anycanvas.js", lambda r: r.fulfill(status=200, content_type="text/javascript; charset=utf-8", body=library))
-    context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", {"rate": cpu})
+    page.route(re.compile(r"^[^#?]+/c/[a-z0-9]+$"), lambda r: r.fulfill(status=200, headers=headers, body=texts["canvas.html"]))
+    for name in SCRIPTS:
+        page.route(f"**/{name}", lambda r, body=texts[name]: r.fulfill(status=200, content_type="text/javascript; charset=utf-8", body=body))
+    tools = context.new_cdp_session(page)
+    tools.send("Emulation.setCPUThrottlingRate", {"rate": cpu})
     try:
-        yield page
+        yield page, tools
     finally:
         context.close()
 
 
-def _result(at: Page | Frame, cpu: int) -> dict:
-    """Wait until the canvas opened and its pictures in view show, or some seconds more, and return what was measured."""
-    at.wait_for_function("(limit) => window.PROVA && PROVA.done(limit)", arg=6000 + 1500 * cpu, polling=100)
-    at.wait_for_timeout(300)
+def _result(at: Page | Frame, cpu: int, to: str) -> dict:
+    """Wait until canvas `to` opened and its pictures in view show, or some seconds more, and return what was measured."""
+    at.wait_for_function("([limit, id]) => window.PROVA && PROVA.done(limit, id)", arg=[4000 + 1000 * cpu, to], polling=100)
+    at.wait_for_timeout(200)
     return at.evaluate("() => PROVA.read()")
 
 
 def _work(page: Page) -> None:
-    """Move the canvas around for about two seconds, as a person looking at its screens."""
+    """Move the canvas around for about a second and a half, as a person looking at its screens."""
     page.mouse.move(800, 450)
-    for dy in (300, 300, 300, -200, 300, 300):
+    for dy in (300, 300, -200, 300, 300):
         page.mouse.wheel(0, dy)
         page.wait_for_timeout(300)
 
@@ -216,63 +235,95 @@ def _in_the_app(page: Page) -> Frame:
     raise AssertionError("the app has no canvas")
 
 
-def _openings(page: Page, base: str, a: str, b: str, cpu: int, app: bool) -> Iterator[tuple[str, dict]]:
-    """Open the canvases one after the other and give the name and the measure of each opening: in the browser, or in the frame of the app."""
+def _costly(profile: dict, ms: float) -> str:
+    """Return the ten functions that took the most time by themselves in the first `ms` of a DevTools profile."""
+    names, spent, at = {n["id"]: n["callFrame"] for n in profile["nodes"]}, {}, 0.0
+    for node, delta in zip(profile["samples"], profile["timeDeltas"]):
+        at += delta / 1000
+        if at > ms:
+            break
+        c = names[node]
+        key = (c["functionName"] or "(sem nome)") + (f" {c['url'].split('/')[-1]}:{c['lineNumber'] + 1}" if c["url"] else "")
+        spent[key] = spent.get(key, 0) + delta / 1000
+    return "; ".join(f"{k} {v:.0f}" for k, v in sorted(spent.items(), key=lambda x: -x[1])[:10])
+
+
+def _openings(page: Page, tools: CDPSession, base: str, ids: list[str], cpu: int, app: bool, forget: Callable[[], None]) -> Iterator[tuple[str, dict]]:
+    """Open the first canvas and go SWITCHES times to each of the others and back, by the left menu, or by the home page in the app, where
+    each change is also profiled; give the name and the measure of each opening. `forget` runs before every change."""
     if app:
-        page.goto(f"{base}/app#/c/{a}")
-        frame = _in_the_app(page)
-        yield "app: 1a abertura", _result(frame, cpu)
+        page.goto(f"{base}/app#/c/{ids[0]}")
+        yield "app: 1a abertura", _result(_in_the_app(page), cpu, ids[0])
         page.unroute_all(behavior="ignoreErrors")
-        _work(page)
-        page.evaluate("() => show('/')")
-        page.wait_for_timeout(1500)
-        page.evaluate("(path) => show(path)", f"/c/{b}")
-        yield "app: Inicio para B", _result(_in_the_app(page), cpu)
+        tools.send("Profiler.enable")
+        tools.send("Profiler.setSamplingInterval", {"interval": 1000})
+        for n in range(SWITCHES):
+            _work(page)
+            page.evaluate("() => show('/')")
+            page.wait_for_timeout(1500)
+            forget()
+            tools.send("Profiler.start")
+            page.evaluate("(path) => show(path)", f"/c/{ids[(n + 1) % 2]}")
+            r = _result(_in_the_app(page), cpu, ids[(n + 1) % 2])
+            r["profile"] = tools.send("Profiler.stop")["profile"]
+            yield "app: Inicio para outro", r
         return
-    page.goto(f"{base}/c/{a}")
-    yield "1a abertura (A)", _result(page, cpu)
+    page.goto(f"{base}/c/{ids[0]}")
+    yield "1a abertura", _result(page, cpu, ids[0])
     page.unroute_all(behavior="ignoreErrors")
     page.locator("#t-nav").click()
-    page.locator(f'.nav a[data-id="{b}"]').wait_for()
-    for name, to in (("menu: A para B", b), ("menu: B para A", a)):
-        _work(page)
-        page.locator(f'.nav a[data-id="{to}"]').evaluate("(n) => n.click()")
-        yield name, _result(page, cpu)
+    page.locator(f'.nav a[data-id="{ids[1]}"]').wait_for()
+    for _ in range(SWITCHES):
+        for name, to in (("menu: A para B", ids[1]), ("menu: B para A", ids[0])):
+            _work(page)
+            forget()
+            page.locator(f'.nav a[data-id="{to}"]').evaluate("(n) => n.click()")
+            yield name, _result(page, cpu, to)
 
 
-def _ms(end: float | None, start: float | None) -> str:
-    """Return the ms between two moments, or a dash when one is missing."""
-    return "-" if end is None or start is None else f"{end - start:.0f}"
+def _values(r: dict) -> dict[str, float | None]:
+    """Return the ms of each phase of the opening measured in `r`, by the name of its column, None for what was not seen."""
+    m, f, p, t0 = r["marks"], r["fetch"] or {}, r["parts"], r["begin"]
+    gap = lambda end, start: None if end is None or start is None else end - start
+    return {"TOTAL ate sair": gap(m["gone"], t0), "go()": gap(m.get("went"), t0), "ordem>fetch": gap(f.get("start"), t0), "fila": gap(f.get("sent"), f.get("start")), "resposta": gap(f.get("end"), f.get("sent")),
+            "resposta>lida": gap(m.get("parsed"), f.get("end")), "lida>render": gap(m.get("render0"), m.get("parsed")), "render()": gap(m.get("render1"), m.get("render0")),
+            "drawBoards": p.get("drawBoards"), "drawEdges": p.get("drawEdges"), "drawArtboard": p.get("drawArtboard"), "render>sair": gap(m["gone"], m.get("render1")),
+            "maior bloqueio ate sair": max((d for t, d in r["longs"] if t < m["gone"]), default=0), "maior depois": max((d for t, d in r["longs"] if t >= m["gone"]), default=0),
+            "sair>fotos": gap(m.get("photos"), m["gone"]), "ondas ao trocar": r["waves"], "CSS da fonte": r["font"]}
 
 
-COLUMNS = ["caso", "abertura", "TOTAL ate sair", "go()", "abandon", "ordem>fetch", "fila", "em voo", "resposta", "resposta>lida", "painted", "render()", "render>sair", "sair>quadro", "sair>board", "sair>fotos", "fotos", "tarefas longas ate sair", "maior ate sair", "maior depois", "renders depois"]
+def _both(all_values: list[dict[str, float | None]], key: str) -> str:
+    """Return the median and the worst of phase `key`, a dash when it was never seen, and how many times it was missing."""
+    seen = [v[key] for v in all_values if v[key] is not None]
+    return "-" if not seen else f"{statistics.median(seen):.0f} / {max(seen):.0f}" + (f" (faltou {len(all_values) - len(seen)})" if len(seen) < len(all_values) else "")
 
 
-def _row(case: str, name: str, r: dict) -> list[str]:
-    """Return the line of the table for the opening measured in `r`, by COLUMNS."""
-    m, f, t0 = r["marks"], r["fetch"] or {}, r["begin"]
-    gone = m["gone"]
-    before = [d for t, d in r["longs"] if t < gone]
-    after = [d for t, d in r["longs"] if t >= gone]
-    return [case, name, _ms(gone, t0), _ms(m.get("went"), t0), f"{r['timed'].get('abandon', 0):.0f}", _ms(f.get("start"), t0), _ms(f.get("sent"), f.get("start")), str(r["busy"]), _ms(f.get("end"), f.get("sent")),
-            _ms(m.get("parsed"), f.get("end")), _ms(m.get("painted"), m.get("parsed")), _ms(m.get("render1"), m.get("render0")), _ms(gone, m.get("render1")), _ms(m.get("frame"), gone), _ms(m.get("board"), gone),
-            _ms(m.get("photos"), gone), "{}/{}".format(*r["seen"]), f"{len(before)} = {sum(before):.0f}", f"{max(before, default=0):.0f}", f"{max(after, default=0):.0f}", f"{len(r['renders'])} = {sum(d for _, d in r['renders']):.0f}"]
+def _slowest(r: dict) -> str:
+    """Return the longest animation frame before the loading screen left: when its scripts and its drawing began, and its scripts, the longest first."""
+    e = max((x for x in r["slow"] if x["at"] < r["marks"]["gone"]), key=lambda x: x["ms"], default=None)
+    if not e:
+        return "-"
+    scripts = sorted(e["scripts"], key=lambda s: -s["ms"])[:4]
+    drawing = f"desenho comeca em {e['render'] - e['at']:.0f}, layout em {e['layout'] - e['at']:.0f}" if e["render"] else "sem desenho"
+    return f"{e['ms']:.0f} ms, comeca {e['at'] - r['begin']:.0f} apos a ordem, {drawing}; " + "; ".join(f"{s['what']} {s['fn']} {s['url']}: {s['ms']:.0f}, layout forcado {s['layout']:.0f}" for s in scripts)
 
 
 def _table(head: list[str], rows: list[list[str]]) -> str:
     """Return a Markdown table."""
-    return "\n".join("| " + " | ".join(x) + " |" for x in [head, ["---"] * len(head), *rows])
+    return "\n".join("| " + " | ".join(str(c).replace("|", "/") for c in x) + " |" for x in [head, ["---"] * len(head), *rows])
 
 
 def test_prova_abertura(base: str, anyfeedback_home: Path) -> None:
-    """Measure each phase of the opening of a canvas of 56 screens, with the pictures kept or to take, the processor at full speed or four
-    times slower, and with or without `abandon`, then fail with the table, also written to the summary of the job."""
-    start, rows, parts, notes = time.monotonic(), [], [], []
+    """Measure each phase of the opening of a canvas of 56 screens with the page of the main branch and with the one of this checkout, with the
+    pictures kept or to take and the processor at full speed or four times slower, then fail with the medians, also written to the summary."""
+    start, found, details, notes, root = time.monotonic(), {}, [], [], Path(__file__).resolve().parents[3]
+    versions = {"ANTES": _texts(root, True), "DEPOIS": _texts(root, False)}
     a = _canvas(base, "a")
     b = _canvas(base, "b", a["file_id"])
+    ids = [a["id"], b["id"]]
     with urllib.request.urlopen(f"{base}/c/{a['id']}", timeout=30) as r:
-        html, headers = r.read().decode(), {k: v for k, v in r.headers.items() if k.lower() in ("content-type", "content-security-policy")}
-    library = _probed_library(_ask(base, "/anycanvas.js").decode())
+        headers = {k: v for k, v in r.headers.items() if k.lower() in ("content-type", "content-security-policy")}
+    gpu = None
     with sync_playwright() as p:
         browser = p.chromium.launch()
         pictures = _pictures(browser, base, a)
@@ -280,31 +331,41 @@ def test_prova_abertura(base: str, anyfeedback_home: Path) -> None:
             _ask(base, f"/api/shot?src={a['artboards'][0]['src']}&r=0&w=500&h=500&s=0.5")
         except OSError as e:
             notes.append(f"o servidor nao tira fotos aqui: {e}")
-        gpu = None
-        for kept, cpu, stops in CASES:
-            case = f"fotos {'em cache' if kept else 'por tirar'}, CPU {cpu}x, {'com' if stops else 'SEM'} abandon"
-            page_html = _probed(html, stops)
-            for app in (False, True) if stops else (False,):
-                if time.monotonic() - start > BUDGET:
-                    notes.append(f"sem tempo para: {case}{', app' if app else ''}")
-                    continue
-                _set_pictures(base, anyfeedback_home, [a, b], pictures if kept else None)
-                try:
-                    with _measured_page(browser, page_html, library, headers, cpu) as page:
-                        for name, r in _openings(page, base, a["id"], b["id"], cpu, app):
-                            gpu = gpu or (page.evaluate(GPU) if not app else None)
-                            rows.append(_row(case, name, r))
-                            top = sorted(r["parts"].items(), key=lambda x: -x[1][0])[:9]
-                            parts.append([case, name, "; ".join(f"{k} {ms:.0f} ({n}x)" for k, (ms, n) in top)])
-                except PlaywrightError as e:
-                    notes.append(f"parou em {case}{', app' if app else ''}: {str(e).splitlines()[0]}")
-        version = browser.version
+        for kept, cpu in CASES:
+            case = f"fotos {'em cache' if kept else 'por tirar'}, CPU {cpu}x"
+            for app in (True, False):
+                for version, texts in versions.items():
+                    if time.monotonic() - start > BUDGET:
+                        notes.append(f"sem tempo para: {version}, {case}{', app' if app else ''}")
+                        continue
+                    _set_pictures(base, anyfeedback_home, [a, b], pictures if kept else None)
+                    forget = (lambda: None) if kept else (lambda: _set_pictures(base, anyfeedback_home, [a, b], None))
+                    try:
+                        with _measured_page(browser, texts, headers, cpu) as (page, tools):
+                            for name, r in _openings(page, tools, base, ids, cpu, app, forget):
+                                gpu = gpu or (page.evaluate(GPU) if not app else None)
+                                found.setdefault((case, name), {}).setdefault(version, []).append(_values(r))
+                                if "profile" in r:
+                                    sent, gone = (r["fetch"] or {}).get("start", r["begin"]) - r["begin"], r["marks"]["gone"] - r["begin"]
+                                    until = sent if sent > 300 else gone
+                                    details.append([case, version, f"{gone:.0f}", f"{sent:.0f}", str(r["waves"]), _slowest(r), f"ate {until:.0f} ms: {_costly(r['profile'], until)}"])
+                        for _ in range(0 if app else 2):
+                            with _measured_page(browser, texts, headers, cpu) as (page, tools):
+                                page.goto(f"{base}/c/{ids[0]}")
+                                found.setdefault((case, "1a abertura"), {}).setdefault(version, []).append(_values(_result(page, cpu, ids[0])))
+                    except PlaywrightError as e:
+                        notes.append(f"parou em {version}, {case}{', app' if app else ''}: {str(e).splitlines()[0]}")
+        chromium = browser.version
         browser.close()
-    soft = gpu and any(k in gpu["who"].lower() for k in ("swiftshader", "llvmpipe", "basic render", "warp"))
+    keys = list(next(iter(next(iter(found.values())).values()))[0]) if found else []
+    rows = [[case, name, version, str(len(v)), *(_both(v, k) for k in keys)] for (case, name), by in found.items() for version, v in by.items()]
+    each = [[case, name, version, ", ".join(f"{x['TOTAL ate sair']:.0f}" for x in v), ", ".join("-" if x["ordem>fetch"] is None else f"{x['ordem>fetch']:.0f}" for x in v)] for (case, name), by in found.items() for version, v in by.items()]
     text = "\n\n".join([
-        f"## Abertura de um canvas de {SCREENS} pranchetas e {ARROWS} setas (ms)",
-        f"{platform.platform()}, {os.cpu_count()} CPUs, Chromium {version}, WebGL no canvas: {gpu and gpu['on']}, {'por software' if soft else 'nao reconhecido como software'}: {gpu and gpu['who']}. Levou {time.monotonic() - start:.0f} s.",
-        _table(COLUMNS, rows), "### Partes do primeiro render() (as de cv.set estao dentro de cv.set)", _table(["caso", "abertura", "partes, da mais cara"], parts), *notes])
+        f"## Abertura de um canvas de {SCREENS} pranchetas e {ARROWS} setas: mediana / pior, em ms",
+        f"{platform.platform()}, {os.cpu_count()} CPUs, Chromium {chromium}, WebGL no canvas: {gpu and gpu['on']}, desenhado por {gpu and gpu['who']}. Levou {time.monotonic() - start:.0f} s.",
+        _table(["caso", "abertura", "versao", "vezes", *keys], rows),
+        "### Cada abertura, na ordem", _table(["caso", "abertura", "versao", "TOTAL ate sair", "ordem>fetch"], each),
+        "### Do Inicio para outro canvas: o quadro mais longo e as funcoes mais caras (com o Profiler ligado)", _table(["caso", "versao", "TOTAL", "ordem>fetch", "ondas ao trocar", "quadro mais longo", "tempo proprio"], details), *notes])
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text + "\n\n")
