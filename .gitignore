@@ -5,3 +5,4 @@ docs/media/make/out/
 /target/
 /app/target/
 /app/binaries/
+/app/gen/schemas/
