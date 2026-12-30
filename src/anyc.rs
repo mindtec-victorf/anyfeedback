@@ -26,6 +26,10 @@ pub const LINKS: [&str; 4] = ["canvas_id", "key", "artboard_id", "selector"];
 pub const COMMENTS: [&str; 13] = ["id", "canvas_id", "artboard_id", "parent_id", "number", "anchor", "text", "author", "files", "state", "reason",
     "created_at", "meta"];
 
+const TABLES: [(&str, &[&str]); 8] = [("meta", &["k", "v"]), ("canvases", &CANVASES), ("blobs", &["sha", "data"]), ("assets", &["sha", "mime", "data"]),
+    ("artboards", &["id", "canvas_id", "label", "state", "rev", "width", "height", "pos", "x", "y", "updated_at", "view_h", "html_sha"]),
+    ("links", &LINKS), ("comments", &COMMENTS), ("flow_files", &FLOW_FILES)];
+
 pub type Rows = Vec<Map<String, Value>>;
 
 pub struct Unpacked {
@@ -122,11 +126,29 @@ pub fn pack(meta: &Map<String, Value>, canvases: &Rows, artboards: &Rows, links:
     out
 }
 
+/// Fail with `Bad` unless `db` holds only what `pack` writes: plain tables named in `TABLES` with no column besides theirs, and the
+/// indexes SQLite makes for their keys; a view, trigger, virtual table, generated column or any other object is refused.
+fn check_schema(db: &Connection) -> Result<()> {
+    let bad = |e: rusqlite::Error| Error::Bad(format!("not an .anyc file: {e}"));
+    let refuse = |name: &str| Error::Bad(format!("the .anyc file holds something this app never saves in one: {name:?}"));
+    let mut st = db.prepare("SELECT type, name, COALESCE(sql, '') FROM sqlite_master").map_err(bad)?;
+    let all = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).map_err(bad)?.collect::<rusqlite::Result<Vec<_>>>().map_err(bad)?;
+    for (kind, name, sql) in &all {
+        if kind == "index" && sql.is_empty() { continue; }
+        let Some((_, cols)) = TABLES.iter().find(|(t, _)| kind == "table" && t == name).filter(|_| !sql.to_lowercase().starts_with("create virtual")) else { return Err(refuse(name)) };
+        let mut st = db.prepare("SELECT name, hidden FROM pragma_table_xinfo(?)").map_err(bad)?;
+        let has = st.query_map([name], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).map_err(bad)?.collect::<rusqlite::Result<Vec<_>>>().map_err(bad)?;
+        if let Some((c, _)) = has.iter().find(|(c, hidden)| *hidden != 0 || !cols.contains(&c.as_str())) { return Err(refuse(&format!("{name}.{c}"))); }
+    }
+    Ok(())
+}
+
 /// Read the bytes of an .anyc file and return its parts: `meta` as text values, the other tables as lists of objects with the
 /// keys of their column lists, each artboard with its `html` text and a null `view_h` when the file does not say it, comments in id order, artboards in `pos` order and the
 /// embedded files of `assets` (none in a version 1 file), the `flow_files` rows in rowid order (none before version 3) and the
 /// file's `version`. Fail with `Bad` when `data` is larger than MAX_ANYC, does not start with the SQLite header or is not a
-/// readable SQLite database, lacks the application_id APP_ID or has a user_version outside 1 to VERSION.
+/// readable SQLite database, lacks the application_id APP_ID, has a user_version outside 1 to VERSION or a schema refused by
+/// `check_schema`.
 pub fn unpack(data: &[u8]) -> Result<Unpacked> {
     if data.len() > MAX_ANYC {
         return Err(Error::Bad("file larger than 1 GB".into()));
@@ -146,6 +168,7 @@ pub fn unpack(data: &[u8]) -> Result<Unpacked> {
         if !(1..=VERSION).contains(&ver) {
             return Err(Error::Bad(format!(".anyc version {ver} is not supported (expected {VERSION})")));
         }
+        check_schema(&db)?;
         let all = |sql: &str| -> Result<Rows> {
             let mut st = db.prepare(sql).map_err(|e| Error::Bad(format!("not an .anyc file: {e}")))?;
             let rows = st.query_map([], row_map)?.collect::<rusqlite::Result<Rows>>()?;
