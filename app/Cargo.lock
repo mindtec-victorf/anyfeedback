@@ -141,8 +141,9 @@ name = "anyfeedback-app"
 version = "2.11.2"
 dependencies = [
  "anyfeedback",
+ "base64 0.22.1",
+ "ring",
  "serde_json",
- "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",

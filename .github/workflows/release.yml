@@ -18,6 +18,7 @@ jobs:
       - if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
+          grep -q 'BEGIN PUBLIC KEY' app/updater.pub || { echo "::error::app/updater.pub has no public key, nothing is published (docs/windows-release.md)"; exit 1; }
           want="${GITHUB_REF_NAME#v}"
           for f in Cargo.toml app/Cargo.toml; do
             got=$(sed -n 's/^version = "\(.*\)"/\1/p' "$f" | head -1)
@@ -105,7 +106,9 @@ jobs:
     needs: [cli, app]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'rehearsal' }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -115,7 +118,19 @@ jobs:
           for f in anyfeedback-x86_64-pc-windows-msvc.exe AnyFeedback-x86_64-pc-windows-msvc-setup.exe anyfeedback-x86_64-unknown-linux-gnu; do
             [ -f "$f" ] || { echo "missing $f"; exit 1; }
           done
+          printf %s "$GITHUB_REF_NAME" > VERSION
           sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: dist
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::the SIGNING_KEY secret of the release environment is empty, nothing is published (docs/windows-release.md)"; exit 1; }
+          trap 'rm -f "$RUNNER_TEMP/signing.key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/signing.key"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/signing.key" -passin env:SIGNING_PASSWORD -out SHA256SUMS.sig SHA256SUMS
+          openssl dgst -sha256 -verify ../app/updater.pub -signature SHA256SUMS.sig SHA256SUMS || { echo "::error::SIGNING_KEY does not match app/updater.pub, nothing is published"; exit 1; }
       - if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
