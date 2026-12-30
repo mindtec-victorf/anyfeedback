@@ -435,6 +435,16 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep
     Ok(())
 }
 
+/// Take a picture of `url` at `w`×`h` px (each clamped to 100–4000) for a comparison and write it to `out`, a PNG at full size: always in a tab
+/// of its own of the browser kept running for pictures (see `warm_shot`), so two pictures never differ by how they were taken, and once more in another
+/// when that fails. Fails with NotFound when no browser is installed and with Internal when the second one fails too.
+pub fn same_way(home: &Path, url: &str, w: u32, h: u32, out: &Path) -> Result<()> {
+    let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
+    let take = || warm_shot(&exe, home, url, w.clamp(100, 4000), h.clamp(100, 4000), 1.0, &[], false, &mut None);
+    std::fs::write(out, take().or_else(|_| take())?)?;
+    Ok(())
+}
+
 /// Return the file in `home/shots` that holds the picture of the local page `src` (a path starting with /a/ or /f/) at revision
 /// `rev` in a `w`×`h` window at `scale` (clamped to 0.05–1), whether or not it exists yet;
 /// the name starts from `version` of how pictures settle, SETTLED now (see `settle` and `quiet`) and SETTLED - 1 before it, so each version keeps its own pictures.
@@ -697,7 +707,7 @@ impl Cast {
 
 /// Open `url` as [`open_tab`] does and start the thread that reads the tab's screencast frames: each frame is
 /// acknowledged and kept, decoded, as the latest with the next sequence number, waking those waiting in [`cast`]; when the
-/// tab's process ends or its connection breaks, the thread marks the cast `ended`, closes the tab and ends.
+/// tab's process ends, its connection breaks or nobody holds the cast any more, the thread marks the cast `ended`, closes the tab and ends.
 fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> Result<std::sync::Arc<Cast>> {
     let t = open_tab(exe, home, url, w, h, gpu)?;
     let (mut reader, port, tab) = (Ws(t.ws.0.try_clone()?), t.port, t.id.clone());
@@ -717,15 +727,14 @@ fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> R
     std::thread::spawn(move || {
         while let Ok(v) = reader.recv() {
             if v["method"] != "Page.screencastFrame" { continue; }
-            let Some(c) = me.upgrade() else { return };
+            let Some(c) = me.upgrade() else { break };
             let _ = c.send("Page.screencastFrameAck", json!({"sessionId": v["params"]["sessionId"]}));
             let Ok(img) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, v["params"]["data"].as_str().unwrap_or("")) else { continue };
             let mut l = c.latest.lock().unwrap_or_else(|e| e.into_inner());
             *l = (l.0 + 1, img);
             c.fresh.notify_all();
         }
-        let Some(c) = me.upgrade() else { return };
-        c.ended.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(c) = me.upgrade() { c.ended.store(true, std::sync::atomic::Ordering::Relaxed); }
         close_tab(port, &tab);
     });
     Ok(c)
@@ -778,7 +787,7 @@ pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, 
                 .and_then(|_| c.send("Page.startScreencast", json!({"format": "jpeg", "quality": 85, "maxWidth": cw, "maxHeight": ch, "everyNthFrame": 2})))
         } else { Ok(()) };
         if let Err(e) = sent {
-            CASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| *k != key);
+            CASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, o)| !std::sync::Arc::ptr_eq(o, &c));
             if attempt == 1 { return Err(e); }
             continue;
         }
@@ -1074,6 +1083,17 @@ mod tests {
         let narrow = page.replace(".row{overflow-x:auto}", "@media(max-width:600px){.row{overflow-x:auto}}");
         assert_eq!(evaluate_at(&home, &narrow, &[(1440, 900), (390, 844)], read).unwrap(), ["hidden", "visible"]);
         assert_eq!(evaluate(&home, &page.replace("svg{", "div{"), 390, 844, read).unwrap(), "hidden", "a page outside that case is drawn as it is");
+    }
+
+    #[test]
+    fn a_picture_for_a_comparison_fails_rather_than_come_from_another_browser() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-same-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&home).unwrap();
+        same_way(&home, "data:text/html,<body style=background:green>", 390, 300, &home.join("a.png")).unwrap();
+        assert_eq!(&std::fs::read(home.join("a.png")).unwrap()[16..24], &[0, 0, 1, 134, 0, 0, 1, 44]);
+        assert!(same_way(&home, "chrome://crash", 390, 300, &home.join("b.png")).is_err());
+        assert!(!home.join("b.png").exists() && !home.join("chrome").exists());
     }
 
     #[test]
