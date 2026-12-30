@@ -20,7 +20,8 @@ want=$(awk -v a="$asset" '{ f=$2; sub(/^\*/, "", f); if (f == a) { print tolower
 if command -v sha256sum >/dev/null; then got=$(sha256sum "$tmp/$asset" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1); fi
 [ "$got" = "$want" ] || { echo "anyfeedback: SHA256 mismatch for $asset: expected $want, got $got" >&2; exit 1; }
 key="$(dirname "$0")/app/updater.pub"
-if grep -q 'BEGIN PUBLIC KEY' "$key" 2>/dev/null; then
+[ -f "$key" ] || { echo "anyfeedback: $key is missing" >&2; exit 1; }
+if grep -q 'BEGIN PUBLIC KEY' "$key"; then
   curl -fsSL "$base/SHA256SUMS.sig" -o "$tmp/SHA256SUMS.sig" || { echo "anyfeedback: this release is not signed" >&2; exit 1; }
   openssl dgst -sha256 -verify "$key" -signature "$tmp/SHA256SUMS.sig" "$tmp/SHA256SUMS" >/dev/null || { echo "anyfeedback: the release's signature does not match" >&2; exit 1; }
 else
