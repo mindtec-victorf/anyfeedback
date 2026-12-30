@@ -2641,7 +2641,7 @@ mod codes {
 
     #[test]
     fn a_usage_error_names_every_missing_argument_in_one_line() {
-        let say = |a: &[&str]| Cli::command().try_get_matches_from(a).map(|_| String::new()).unwrap_or_else(|e| usage_line(&e.to_string()));
+        let say = |a: &[&str]| <super::Cli as clap::CommandFactory>::command().try_get_matches_from(a).map(|_| String::new()).unwrap_or_else(|e| super::usage_line(&e.to_string()));
         assert_eq!(say(&["anyfeedback", "publish"]), "the following required arguments were not provided: --canvas <CANVAS>");
         let both = say(&["anyfeedback", "verify"]);
         assert!(both.contains("--canvas <CANVAS>") && both.contains("--artboard <ARTBOARD>") && !both.contains("Usage") && !both.contains('\n'), "{both}");

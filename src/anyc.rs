@@ -69,7 +69,7 @@ pub fn sql_of(v: &Value) -> Sql {
 /// Return the row `r` as a JSON object keyed by its column names.
 pub fn row_map(r: &Row<'_>) -> rusqlite::Result<Map<String, Value>> {
     let mut m = Map::new();
-    for (i, name) in r.as_ref().column_names().iter().enumerate() {
+    for (i, name) in r.as_ref().column_names().enumerate() {
         m.insert(name.to_string(), json_of(r.get_ref(i)?));
     }
     Ok(m)
