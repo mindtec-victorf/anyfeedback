@@ -11,7 +11,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Params, 
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod approval;
@@ -75,6 +75,7 @@ pub struct Store {
     path: PathBuf,
     wal: bool,
     flows: Mutex<HashMap<String, (Option<Vec<(PathBuf, shelf::Stat)>>, Flow)>>,
+    turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     reader: Mutex<Option<Connection>>,
     files: Mutex<Option<(i64, String, bool, Value)>>,
     heard: Mutex<HashMap<String, f64>>,
@@ -353,7 +354,7 @@ impl Store {
     /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), troubles: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
+        let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), turns: Mutex::default(), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), troubles: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
         st.wal = st.db()?.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m == "wal");
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
@@ -829,20 +830,23 @@ impl Store {
     /// Return (flow, error) for the flow canvas `canvas_id`: the flow read now from `folder` and None, or, when it is invalid, the
     /// last valid flow read by this store (None when there is none) and the error. A valid flow also sets the canvas
     /// title to the flow's title. The flow is read again only when a file of it came, went or has another size or modification time.
+    /// Flows of different canvases are read at the same time, and the calls for one canvas take turns, so one reading serves them all.
     fn flow_of(&self, canvas_id: &str, folder: &str) -> (Option<Flow>, Option<Error>) {
-        let mut cache = self.flows.lock().unwrap_or_else(|e| e.into_inner());
+        let turn = self.turns.lock().unwrap_or_else(|e| e.into_inner()).entry(canvas_id.into()).or_default().clone();
+        let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = || self.flows.lock().unwrap_or_else(|e| e.into_inner());
         let files = shelf::list(Path::new(folder)).ok();
-        if let Some((kept, f)) = cache.get(canvas_id) {
+        if let Some((kept, f)) = cache().get(canvas_id) {
             if files.is_some() && *kept == files { return (Some(f.clone()), None); }
         }
         match flow::load(Path::new(folder)) {
             Ok(f) => {
                 let title = f.data["title"].as_str().unwrap_or("").to_string();
                 let _ = self.write("UPDATE canvases SET title=? WHERE id=? AND title IS NOT ?", params![title, canvas_id, title]);
-                cache.insert(canvas_id.into(), (files, f.clone()));
+                cache().insert(canvas_id.into(), (files, f.clone()));
                 (Some(f), None)
             }
-            Err(e) => (cache.get(canvas_id).map(|(_, f)| f.clone()), Some(e)),
+            Err(e) => (cache().get(canvas_id).map(|(_, f)| f.clone()), Some(e)),
         }
     }
 
@@ -2748,6 +2752,8 @@ impl Store {
     /// wait for their review, each {id, artboard_id, number, state, text, created_at, replies: [{id, author, text, created_at}]},
     /// `checks` the ones that failed (see `checks`) and `artboards` the {id, label} of a canvas with such comments, with the `state` and
     /// `rev` of `get_canvas` too when a check failed. Only a canvas with a failed check is read whole; no page of the others is.
+    /// The title of a flow comes from its flow.json when that is read here, which is for a canvas with such comments or a failed check, and else
+    /// is the one last stored. A canvas deleted meanwhile is left out.
     pub fn waiting(&self) -> Result<Value> {
         self.expire_claims()?;
         let rows = self.all(&format!("WITH bad AS (SELECT substr(k, instr(k, ':')+1) art FROM meta WHERE (k>='verify:' AND k<'verify;' OR k>='check:' AND k<'check;') \
@@ -2763,6 +2769,7 @@ impl Store {
                                  "comments": [], "artboards": [], "checks": {}});
             if r["asks"] == 1 {
                 let flow = self.flow_data(&id).unwrap_or(None);
+                if let Some(title) = flow.as_ref().and_then(|(_, data)| data["title"].as_str()).filter(|t| !t.is_empty()) { out["title"] = json!(title); }
                 out["artboards"] = self.boards(&id, &flow)?.into_iter().map(|(a, label)| json!({"id": a, "label": if flow.is_some() && label.is_empty() { &a } else { &label }})).collect();
                 out["comments"] = self.all("SELECT id, artboard_id, number, state, text, created_at FROM comments WHERE canvas_id=? AND parent_id IS NULL AND state IN ('asking','review') ORDER BY id", params![id])?
                     .into_iter().map(|mut c| {
@@ -2772,12 +2779,13 @@ impl Store {
                     }).collect::<Result<Vec<_>>>()?.into();
             }
             if r["failed"] == 1 {
-                let full = self.get_canvas(&id)?;
+                let full = match self.get_canvas(&id) { Err(Error::NotFound(_)) => return Ok(None), full => full? };
+                out["title"] = full["title"].clone();
                 out["artboards"] = full["artboards"].as_array().into_iter().flatten().map(|a| json!({"id": a["id"], "label": a["label"], "state": a["state"], "rev": a["rev"]})).collect();
                 out["checks"] = full["checks"].as_object().into_iter().flatten().filter(|(_, c)| c["ok"] == false).map(|(k, c)| (k.clone(), c.clone())).collect::<Map<_, _>>().into();
             }
-            Ok(out)
-        }).collect::<Result<Vec<_>>>().map(Value::Array)
+            Ok(Some(out))
+        }).filter_map(Result::transpose).collect::<Result<Vec<_>>>().map(Value::Array)
     }
 
     /// Return the ids of the canvases of file `file_id` outside the trash, in the order the file shows them: by the position set
@@ -4012,6 +4020,36 @@ mod tests {
         assert_eq!((asked[0]["text"].clone(), asked[0]["state"].clone(), asked[0]["replies"][0]["text"].clone()), (json!("Keep the serif?"), json!("asking"), json!("Take your time")));
         assert_eq!(of(&fails)["checks"], json!({bad.as_str(): st.get_canvas(&fails).unwrap()["checks"][bad.as_str()]}));
         assert_eq!(of(&fails)["artboards"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn waiting_takes_the_title_of_a_flow_from_the_file_it_reads() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-waiting-title-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let folder = dir.join("flow");
+        sample_flow(&folder, 1);
+        let cid = st.open_flow(&folder.to_string_lossy(), "chat", "", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        st.ask(&cid, "Which region?", None, None, None, 0.0, None, None, &[], None).unwrap();
+        let mut data: Value = serde_json::from_slice(&std::fs::read(folder.join("flow.json")).unwrap()).unwrap();
+        data["title"] = json!("Changed by hand");
+        std::fs::write(folder.join("flow.json"), data.to_string()).unwrap();
+        assert_eq!(st.waiting().unwrap()[0]["title"], json!("Changed by hand"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_turn_of_one_flow_does_not_hold_the_reading_of_another() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-turns-{}", rand::random::<u64>()));
+        let st = Arc::new(Store::open(&dir.join("a.db")).unwrap());
+        let new = |title: &str| st.open_app(title, "", Vec::new(), "chat", "", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        let (busy, free) = (new("Busy"), new("Free"));
+        let turn = st.turns.lock().unwrap().entry(busy).or_default().clone();
+        let _reading = turn.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = st.clone();
+        std::thread::spawn(move || tx.send(other.get_canvas(&free).unwrap()["title"].clone()));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), json!("Free"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -31,16 +31,16 @@ fn ext(mime: &str) -> Option<&'static str> {
     })
 }
 
-/// Return (file name, bytes) of the data URI `uri` when it is a base64 image or font of a type `ext` knows, its payload decodes
+/// Return (file name, bytes) of the data URI `uri`, a match of `URI`, when it is a base64 image or font of a type `ext` knows, its payload decodes
 /// to at least MIN_BYTES bytes and encodes back to the same text (so the file holds exactly what the browser decoded), the name
 /// being the first 16 hex digits of the SHA-256 of the bytes and the extension, as AnySnap names the files it fetches; None
 /// otherwise.
 fn asset(uri: &str) -> Option<(String, Vec<u8>)> {
-    let c = URI.captures(uri)?;
-    let e = ext(&c[1])?;
+    let (mime, data) = uri.strip_prefix("data:")?.split_once(";base64,")?;
+    let e = ext(mime)?;
     let engine = base64::engine::general_purpose::STANDARD;
-    let bytes = engine.decode(&c[2]).ok()?;
-    if bytes.len() < MIN_BYTES || engine.encode(&bytes) != c[2] { return None; }
+    let bytes = engine.decode(data).ok()?;
+    if bytes.len() < MIN_BYTES || engine.encode(&bytes) != data { return None; }
     let sha = Sha256::digest(&bytes);
     let hex: String = sha.iter().take(8).map(|b| format!("{b:02x}")).collect();
     Some((format!("{hex}.{e}"), bytes))
@@ -60,7 +60,14 @@ fn swap(text: &str, to: &BTreeMap<String, String>) -> String {
 /// Return `text` with every image or font it carries inline as a data URI that `asset` reads, and every address of a file of
 /// shared/assets/, written as `shared/assets/<name>`, so the same image reads the same inline or as a file and from any folder.
 pub(crate) fn named(text: &str) -> String {
-    let inline = URI.replace_all(text, |c: &regex::Captures| asset(&c[0]).map_or_else(|| c[0].to_string(), |(name, _)| format!("shared/assets/{name}")));
+    let (mut inline, mut from) = (String::new(), 0);
+    for m in URI.find_iter(text) {
+        let Some((name, _)) = asset(m.as_str()) else { continue };
+        inline.push_str(&text[from..m.start()]);
+        inline.push_str(&format!("shared/assets/{name}"));
+        from = m.end();
+    }
+    inline.push_str(&text[from..]);
     FILE.replace_all(&inline, "shared/assets/").into_owned()
 }
 

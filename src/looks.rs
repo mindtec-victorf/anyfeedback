@@ -2,7 +2,7 @@ use crate::{flow, images, shelf, Result};
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 const MAX_KEPT: usize = 32;
 static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\.[A-Za-z][A-Za-z0-9]{1,5}").unwrap());
@@ -76,13 +76,18 @@ pub(crate) fn needs(root: &Path, page: &str) -> Result<BTreeSet<String>> {
 /// its images to files or its blocks to parts keeps the number, and a file only other pages use does not touch it. A file no
 /// page names, or whose name has other characters than the ones `names` reads, counts for every page; the pages of base/, other
 /// HTML files and flow.json count for none. A file named by its content adds nothing, since the text already holds its name,
-/// and one that is missing from the flow does. The numbers and the texts read are kept until the files change.
+/// and one that is missing from the flow does. The numbers and the texts read are kept until the files change,
+/// and flows with different roots are read at the same time.
 pub(crate) fn looks(root: &Path, pages: &BTreeSet<String>) -> Option<HashMap<String, u64>> {
-    static KEPT: LazyLock<Mutex<HashMap<PathBuf, Kept>>> = LazyLock::new(Default::default);
+    static KEPT: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<Kept>>>>> = LazyLock::new(Default::default);
     let files = shelf::shas(root)?;
-    let mut all = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if all.len() >= MAX_KEPT && !all.contains_key(root) { all.clear(); }
-    let kept = all.entry(root.to_path_buf()).or_default();
+    let one = {
+        let mut all = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if all.len() >= MAX_KEPT && !all.contains_key(root) { all.clear(); }
+        all.entry(root.to_path_buf()).or_default().clone()
+    };
+    let mut held = one.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = &mut *held;
     if kept.files == files && pages.iter().all(|p| kept.looks.contains_key(p)) { return Some(kept.looks.clone()); }
     let parts: String = files.iter().filter(|(rel, _)| rel.starts_with("parts/") && is_page(rel)).map(|(rel, sha)| format!("{rel} {sha}\n")).collect();
     let key = |rel: &str| format!("{} {}", files.get(rel).map_or("", String::as_str), if is_page(rel) { parts.as_str() } else { "" });
