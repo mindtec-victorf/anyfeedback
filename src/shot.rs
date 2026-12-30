@@ -18,6 +18,9 @@ static LIVE_GPU: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
 static CLOSER: std::sync::Once = std::sync::Once::new();
 const IDLE: Duration = Duration::from_secs(120);
 
+/// Script every tab opened here runs before the page's own, see the file.
+const CALM: &str = include_str!("calm.js");
+
 struct Ws(TcpStream);
 
 impl Ws {
@@ -56,7 +59,7 @@ impl Ws {
     }
 
     /// Read the next whole text message (joining continuation frames, skipping pings and pongs) as JSON; fails with
-    /// Internal when the connection closes.
+    /// Internal when the connection closes or the message tells that the tab's process ended (`Inspector.enable` asks for it).
     fn recv(&mut self) -> Result<Value> {
         let mut msg = Vec::new();
         loop {
@@ -73,7 +76,10 @@ impl Ws {
                 9 | 10 => continue,
                 _ => msg.extend(body),
             }
-            if fin { return serde_json::from_slice(&msg).map_err(|e| Error::Internal(e.to_string())); }
+            if !fin { continue; }
+            let v: Value = serde_json::from_slice(&msg).map_err(|e| Error::Internal(e.to_string()))?;
+            if v["method"] == "Inspector.targetCrashed" { return Err(Error::Internal("the tab ended".into())); }
+            return Ok(v);
         }
     }
 
@@ -292,7 +298,6 @@ struct Kept { browser: String, id: String, ws: Ws }
 /// the cookies (without naming them) and with Internal on any other DevTools error.
 fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, cookies: &[Value], reuse: bool, slot: &mut Option<Kept>) -> Result<Vec<u8>> {
     let (port, path) = warm(exe, home)?;
-    let base = format!("http://127.0.0.1:{port}");
     let mut seen = false;
     let mut session = if cookies.is_empty() { None } else {
         let mut b = Ws::connect(&format!("ws://127.0.0.1:{port}{path}"))?;
@@ -314,11 +319,13 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, coo
         }
     };
     let run = || -> Result<(Vec<u8>, Ws)> {
+        let (new, mut loaded) = (ws.is_none(), false);
         let mut ws = match ws { Some(w) => w, None => Ws::connect(&format!("ws://127.0.0.1:{port}/devtools/page/{id}"))? };
-        let mut loaded = false;
+        if new { ws.call(9, "Inspector.enable", json!({}), "", &mut loaded)?; }
         ws.call(1, "Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}), "", &mut loaded)?;
         ws.call(6, "Emulation.setFocusEmulationEnabled", json!({"enabled": true}), "", &mut loaded)?;
         ws.call(2, "Page.enable", json!({}), "", &mut loaded)?;
+        if new { ws.call(10, "Page.addScriptToEvaluateOnNewDocument", json!({"source": CALM}), "", &mut loaded)?; }
         ws.call(3, "Page.navigate", json!({"url": url}), "Page.loadEventFired", &mut loaded)?;
         let start = Instant::now();
         while !loaded {
@@ -525,7 +532,9 @@ fn load_tab(ws: &str, port: u16, id: &str, url: &str, w: u32, h: u32) -> Result<
     let mut t = Tab { ws: Ws::connect(ws)?, port, id: id.to_string(), next: 0, used: Instant::now() };
     t.call("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}))?;
     t.call("Emulation.setFocusEmulationEnabled", json!({"enabled": true}))?;
+    t.call("Inspector.enable", json!({}))?;
     t.call("Page.enable", json!({}))?;
+    t.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": CALM}))?;
     t.call("Page.setWebLifecycleState", json!({"state": "active"}))?;
     t.next += 1;
     let mut loaded = false;
@@ -1043,6 +1052,41 @@ mod tests {
             assert_eq!(evaluate(&home, &format!("data:text/html,{page}"), 300, 200, &look).unwrap(), "new", "{page}");
         }
         assert_eq!(evaluate(&home, "data:text/html,<b id=m>old</b>", 300, 200, &look).unwrap(), "old");
+    }
+
+    #[test]
+    fn a_filtered_svg_holding_another_in_a_box_that_scrolls_gets_its_picture() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-calm-{}", rand::random::<u64>()));
+        let page = "data:text/html,<style>svg{filter:blur(1px)}.row{overflow-x:auto}</style><div class=row><button><svg><svg><rect width=8 height=6 opacity=.5 /><rect y=12 width=8 height=6 /></svg></svg></button><p style='width:900px'>text</p></div>";
+        let start = Instant::now();
+        shot(&home, page, 390, 844, 1.0, &home.join("x.png"), true, false, &[]).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(25), "{:?}", start.elapsed());
+        let left = evaluate(&home, "data:text/html,<style>svg{filter:blur(1px)}</style><svg><svg></svg></svg>", 390, 844, "getComputedStyle(document.querySelector('svg svg')).overflow").unwrap();
+        assert_eq!(left, "hidden", "a page outside that case is drawn as it is");
+    }
+
+    #[test]
+    fn a_tab_that_fails_to_open_is_closed() {
+        let Some(exe) = browser() else { return };
+        let home = std::env::temp_dir().join(format!("anyfeedback-closed-{}", rand::random::<u64>()));
+        let (port, _) = live_browser(&exe, &home, false).unwrap();
+        let tabs = || ureq::get(&format!("http://127.0.0.1:{port}/json")).call().unwrap().into_json::<Vec<Value>>().unwrap().iter().filter(|t| t["type"] == "page").count();
+        let before = tabs();
+        assert!(open_tab(&exe, &home, "chrome://crash", 300, 200, false).is_err());
+        let start = Instant::now();
+        while tabs() > before && start.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(50)); }
+        assert_eq!(tabs(), before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_tab_that_takes_too_much_memory_ends_and_the_browser_goes_on() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-cap-{}", rand::random::<u64>()));
+        let take = "(() => { const a = []; for (let n = 0; n < 48; n++) a.push(new Uint8Array(1 << 26).fill(1)); return a.length; })()";
+        assert!(evaluate(&home, "data:text/html,x", 300, 200, take).is_err());
+        assert_eq!(evaluate(&home, "data:text/html,x", 300, 200, "1 + 1").unwrap(), 2);
     }
 
     /// Serve on a new local port the pages of the sharp picture test, chosen by the path of the request line, and return the

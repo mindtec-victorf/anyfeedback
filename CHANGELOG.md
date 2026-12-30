@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.11.2
+
+- **A picture of an artboard no longer takes the memory of the computer:** a page with a filtered icon inside a bar that scrolls sideways sent
+  the hidden browser into a loop that took more than 200 MB each second. These pages now get their picture, drawn as before.
+- **A tab that hangs is closed** when its picture fails, instead of staying open for up to two minutes, and on Windows no tab of the hidden browser
+  takes more than 2 GB.
+
 ## 2.11.1
 
 - **A closed window frees its memory:** 30 seconds after you close it, the page is let go, and the server goes on in the tray. Opening it
