@@ -72,6 +72,7 @@ struct Lan {
     key: String,
     port: u16,
     allowed: HashSet<IpAddr>,
+    sites: HashSet<u16>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -1080,7 +1081,7 @@ impl App {
 
 /// Answer one request on the computer itself (127.0.0.1 or localhost on the server port), local network access included:
 /// GET `/api/lan?path=<path>` tells whether the local network access is on and, when it is, the address of `<path>` for other
-/// devices, with its key, and that address as an SVG QR code; POST `/api/lan` `{"on": bool}` turns it on with a new key or off.
+/// devices, with its key, and that address as an SVG QR code; POST `/api/lan` `{"on": bool}`, from a page of this server (see `refused`), turns it on with a new key or off.
 /// `/api/app` goes to `in_app`, and every other request to `serve`.
 async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
     let nets = [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)];
@@ -1091,6 +1092,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
             return js(200, &lan_info(&app, &param(&q, "path")));
         }
         if req.method() == Method::POST {
+            if let Some(no) = refused(req.headers(), &nets) { return no; }
             let on = to_bytes(req.into_body(), 1024).await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["on"] == true);
             let r = if on { lan_start(&app, None).await } else { lan_stop(&app); Ok(()) };
             return match r { Ok(()) => js(200, &lan_info(&app, "/")), Err(e) => fail(e) };
@@ -1105,7 +1107,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
     if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
     if req.uri().path() == "/api/app" { return in_app(app, req, &nets).await; }
-    serve(app, req, &nets).await
+    serve(app, req, &nets, false).await
 }
 
 /// Answer one MCP message over HTTP (`POST /mcp`, JSON-RPC in the body, as `crate::mcp::answer` does over stdio): 403 for a
@@ -1180,7 +1182,7 @@ fn origin_ok(o: &str, nets: &[String]) -> bool {
 /// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
 /// refuses (including the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
 /// other methods get 404.
-async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
+async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: bool) -> Resp {
     let (parts, body) = req.into_parts();
     let (path, q) = (parts.uri.path().to_string(), parts.uri.query().unwrap_or("").to_string());
     let host = parts.headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -1199,9 +1201,10 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
             return fail(Error::TooLarge);
         }
         let raw = match to_bytes(body, limit).await { Ok(b) => b, Err(_) => return fail(Error::TooLarge) };
-        let b: Value = if raw.is_empty() { json!({}) } else {
+        let mut b: Value = if raw.is_empty() { json!({}) } else {
             match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return fail(Error::Bad(e.to_string())) }
         };
+        if lan && !from_person(&mut b) { return js(403, &json!({"error": "not allowed from the local network"})); }
         let a = app.clone();
         return tokio::task::spawn_blocking(move || counted("POST", &path, || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) }))
             .await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
@@ -1296,11 +1299,12 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
 
 /// Answer one request from another device of the local network. The Host must be an IP address on the local network port.
 /// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie, admits the address of the device and redirects
-/// to the same address without the key; afterwards the cookie or the admitted address lets requests through to `serve`.
-/// Anything else gets 403, and `/api/lan` is never answered here. For an admitted device, a GET of `/lh/<port>/<path>` is
-/// forwarded to the site on that port of this computer (never the ports of this server), and screen pages (`/a/`, `/f/`) come
-/// with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from `localhost` look the same.
-async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, req: Request) -> Resp {
+/// to the same address without the key; afterwards the cookie or the admitted address lets the requests of `lan_allows` through
+/// to `serve`, whose writes are those of a person (see `from_person`). Anything else gets 403. For an admitted device, screen
+/// pages (`/a/`, `/f/`) come with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from
+/// `localhost` look the same, and a GET of `/lh/<port>/<path>` is forwarded to the site on that port of this computer only when a
+/// screen served here named it (never the ports of this server).
+async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, mut req: Request) -> Resp {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let q = req.uri().query().unwrap_or("").to_string();
     let path = req.uri().path().to_string();
@@ -1310,7 +1314,7 @@ async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer
         match lan.as_ref() { Some(l) => (l.key.clone(), l.port), None => return js(404, &json!({"error": "not found"})) }
     };
     let ip_host = host.parse::<SocketAddr>().is_ok_and(|a| a.port() == port);
-    if !ip_host || path == "/api/lan" { return js(403, &json!({"error": "bad host"})); }
+    if !ip_host { return js(403, &json!({"error": "bad host"})); }
     let admit = |app: &App| { if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.allowed.insert(peer.ip()); } };
     if param(&q, "k") == key {
         admit(&app);
@@ -1326,14 +1330,45 @@ async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer
         return send(403, "<!doctype html><meta name=viewport content=\"width=device-width\"><p style=\"font:16px system-ui;padding:24px\">AnyFeedback: open the link from the QR code on the computer again.</p>", "text/html; charset=utf-8", None);
     }
     if let Some(c) = Regex::new(r"^/lh/(\d{1,5})(/.*)?$").unwrap().captures(&path) {
-        let local = c[1].parse::<u16>().ok().filter(|p| *p != app.port && *p != port);
+        let named = |p: &u16| app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.sites.contains(p));
+        let local = c[1].parse::<u16>().ok().filter(|p| *p != app.port && *p != port && named(p));
         let Some(local) = local.filter(|_| req.method() == Method::GET) else { return js(403, &json!({"error": "not allowed"})) };
         let target = format!("http://127.0.0.1:{local}{}{}", c.get(2).map_or("/", |m| m.as_str()), if q.is_empty() { String::new() } else { format!("?{q}") });
         return tokio::task::spawn_blocking(move || local_site(&target, local)).await.unwrap_or_else(|_| js(502, &json!({"error": "local site"})));
     }
-    let screen = path.starts_with("/a/") || path.starts_with("/f/");
-    let r = serve(app, req, &[host]).await;
-    if screen { localize(r).await } else { r }
+    if !lan_allows(req.method(), &path) { return js(403, &json!({"error": "not allowed from the local network"})); }
+    if !path.starts_with("/a/") && !path.starts_with("/f/") { return serve(app, req, &[host], true).await; }
+    req.headers_mut().remove(header::IF_NONE_MATCH);
+    let (r, sites) = localize(serve(app.clone(), req, &[host], true).await).await;
+    if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.sites.extend(sites); }
+    r
+}
+
+/// Tell whether another device of the local network may ask `method` on `path`: the pages, artboards and data the canvas and the
+/// home page read, and the writes of a person who comments, replies, closes or reopens a comment, orders or stops what waits, ticks a
+/// list, picks a version, approves, rejects and releases. Nothing else passes: no publishing, deleting, importing, exporting, folder,
+/// setting or agent route.
+fn lan_allows(method: &Method, path: &str) -> bool {
+    static READ: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r"^/(?:|style\.css|(?:bridge|anycanvas|ui|send|motion|compare|checks|review|approval|waves|local)\.js",
+        r"|c/[a-z0-9]+|a/[a-z0-9]+(?:/v/\d+)?|b/[0-9a-f]{64}|f/[a-z0-9]+/.+",
+        r"|api/(?:files|folders|waiting|agents|config|health|shot|render|canvases/trash)|api/files/[a-z0-9]+|api/folders/[a-z0-9]+/review",
+        r"|api/canvas/[a-z0-9]+(?:/(?:events|presence|handover))?|api/(?:files|canvas|artboards)/[a-z0-9]+/brief|api/artboards/[a-z0-9]+/verify",
+        r"|api/canvas/[a-z0-9]+/artboards/[a-z0-9-]+/(?:brief|verify|check))$")).unwrap());
+    static WRITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r"^/api/(?:canvas/[a-z0-9]+/(?:comments|release|choose|approve|handover|shapes|visit)",
+        r"|comments/\d+/(?:answer|resolve|reopen|order|stop))$")).unwrap());
+    if *method == Method::GET { READ.is_match(path) } else { *method == Method::POST && WRITE.is_match(path) }
+}
+
+/// Make the write body `b`, sent by another device of the local network, that of a person: an author named as the agent becomes
+/// nameless, and `by` and the mark of an agent's question in `meta` go away. Return false when the body asks for what only the
+/// computer may do: `drop` shapes, or make a comment that stands for a release or a question.
+fn from_person(b: &mut Value) -> bool {
+    let agent = |v: &Value| v.as_str().is_some_and(|a| a.trim().eq_ignore_ascii_case("agent"));
+    if agent(&b["author"]) { b["author"] = json!(""); }
+    if let Some(o) = b.as_object_mut() { o.remove("by"); }
+    if agent(&b["meta"]["via"]) { if let Some(m) = b["meta"].as_object_mut() { m.remove("via"); } }
+    let none = |v: &Value| v.is_null() || v.as_array().is_some_and(Vec::is_empty);
+    none(&b["drop"]) && !["release", "question"].iter().any(|k| b["anchor"]["kind"] == *k)
 }
 
 /// Fetch `url` from a site running on port `local` of this computer and answer with its status, content type and body
@@ -1356,26 +1391,30 @@ fn local_site(url: &str, local: u16) -> Resp {
     send(code, body, &full, None)
 }
 
+static SITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?:)?//(?:localhost|127\.0\.0\.1|\[::1\]):(\d{1,5})").unwrap());
+
 /// Return `text` with every address of a site on this computer (`http://localhost:<port>`, `//127.0.0.1:<port>`,
 /// `http://[::1]:<port>`) turned into `/lh/<port>`, the path the local network listener forwards to that site. With `local`,
 /// root-relative addresses in `url(...)`, `src=` and `href=` also get `/lh/<local>`, so a page or style sheet fetched from that
 /// site keeps loading its own files.
 fn relink(text: &str, local: Option<u16>) -> String {
-    static ABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?:)?//(?:localhost|127\.0\.0\.1|\[::1\]):(\d{1,5})").unwrap());
     static ROOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(url\(\s*['"]?|(?:src|href)\s*=\s*['"])/([^/])"#).unwrap());
     let text = match local { Some(p) => ROOT.replace_all(text, format!("${{1}}/lh/{p}/${{2}}").as_str()), None => text.into() };
-    ABS.replace_all(&text, "/lh/$1").into_owned()
+    SITE.replace_all(&text, "/lh/$1").into_owned()
 }
 
 /// Return the screen response `r` with its HTML or CSS body rewritten by `relink` (no port of its own), keeping its status and
-/// headers; any other response is returned unchanged, and a body over 50 MB gets a 502 instead.
-async fn localize(r: Resp) -> Resp {
+/// headers, and the ports of the sites on this computer it names; any other response is returned unchanged, and a body over 50 MB
+/// gets a 502 instead.
+async fn localize(r: Resp) -> (Resp, Vec<u16>) {
     let ctype = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    if !ctype.starts_with("text/html") && !ctype.starts_with("text/css") { return r; }
+    if !ctype.starts_with("text/html") && !ctype.starts_with("text/css") { return (r, Vec::new()); }
     let (mut parts, body) = r.into_parts();
-    let Ok(bytes) = to_bytes(body, 50 << 20).await else { return js(502, &json!({"error": "screen too large"})) };
+    let Ok(bytes) = to_bytes(body, 50 << 20).await else { return (js(502, &json!({"error": "screen too large"})), Vec::new()) };
     parts.headers.remove(header::CONTENT_LENGTH);
-    Response::from_parts(parts, Body::from(relink(&String::from_utf8_lossy(&bytes), None)))
+    let text = String::from_utf8_lossy(&bytes);
+    let sites = SITE.captures_iter(&text).filter_map(|c| c[1].parse().ok()).collect();
+    (Response::from_parts(parts, Body::from(relink(&text, None))), sites)
 }
 
 /// Return the address of this computer on the local network: the one its default route leaves from, found without sending
@@ -1415,7 +1454,7 @@ async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
     let router = Router::new().fallback(lan_handle).with_state(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let task = tokio::spawn(async move { let _ = axum::serve(listener, router).await; });
     std::fs::write(home().join("lan.json"), json!({"on": true, "key": key, "port": port}).to_string())?;
-    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, allowed: HashSet::new(), task });
+    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, allowed: HashSet::new(), sites: HashSet::new(), task });
     Ok(())
 }
 
@@ -1761,6 +1800,53 @@ mod claim_tests {
         let old = at("old");
         holder(&old, "0.0.1");
         assert!(matches!(claim(&old, Duration::from_secs(5)).unwrap(), Claim::Mine(_)));
+    }
+}
+
+#[cfg(test)]
+mod lan_tests {
+    use super::*;
+
+    /// A phone reads what the pages show and writes what a person says or decides; every other route is refused.
+    #[test]
+    fn the_local_network_reaches_only_what_a_person_does_on_the_phone() {
+        for p in ["/", "/c/ab1", "/a/ab1", "/a/ab1/v/2", "/f/ab1/screens/x.html", "/style.css", "/bridge.js", "/api/files", "/api/files/ab1", "/api/canvas/ab1", "/api/canvas/ab1/events", "/api/canvas/ab1/handover", "/api/shot"] {
+            assert!(lan_allows(&Method::GET, p), "GET {p}");
+        }
+        for p in ["/api/files/ab1/download", "/api/canvas/ab1/files", "/api/canvas/ab1/outline", "/api/inbox", "/api/lan", "/api/usage", "/mcp", "/api/cast", "/api/openapi.json"] {
+            assert!(!lan_allows(&Method::GET, p), "GET {p}");
+        }
+        for p in ["/api/canvas/ab1/comments", "/api/canvas/ab1/release", "/api/canvas/ab1/approve", "/api/canvas/ab1/choose", "/api/comments/7/answer", "/api/comments/7/resolve"] {
+            assert!(lan_allows(&Method::POST, p), "POST {p}");
+        }
+        for p in ["/api/canvas/ab1/artboards", "/api/canvas/ab1/files", "/api/canvas/ab1/adopt", "/api/canvas/ab1/ask", "/api/canvas/ab1/pins", "/api/canvas/ab1/trash", "/api/canvas/ab1/patch", "/api/comments/7/delete", "/api/comments/7/reply",
+                  "/api/comments/7/claim", "/api/comments/7/state", "/api/artboards/ab1/delete", "/api/artboards/ab1/state", "/api/files/import", "/api/files/ab1/purge", "/api/folders", "/api/config", "/api/lan", "/api/kept", "/api/shot", "/api/canvas/ab1/comments/x"] {
+            assert!(!lan_allows(&Method::POST, p), "POST {p}");
+        }
+        assert!(!lan_allows(&Method::DELETE, "/api/files/ab1"));
+    }
+
+    /// What comes from the network never speaks as the agent, and neither removes shapes nor stands for a release.
+    #[test]
+    fn a_write_from_the_local_network_is_never_the_agents() {
+        for name in ["agent", " Agent "] {
+            let mut b = json!({"author": name, "by": "agent", "text": "x", "meta": {"via": "agent", "options": ["a"]}});
+            assert!(from_person(&mut b));
+            assert_eq!(b, json!({"author": "", "text": "x", "meta": {"options": ["a"]}}));
+        }
+        let mut b = json!({"author": "Ana", "meta": {"via": "click"}, "anchor": {"kind": "verdict"}});
+        assert!(from_person(&mut b) && b["author"] == "Ana" && b["meta"]["via"] == "click");
+        for mut b in [json!({"drop": ["s1"]}), json!({"drop": "s1"}), json!({"anchor": {"kind": "release"}}), json!({"anchor": {"kind": "question"}})] { assert!(!from_person(&mut b), "{b}"); }
+        assert!(from_person(&mut json!({"shapes": [], "drop": []})));
+    }
+
+    /// The ports a phone may reach are the ones the screen it was given names.
+    #[tokio::test]
+    async fn a_screen_opens_only_the_sites_it_names() {
+        let page = r#"<link href="http://localhost:5173/a.css"><img src="//127.0.0.1:8010/i.png"><p>port 3306</p>"#;
+        let (r, sites) = localize(send(200, page.as_bytes().to_vec(), "text/html; charset=utf-8", None)).await;
+        assert_eq!((r.status().as_u16(), sites), (200, vec![5173, 8010]));
+        assert!(localize(send(200, b"http://localhost:9".to_vec(), "image/png", None)).await.1.is_empty());
     }
 }
 
