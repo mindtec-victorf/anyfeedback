@@ -634,14 +634,12 @@ fn newer_release() -> Result<Option<String>, String> {
     Ok(is_newer(&tag, env!("CARGO_PKG_VERSION")).then_some(tag))
 }
 
-/// The public key that signs releases, `app/updater.pub` as it was when the app was compiled: a PEM `PUBLIC KEY` of an ECDSA
-/// P-256 pair, or a text without one in a build that cannot update itself.
 const KEY: &str = include_str!("../updater.pub");
 
 /// Returns the setup of release `tag`, published under `base`, downloaded into a temporary folder. It is returned only when the
-/// release's `SHA256SUMS.sig` is a signature of its `SHA256SUMS` by `key` (see `KEY`), and `SHA256SUMS` lists the SHA-256 of
+/// release's `SHA256SUMS.sig` is a signature of its `SHA256SUMS` by `key`, a PEM `PUBLIC KEY` of an ECDSA P-256 pair, and `SHA256SUMS` lists the SHA-256 of
 /// this setup and, for `VERSION`, of `tag` itself, so that the files of another release are refused. Fails when `key` holds no
-/// public key, a download fails or any of these does not hold.
+/// public key, a download fails or any of these does not hold. The app gives `app/updater.pub` as compiled into it as `key`.
 fn signed_setup(base: &str, tag: &str, key: &str) -> Result<std::path::PathBuf, String> {
     use base64::Engine;
     use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
@@ -720,7 +718,7 @@ fn install(app: &AppHandle, tag: &str) -> Result<(), String> {
 
 /// Runs the tray's update item on a background thread, showing each step in the item's own text: looking for a release,
 /// downloading it, and then either the update (see `install`), "up to date" or the failure; the item's label comes back
-/// 8 seconds after an "up to date" or a failure.
+/// 8 seconds after an "up to date" or a failure. A failed update is also told in a dialog (see `warn`).
 fn update(app: AppHandle, item: MenuItem<tauri::Wry>) {
     let pt = portuguese();
     let label = labels()[2];
