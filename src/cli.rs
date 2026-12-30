@@ -92,6 +92,8 @@ pub enum Verb {
     Folders,
     #[command(about = "Put a file in a folder of the home page (by id or name, created when missing), or in Drafts when --folder is empty.")]
     MoveFile { #[arg(long, help = "file id")] file: String, #[arg(long, default_value = "", help = "folder id or name; empty for Drafts")] folder: String },
+    #[command(about = "List the texts typed with --fill and the saved sessions that older versions left in the canvases of this computer and in .anyc files, changing nothing: prints {database, canvases, found: [{in, canvas, title, artboard, file, kind, field}], unread}, with the place of each and never its value.")]
+    FindSecrets { #[arg(long, help = ".anyc file to read too (repeatable)")] path: Vec<PathBuf>, #[arg(long, help = "database to read (default: the one of this app)")] db: Option<PathBuf> },
     #[command(about = "Save a file as .anyc and print {file, out, bytes, size}: tell the person its size (size, as in 2.3 MB) before they send it.")]
     Export { #[arg(long)] file: String, #[arg(long)] out: PathBuf },
     #[command(about = "Load an .anyc file as a new file.")]
@@ -144,9 +146,10 @@ pub enum Verb {
     },
     #[command(about = "Append a step to the back-end step-by-step of a flow and print its number.")]
     FlowAddStep { #[command(flatten)] at: FlowAt, #[arg(long)] title: String, #[arg(long, default_value = "")] text: String },
-    #[command(about = "Freeze again, in one browser, the screens and variants of a flow taken from a URL (--id for one); one that fails keeps its file and is listed in failed.")]
+    #[command(about = "Freeze again, in one browser, the screens and variants of a flow taken from a URL (--id for one); one that fails keeps its file and is listed in failed, as one frozen with --fill does until its text is given again with --fill.")]
     FlowRefresh { #[command(flatten)] at: FlowAt, #[arg(long, help = "only this screen or variant")] id: Option<String>,
-                  #[arg(long, help = "session file (storageState) to freeze with; needed when the flow's own lies outside its folder")] state: Option<String> },
+                  #[arg(long, help = "session file (storageState) to freeze with; needed on a canvas, and on a folder when the flow's own lies outside it")] state: Option<String>,
+                  #[arg(long, help = "<selector>=<text>: the text a --fill step of the screen types, which is never kept (repeatable)")] fill: Vec<String> },
     #[command(about = "Move the <header>, <nav>, <aside>, <footer> and <dialog> blocks repeated across the screens of a flow into parts/ and point the screens to them (<af-part>, with <af-set> for up to 8 differing tags); flow-import and flow-refresh run it at the end; prints {parts, screens, skipped}.")]
     FlowExtractParts { #[command(flatten)] at: FlowAt },
     #[command(about = "Move each base64 image or font (2 KB or more) that two or more screens of a flow repeat inline (data:) into one file shared/assets/<sha>.<ext>, linked by a relative path; flow-import, flow-refresh and flow-add-screen run it by themselves; --dry-run only lists what it would move; prints {assets, files, saved, skipped}.")]
@@ -1233,6 +1236,7 @@ fn snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String
 /// Do what `snapshot` does and return AnySnap's report, or its message when it fails.
 #[allow(clippy::too_many_arguments)]
 fn try_snapshot(url: &str, out: &Path, width: i64, steps: &[Value], before: &[String], state: Option<&str>, clip: &[String], clip_seconds: Option<u32>, css_dir: Option<&Path>) -> std::result::Result<Value, String> {
+    if let Some(e) = crate::flow::untold(steps) { return Err(e); }
     let mut args = snap_command();
     args.extend([url.into(), "--out".into(), out.to_string_lossy().into_owned(), "--width".into(), width.to_string(), "--max-asset-kb".into(), "2048".into(), "--data".into(), "keep".into(), "--json".into()]);
     for b in before { args.extend(["--before".into(), b.clone()]); }
@@ -1330,6 +1334,7 @@ pub(crate) fn snapshot_batch(jobs: &[Value], each: &mut dyn FnMut(usize, &Value)
 fn publish_many(canvas: &str, pages: &Value, before: &[String], state: Option<&str>) -> Value {
     let list = pages.as_array().filter(|a| a.iter().all(|p| p["label"].is_string() && p["url"].is_string()))
         .unwrap_or_else(|| die("--pages must be a JSON list of {label, url, ...}"));
+    if let Some(e) = list.iter().find_map(|p| crate::flow::untold(&crate::flow::steps_of(p))) { die(e); }
     let jobs: Vec<Value> = list.iter().enumerate().map(|(i, p)| json!({"url": p["url"], "width": p["width"].as_i64().unwrap_or(1100), "maxAssetKb": 2048,
         "out": home().join("snapshots").join(canvas).join(format!("{i}.html")).to_string_lossy(),
         "steps": crate::flow::steps_of(p), "before": before, "state": state})).collect();
@@ -1384,13 +1389,13 @@ fn flow_import(at: &FlowAt, pages: &Value, before: &[String], state: Option<&str
     })
 }
 
-/// Refresh the flow that `at` names (see `crate::flow::refresh`) and return the answer, telling its canvas which screens could not be
+/// Refresh the flow that `at` names, `typed` having the texts of its fill steps (see `crate::flow::refresh`), and return the answer, telling its canvas which screens could not be
 /// captured and keep the version they had, and which ones were. End the process with the error of the refresh or of the server, which the
 /// screen `only` shows.
-fn flow_refresh(at: &FlowAt, only: Option<&str>, state: Option<&str>) -> Value {
+fn flow_refresh(at: &FlowAt, only: Option<&str>, state: Option<&str>, typed: &[Value]) -> Value {
     let url = at.canvas.as_ref().map(|c| format!("{}/api/canvas/{}/arrivals", ensure(), enc(c)));
     *REDO.lock().unwrap_or_else(|e| e.into_inner()) = url.clone().zip(only.map(String::from));
-    let out = with_flow(at, |f| crate::flow::refresh(f, only, state));
+    let out = with_flow(at, |f| crate::flow::refresh(f, only, state, typed));
     REDO.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(u) = url { hear(&u, &json!({"unfrozen": out["failed"], "settled": out["refreshed"]})); }
     out
@@ -1529,18 +1534,33 @@ fn push(canvas: &str, dir: &Path, held: &mut (Files, bool), only: Option<&std::c
     Ok(sent)
 }
 
+/// Return the program `name` starts on Windows: `name` itself when it has a folder in it or no folder of PATH has it, else its file there, with each
+/// extension of PATHEXT in turn when it comes without one of them, so a .cmd such as `code` starts with no command line of ours around it. Elsewhere `name`.
+fn program(name: &str) -> PathBuf {
+    if !cfg!(windows) { return name.into(); }
+    let exts: Vec<String> = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()).split(';').filter(|e| !e.is_empty()).map(str::to_lowercase).collect();
+    let whole = exts.iter().any(|e| name.to_lowercase().ends_with(e.as_str()));
+    let dirs: Vec<PathBuf> = if name.contains(['/', '\\']) { vec![PathBuf::new()] } else { std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect() };
+    let names: Vec<String> = if whole { vec![name.into()] } else { exts.iter().map(|e| format!("{name}{e}")).collect() };
+    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file()).unwrap_or_else(|| name.into())
+}
+
+/// Name of the file `edit` opens, one of the working files of `crate::flow::scratch`, so it never goes to the canvas.
+const EDITED: &str = "screen.tmp.html";
+
 /// Return the command that opens `file` in `editor`, a program or a command line such as "code --wait": given, else in
-/// VISUAL, else in EDITOR, else Notepad on Windows, TextEdit on macOS and the desktop's own editor elsewhere.
+/// VISUAL, else in EDITOR, else Notepad on Windows, TextEdit on macOS and the desktop's own editor elsewhere. The program starts by itself (see `program`), never inside a command line.
 fn editing(editor: Option<String>, file: &Path) -> std::process::Command {
     let known = editor.or_else(|| ["VISUAL", "EDITOR"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty())));
     let line = known.unwrap_or_else(|| if cfg!(windows) { "notepad" } else if cfg!(target_os = "macos") { "open -W -t" } else { "xdg-open" }.into());
     let words: Vec<String> = if Path::new(&line).is_file() { vec![line] } else { line.split_whitespace().map(String::from).collect() };
-    let mut cmd = if cfg!(windows) { let mut c = std::process::Command::new("cmd"); c.arg("/C").args(&words); c } else { let mut c = std::process::Command::new(&words[0]); c.args(&words[1..]); c };
-    cmd.arg(file);
+    let mut cmd = std::process::Command::new(program(&words[0]));
+    cmd.args(&words[1..]).arg(file);
     cmd
 }
 
-/// Open screen `artboard` of the flow canvas `canvas` in an editor (see `editing`), from a copy of its flow in a temporary folder,
+/// Open screen `artboard` of the flow canvas `canvas` in an editor (see `editing`), from a copy of its flow in a temporary folder, as the file EDITED at its
+/// root, whose name never comes from the flow; put every save of it back in the file of the screen,
 /// and send every save of any file of that folder back to the canvas (see `push`), printing one JSON line {saved: [paths]} or
 /// {error} each time. End when the editor closes; when it returns at once with nothing saved, having handed the file to a
 /// window already open, end after EDIT_IDLE without a save. Delete the folder, unless the last save was refused, and return
@@ -1553,12 +1573,17 @@ fn edit(canvas: &str, artboard: &str, editor: Option<String>) -> Value {
     let rel = src.strip_prefix(&format!("/f/{canvas}/")).unwrap_or_else(|| die("only an artboard of a flow canvas opens in an editor; change this one with patch")).split('?').next().unwrap_or("").to_string();
     let dir = std::env::temp_dir().join(format!("anyfeedback-edit-{:016x}", rand::random::<u64>()));
     let mut held = pull(canvas, &dir).unwrap_or_else(|e| die(e));
-    let mut child = editing(editor, &dir.join(&rel)).stdout(std::process::Stdio::null()).spawn()
+    let (page, copy) = (dir.join(&rel), dir.join(EDITED));
+    if let Err(e) = std::fs::copy(&page, &copy) { let _ = std::fs::remove_dir_all(&dir); die(format!("cannot copy the screen to edit it: {e}")); }
+    let mut told = shelf::stat(&copy).map(|m| (m.len, m.ns));
+    let mut child = editing(editor, &copy).stdout(std::process::Stdio::null()).spawn()
         .unwrap_or_else(|e| { let _ = std::fs::remove_dir_all(&dir); die(format!("the editor did not start: {e}")) });
     let (mut saves, mut refused, mut seen) = (0, None, crate::flow::signature(&dir));
     let mut last = Instant::now();
     loop {
         let closed = child.try_wait().ok().flatten().is_some();
+        let now = shelf::stat(&copy).map(|m| (m.len, m.ns));
+        if now.is_some() && now != told && std::fs::read(&copy).and_then(|b| std::fs::write(&page, b)).is_ok() { told = now; }
         let sig = crate::flow::signature(&dir);
         if sig != seen || closed {
             seen = sig;
@@ -1792,7 +1817,7 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// canvas, artboard, approved_version, chat, report, brief, divergences, at} with what the mode adds. The page is frozen with AnySnap at the
 /// artboard's width (or `k.width`) after `k.before` (pages to open first), `k.state` (a saved session) and `k.steps` (clicks
 /// and waits, in order); with none of the three given and the address the artboard was frozen from, the ones it was frozen
-/// with are used, so an open modal is reached again. The page keeps the data it shows. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
+/// with are used, so an open modal is reached again; a fill step among them takes its text from `k.steps`, which then has only those (see `crate::flow::retyped`). The page keeps the data it shows. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
 ///
 /// Mode structure compares the layout contracts of both (see `crate::contract`) and adds `differences`, each {item, approved,
 /// page, accepted}: accepted when the person accepted a divergence whose item, the text before its colon, is that item. The
@@ -1816,9 +1841,9 @@ fn verify(k: Check) -> Value {
     let info = call("GET", &format!("{route}/verify"), None, 15);
     let structure = k.mode == "structure";
     let (w, h) = (k.width.or(r["width"].as_i64()).unwrap_or(1100), k.height.or(r["height"].as_i64()).unwrap_or(900));
-    let src = if k.before.is_empty() && k.state.is_none() && k.steps.is_empty() { origin(&cv, canvas, artboard) } else { Value::Null };
-    let (before, state, steps) = if src["url"] == k.url {
-        (src["before"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect(), src["state"].as_str().map(str::to_string), crate::flow::steps_of(&src))
+    let src = if k.before.is_empty() && k.state.is_none() && k.steps.iter().all(|s| s["fill"].is_object()) { origin(&cv, canvas, artboard) } else { Value::Null };
+    let (before, state, steps) = if src["url"] == k.url && crate::flow::only_retypes(&src, &k.steps) {
+        (src["before"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect(), src["state"].as_str().map(str::to_string), crate::flow::retyped(&src, &k.steps).unwrap_or_else(|e| die(e)))
     } else { (k.before, k.state, k.steps) };
     let now = || iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
     let _ = try_call("POST", &format!("{route}/check"), Some(json!({"running": now()})), 15);
@@ -2169,7 +2194,7 @@ pub fn run(cli: Cli) {
                 let art = arts.iter().find(|a| a["id"] == aid).cloned().unwrap_or_else(|| die(format!("no artboard {aid}")));
                 if canvas["flow"] == json!(true) && (path.starts_with("http://") || path.starts_with("https://")) {
                     let src = crate::flow::source(path, art["width"].as_i64().unwrap_or(1440), &before, &steps, state.as_deref());
-                    published.push(with_flow(&FlowAt { canvas: Some(cid.clone()), flow: None }, |f| crate::flow::recapture(f, aid, Some(&src), view_h, state.as_deref())));
+                    published.push(with_flow(&FlowAt { canvas: Some(cid.clone()), flow: None }, |f| crate::flow::recapture(f, aid, Some(&src), view_h, state.as_deref(), &steps)));
                     if files.is_empty() { touched.push(format!("{aid}.html")); }
                     continue;
                 }
@@ -2243,7 +2268,7 @@ pub fn run(cli: Cli) {
         Verb::FlowAddWire { at, from, to, label, step, id, color } =>
             with_flow(&at, |f| crate::flow::add_wire(f, &from, &to, &label, step, id.as_deref(), color.as_deref())),
         Verb::FlowAddStep { at, title, text } => with_flow(&at, |f| crate::flow::add_step(f, &title, &text)),
-        Verb::FlowRefresh { at, id, state } => flow_refresh(&at, id.as_deref(), state.as_deref()),
+        Verb::FlowRefresh { at, id, state, .. } => flow_refresh(&at, id.as_deref(), state.as_deref(), &steps),
         Verb::Changes { at, screen } => with_flow(&at, |f| crate::flow::changes(f, &screen)),
         Verb::History { at, artboard } => {
             let mut out = with_flow(&at, |f| crate::flow::history(f, &artboard));
@@ -2263,6 +2288,7 @@ pub fn run(cli: Cli) {
             if delete { std::fs::remove_file(&at).map_err(held)?; return Ok(json!({"path": rel, "deleted": true})); }
             if let Some(src) = from {
                 let b = std::fs::read(&src).map_err(|e| Error::Bad(format!("cannot read {}: {e}", src.display())))?;
+                if crate::flow::private(&crate::flow::states(f), &rel, || Some(b.clone())) { return Err(Error::Bad(format!("{rel} is a saved session, which a flow does not keep: leave it outside and pass --state"))); }
                 shelf::write_all(f, &[(rel.clone(), Some(b.clone()))])?;
                 return Ok(json!({"path": rel, "bytes": b.len()}));
             }
@@ -2291,6 +2317,7 @@ pub fn run(cli: Cli) {
             };
             call("POST", &format!("/api/files/{}/move", enc(&file)), Some(json!({"folder_id": id})), 15)
         }
+        Verb::FindSecrets { path, db } => crate::store::stored_secrets(&db.unwrap_or_else(|| home().join("anyfeedback.db")), &path).unwrap_or_else(|e| die(e)),
         Verb::Export { file, out } => {
             let url = format!("{}/api/files/{}/download", ensure(), enc(&file));
             let data = match agent(120).get(&url).call() {
@@ -2350,7 +2377,7 @@ pub fn run(cli: Cli) {
             let tall = crate::flow::window_height(viewport_height.filter(|v| *v > 0.0), w).round() as i64;
             if artboard.is_none() && (src.is_none() || label.is_none()) { die("a new artboard needs --label and --file or --url; --artboard <id> republishes one and keeps its name, size and place"); }
             let out = with_flow(&FlowAt { canvas: Some(canvas.clone()), flow: None }, |f| match artboard {
-                Some(id) => crate::flow::recapture(f, &id, src.as_ref(), view_h, state.as_deref()),
+                Some(id) => crate::flow::recapture(f, &id, src.as_ref(), view_h, state.as_deref(), &steps),
                 None => {
                     let label = label.unwrap_or_default();
                     let id = crate::flow::free_id(f, &label, &mut Default::default())?;
@@ -2379,7 +2406,7 @@ pub fn run(cli: Cli) {
             let height = height.or(src["height"].as_i64());
             let viewport_height = viewport_height.or(src["viewport_height"].as_f64());
             let (before, clip) = (or_vec(before, "before"), or_vec(clip, "clip"));
-            let steps = if steps.is_empty() { crate::flow::steps_of(&src) } else { steps };
+            let steps = if crate::flow::only_retypes(&src, &steps) { crate::flow::retyped(&src, &steps).unwrap_or_else(|e| die(e)) } else { steps };
             let state = state.or_else(|| src["state"].as_str().map(str::to_string));
             let clip_seconds = clip_seconds.or(src["clip_seconds"].as_u64().map(|n| n as u32));
             let (mut w, mut h, mut snap) = (width, height, json!({}));
@@ -2579,8 +2606,27 @@ pub fn run(cli: Cli) {
 
 #[cfg(test)]
 mod codes {
-    use super::{short, sift, size, warnings};
+    use super::{editing, program, short, sift, size, warnings, EDITED};
+    use std::path::Path;
     use serde_json::json;
+
+    #[test]
+    fn an_editor_starts_by_itself_with_the_file_as_its_last_argument() {
+        let c = editing(Some("no-such-editor --wait".into()), Path::new("screen.tmp.html"));
+        assert_eq!(c.get_program(), "no-such-editor");
+        assert_eq!(c.get_args().collect::<Vec<_>>(), ["--wait", "screen.tmp.html"]);
+        assert!(crate::flow::scratch(Path::new(EDITED)));
+        #[cfg(windows)]
+        {
+            assert!(program("notepad").to_string_lossy().to_lowercase().ends_with("notepad.exe"));
+            let dir = std::env::temp_dir().join(format!("anyfeedback-editor-{:016x}", rand::random::<u64>()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("ed.cmd"), "").unwrap();
+            std::fs::write(dir.join("ed"), "").unwrap();
+            assert_eq!(program(&dir.join("ed").to_string_lossy()).extension().unwrap(), "cmd");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 
     /// The short form keeps ids, element, text and what the person attached, and drops empty and bookkeeping fields and the briefs.
     #[test]

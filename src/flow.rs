@@ -93,7 +93,7 @@ fn content(root: &Path) -> std::io::Result<Vec<(PathBuf, u128)>> {
 
 /// Return (path, file) for every file under the flow folder `root` that an .anyc carries, sorted by path: `path` is relative to
 /// `root` with / separators, and files or folders whose name starts with a dot (the flow verbs' working files among them),
-/// staged `*.tmp.html` screens and the state directory (see `crate::home`) when it is inside `root` are left out. Symlinks are not followed. Fail with the first folder that cannot be read.
+/// staged `*.tmp.html` screens, the saved sessions (see `private`) and the state directory (see `crate::home`) when it is inside `root` are left out. Symlinks are not followed. Fail with the first folder that cannot be read.
 pub fn files(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
     let state = crate::home().canonicalize().ok().zip(root.canonicalize().ok())
         .and_then(|(home, root)| home.strip_prefix(root).ok().map(Path::to_path_buf)).filter(|p| !p.as_os_str().is_empty());
@@ -103,6 +103,8 @@ pub fn files(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
         let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         (!parts.iter().any(|c| c.starts_with('.'))).then(|| (parts.join("/"), p))
     }).collect();
+    let named = states(root);
+    out.retain(|(rel, p)| !private(&named, rel, || shelf::read(p).ok()));
     out.sort();
     Ok(out)
 }
@@ -120,6 +122,111 @@ pub fn check_rel(rel: &str) -> Result<()> {
         return Err(Error::Bad(format!("flow file path must be relative and stay inside the folder: {rel:?}")));
     }
     Ok(())
+}
+
+/// Accept `rel` as the path of a file that a flow does not have yet, one an import brings included: what `check_rel` accepts, with none of `& % ^ !`, which
+/// a command line of Windows reads as its own. Fail with `Bad` otherwise. A file a flow already has under such a name is still read, changed and removed.
+pub fn check_new(rel: &str) -> Result<()> {
+    check_rel(rel)?;
+    if rel.contains(['&', '%', '^', '!']) { return Err(Error::Bad(format!("the name of a flow file cannot hold & % ^ or !: rename {rel:?}"))); }
+    Ok(())
+}
+
+/// Return the JSON of the file `bytes`, in UTF-8 or in little-endian UTF-16, with or without a byte order mark; None for anything else.
+fn parsed(bytes: &[u8]) -> Option<Value> {
+    if let Some(b) = bytes.strip_prefix(b"\xff\xfe") {
+        let wide: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return serde_json::from_str(&String::from_utf16_lossy(&wide)).ok();
+    }
+    serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).ok()
+}
+
+/// Return the session files that the `source` of each version of the flow at `root` names, with / separators; empty without a flow.json that can be read.
+pub(crate) fn states(root: &Path) -> Vec<String> {
+    let data = shelf::read(&root.join("flow.json")).ok().and_then(|b| parsed(&b)).unwrap_or_default();
+    named_states(&data)
+}
+
+/// Return the session files that the `source` of each version of the flow `data` names, with / separators.
+fn named_states(data: &Value) -> Vec<String> {
+    items(data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants")))
+        .filter_map(|v| v["source"]["state"].as_str()).map(|s| s.replace('\\', "/").trim_start_matches("./").to_string()).collect()
+}
+
+/// Return whether the file `rel` of a flow is a page or what a page loads (stylesheet, script, image, font, media), by its extension.
+pub(crate) fn is_asset(rel: &str) -> bool {
+    const PAGE: [&str; 24] = ["html", "htm", "css", "js", "mjs", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "woff", "woff2", "ttf", "otf", "eot", "mp4", "webm", "mp3", "md", "map"];
+    rel.rsplit('/').next().and_then(|n| n.rsplit_once('.')).is_some_and(|(_, e)| PAGE.contains(&e.to_lowercase().as_str()))
+}
+
+/// Return whether the file `rel` of a flow, whose content `read` gives, is a saved browser session: one of `named` (see `states`), by its path or by the end of a longer one,
+/// or a JSON file with the cookies list of a storageState. flow.json and the files of `is_asset` never are.
+pub(crate) fn private(named: &[String], rel: &str, read: impl FnOnce() -> Option<Vec<u8>>) -> bool {
+    if rel == "flow.json" || is_asset(rel) { return false; }
+    let low = rel.to_lowercase();
+    if named.iter().map(|n| n.to_lowercase()).any(|n| n == low || n.ends_with(&format!("/{low}"))) { return true; }
+    let Some(v) = read().and_then(|b| parsed(&b)) else { return false };
+    v["cookies"].as_array().is_some_and(|c| v["origins"].is_array() || c.iter().any(|c| c["value"].is_string() && (c["domain"].is_string() || c["url"].is_string())))
+}
+
+/// Take out of `v` the text of every {"fill": {selector, value}} step at any depth, leaving its selector, and tell `hear` of each: the id of the
+/// nearest object around it that has one (`owner` when none has) and the selector.
+fn untype(v: &mut Value, owner: &str, hear: &mut dyn FnMut(&str, &str)) {
+    match v {
+        Value::Array(l) => for x in l { untype(x, owner, hear); },
+        Value::Object(o) => {
+            let own = o.get("id").and_then(Value::as_str).unwrap_or(owner).to_string();
+            if let Some(f) = o.get_mut("fill").and_then(Value::as_object_mut) {
+                if f.remove("value").is_some() { hear(&own, f.get("selector").and_then(Value::as_str).unwrap_or("")); }
+            }
+            for x in o.values_mut() { untype(x, &own, hear); }
+        }
+        _ => {}
+    }
+}
+
+/// Return `v`, a `source` or a whole flow, as it is kept: each fill step with its selector and without the text typed, which `retyped` asks for again.
+pub fn untyped(v: &Value) -> Value {
+    let mut v = v.clone();
+    untype(&mut v, "", &mut |_, _| {});
+    v
+}
+
+/// Return the content `bytes` of the file `rel` of a flow as it leaves the app or comes into it: a JSON file without the text of its fill steps (see
+/// `untyped`), any other file, and a JSON file with no such text, as it is. Fail with `Bad` for a flow.json that is not JSON and names a fill step.
+pub fn clean(rel: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
+    if !rel.to_lowercase().ends_with(".json") { return Ok(bytes); }
+    let Some(mut v) = parsed(&bytes) else {
+        if rel == "flow.json" && bytes.windows(6).any(|w| w == b"\"fill\"") { return Err(Error::Bad("flow.json is not valid JSON and may hold text typed in a form: fix it first".into())); }
+        return Ok(bytes);
+    };
+    let mut n = 0;
+    untype(&mut v, "", &mut |_, _| n += 1);
+    Ok(if n == 0 { bytes } else { pretty(&v).into_bytes() })
+}
+
+/// Return what the files `files` ((path, content)) of one flow hold that is not kept there: {file, artboard, kind: "fill", field: the selector} for each text
+/// typed by a fill step and {file, kind: "session"} for each saved session (see `private`), never the text or the session itself.
+pub fn secrets(files: &[(String, Vec<u8>)]) -> Vec<Value> {
+    let named = files.iter().find(|(rel, _)| rel == "flow.json").and_then(|(_, b)| parsed(b)).map(|v| named_states(&v)).unwrap_or_default();
+    let mut out = Vec::new();
+    for (rel, b) in files {
+        if private(&named, rel, || Some(b.clone())) { out.push(json!({"file": rel, "kind": "session"})); continue; }
+        if !rel.to_lowercase().ends_with(".json") { continue; }
+        if let Some(mut v) = parsed(b) { untype(&mut v, "", &mut |id, field| out.push(json!({"file": rel, "artboard": id, "kind": "fill", "field": field}))); }
+    }
+    out
+}
+
+/// Return (path, content) of every file under the flow folder `root` that `secrets` reads: the ones that are not `is_asset`.
+pub fn suspects(root: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
+    let mut out = Vec::new();
+    for (p, _) in content(root)? {
+        let Ok(rel) = p.strip_prefix(root) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if !is_asset(&rel) { out.push((rel, shelf::read(&p)?)); }
+    }
+    Ok(out)
 }
 
 /// Return the newest modification time in ns of the files under `root` (see `content`) that the screens share: every file
@@ -639,7 +746,7 @@ fn joined(base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>) ->
 /// Write the files `changes` of the flow at `root` (see `shelf::write_all`) made on a copy of it: `base` holds the SHA-256 the
 /// copy had of each of those files (null or missing for a new one) and `flow` the flow.json of the copy before the changes. A
 /// file that changed at `root` since the copy was taken is refused, except flow.json, which is joined with it (see `joined`),
-/// and a file that already holds the same bytes. Fail with `Bad` when a path is refused (see `check_rel`), `Conflict` naming
+/// and a file that already holds the same bytes. Fail with `Bad` when a path is refused (see `check_rel`, and `check_new` for a file the flow does not have), `Conflict` naming
 /// the files refused, and a `Limit` of kind "file_bytes" when the flow would pass `crate::MAX_FILE_BYTES`, writing nothing.
 pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Change>) -> Result<()> {
     let _g = lock();
@@ -649,12 +756,13 @@ pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Ch
         let now = shelf::read(&root.join(rel.as_str())).ok();
         let was = now.as_deref().map(shelf::sha);
         if was.as_deref() == base[rel.as_str()].as_str() || was == body.as_deref().map(shelf::sha) { continue; }
-        let parsed = |b: &Option<Vec<u8>>| b.as_deref().and_then(|b| serde_json::from_slice::<Value>(b).ok());
-        match (rel == "flow.json").then(|| (parsed(body), parsed(&now))) {
+        let read = |b: &Option<Vec<u8>>| b.as_deref().and_then(|b| serde_json::from_slice::<Value>(b).ok());
+        match (rel == "flow.json").then(|| (read(body), read(&now))) {
             Some((Some(mine), Some(theirs))) => *body = joined(Some(flow), Some(&mine), Some(&theirs)).map(|v| pretty(&v).into_bytes()),
             _ => stale.push(rel.clone()),
         }
     }
+    for (rel, body) in &changes { if body.is_some() && shelf::stat(&root.join(rel)).is_none() { check_new(rel)?; } }
     if !stale.is_empty() { return Err(Error::Conflict(format!("changed on the canvas since the copy was taken: {}; run the command again", stale.join(", ")))); }
     let new: u64 = changes.iter().filter_map(|c| c.1.as_ref()).map(|b| b.len() as u64).sum();
     let held: u64 = shelf::list(root)?.iter().map(|(_, s)| s.len).sum();
@@ -700,18 +808,19 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
 }
 
 /// Freeze version `id` of the flow in `folder` again and return the answer of `refresh` with its `id`: from `src` (see `source`),
-/// kept as its new source, when given, else from the source it has, with `view_h` as its new viewport height when given. Fail with `Bad` when the page could not be frozen and as
+/// kept as its new source without the text of its fill steps (see `untyped`), when given, else from the source it has, with `view_h` as its new viewport height when given and `typed` the fill steps
+/// with that text (see `retyped`). Fail with `Bad` when the page could not be frozen and as
 /// `refresh` does.
-pub fn recapture(folder: &Path, id: &str, src: Option<&Value>, view_h: Option<f64>, state: Option<&str>) -> Result<Value> {
+pub fn recapture(folder: &Path, id: &str, src: Option<&Value>, view_h: Option<f64>, state: Option<&str>, typed: &[Value]) -> Result<Value> {
     if src.is_some() || view_h.is_some() {
         edit(&canon(folder), |data| {
             let v = version(data, id)?;
-            if let Some(s) = src { v["source"] = s.clone(); }
+            if let Some(s) = src { v["source"] = untyped(s); }
             if let Some(h) = view_h { v["viewport_height"] = json!(h); }
             Ok(())
         })?;
     }
-    let mut out = refresh(folder, Some(id), state)?;
+    let mut out = refresh(folder, Some(id), state, typed)?;
     if let Some(e) = out["failed"][0]["error"].as_str() { return Err(Error::Bad(e.into())); }
     out["id"] = json!(id);
     Ok(out)
@@ -1178,7 +1287,8 @@ pub fn source(url: &str, width: i64, before: &[String], steps: &[Value], state: 
 /// Return the AnySnap steps of `v` (a page of a `--pages` list, a flow `source` or an artboard's recipe), in order: its
 /// `steps` list when it has one, else a {"click"} step for each of its older `click` (a list or one text) followed by a
 /// {"wait"} step for its older `wait` (one text or a list). Entries that are not {"click": text}, {"wait": text},
-/// {"fill": {selector, value}} or {"select": {selector, value}} (a selector with text, a value with text or empty) are left out.
+/// {"fill": {selector, value}} or {"select": {selector, value}} (a selector with text, a value with text or empty) are left out,
+/// except a {"fill": {selector}} as `untyped` keeps it, whose text is still to give (see `retyped` and `untold`).
 pub fn steps_of(v: &Value) -> Vec<Value> {
     let texts = |k: &str| -> Vec<Value> {
         match &v[k] {
@@ -1190,9 +1300,38 @@ pub fn steps_of(v: &Value) -> Vec<Value> {
     match v["steps"].as_array() {
         Some(a) => a.iter().filter(|s| s.as_object().is_some_and(|o| o.len() == 1 && (
             ["click", "wait"].iter().any(|k| o.get(*k).is_some_and(|t| t.as_str().is_some_and(|t| !t.is_empty())))
-            || ["fill", "select"].iter().any(|k| o.get(*k).is_some_and(|t| t["selector"].as_str().is_some_and(|t| !t.is_empty()) && t["value"].is_string()))))).cloned().collect(),
+            || ["fill", "select"].iter().any(|k| o.get(*k).is_some_and(|t| t["selector"].as_str().is_some_and(|t| !t.is_empty()) && (t["value"].is_string() || *k == "fill" && t["value"].is_null())))))).cloned().collect(),
         None => [texts("click"), texts("wait")].concat(),
     }
+}
+
+/// Return why the AnySnap steps `steps` cannot run: they have a fill step without the text to type, named by its selector. None when they can.
+pub fn untold(steps: &[Value]) -> Option<String> {
+    let miss: Vec<&str> = steps.iter().filter(|s| s["fill"].is_object() && !s["fill"]["value"].is_string()).filter_map(|s| s["fill"]["selector"].as_str()).collect();
+    (!miss.is_empty()).then(|| format!("this page was frozen with text typed in a form, and that text is not kept: give it again with {}", miss.iter().map(|s| format!("--fill \"{s}=<text>\"")).collect::<Vec<_>>().join(" ")))
+}
+
+/// Return the AnySnap steps of `src`, a `source` or a recipe that was kept (see `steps_of`), with the text of each fill step taken from the fill steps of
+/// `typed` with the same selector, in order, the last one serving the steps that are left; a text kept in `src` is never used. Fail with what `untold` says
+/// when a step gets none.
+pub fn retyped(src: &Value, typed: &[Value]) -> std::result::Result<Vec<Value>, String> {
+    let mut used: BTreeMap<String, usize> = BTreeMap::new();
+    let mut steps = steps_of(src);
+    for s in steps.iter_mut().filter(|s| s["fill"].is_object()) {
+        let sel = s["fill"]["selector"].as_str().unwrap_or("").to_string();
+        let given: Vec<&Value> = typed.iter().map(|t| &t["fill"]).filter(|f| f["selector"] == sel.as_str() && f["value"].is_string()).collect();
+        let n = used.entry(sel.clone()).or_insert(0);
+        let text = given.get(*n).or(given.last()).map_or(Value::Null, |f| f["value"].clone());
+        *n += 1;
+        s["fill"] = json!({"selector": sel, "value": text});
+    }
+    untold(&steps).map_or(Ok(steps), Err)
+}
+
+/// Return whether the steps `given` only give again the texts of `src`: each is a fill step whose selector a fill step of `src` has. True for no steps.
+pub fn only_retypes(src: &Value, given: &[Value]) -> bool {
+    let own = steps_of(src);
+    given.iter().all(|g| g["fill"].is_object() && own.iter().any(|s| s["fill"].is_object() && s["fill"]["selector"] == g["fill"]["selector"]))
 }
 
 /// Freeze each (source, out, viewport height or None) of `jobs` (see `source` and `window_height`) whose addresses are http or https (see `refused`) with one AnySnap run
@@ -1208,7 +1347,7 @@ fn freeze(root: &Path, jobs: &[(&Value, PathBuf, (Option<f64>, i64))], each: &mu
         std::fs::create_dir_all(&d)?;
         if !canon(&d).starts_with(root) { return Err(Error::Bad("shared/ is outside the flow folder".into())); }
     }
-    let mut out: Vec<std::result::Result<Vec<String>, String>> = jobs.iter().map(|(s, ..)| refused(s).map_or(Ok(Vec::new()), Err)).collect();
+    let mut out: Vec<std::result::Result<Vec<String>, String>> = jobs.iter().map(|(s, ..)| refused(s).or_else(|| untold(&steps_of(s))).map_or(Ok(Vec::new()), Err)).collect();
     let run: Vec<usize> = (0..jobs.len()).filter(|i| out[*i].is_ok()).collect();
     if !run.is_empty() {
         let specs: Vec<Value> = run.iter().map(|&i| { let (s, o, _) = &jobs[i]; json!({"url": s["url"], "out": o.to_string_lossy(), "width": s["width"].as_i64().unwrap_or(1440),
@@ -1252,7 +1391,7 @@ pub enum Html<'a> {
 /// its screen's), with the viewport height `view_h` when given (see `window_height`). `html` is `Html::File` with a file to copy, or `Html::Url` with the `source` of a page to freeze (http or
 /// https only). Its HTML goes to screens/<id>.html or variants/<id>.html: it is copied or frozen into a new staged file (see
 /// `staged`; stylesheets into shared/) that is renamed over it under the lock of `edit`; only a frozen version has `source`, for
-/// `refresh`. Fail with `Bad`, leaving flow.json as it was, for an unknown `screen`, an invalid id, an id taken by a screen,
+/// `refresh`, without the text of its fill steps (see `untyped`). Fail with `Bad`, leaving flow.json as it was, for an unknown `screen`, an invalid id, an id taken by a screen,
 /// variant or decision, a missing file, a page that is refused or could not be frozen, or a destination that is a symbolic
 /// link or lies outside the folder (see `target`).
 pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, size: (i64, i64), view_h: Option<f64>, html: Html) -> Result<Value> {
@@ -1275,7 +1414,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     let filled = match &html {
         Html::File(f) => std::fs::copy(f, &tmp).map(|_| ()).map_err(Error::from),
         Html::Url(src) => match freeze(&root, &[(src, tmp.clone(), (view_h, size.1))], &mut |_, _| {}) {
-            Ok(r) => match r.into_iter().next().unwrap_or(Ok(Vec::new())) { Err(e) => Err(Error::Bad(e)), Ok(w) => { entry["source"] = src.clone(); warned = Some(w); Ok(()) } },
+            Ok(r) => match r.into_iter().next().unwrap_or(Ok(Vec::new())) { Err(e) => Err(Error::Bad(e)), Ok(w) => { entry["source"] = untyped(src); warned = Some(w); Ok(()) } },
             Err(e) => Err(e),
         },
     };
@@ -1328,7 +1467,7 @@ pub fn arrange(folder: &Path, pages: &mut Value) {
 /// Freeze every page of `pages` ({id, label, url, width?, height?, x?, y?, steps?}, or the older wait? and click? (see `steps_of`); http or https only) with one AnySnap run,
 /// after loading the saved session `state` and visiting each `before` URL, and add each page that froze as a screen of the flow in `folder`, in
 /// the order of `pages`: its HTML in screens/<id>.html, the head stylesheets in shared/ and its fonts and images in shared/assets/, 1440 x 900 unless the page gives its
-/// size, at `x` and `y` when it has both (see `arrange`), its `source` kept for `refresh` and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
+/// size, at `x` and `y` when it has both (see `arrange`), its `source` kept for `refresh`, without the text of its fill steps (see `untyped`), and the page as it was frozen kept as its base (see `keep_page`). Each page is added as soon as
 /// AnySnap reports it, before the later pages of the list that are already there, and `told` hears of each step: `Page` with the paths of the screen file and the base of an added page, `Failed` with the id of a
 /// screen whose page could not be added and why, and `Captured` once every page was reported. Once every page was
 /// reported, move the images repeated across the screens into shared/assets/ (see
@@ -1375,7 +1514,7 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
             if taken(data, id) { return Err(Error::Bad(format!("id '{id}' is taken"))); }
             if is_link(dest) { return Err(Error::Bad(format!("{file} is a symbolic link"))); }
             std::fs::rename(tmp, dest)?;
-            let mut entry = e.clone();
+            let mut entry = untyped(e);
             match keep_page(&root, dest) {
                 Ok(rel) => { entry["base"] = json!(rel); paths.push(rel); }
                 Err(x) => unkept = Some(x.to_string()),
@@ -1398,7 +1537,7 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
     let (mut imported, mut failed) = (Vec::new(), Vec::new());
     for (i, (e, got)) in entries.iter().zip(frozen).enumerate() {
         match (got, lost.remove(&i)) {
-            (Ok(w), None) => { let mut shown = e.clone(); shown["warnings"] = json!(w); imported.push(shown); }
+            (Ok(w), None) => { let mut shown = untyped(e); shown["warnings"] = json!(w); imported.push(shown); }
             (Err(m), _) | (_, Some(m)) => failed.push(json!({"id": e["id"], "error": m})),
         }
     }
@@ -1552,15 +1691,17 @@ fn extracted(root: &Path) -> Value {
 }
 
 /// Return the `source` `src` read from flow.json of the flow whose canonical folder is `root`, ready to freeze again: with
-/// `state` as its session file when given, else with its own session file made canonical when it lies inside `root`, else the
+/// the texts of its fill steps taken from `typed` (see `retyped`), and `state` as its session file when given, else with its own session file made canonical when it lies inside `root`, else the
 /// reason it is refused (flow.json is not trusted to name a file outside its folder).
-fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result<Value, String> {
+fn session(root: &Path, src: &Value, state: Option<&str>, typed: &[Value]) -> std::result::Result<Value, String> {
     let mut s = src.clone();
+    let steps = retyped(src, typed)?;
+    if !steps.is_empty() { s["steps"] = json!(steps); }
     match (state, src["state"].as_str()) {
         (Some(c), _) => s["state"] = json!(c),
         (None, Some(own)) => {
             let p = canon(&root.join(own));
-            if !p.starts_with(root) || !p.is_file() { return Err(format!("its session file is outside the flow folder ({own}): pass --state")); }
+            if !p.starts_with(root) || !p.is_file() { return Err(format!("its session file is not in the flow folder ({own}): pass --state")); }
             s["state"] = json!(p.to_string_lossy());
         }
         _ => {}
@@ -1569,18 +1710,18 @@ fn session(root: &Path, src: &Value, state: Option<&str>) -> std::result::Result
 }
 
 /// Freeze again, with one AnySnap run, every screen and variant of the flow in `folder` that has a `source` (only version
-/// `only` when given), with the options it was first taken with (keeping each as its new base, see `keep_base`) and the session file `state` when given (see `session`), and
+/// `only` when given), with the options it was first taken with (keeping each as its new base, see `keep_base`) and the session file `state` and the fill steps `typed` when given (see `session`), and
 /// return {refreshed: [ids], kept: [{id, page, changes}], failed: [{id, error}], warnings: [{id, warnings}] for each refreshed page with warnings (see `freeze`),
 /// where `kept` lists each refreshed version that was edited since it was last frozen: its edited page stays in its history (see
 /// `history`), with what the edits were,
 /// images, extracted} in the order of flow.json, after moving the images repeated across the screens into shared/assets/
 /// (`images` is the result of `crate::images::extract_images`, or {error}) and the blocks repeated across
 /// the screens into parts (`extracted` is the result of `extract_parts`, or {error}). A version is refused, and listed in `failed`,
-/// when its url or a before address is not http or https or its session file lies outside the folder. Each page is frozen
+/// when its url or a before address is not http or https or its session file lies outside the folder, or when `typed` lacks the text of one of its fill steps. Each page is frozen
 /// into a new staged file that replaces the version's file only when it froze, so a version that fails keeps its old file.
 /// Fail with `Bad` when the flow is invalid (see `load`), shared/ is a symbolic link or lies outside the folder, or `only`
 /// names no version taken from a URL.
-pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result<Value> {
+pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>, typed: &[Value]) -> Result<Value> {
     let root = canon(folder);
     let data = read(&root)?;
     let fl = load(&root).map_err(|e| Error::Bad(format!("invalid flow: {e}")))?;
@@ -1589,7 +1730,7 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>) -> Result
         .filter_map(|v| {
             let id = v.get("id").and_then(Value::as_str)?;
             let src = v.get("source").filter(|s| s.is_object() && only.is_none_or(|o| o == id))?;
-            Some((id, session(&root, src, state), fl.files.get(id)?))
+            Some((id, session(&root, src, state, typed), fl.files.get(id)?))
         }).collect();
     if let Some(o) = only.filter(|_| todo.is_empty()) { return Err(Error::Bad(format!("no version '{o}' taken from a URL"))); }
     let mut jobs: Vec<(&Value, PathBuf, (Option<f64>, i64))> = Vec::new();
@@ -2188,6 +2329,55 @@ mod tests {
         stamp(&root, &[json!("a"), json!("gone")], &json!({"url": "https://github.com/acme/middle/commit/b", "label": "commit b"})).unwrap();
         assert_eq!(read(&root).unwrap()["screens"][0]["links"], json!([{"url": "https://x.com", "label": "x"}, {"url": "https://github.com/acme/middle/commit/b", "label": "commit b"}]));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_new_file_cannot_take_a_name_a_command_line_reads_and_an_old_one_still_works() {
+        for bad in ["a&b.html", "screens/a%b.html", "a^b/x.html", "a!.html", "../x"] { assert!(check_new(bad).is_err(), "{bad}"); }
+        for ok in ["screens/a b.html", "shared/caf\u{e9}(1).css"] { check_new(ok).unwrap(); }
+        let root = std::env::temp_dir().join(format!("anyfeedback-names-{:016x}", rand::random::<u64>()));
+        init(&root, "Names").unwrap();
+        std::fs::write(root.join("a&b.html"), "<p>1</p>").unwrap();
+        let base = json!({"a&b.html": shelf::sha(b"<p>1</p>")});
+        apply(&root, &base, &Value::Null, vec![("a&b.html".into(), Some(b"<p>2</p>".to_vec()))]).unwrap();
+        assert_eq!(std::fs::read(resolve(&root, "a&b.html").unwrap()).unwrap(), b"<p>2</p>");
+        assert!(apply(&root, &Value::Null, &Value::Null, vec![("c&d.html".into(), Some(b"x".to_vec()))]).is_err());
+        assert!(!root.join("c&d.html").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_text_of_a_fill_step_is_not_kept_and_is_asked_for_again() {
+        let fill = |s: &str, v: &str| json!({"fill": {"selector": s, "value": v}});
+        let live = source("http://127.0.0.1/x", 800, &[], &[fill("#a", "one"), json!({"click": "Go"}), fill("#a", "two"), fill("#b", "three")], None);
+        let kept = untyped(&live);
+        assert!(["one", "two", "three"].iter().all(|t| !kept.to_string().contains(t)));
+        assert_eq!(steps_of(&kept).len(), 4);
+        for src in [&kept, &live] {
+            let why = retyped(src, &[fill("#a", "x")]).unwrap_err();
+            assert!(why.contains("#b") && !why.contains("#a") && !why.contains("three"), "{why}");
+        }
+        let again = [fill("#b", "three"), fill("#a", "one"), fill("#a", "two")];
+        assert_eq!(json!(retyped(&kept, &again).unwrap()), live["steps"]);
+        assert_eq!(retyped(&kept, &[fill("#a", "same"), fill("#b", "")]).unwrap()[2], fill("#a", "same"));
+        assert!(only_retypes(&kept, &again) && only_retypes(&Value::Null, &[]));
+        assert!(!only_retypes(&kept, &[json!({"click": "Go"})]) && !only_retypes(&kept, &[fill("#z", "1")]));
+        assert!(untold(&steps_of(&json!({"steps": [{"select": {"selector": "#s", "value": "1"}}]}))).is_none());
+    }
+
+    #[test]
+    fn a_saved_session_is_known_by_its_name_or_its_content_and_leaves_no_flow() {
+        let state = r#"{"cookies": [{"name": "sid", "value": "made-up", "domain": "127.0.0.1"}], "origins": []}"#;
+        let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain(state.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        for (rel, b) in [("s.json", state.as_bytes().to_vec()), ("auth/s.txt", state.as_bytes().to_vec()), ("wide.json", wide)] { assert!(private(&[], rel, || Some(b)), "{rel}"); }
+        assert!(!private(&[], "menu.json", || Some(br#"{"cookies": [{"name": "Chocolate"}]}"#.to_vec())));
+        assert!(private(&["C:/work/flow/auth/x.json".into()], "auth/x.json", || None) && !private(&["a/flow.json".into()], "flow.json", || None));
+        let root = std::env::temp_dir().join(format!("anyfeedback-session-{:016x}", rand::random::<u64>()));
+        init(&root, "Session").unwrap();
+        std::fs::write(root.join("s.json"), state).unwrap();
+        std::fs::write(root.join("notes.json"), "{}").unwrap();
+        assert_eq!(files(&root).unwrap().into_iter().map(|f| f.0).collect::<Vec<_>>(), ["flow.json", "notes.json"]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

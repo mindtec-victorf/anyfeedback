@@ -687,7 +687,7 @@ impl App {
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
             let view_h = param(q, "vh").parse::<f64>().ok().filter(|h| h.is_finite() && *h >= 0.0).unwrap_or(VIEW_H);
-            let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { shelf::read(&p)? };
+            let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { flow::clean(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), shelf::read(&p)?)? };
             let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
             if mime.starts_with("font/") || mime.starts_with("application/font-") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
