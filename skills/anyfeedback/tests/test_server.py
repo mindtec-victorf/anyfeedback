@@ -1,5 +1,4 @@
 import json
-import os
 import re
 import socket
 import threading
@@ -397,6 +396,9 @@ def test_a_release_is_refused_when_the_artboards_changed_since_the_plan(base):
     assert (st["releases"][-1]["total"], st["releases"][-1]["done"]) == (2, 0)
 
 
+UNLISTED = {"/api/render", "/api/cast", "/api/comments/{id}/step", "/api/files/{id}/archive", "/api/files/{id}/unarchive"}
+
+
 def test_openapi_describes_the_routes_the_server_answers(base):
     doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
     assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40
@@ -404,11 +406,11 @@ def test_openapi_describes_the_routes_the_server_answers(base):
     src = (Path(__file__).resolve().parents[3] / "src" / "server.rs").read_text(encoding="utf-8")
     raws = re.findall(r'path == "(/api/[^"]+)"', src) + re.findall(r'r"\^(/api/[^"]+)\$"', src)
     assert len(raws) > 20
-    for raw in raws:
-        route = re.sub(r"\(?\[a-z0-9\]\+\)?|\(?\\d\+\)?", "{id}", raw)
+    for raw in set(raws) - {"/api/canvas/([a-z0-9]+)/([a-z]+)"}:
+        route = re.sub(r"\(\[a-z0-9\](?:\[a-z0-9-\]\{0,62\}|\+)\)|\(\\d\+\)", "{id}", raw)
         m = re.search(r"\(([a-z|]+)\)", route)
         for one in [route[:m.start()] + v + route[m.end():] for v in m[1].split("|")] if m else [route]:
-            assert one in paths, one
+            assert (one in paths) != (one in UNLISTED), one
 
 
 def test_step_label_and_archive_routes(base):

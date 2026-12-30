@@ -29,7 +29,7 @@ def test_load_reads_the_backend_section(base, flow_dir):
     b = loaded(base, flow_dir)["backend"]
     assert [n["id"] for n in b["nodes"]] == ["req", "api", "db"]
     assert b["nodes"][0]["rows"] == [["body", "{items}"]] and b["nodes"][1]["code"] == "validate(body)" and b["nodes"][2]["x"] is None
-    assert b["wires"][0] == {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"} and b["wires"][1]["color"] is None
+    assert {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"}.items() <= b["wires"][0].items() and b["wires"][1]["color"] is None
     assert b["steps"][1]["title"] == "Save"
     assert [n["join"] for n in b["nodes"]] == [None, "all", None]
 

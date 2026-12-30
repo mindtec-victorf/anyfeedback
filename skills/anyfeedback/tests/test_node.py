@@ -5,8 +5,6 @@ import sys
 import time
 import urllib.request
 
-import pytest
-
 from conftest import live, open_canvas
 from test_cli import CMD, cli, flow_files
 

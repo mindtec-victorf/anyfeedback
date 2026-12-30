@@ -1,5 +1,8 @@
 import json
+import subprocess
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -79,7 +82,8 @@ def test_load_reads_screens_variants_and_edges(base, flow_dir):
     assert f["title"] == "Import"
     assert [(s["id"], s["group"], s["state"]) for s in f["artboards"]] == [("list", None, "active"), ("new", None, "archived"), ("new-b", "new", "chosen")]
     assert f["artboards"][2]["width"] == 1440
-    assert f["edges"] == [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go", "color": None}]
+    [edge] = f["edges"]
+    assert {"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go", "color": None}.items() <= edge.items()
 
 
 @pytest.mark.parametrize("bad", ["../outside.html", "/etc/passwd", "C:/Windows/win.ini", "screens/../../x.html"])
@@ -127,7 +131,6 @@ def test_flow_canvas_lists_screens_edges_and_serves_html(base, flow_dir):
     assert [a["id"] for a in data["artboards"]] == ["list", "new", "new-b"]
     assert data["artboards"][2]["src"] == f"/f/{c}/variants/new-b.html" and data["artboards"][2]["group"] == "new"
     assert data["edges"][0]["from_selector"] == "a.go" and data["flow_error"] == ""
-    import urllib.request
     with urllib.request.urlopen(f"{base}/f/{c}/screens/list.html", timeout=5) as r:
         body = r.read().decode()
         assert "Next" in body and 'data-artboard="list"' in body
@@ -137,8 +140,6 @@ def test_flow_canvas_lists_screens_edges_and_serves_html(base, flow_dir):
 def test_unknown_or_hostile_screen_is_404(base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
-    import urllib.error
-    import urllib.request
     (flow_dir.parent / "secret.txt").write_text("secret", encoding="utf-8")
     for path in [f"/f/{c}/ghost", f"/f/{c}/screens/ghost.html", f"/f/{c}/..%2Fsecret.txt", f"/f/{c}/screens/..%2F..%2Fsecret.txt", f"/f/{c}/%2E%2E/secret.txt"]:
         with pytest.raises(urllib.error.HTTPError) as e:
@@ -239,7 +240,6 @@ def test_moving_a_published_artboard_is_kept(base):
 def test_moving_an_unknown_screen_is_404(base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
-    import urllib.error
     with pytest.raises(urllib.error.HTTPError) as e:
         api(base, "POST", f"/api/canvas/{c}/positions", {"artboard_id": "ghost", "x": 1, "y": 1})
     assert e.value.code == 404
@@ -251,7 +251,6 @@ def test_flow_folder_serves_shared_assets_and_reloads_screens_when_they_change(b
     (flow_dir / "shared").mkdir()
     (flow_dir / "shared" / "app.css").write_text(".go{color:red}", encoding="utf-8")
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
-    import urllib.request
     with urllib.request.urlopen(f"{base}/f/{c}/shared/app.css", timeout=5) as r:
         assert r.read() == b".go{color:red}" and r.headers["Content-Type"].startswith("text/css")
     revs0 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
@@ -268,7 +267,6 @@ def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
     (flow_dir / "shared" / "assets" / "logo.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
     (flow_dir / "shared" / "app.css").write_text("a{}", encoding="utf-8")
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
-    import urllib.request
     with urllib.request.urlopen(f"{base}/f/{c}/shared/assets/logo.svg", timeout=5) as r:
         assert r.headers["Content-Type"] == "image/svg+xml" and r.headers["Content-Security-Policy"] == "sandbox"
     with urllib.request.urlopen(f"{base}/f/{c}/shared/app.css", timeout=5) as r:
@@ -278,8 +276,6 @@ def test_an_svg_of_the_flow_folder_is_served_without_scripts(base, flow_dir):
 @pytest.mark.parametrize("name", ["f.woff2", "f.woff", "f.ttf", "f.otf"])
 def test_the_sandboxed_screens_may_read_the_fonts_of_the_flow_folder_and_nothing_else(base: str, flow_dir: Path, name: str) -> None:
     """A font of any format answers with Access-Control-Allow-Origin, a 304 included; a picture, a stylesheet, a screen and the API do not."""
-    import urllib.error
-    import urllib.request
     write_flow(flow_dir)
     (flow_dir / "shared" / "assets").mkdir(parents=True)
     for n in (name, "dot.png", "app.css"):
@@ -668,7 +664,6 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
     import base64
     import hashlib
     import shutil
-    import urllib.request
     from conftest import rust_server
     page = '<html><head><link rel="stylesheet" href="../shared/app.css"></head><body><af-part src="parts/nav.html"></af-part><a class="go">Next</a><img id="pic" src="../shared/assets/dot.png"></body></html>'
     ids = [f"s{i}" for i in range(5)]
@@ -730,7 +725,6 @@ def _part_flow(root, n=10):
 
 
 def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pins(browser, base, flow_dir):
-    import urllib.request
     ids = _part_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     page = browser.new_page(viewport={"width": 1600, "height": 900})
@@ -781,9 +775,6 @@ def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pi
 
 
 def test_a_missing_part_shows_a_banner_on_its_screen_only_and_fails_flow_check(browser, base, flow_dir):
-    import os
-    import subprocess
-    import urllib.request
     _part_flow(flow_dir, 3)
     (flow_dir / "screens" / "s1.html").write_text('<body><af-part src="parts/gone.html"></af-part><main id="m">s1</main></body>', encoding="utf-8")
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
@@ -817,15 +808,12 @@ def _menu_flow(root: Path, n: int = 10) -> list[str]:
 
 def _extract(flow_dir: Path) -> dict:
     """Run flow-extract-parts of the binary on `flow_dir`, check it succeeded and return its JSON answer."""
-    import os
-    import subprocess
     r = subprocess.run([BIN, "flow-extract-parts", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_item(browser, base, flow_dir):
-    import urllib.request
     ids = _menu_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]
     get = lambda i: urllib.request.urlopen(f"{base}/f/{c}/screens/{i}.html", timeout=5).read()

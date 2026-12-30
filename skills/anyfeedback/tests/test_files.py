@@ -70,7 +70,7 @@ def test_export_then_import_keeps_screens_links_and_threads(store):
     assert got["links"]["A"] == [{"artboard": new_ids[0], "selector": "nav"}, {"artboard": new_ids[1], "selector": "nav"}]
     first, second = got["comments"]
     assert first["artboard_id"] == new_ids[0] and [r["text"] for r in first["replies"]] == ["done"] and first["replies"][0]["files"] == ["list.html"]
-    assert second["state"] == "open"
+    assert second["state"] == "answered"
 
 
 def test_anyc_is_marked_and_dedups_html(store):

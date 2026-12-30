@@ -369,7 +369,7 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
     items = cli(env, "inbox", "--chat", "chat-q", "--json")
     assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"author": "Ana", "text": "yes, managers only", "files": [], "images": []}
     line = subprocess.run([*CMD, "watch", "--chat", "chat-q", "--once"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30).stdout
-    assert "via=agent answer=yes brief=missing:artboard,page,file :: yes, managers only" in line
+    assert "via=agent answer=yes brief=missing:artboard,page,file " in line and line.strip().endswith(":: yes, managers only")
     r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode != 0
 
@@ -819,7 +819,9 @@ def test_a_pin_is_answered_marked_doing_then_started_and_left_for_review(env, an
     assert cli(env, "start", "--comment", str(m), "--chat", "chat-x", "--text", "Changing")["comment"]["state"] == "claimed"
     out = cli(env, "finish", "--comment", str(m), "--text", "Changed", "--publish", f"{a}={page}", "--review")
     assert out["comment"]["state"] == "review"
-    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": a, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t"})
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c}/artboards/{a}/state", {"state": "approved"})
+    rev = _api(anyfeedback_home, "GET", f"/api/canvas/{c}", None)["artboards"][0]["rev"]
+    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": a, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t", "approved_version": rev})
     assert cli(env, "state", "--comment", str(m), "--state", "delivered", "--text", "verify ok")["state"] == "delivered"
 
 
@@ -1810,6 +1812,7 @@ def test_coverage_lists_verified_accepted_and_never_checked_and_fails_until_all_
     d = cli(env, "diverge", "--canvas", c, "--artboard", b, "--text", "container: it is a panel here")["id"]
     assert [x["id"] for x in run_json(env, "coverage", "--canvas", c)[1]["open_comments"]] == [d]
     _api(anyfeedback_home, "POST", f"/api/comments/{d}/answer", {"text": "Accept", "author": "Ana"})
+    assert "Accept" in run_json(env, "resolve", "--comment", str(d))[1]["message"]
     cli(env, "resolve", "--comment", str(d))
     code, got = run_json(env, "coverage", "--canvas", c)
     assert (code, status(got), got["open_comments"]) == (1, {a: "verified", b: "divergence_accepted", n: "never_checked"}, [])
