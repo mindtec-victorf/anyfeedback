@@ -1693,10 +1693,11 @@ impl Store {
         Ok(flow::untyped(source))
     }
 
-    /// Return how artboard `artboard_id` was last frozen from a running page (see `set_source`), or null when it never was.
+    /// Return how artboard `artboard_id` was last frozen from a running page (see `set_source`), without the text of its fill steps even when an older version
+    /// kept it, or null when it never was.
     pub fn source(&self, artboard_id: &str) -> Result<Value> {
         let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("source:{artboard_id}")])?;
-        Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or(Value::Null))
+        Ok(r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).map_or(Value::Null, |v| flow::untyped(&v)))
     }
 
     /// Return the folder and the flow.json of the flow canvas `canvas_id` shows, for `page`; None when it shows none.
@@ -4815,6 +4816,7 @@ mod tests {
         let src = json!({"url": "http://127.0.0.1/x", "steps": [{"fill": {"selector": "#pw", "value": "made-up-text"}}]});
         assert!(!st.set_source(&a, &src).unwrap().to_string().contains("made-up-text") && st.source(&a).unwrap()["steps"][0]["fill"]["selector"] == "#pw");
         st.write("UPDATE meta SET v=? WHERE k=?", params![src.to_string(), format!("source:{a}")]).unwrap();
+        assert!(!st.source(&a).unwrap().to_string().contains("made-up-text"));
         let old = dir.join("old.anyc");
         let state = std::fs::read(flow_dir.join("auth/s.json")).unwrap();
         let raw = std::fs::read(flow_dir.join("flow.json")).unwrap();
