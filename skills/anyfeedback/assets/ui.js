@@ -339,7 +339,16 @@ window.UI = (() => {
     input.addEventListener("blur", () => finish(true));
   };
 
-  return { icon, path, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear };
+  /**
+   * Return whether an approval of artboard `a` by the person is on record, or one of its version `rev` when given. The state of an
+   * artboard does not tell: it can go into development with nobody having approved it.
+   * @param {Object} a artboard from the API
+   * @param {(string|number)} [rev] version
+   * @returns {boolean} whether it is on record
+   */
+  const approved = (a, rev) => Boolean(a.approval) && (rev == null || String(a.approval.rev) === String(rev));
+
+  return { icon, path, rename, width, hold, follow, resizer, effects, state, alive, cleared, clear, approved };
 })();
 
 if (parent !== window) parent.postMessage({ anyfeedback: "here" }, location.origin);

@@ -20,6 +20,8 @@ window.Checks = (() => {
       difference: "Difference {i}", part: "This part", t_swap: "{a} and {b} swapped places", t_gone: "{who} is gone", t_new: "{who} is new", t_taller: "The rows are taller", t_shorter: "The rows are shorter", t_columns: "The columns changed",
       t_name: "“{a}” is now “{b}”", t_moved: "{who} moved", t_bigger: "{who} is bigger", t_smaller: "{who} is smaller", t_color: "{who} changed colour", t_font: "{who} has another text style", t_look: "{who} looks different",
       many_color: "{n} pieces changed colour", many_font: "{n} pieces have another text style", px: "{a} px before, {b} px now.", colorToo: "The colour changed too.", marks: "Marks", left: "{n} left", wasA: "Approved", isB: "Live page", then: "{a}, then {b}", there: "On the screen", other: { color: "Another colour", font: "Another text style", moved: "In another place", columns: "Other columns", look: "Looks different" },
+      loose: { sum: ["{a} of {b} artboards is delivered.", "{a} of {b} artboards are delivered."], s_changed: "The artboard changed, check again", s_same: "Same as the artboard", ready: ["The agent says it is ready. 1 thing differs from the artboard.", "The agent says it is ready. {n} things differ from the artboard."],
+        you: "Current version", nothingText: "The page has everything on the artboard.", fixText: "Fix on the live page: {what}. It must be as on the artboard.", wasA: "Artboard", asApproved: "As on the artboard" },
       asApproved: "As you approved", decide: ["Answer 1 difference to decide the delivery.", "Answer {n} differences to decide the delivery."], k_button: "{n} button", k_link: "{n} link", k_input: "{n} field", k_picture: "{n} picture", k_text: "“{n}”", k_list: "{n} list",
     },
     "pt-BR": {
@@ -41,6 +43,8 @@ window.Checks = (() => {
       difference: "Diferença {i}", part: "Esta parte", t_swap: "{a} e {b} trocaram de lugar", t_gone: "{who} sumiu", t_new: "{who} é novidade", t_taller: "As linhas estão mais altas", t_shorter: "As linhas estão mais baixas", t_columns: "As colunas mudaram",
       t_name: "“{a}” agora é “{b}”", t_moved: "{who} mudou de lugar", t_bigger: "{who} ficou maior", t_smaller: "{who} ficou menor", t_color: "{who} mudou de cor", t_font: "{who} mudou o estilo do texto", t_look: "{who} está diferente",
       many_color: "{n} peças mudaram de cor", many_font: "{n} peças mudaram o estilo do texto", px: "Eram {a} px, agora são {b} px.", colorToo: "A cor também mudou.", marks: "Marcas", left: "{n} faltando", wasA: "Aprovada", isB: "Página real", then: "{a}, depois {b}", there: "Na tela", other: { color: "Outra cor", font: "Outro estilo de texto", moved: "Em outro lugar", columns: "Outras colunas", look: "Está diferente" },
+      loose: { sum: ["{a} de {b} pranchetas está entregue.", "{a} de {b} pranchetas estão entregues."], s_changed: "A prancheta mudou, confira de novo", s_same: "Igual à prancheta", ready: ["O agente diz que está pronto. 1 coisa difere da prancheta.", "O agente diz que está pronto. {n} coisas diferem da prancheta."],
+        you: "Versão atual", nothingText: "A página tem tudo o que está na prancheta.", fixText: "Corrigir na página real: {what}. Tem que ficar como na prancheta.", wasA: "Prancheta", asApproved: "Como na prancheta" },
       asApproved: "Como você aprovou", decide: ["Responda 1 diferença para decidir a entrega.", "Responda {n} diferenças para decidir a entrega."], k_button: "Botão {n}", k_link: "Link {n}", k_input: "Campo {n}", k_picture: "Imagem {n}", k_text: "“{n}”", k_list: "Lista {n}",
     },
   };
@@ -49,6 +53,7 @@ window.Checks = (() => {
 
   let host = null, T = TEXT.en, dialog = null, page = null, others = new Map(), order = [], loadedAt = 0, pending = null;
   const said = new Map();
+  let D = T;
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const fill = (text, v) => text.replace(/\{(\w+)\}/g, (m, k) => (v[k] == null ? m : v[k]));
@@ -81,10 +86,17 @@ window.Checks = (() => {
    * @param {string|number} rev version
    * @returns {string} time, or ""
    */
-  const approvedAt = (a, rev) => (a.approval && a.approval.at && String(a.approval.rev) === String(rev) ? when(a.approval.at * 1000) : "");
+  const approvedAt = (a, rev) => (UI.approved(a, rev) && a.approval.at ? when(a.approval.at * 1000) : "");
 
   /**
-   * Return whether artboard `a` was approved: approved or chosen, or already handed to development.
+   * Return the texts, which name the approval only when `yes`; otherwise those of `loose` take their place and speak of the artboard alone.
+   * @param {boolean} yes whether the approval they would speak of is on record, see `approved` in ui.js
+   * @returns {Object} texts of the page language
+   */
+  const textsOf = (yes) => (yes ? T : { ...T, ...T.loose });
+
+  /**
+   * Return whether artboard `a` is one whose delivery is followed: approved or chosen, or already in development, approved or not.
    * @param {Object} a artboard
    * @returns {boolean}
    */
@@ -103,8 +115,8 @@ window.Checks = (() => {
   };
 
   /**
-   * Return where the check of artboard `a` stands: now (being checked), error (its page did not open), changed (another version
-   * was approved since), ok (delivered), fixing (the agent works on what the person asked to fix, see `host.live`), asked (it waits for the agent), diff (`n` differences wait for an
+   * Return where the check of artboard `a` stands: now (being checked), error (its page did not open), changed (it was compared with another version
+   * than the approved one, for an artboard in development, or than the one of now), ok (delivered), fixing (the agent works on what the person asked to fix, see `host.live`), asked (it waits for the agent), diff (`n` differences wait for an
    * answer), ready (all are to be kept, or none is left, and only accepting is missing), seen (checked, with no list of differences) or
    * dev (released and still being built) or none (never checked).
    * @param {Object} a artboard
@@ -117,7 +129,7 @@ window.Checks = (() => {
     if (a.state === "delivered") return is("ok");
     if (!c || !c.at) return is(a.state === "developing" || host.building(S.id, a.id) ? "dev" : "none");
     if (c.error) return is("error");
-    if (c.approved_version != null && String(c.approved_version) !== String(a.rev)) return is("changed");
+    if (c.approved_version != null && String(c.approved_version) !== String(a.state === "developing" && UI.approved(a) ? a.approval.rev : a.rev)) return is("changed");
     if (!c.found && !said.has(a.id + c.at)) return is("seen");
     const list = listOf(a.id, c), open = list.filter((d) => !d.answer).length;
     if (open) return is("diff", open);
@@ -157,7 +169,7 @@ window.Checks = (() => {
     if (d.t === "gone") return [T.there, T.missing];
     if (d.t === "new") return [T.missing, T.there];
     if (d.from != null && d.to != null) return [say(d.from), more(say(d.to))];
-    return [T.asApproved, more(T.other[d.t === "swap" ? "moved" : d.t] || T.other.look)];
+    return [D.asApproved, more(T.other[d.t === "swap" ? "moved" : d.t] || T.other.look)];
   };
 
   /**
@@ -299,7 +311,7 @@ window.Checks = (() => {
         go.replaceChildren(el("b", "ck-n", String(n + 1)), el("b", "", t.title));
         go.setAttribute("aria-current", String(n === on));
         if (side.free) { li.append(go); return li; }
-        dl.append(el("dt", "", T.wasA), el("dd", "", was), el("dt", "", T.isB), el("dd", "", is));
+        dl.append(el("dt", "", D.wasA), el("dd", "", was), el("dt", "", T.isB), el("dd", "", is));
         li.append(go, dl);
         if (!side.delivered) {
           for (const [kind, icon, text] of [["fix", "redo", T.wFix], ["keep", "ok", T.wKeep]]) { const b = button("b s", icon, text, () => { side.say(n, kind); on = n; paint(); }); b.dataset.answer = kind; b.setAttribute("aria-pressed", String(d.answer === kind)); row.append(b); }
@@ -515,7 +527,9 @@ window.Checks = (() => {
     if (c.error) { message(w.body, "no", T.errorTitle, c.error, again()); return; }
     const srcs = picturesOf(a, c);
     if (!srcs) { message(w.body, "eye", T.noPicture, T.noPictureText, again()); return; }
-    const rev = c.approved_version ?? a.rev, names = [[T.you, [fill(T.version, { v: rev }), approvedAt(a, rev)].filter(Boolean).join(", ")], [T.built, when(c.at)]];
+    const rev = c.approved_version ?? a.rev;
+    D = textsOf(UI.approved(a, rev));
+    const names = [[D.you, [fill(T.version, { v: rev }), approvedAt(a, rev)].filter(Boolean).join(", ")], [T.built, when(c.at)]];
     if (!c.found && !said.has(id + c.at)) {
       const got = await looking(w, srcs, names);
       if (dialog !== w) return;
@@ -525,7 +539,7 @@ window.Checks = (() => {
     }
     const total = c.found ? c.found.total : said.get(id + c.at).total;
     const list = () => listOf(id, c), rest = total - list().length, delivered = a.state === "delivered";
-    w.note.textContent = [total && !delivered ? many(T.ready, total) : "", rest > 0 ? fill(T.more, { n: rest }) : ""].filter(Boolean).join(" ");
+    w.note.textContent = [total && !delivered ? many(D.ready, total) : "", rest > 0 ? fill(T.more, { n: rest }) : ""].filter(Boolean).join(" ");
     const first = list().findIndex((d) => !d.answer);
     at = first < 0 ? list().length : first;
     const eyes = srcs.map((s, i) => lens(s, names[i][0]));
@@ -561,7 +575,7 @@ window.Checks = (() => {
           if (host.state().comments.some((x) => x.meta && x.meta.check && x.meta.check.at === c.at && x.meta.check.index === i)) continue;
           const box = d.a, size = eyes[0].size(), t = words(d, i), what = [t.title, t.sub].filter(Boolean).join(". ").replace(/\.$/, "");
           const rel = { x: Math.min(1, (box[0] + box[2] / 2) / (size[0] || a.width || 1)), y: Math.min(1, (box[1] + box[3] / 2) / (size[1] || a.height || 1)) };
-          const r = await post(`/api/canvas/${S.id}/comments`, { artboard_id: id, anchor: { selector: "body", rel }, text: fill(T.fixText, { what }), author: host.author(), held: false,
+          const r = await post(`/api/canvas/${S.id}/comments`, { artboard_id: id, anchor: { selector: "body", rel }, text: fill(D.fixText, { what }), author: host.author(), held: false,
             meta: { via: "check", check: { at: c.at, index: i, url: c.url, kind: d.t, names: d.n, approved: d.a, page: d.b } } });
           ok = ok && r.ok;
         }
@@ -579,7 +593,7 @@ window.Checks = (() => {
 
     const end = () => {
       const l = list(), fixes = l.filter((d) => d.answer === "fix").length, m = el("div", "ck-end"), ul = el("ul");
-      if (!l.length && total === 0 && delivered) { message(w.body, "ok", T.nothing, T.nothingText); return; }
+      if (!l.length && total === 0 && delivered) { message(w.body, "ok", T.nothing, D.nothingText); return; }
       m.append(el("h1", "", fixes ? many(T.endFix, fixes) : l.length ? T.endKeep : T.nothing), el("p", "", fixes ? T.endFixText : fill(T.endKeepText, { name: a.label })));
       l.forEach((d, i) => {
         const li = el("li"), go = button("", d.answer === "fix" ? "redo" : "ok", "", () => { at = i; draw(); });
@@ -855,7 +869,7 @@ window.Checks = (() => {
   const foot = (a) => {
     if (!counted(a)) return null;
     const s = about(a, host.state()), can = Boolean(s.c && s.c.at);
-    return { text: s.key === "diff" ? many(T.diffs, s.n) : ["ready", "now", "error", "changed", "fixing", "asked"].includes(s.key) ? T["s_" + s.key] : "", cls: s.key === "error" ? "rej" : "dev", can, open: s.key === "diff" };
+    return { text: s.key === "diff" ? many(T.diffs, s.n) : ["ready", "now", "error", "changed", "fixing", "asked"].includes(s.key) ? textsOf(UI.approved(a))["s_" + s.key] : "", cls: s.key === "error" ? "rej" : "dev", can, open: s.key === "diff" };
   };
 
   /**
@@ -875,7 +889,7 @@ window.Checks = (() => {
   };
 
   /**
-   * Return every approved artboard of the file with the state of its check, page by page.
+   * Return every artboard of the file whose delivery is followed (see `counted`) with the state of its check, page by page.
    * @returns {{a: Object, S: Object, s: Object}[]}
    */
   const rows = () => {
@@ -912,7 +926,7 @@ window.Checks = (() => {
     nav.append(T.checks, el("span", "mono", sum));
     if (!page) return;
     const wait = list.filter((r) => ["diff", "ready", "changed", "error"].includes(r.s.key)).length, head = el("div", "ck-head"), t = el("div");
-    t.append(el("h1", "", T.checks), el("p", "", list.length ? [fill(T.sum[done === 1 ? 0 : 1], { a: done, b: list.length }), wait ? many(T.sumWait, wait) : ""].filter(Boolean).join(" ") : ""));
+    t.append(el("h1", "", T.checks), el("p", "", list.length ? [fill(textsOf(list.every((r) => UI.approved(r.a))).sum[done === 1 ? 0 : 1], { a: done, b: list.length }), wait ? many(T.sumWait, wait) : ""].filter(Boolean).join(" ") : ""));
     const all = button("b w2", "redo", T.all, () => ask(rows().filter((r) => !["ok", "none", "dev"].includes(r.s.key)).map((r) => r.a)));
     all.disabled = !list.some((r) => !["ok", "none", "dev"].includes(r.s.key));
     head.append(t, all, bare("no", `${T.close}, Esc`, () => toggle(false)));
@@ -929,9 +943,9 @@ window.Checks = (() => {
       img.addEventListener("error", () => img.remove());
       thumb.append(img);
       name.append(thumb, el("b", "", a.label));
-      res.append(el("i", DOT[s.key] === "orb" ? "orb" : "dot " + DOT[s.key]), s.key === "diff" ? fill(T.forYou, { t: many(T.diffs, s.n) }) : T["s_" + s.key]);
+      res.append(el("i", DOT[s.key] === "orb" ? "orb" : "dot " + DOT[s.key]), s.key === "diff" ? fill(T.forYou, { t: many(T.diffs, s.n) }) : textsOf(UI.approved(a))["s_" + s.key]);
       cell("", name);
-      cell("mono", r.S.flow ? "" : "v" + a.rev);
+      cell("mono", r.S.flow || !(a.approval && a.approval.rev) ? "" : "v" + a.approval.rev);
       cell("", res);
       cell("mono ck-url", s.c && s.c.url ? s.c.url.replace(/^https?:\/\//, "").replace(/\?.*$/, "") : s.c ? "" : T.noPage);
       cell("ck-when", s.key === "now" ? when(s.c.running) : s.c ? when(s.c.at) : "");

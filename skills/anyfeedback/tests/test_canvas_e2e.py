@@ -3511,6 +3511,8 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     page.keyboard.press("KeyV")
     page.mouse.click(fb["x"] - 60, fb["y"] + fb["height"] - 20, button="right")
     page.locator(".ctx button", has_text="New section").click()
+    expect(page.locator('.shape.section [contenteditable="plaintext-only"]')).to_be_focused()
+    page.keyboard.press("Enter")
     expect(page.locator(".shape.section")).to_have_count(1)
     sec = until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][1])
     api(base, "POST", f"/api/canvas/{c}/shapes", {"shape": dict(sec, x=-200, y=-200, w=4000, h=3000)})
@@ -3566,6 +3568,7 @@ def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     sh = until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][0])
     z = page.evaluate("() => { const m = new DOMMatrix(getComputedStyle(document.getElementById('world')).transform); return m.a; }")
     assert sh["kind"] == "section" and abs(sh["w"] * z - 150) < 3 and abs(sh["h"] * z - 100) < 3
+    page.keyboard.press("Enter")
     page.keyboard.press("Shift+KeyS")
     page.mouse.click(x, fb["y"] + fb["height"] - 20)
     expect(page.locator(".shape.section:not(.draft)")).to_have_count(2)
@@ -4258,7 +4261,7 @@ def test_comments_kept_for_an_absent_agent_show_the_banner(browser, base):
     page.goto(f"{base}/c/{c}")
     expect(page.locator("#avs")).to_be_hidden()
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
-    expect(page.locator("#avs")).to_contain_text("Your comment is saved", timeout=15000)
+    expect(page.locator("#avs")).to_contain_text("Your comment is saved", timeout=25000)
     page.close()
 
 
@@ -4344,7 +4347,7 @@ def test_the_banner_stays_between_the_open_panels_and_above_the_hint(browser, ba
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Make it bigger", "author": "You", "anchor": {"css": "body"}})
     page = browser.new_page(viewport={"width": 1600, "height": 900})
     page.goto(f"{base}/c/{c}")
-    expect(page.locator("#avs")).to_be_visible(timeout=15000)
+    expect(page.locator("#avs")).to_be_visible(timeout=25000)
     for side, key in (("nav", "#t-nav"), ("bp", "#t-q")):
         if side + "-open" not in page.evaluate("document.body.className"):
             page.locator(key).click()
@@ -4515,3 +4518,202 @@ def test_the_dots_keep_their_distance_and_the_pixels_show_from_four_times_the_si
     assert min(z for z, _, _ in seen) < 50 and max(z for z, _, _ in seen) >= 400, seen
     assert all(on == (z >= 400) for z, _, on in seen if z not in (399, 400)), seen
     page.close()
+
+
+RUST = pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="approvals, sections and versions of an artboard are in the Rust engine")
+
+
+@RUST
+@pytest.mark.parametrize("way", ["x", "right click", "menu row", "more"])
+def test_text_written_in_a_comment_stays_as_a_draft_however_the_comment_is_closed(setup, way):
+    page, base, c, a = setup
+    page.keyboard.press("KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    page.locator(".composer textarea").fill("Do not lose this")
+    if way == "x":
+        page.locator(".composer .th-x").click()
+    elif way == "right click":
+        page.frame_locator(f'iframe[data-artboard="{a}"]').locator(".filters").click(button="right")
+    elif way == "menu row":
+        if page.locator("#nav").is_hidden():
+            page.locator("#t-nav").click()
+        page.locator(f'#nav-boards [data-board="{a}"]').click(button="right")
+    else:
+        page.locator(f'.ab[data-id="{a}"] .vd .vmore').dispatch_event("click")
+    expect(page.locator(".composer:not(.out)")).to_have_count(0)
+    kept = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], bool)
+    assert [(m["text"], m["state"]) for m in kept] == [("Do not lose this", "held")]
+
+
+def test_an_empty_comment_closed_leaves_nothing(setup):
+    page, base, c, a = setup
+    page.keyboard.press("KeyC")
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]').click()
+    page.locator(".composer textarea").wait_for()
+    page.locator(".composer .th-x").click()
+    expect(page.locator(".composer:not(.out)")).to_have_count(0)
+    page.wait_for_timeout(500)
+    assert api(base, "GET", f"/api/canvas/{c}")["comments"] == []
+
+
+def test_a_reply_not_sent_is_still_there_when_the_conversation_opens_again(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "One", "author": "You", "anchor": {"selector": '[data-testid="export"]', "rel": {"x": 0.5, "y": 0.5}}})
+    page.locator(".pin").click()
+    page.locator(".thread .answer textarea").fill("Half a reply")
+    page.locator(".thread .th-x").click()
+    expect(page.locator(".thread:not(.out)")).to_have_count(0)
+    page.locator(".pin").click()
+    expect(page.locator(".thread:not(.out) .answer textarea")).to_have_value("Half a reply")
+    page.locator(".thread:not(.out) .answer textarea").press("Control+Enter")
+    expect(page.locator(".thread:not(.out) .answer textarea")).to_have_value("")
+
+
+@RUST
+def test_the_name_of_a_new_section_is_typed_at_once_and_no_letter_of_it_is_a_shortcut(setup):
+    page, base, c, a = setup
+    n = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Open", "author": "You", "anchor": {"selector": '[data-testid="export"]', "rel": {"x": 0.5, "y": 0.5}}})["id"]
+    page.locator(".pin").click()
+    expect(page.locator(".thread:not(.out)")).to_be_visible()
+    page.evaluate("() => { const real = window.fetch; window.fetch = async (u, o) => { if (/shapes$/.test(u)) await new Promise((r) => setTimeout(r, 900)); return real(u, o); }; }")
+    fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
+    x, y = fb["x"] + fb["width"] + 40, fb["y"] + 20
+    page.keyboard.press("Shift+KeyS")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y + 60, steps=4)
+    page.mouse.move(x + 150, y + 100, steps=4)
+    page.mouse.up()
+    page.keyboard.type("ne")
+    expect(page.locator('.shape.section [contenteditable="plaintext-only"]')).to_be_focused(timeout=8000)
+    page.keyboard.type("ct 1")
+    page.keyboard.press("Enter")
+    assert until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][0]["text"], lambda t: t == "nect 1") == "nect 1"
+    page.mouse.move(x, y + 200)
+    page.keyboard.press("Shift+KeyS")
+    page.mouse.down()
+    page.mouse.move(x + 80, y + 260, steps=4)
+    page.mouse.move(x + 150, y + 300, steps=4)
+    page.mouse.up()
+    page.keyboard.type("ne")
+    page.keyboard.press("Enter")
+    assert until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["text"], lambda t: t == "ne") == "ne"
+    assert next(m for m in api(base, "GET", f"/api/canvas/{c}")["comments"] if m["id"] == n)["state"] == "open"
+
+
+def test_the_banner_of_an_absent_agent_ignores_decisions_and_work_in_progress(setup):
+    page, base, c, a = setup
+    page.locator(f'.ab[data-id="{a}"]').hover()
+    page.locator(f'.ab[data-id="{a}"] .vd .ok').click()
+    until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], bool, 10)
+    page.wait_for_timeout(16000)
+    expect(page.locator("#avs")).to_be_hidden()
+    first, second = (api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": t, "author": "You", "anchor": {"css": "body"}})["id"] for t in ("One", "Two"))
+    api(base, "POST", f"/api/comments/{first}/claim", {"chat_id": "chat-x"})
+    page.wait_for_timeout(16000)
+    expect(page.locator("#avs")).to_be_hidden()
+    api(base, "POST", f"/api/comments/{first}/resolve", {})
+    expect(page.locator("#avs")).to_contain_text("Your comment is saved", timeout=25000)
+
+
+def test_the_banner_of_an_absent_agent_does_not_show_right_after_sending(setup):
+    page, base, c, a = setup
+    _comment_on_button(page, a, "Bigger")
+    until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], bool)
+    for _ in range(12):
+        page.wait_for_timeout(500)
+        expect(page.locator("#avs")).to_be_hidden(timeout=1)
+
+
+@RUST
+def test_an_artboard_nobody_approved_is_never_said_to_be_approved(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "developing"})
+    found = {"total": 1, "list": [{"t": "look", "k": "button", "n": ["Export"], "a": [10, 10, 80, 30], "b": [10, 10, 80, 30]}]}
+    api(base, "POST", f"/api/canvas/{c}/artboards/{a}/check", {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "approved_version": 1, "url": "http://shop.test/", "found": found, "pictures": True})
+    page.route("**/api/shot?*", lambda r: r.fulfill(body=DOT, content_type="image/png"))
+    page.reload()
+    if page.locator("#nav").is_hidden():
+        page.locator("#t-nav").click()
+    page.locator("#nav-checks").click()
+    expect(page.locator(".ck-page tbody tr")).to_have_count(1, timeout=10000)
+    assert "approved artboard" not in page.locator(".ck-head p").inner_text()
+    assert page.locator(".ck-page tbody td").nth(1).inner_text() == ""
+    page.locator(".ck-page tbody button").click()
+    expect(page.locator(".ck-pair .ck-cap b").first).to_have_text("Current version", timeout=15000)
+    assert "approved" not in page.locator(".ck-pair").inner_text().lower().replace("becomes the approved one", "")
+    assert "you approved" not in page.locator("body").inner_text().lower()
+
+
+@RUST
+def test_the_strip_the_left_menu_and_the_top_say_the_same_of_an_artboard(setup):
+    page, base, c, a = setup
+    if page.locator("#nav").is_hidden():
+        page.locator("#t-nav").click()
+    menu, strip, top = page.locator(f'#nav-boards [data-board="{a}"] .mono'), page.locator(f'.ab[data-id="{a}"] > .ab-ft'), page.locator("#facts")
+    expect(menu).to_have_text("draft")
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "chosen"})
+    expect(menu).to_have_text("chosen", timeout=10000)
+    expect(strip).to_contain_text("Chosen")
+    expect(top).not_to_contain_text("approved")
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    expect(menu).to_have_text("approved", timeout=10000)
+    expect(strip).to_contain_text("Approved")
+    expect(top).to_contain_text("1 approved")
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">Export CSV<")})
+    expect(menu).to_have_text("changed", timeout=10000)
+    expect(strip).to_contain_text("Changed after the approval")
+    expect(top).not_to_contain_text("approved")
+
+
+def test_text_in_portuguese_where_the_page_is_built_before_the_language_is_known(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Clientes", "chat_id": "chat-pt", "chat_label": "p", "new_file": True})["id"]
+    ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": n, "html": PAGE_A})["id"] for n in ("A", "B")]
+    api(base, "POST", "/api/config", {"lang": "pt-BR"})
+    try:
+        api(base, "POST", f"/api/artboards/{ids[0]}/state", {"state": "approved"})
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        page = ctx.new_page()
+        page.goto(f"{base}/c/{c}")
+        expect(page.locator("html")).to_have_attribute("lang", "pt-BR", timeout=10000)
+        assert page.locator(".sh-tabs button").evaluate_all("(l) => l.map((b) => b.textContent)") == ["Páginas", "Comentários"]
+        assert page.locator(".ph-head a, .ph-head button").evaluate_all("(l) => l.map((b) => b.title)") == ["Todos os arquivos", "Comparar", "Mais"]
+        ctx.close()
+        page = browser.new_page(viewport={"width": 1600, "height": 900})
+        page.goto(f"{base}/c/{c}")
+        expect(page.locator("#facts")).to_contain_text("1 aprovada ·", timeout=10000)
+        page.goto(base + "/")
+        expect(page.locator("#new")).to_have_text("Novo arquivo")
+        page.route("**/api/config", lambda r: r.abort())
+        expect(page.locator(".stopped-page h1")).to_have_text("O AnyFeedback parou de responder", timeout=20000)
+        page.close()
+    finally:
+        api(base, "POST", "/api/config", {"lang": "en"})
+
+
+def test_an_image_alone_is_sent_with_the_keyboard_and_with_the_button(setup):
+    page, base, c, a = setup
+    pic = {"name": "a.png", "mimeType": "image/png", "buffer": DOT}
+    for way in ("keyboard", "button"):
+        page.keyboard.press("Escape")
+        expect(page.locator(".thread")).to_have_count(0)
+        page.wait_for_timeout(500)
+        page.keyboard.press("KeyC")
+        page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]' if way == "keyboard" else ".filters").click()
+        with page.expect_file_chooser() as pick:
+            page.locator(".composer:not(.out) .clip").click()
+        pick.value.set_files(pic)
+        expect(page.locator(".composer:not(.out) .att img")).to_have_count(1)
+        if way == "keyboard":
+            page.locator(".composer:not(.out) textarea").press("Control+Enter")
+        else:
+            page.locator(".composer:not(.out) .send").click()
+        expect(page.locator(".composer:not(.out)")).to_have_count(0)
+    got = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], lambda l: len(l) == 2)
+    assert [(m["state"], len(m["images"])) for m in got] == [("open", 1), ("open", 1)]
+    with page.expect_file_chooser() as pick:
+        page.locator(".thread:not(.out) .answer .clip").click()
+    pick.value.set_files(pic)
+    expect(page.locator(".thread:not(.out) .answer .att img")).to_have_count(1)
+    page.locator(".thread:not(.out) .answer textarea").press("Control+Enter")
+    assert until(lambda: sum(len(m.get("replies") or []) for m in api(base, "GET", f"/api/canvas/{c}")["comments"]), lambda n: n == 1) == 1

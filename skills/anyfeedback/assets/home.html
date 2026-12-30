@@ -1692,7 +1692,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     for (const f of e.dataTransfer.files) if (/\.anyc$/i.test(f.name)) upload(f);
   });
   addEventListener("focus", () => load());
-  UI.alive({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain, start: L.startAgain, why: L.sawWhy, last: L.lastAnswer, late: L.noAnswer }, () => { load(); outbox.wake(); });
+  const stopWords = () => ({ title: L.stopTitle, text: L.stopText, retry: L.tryAgain, start: L.startAgain, why: L.sawWhy, last: L.lastAnswer, late: L.noAnswer }), stopped = stopWords();
+  UI.alive(stopped, () => { load(); outbox.wake(); });
   addEventListener("resize", () => {
     for (const th of document.querySelectorAll(".thumb")) { const f = th.querySelector("iframe"); if (f) f.style.transform = `scale(${th.clientWidth / parseFloat(f.style.width)})`; }
   });
@@ -1700,6 +1701,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   (async () => {
     const [cfg, health] = await Promise.all(["/api/config", "/api/health"].map((u) => json(u).catch(() => ({}))));
     L = STR[cfg.lang] || STR.en;
+    Object.assign(stopped, stopWords());
     Review.speak(cfg.lang);
     Review.mount({ json, post, pref, shot, ago, draw: () => draw(), folder: () => (view === "settings" || $("q").value.trim() ? null : view), author: () => pref("anyfeedback.name") || L.you, empty: emptyState,
       when: (t) => { const d = new Date(t * 1000), now = d.toDateString() === new Date().toDateString(), lang = document.documentElement.lang || "en"; return now ? d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : d.toLocaleDateString(lang, { month: "short", day: "numeric" }); } });
