@@ -605,7 +605,7 @@ pub fn ensure() -> String {
 /// server is never started next to it. While an install is under way (`installing` in the state directory, written less than
 /// 5 min ago) no server is started and this waits for one or for the install to end. Else this program's own server is started
 /// in the background (logging to server.log) under the lock server.lock, waiting up to 90 s for a server to answer and giving up
-/// at once when the started one fails. Fails with a message when no server can be reached.
+/// at once when the started one fails. Fails with a message when no server can be reached, which says why the started one ended (see `last_words`).
 fn reach() -> std::result::Result<String, String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     if std::env::var_os("ANYFEEDBACK_HOME").filter(|v| !v.is_empty()).is_none() {
@@ -628,6 +628,7 @@ fn reach() -> std::result::Result<String, String> {
         if let Some(p) = live() { return Ok(format!("http://127.0.0.1:{p}")); }
     }
     let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("server.log")).map_err(|e| e.to_string())?;
+    let before = log.metadata().map_or(0, |m| m.len()) as usize;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("serve").stdin(std::process::Stdio::null()).stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log);
@@ -644,7 +645,13 @@ fn reach() -> std::result::Result<String, String> {
         if child.try_wait().map_err(|e| e.to_string())?.is_some_and(|s| !s.success()) { break; }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(format!("server did not start; see {}", dir.join("server.log").display()))
+    let said = std::fs::read(dir.join("server.log")).ok().and_then(|l| l.get(before..).map(|l| String::from_utf8_lossy(l).into_owned())).and_then(|l| last_words(&l));
+    Err(format!("server did not start{}; see {}", said.map_or(String::new(), |w| format!(": {w}")), dir.join("server.log").display()))
+}
+
+/// Return the reason a server that ended wrote in the part `log` of its log: its last line that starts with "anyfeedback: ", without that start, or nothing.
+fn last_words(log: &str) -> Option<String> {
+    log.lines().rev().find_map(|l| l.trim().strip_prefix("anyfeedback: ")).filter(|w| !w.is_empty()).map(str::to_string)
 }
 
 /// Send one JSON request to the server (starting it if needed) and return the decoded JSON answer, waiting up to `secs` seconds;
@@ -2640,7 +2647,18 @@ mod codes {
     use serde_json::json;
 
     #[test]
+    fn a_server_that_did_not_start_says_why() {
+        assert_eq!(super::last_words("listening\nanyfeedback: old\nanyfeedback: the database is newer\r\n{\"error\":\"failed\"}\n").as_deref(), Some("the database is newer"));
+        assert_eq!(super::last_words("listening\n"), None);
+    }
+
+    #[test]
     fn a_usage_error_names_every_missing_argument_in_one_line() {
+        std::thread::Builder::new().stack_size(16 << 20).spawn(usage_errors).unwrap().join().unwrap();
+    }
+
+    /// Check the line of each usage error, on a thread with the room the argument parser takes in a debug build.
+    fn usage_errors() {
         let say = |a: &[&str]| <super::Cli as clap::CommandFactory>::command().try_get_matches_from(a).map(|_| String::new()).unwrap_or_else(|e| super::usage_line(&e.to_string()));
         assert_eq!(say(&["anyfeedback", "publish"]), "the following required arguments were not provided: --canvas <CANVAS>");
         let both = say(&["anyfeedback", "verify"]);
