@@ -604,7 +604,7 @@ pub fn ensure() -> String {
 /// 60 s. Otherwise it is the server recorded in server.json, waited for while it is alive but busy (see `settle`), so a second
 /// server is never started next to it. While an install is under way (`installing` in the state directory, written less than
 /// 5 min ago) no server is started and this waits for one or for the install to end. Else this program's own server is started
-/// in the background (logging to server.log) under the lock server.lock, waiting up to 90 s for a server to answer and giving up
+/// in the background (logging to server.log) under the lock server.lock, waiting up to 90 s for a server to answer, longer while it copies an older database (see `copying`), which it says once on stderr, and giving up
 /// at once when the started one fails. Fails with a message when no server can be reached, which says why the started one ended (see `last_words`).
 fn reach() -> std::result::Result<String, String> {
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -639,14 +639,24 @@ fn reach() -> std::result::Result<String, String> {
         cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let t0 = Instant::now();
+    let (mut t0, mut told) = (Instant::now(), false);
     while t0.elapsed() < Duration::from_secs(90) {
         if let Some(p) = live() { return Ok(format!("http://127.0.0.1:{p}")); }
+        if copying(&dir) {
+            t0 = Instant::now();
+            if !told { eprintln!("anyfeedback: copying the database before this version changes it, once only; a large one takes minutes"); }
+            told = true;
+        }
         if child.try_wait().map_err(|e| e.to_string())?.is_some_and(|s| !s.success()) { break; }
         std::thread::sleep(Duration::from_millis(100));
     }
     let said = std::fs::read(dir.join("server.log")).ok().and_then(|l| l.get(before..).map(|l| String::from_utf8_lossy(l).into_owned())).and_then(|l| last_words(&l));
     Err(format!("server did not start{}; see {}", said.map_or(String::new(), |w| format!(": {w}")), dir.join("server.log").display()))
+}
+
+/// Return whether the server of the state directory `dir` is copying its database before the first use by this version (see `Store::open`): the unfinished copy is there and something was written to it in the last 60 s.
+fn copying(dir: &Path) -> bool {
+    std::fs::metadata(dir.join("anyfeedback.db.bak-format.part")).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d < Duration::from_secs(60)))
 }
 
 /// Return the reason a server that ended wrote in the part `log` of its log: its last line that starts with "anyfeedback: ", without that start, or nothing.
@@ -2645,6 +2655,18 @@ mod codes {
     use super::{editing, program, short, sift, size, warnings, EDITED};
     use std::path::Path;
     use serde_json::json;
+
+    #[test]
+    fn a_command_waits_while_the_database_is_copied_and_not_for_a_copy_left_behind() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-copying-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!super::copying(&dir));
+        let part = std::fs::File::create(dir.join("anyfeedback.db.bak-format.part")).unwrap();
+        assert!(super::copying(&dir));
+        part.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120)).unwrap();
+        assert!(!super::copying(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_server_that_did_not_start_says_why() {
