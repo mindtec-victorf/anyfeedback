@@ -359,13 +359,18 @@ fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     std::process::exit(1)
 }
 
+/// Return the usage error `text` of clap in one line: what is wrong with everything it lists, such as the arguments that are missing, without the usage and the advice after it.
+fn usage_line(text: &str) -> String {
+    text.trim_start_matches("error: ").lines().map(str::trim).take_while(|l| !l.starts_with("Usage:") && !l.starts_with("For more information")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 /// Parse the command line; on a usage error print clap's message to stderr and `{"error":"usage","message":...,"saved":false}` as one JSON
 /// line to stdout and end the process with status 2. `--help` and `--version` print as usual and end with status 0.
 pub fn parse() -> Cli {
     let usage = |e: clap::Error| -> ! {
         if !e.use_stderr() { e.exit() }
         let _ = e.print();
-        println!("{}", json!({"error": "usage", "message": e.to_string().lines().next().unwrap_or_default().trim_start_matches("error: "), "saved": false}));
+        println!("{}", json!({"error": "usage", "message": usage_line(&e.to_string()), "saved": false}));
         std::process::exit(2)
     };
     let m = Cli::command().try_get_matches().unwrap_or_else(|e| usage(e));
@@ -2633,6 +2638,15 @@ mod codes {
     use super::{editing, program, short, sift, size, warnings, EDITED};
     use std::path::Path;
     use serde_json::json;
+
+    #[test]
+    fn a_usage_error_names_every_missing_argument_in_one_line() {
+        let say = |a: &[&str]| Cli::command().try_get_matches_from(a).map(|_| String::new()).unwrap_or_else(|e| usage_line(&e.to_string()));
+        assert_eq!(say(&["anyfeedback", "publish"]), "the following required arguments were not provided: --canvas <CANVAS>");
+        let both = say(&["anyfeedback", "verify"]);
+        assert!(both.contains("--canvas <CANVAS>") && both.contains("--artboard <ARTBOARD>") && !both.contains("Usage") && !both.contains('\n'), "{both}");
+        assert!(say(&["anyfeedback", "publish", "--nope"]).starts_with("unexpected argument '--nope' found"));
+    }
 
     #[test]
     fn an_editor_starts_by_itself_with_the_file_as_its_last_argument() {
