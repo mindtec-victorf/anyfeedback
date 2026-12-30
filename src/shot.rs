@@ -140,24 +140,30 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
     Ok((port, path))
 }
 
-/// Start `cmd` so that it ends when this process ends, however it ends: on Windows in a job object that kills it when this
-/// process ends, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
+/// Most memory one process of a browser started here may hold, in bytes. Only Windows holds it to that: a tab that asks for more ends,
+/// and the browser and its other tabs go on.
+#[cfg(windows)]
+const TAB_MEMORY: usize = 2 << 30;
+
+/// Start `cmd` so that it ends when this process ends, however it ends: on Windows in the job object of this process, which kills it when
+/// this process ends and holds each of its processes to TAB_MEMORY, on Linux with a parent-death signal (SIGKILL) set from a thread that lives as long as this process. On other
 /// systems it is started plainly and outlives a killed server; the next server on the same home uses it again or closes it
 /// when idle.
 #[cfg(windows)]
 fn spawn_tied(mut cmd: Command) -> std::io::Result<std::process::Child> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::JobObjects::*;
-    let child = cmd.spawn()?;
-    unsafe {
+    static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if !job.is_null() {
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
-            AssignProcessToJobObject(job, child.as_raw_handle() as _);
-        }
-    }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        info.ProcessMemoryLimit = TAB_MEMORY;
+        if !job.is_null() { SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32); }
+        job as usize
+    });
+    let child = cmd.spawn()?;
+    if job != 0 { unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _); } }
     Ok(child)
 }
 
@@ -334,7 +340,7 @@ fn warm_shot(exe: &Path, home: &Path, url: &str, w: u32, h: u32, scale: f64, coo
     match (session.as_mut(), out) {
         (Some((b, ctx)), out) => { b.call(4, "Target.disposeBrowserContext", json!({"browserContextId": ctx}), "", &mut seen)?; out.map(|o| o.0) }
         (None, Ok((img, ws))) if reuse => { *slot = Some(Kept { browser: path, id, ws }); Ok(img) }
-        (None, out) => { let _ = ureq::get(&format!("{base}/json/close/{id}")).timeout(Duration::from_secs(5)).call(); out.map(|o| o.0) }
+        (None, out) => { close_tab(port, &id); out.map(|o| o.0) }
     }
 }
 
@@ -404,14 +410,14 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep
         }
     }
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let mut child = Command::new(exe)
-        .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio"])
+    let mut cmd = Command::new(exe);
+    cmd.args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio"])
         .arg(format!("--user-data-dir={}", home.join("chrome").display()))
         .arg(format!("--window-size={w},{h}"))
         .arg(format!("--screenshot={}", part.display()))
         .arg(url)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn()?;
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = spawn_tied(cmd)?;
     let start = Instant::now();
     while child.try_wait()?.is_none() {
         if start.elapsed() > Duration::from_secs(30) { let _ = child.kill(); let _ = child.wait(); break; }
@@ -478,6 +484,7 @@ pub fn keep(home: &Path, src: &str, rev: &str, w: u32, h: u32, scale: f64, img: 
 
 struct Tab {
     ws: Ws,
+    port: u16,
     id: String,
     next: u64,
     used: Instant,
@@ -497,14 +504,25 @@ impl Tab {
     }
 }
 
+/// Close the tab `id` of the browser at DevTools port `port`, also one that no longer answers, whose process ends with it.
+fn close_tab(port: u16, id: &str) {
+    let _ = ureq::get(&format!("http://127.0.0.1:{port}/json/close/{id}")).timeout(Duration::from_secs(5)).call();
+}
+
 /// Open `url` in a new tab of the browser kept for `render` and `cast` (see `live_browser`, which `gpu` is passed to) with a `w`×`h` px viewport, focus and
 /// running animations as a visible tab has, wait for its load event and its fonts (30 s at most) and return the tab;
-/// fails with Internal on any DevTools error.
+/// fails with Internal on any DevTools error, with the tab closed.
 fn open_tab(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> Result<Tab> {
     let (port, _) = live_browser(exe, home, gpu)?;
     let tab: Value = ureq::put(&format!("http://127.0.0.1:{port}/json/new?about:blank")).timeout(Duration::from_secs(5)).call()
         .map_err(|e| Error::Internal(e.to_string()))?.into_json()?;
-    let mut t = Tab { ws: Ws::connect(tab["webSocketDebuggerUrl"].as_str().unwrap_or(""))?, id: tab["id"].as_str().unwrap_or("").to_string(), next: 0, used: Instant::now() };
+    let id = tab["id"].as_str().unwrap_or("").to_string();
+    load_tab(tab["webSocketDebuggerUrl"].as_str().unwrap_or(""), port, &id, url, w, h).inspect_err(|_| close_tab(port, &id))
+}
+
+/// Connect to the new tab `id` at its DevTools address `ws` and open `url` in it as `open_tab` tells; the tab stays open when this fails.
+fn load_tab(ws: &str, port: u16, id: &str, url: &str, w: u32, h: u32) -> Result<Tab> {
+    let mut t = Tab { ws: Ws::connect(ws)?, port, id: id.to_string(), next: 0, used: Instant::now() };
     t.call("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}))?;
     t.call("Emulation.setFocusEmulationEnabled", json!({"enabled": true}))?;
     t.call("Page.enable", json!({}))?;
@@ -539,7 +557,7 @@ fn close_idle_tabs() {
         });
         for slot in [&LIVE, &LIVE_GPU] {
             let Some(port) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.0) else { continue };
-            for id in &gone { let _ = ureq::get(&format!("http://127.0.0.1:{port}/json/close/{id}")).timeout(Duration::from_secs(5)).call(); }
+            for id in &gone { close_tab(port, id); }
         }
     }
 }
@@ -570,7 +588,7 @@ pub fn render(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: Option<(f
             Some(t) => t,
             None => {
                 let mut t = open_tab(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, false)?;
-                t.call("Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()}))?;
+                t.call("Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()})).inspect_err(|_| close_tab(t.port, &t.id))?;
                 let t = std::sync::Arc::new(Mutex::new(t));
                 TABS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), t.clone()));
                 t
@@ -583,11 +601,11 @@ pub fn render(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: Option<(f
             let busy = t.call("Runtime.evaluate", json!({"expression": "document.getAnimations().some(a => a.playState === 'running')", "returnByValue": true}))?;
             Ok((png, busy["result"]["value"].as_bool().unwrap_or(false)))
         });
-        match shot {
-            Ok(v) => return Ok(v),
-            Err(e) if attempt == 1 => return Err(e),
-            Err(_) => { drop(t); TABS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| *k != key); }
-        }
+        let e = match shot { Ok(v) => return Ok(v), Err(e) => e };
+        close_tab(t.port, &t.id);
+        drop(t);
+        TABS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, o)| *k != key || !std::sync::Arc::ptr_eq(o, &tab));
+        if attempt == 1 { return Err(e); }
     }
     unreachable!()
 }
@@ -614,9 +632,7 @@ pub fn evaluate_at(home: &Path, url: &str, sizes: &[(u32, u32)], expr: &str) -> 
             if i > 0 { t.call("Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}))?; }
             t.call("Runtime.evaluate", json!({"expression": expr, "returnByValue": true, "awaitPromise": true}))
         }).collect();
-        if let Ok((bport, _)) = live_browser(&exe, home, false) {
-            let _ = ureq::get(&format!("http://127.0.0.1:{bport}/json/close/{}", t.id)).timeout(Duration::from_secs(5)).call();
-        }
+        close_tab(t.port, &t.id);
         got
     };
     attempt().or_else(|_| attempt())?.into_iter().map(|got| {
