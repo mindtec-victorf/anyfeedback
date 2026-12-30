@@ -2,7 +2,9 @@ import base64
 import datetime
 import http.server
 import json
+import os
 import re
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -2125,7 +2127,7 @@ def test_the_release_button_counts_the_artboards_released_on_the_page_open(setup
         add(other, label)
     second = release(other)
     expect(b).to_have_text("In development, 0 of 2", timeout=5000)
-    api(base, "POST", f"/api/artboards/{late}/verify", {"ok": True})
+    api(base, "POST", f"/api/artboards/{late}/verify", {"ok": True, "approved_version": 1})
     api(base, "POST", f"/api/artboards/{late}/state", {"state": "delivered"})
     expect(b).to_have_text("In development, 1 of 2", timeout=5000)
     api(base, "POST", f"/api/comments/{second}/resolve", {"answered": True})
@@ -4371,7 +4373,7 @@ def test_phone_link_to_a_comment_shows_the_artboard_it_is_on(phone):
 def test_home_counts_a_difference_until_the_person_answers_it(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
-    run = api(base, "POST", f"/api/artboards/{a}/verify", {"ok": False, "diff": 4.2, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    run = api(base, "POST", f"/api/artboards/{a}/verify", {"ok": False, "approved_version": 1, "diff": 4.2, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     found = {"total": 1, "list": [{"t": "gone", "k": "button", "n": ["Export"], "a": [10, 10, 80, 30], "b": [10, 10, 80, 30], "off": "b"}]}
     check = f"/api/canvas/{c}/artboards/{a}/check"
     api(base, "POST", check, {"at": run["at"], "found": found})
@@ -4643,6 +4645,38 @@ def test_an_artboard_nobody_approved_is_never_said_to_be_approved(setup):
     expect(page.locator(".ck-pair .ck-cap b").first).to_have_text("Current version", timeout=15000)
     assert "approved" not in page.locator(".ck-pair").inner_text().lower().replace("becomes the approved one", "")
     assert "you approved" not in page.locator("body").inner_text().lower()
+
+
+@RUST
+def test_an_artboard_changed_in_development_is_compared_with_the_version_approved(setup, anyfeedback_home, tmp_path):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "developing"})
+    api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Version A", "artboard_id": a, "html": PAGE_A.replace(">Export<", ">Not approved<")})
+    built = tmp_path / "built.html"
+    built.write_text("<!doctype html>" + PAGE_A.replace(">Export<", ">Built<"), encoding="utf-8")
+    env = {**os.environ, "ANYFEEDBACK_HOME": str(anyfeedback_home), "ANYFEEDBACK_PORT": base.rsplit(":", 1)[1]}
+    r = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "verify", "--mode", "pixel", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", built.as_uri(), "--out", str(tmp_path / "out")],
+                       env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert json.loads(r.stdout)["approved_version"] == 1, r.stdout + r.stderr
+    state = api(base, "GET", f"/api/canvas/{c}")
+    assert (state["artboards"][0]["rev"], state["artboards"][0]["approval"]["rev"], state["checks"][a]["approved_version"]) == (2, 1, 1)
+    page.reload()
+    expect(page.locator(f'.ab[data-id="{a}"] > .ab-ft')).not_to_contain_text("Approval changed", timeout=10000)
+    if page.locator("#nav").is_hidden():
+        page.locator("#t-nav").click()
+    page.locator("#nav-checks").click()
+    row = page.locator(".ck-page tbody tr")
+    expect(row).to_have_count(1, timeout=10000)
+    expect(row.locator("td").nth(1)).to_have_text("v1")
+    expect(row).not_to_contain_text("Approval changed")
+    row.locator("button").click()
+    said = page.locator(".ck-pair .ck-cap").first
+    expect(said.locator("b")).to_have_text("You approved this", timeout=30000)
+    expect(said.locator("span")).to_contain_text("v1, today")
+    expect(page.locator(".ck-pair .ck-lens img")).to_have_count(2)
+    expect(page.locator(".ck-q h1")).to_contain_text("Export")
+    expect(page.locator(".ck-q")).not_to_contain_text("Not approved")
 
 
 @RUST
