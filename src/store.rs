@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS versions (artboard_id TEXT, rev INTEGER, at REAL, htm
 CREATE TRIGGER IF NOT EXISTS versions_ref AFTER DELETE ON versions BEGIN DELETE FROM refs WHERE artboard_id='v:'||OLD.artboard_id||':'||OLD.rev; END;
 CREATE TABLE IF NOT EXISTS approvals (canvas_id TEXT, artboard_id TEXT, rev INTEGER, at REAL, author TEXT, words TEXT, comment_id INTEGER, PRIMARY KEY (canvas_id, artboard_id));
 CREATE TRIGGER IF NOT EXISTS approvals_gone AFTER DELETE ON canvases BEGIN DELETE FROM approvals WHERE canvas_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS dated_new AFTER INSERT ON canvases BEGIN INSERT OR IGNORE INTO meta VALUES ('dated:'||NEW.id, '1'); END;
+CREATE TRIGGER IF NOT EXISTS dated_gone AFTER DELETE ON canvases BEGIN DELETE FROM meta WHERE k='dated:'||OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS versions_gone AFTER DELETE ON artboards BEGIN DELETE FROM versions WHERE artboard_id=OLD.id; END;
 ";
 
@@ -182,7 +184,7 @@ pub(crate) fn lead(arts: &[Value], screen: &str) -> String {
 }
 
 /// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
-/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the delivered ones too, and the chosen and developing ones that did not change after the approval, commented the ones with a
+/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the delivered ones too, the chosen ones the person approved and the developing ones, both when they did not change after the approval, commented the ones with a
 /// comment of the person and no decision, and to_see the ones with neither. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}, and `changed` when it changed after the approval. `choose` lists
 /// each group of versions of one screen with two or more approved and none chosen, by label: a choice left to make; it is left out when there is none.
 pub fn review(canvas: &Value) -> Value {
@@ -194,7 +196,8 @@ pub fn review(canvas: &Value) -> Value {
         let mut one = json!({"id": a["id"], "label": a["label"]});
         if a["approval"]["changed"] == true { one["changed"] = json!(true); }
         let at = match a["state"].as_str().unwrap_or("") {
-            "chosen" | "developing" if a["approval"]["changed"] != true => "approved",
+            "chosen" if a["approval"]["changed"] == false => "approved",
+            "developing" if a["approval"]["changed"] != true => "approved",
             "approved" | "delivered" => "approved",
             "rejected" => "rejected",
             _ if said.is_empty() => "to_see",
@@ -1401,7 +1404,7 @@ impl Store {
 
     /// Set the display state of artboard `artboard_id` (see `ref_of`) and return it with `approved` (see `approved`); developing and delivered
     /// keep its HTML on show and keep an approval that stands (approved or chosen) while the agent builds it, any other state drops
-    /// that kept approval. Delivered needs a delivery proof and an answer to every difference (see `require_delivery`). Fail with `Bad` for a state other than
+    /// that kept approval. Chosen is no approval: one the artboard already has stays, and without one it has none. Delivered needs a delivery proof and an answer to every difference (see `require_delivery`). Fail with `Bad` for a state other than
     /// active, chosen, archived, generating, approved, rejected, developing or delivered or a delivery without them, and
     /// `NotFound` for an unknown artboard.
     pub fn set_artboard_state(&self, artboard_id: &str, state: &str) -> Result<Value> {
@@ -1409,6 +1412,7 @@ impl Store {
             return Err(Error::Bad(state.into()));
         }
         let was = self.decided(artboard_id)?;
+        let had = state == "chosen" && self.approved(artboard_id)?;
         if state == "delivered" { self.require_delivery(Some(artboard_id), &format!("artboard {artboard_id}"))?; }
         let key = format!("approved:{artboard_id}");
         if !["developing", "delivered"].contains(&state) {
@@ -1418,7 +1422,11 @@ impl Store {
         }
         let (cid, id) = self.place_of(artboard_id)?;
         match state {
-            "approved" | "chosen" => stamp(&self.db()?, &cid, &id, self.rev_now(&cid, &id)?, &Said { at: Some(now()), by: "", words: "", comment: None })?,
+            "chosen" => {
+                let rev = if had { self.rev_now(&cid, &id)? } else { -1 };
+                self.write("INSERT OR IGNORE INTO approvals VALUES (?,?,?,NULL,'','',NULL)", params![cid, id, rev])?;
+            }
+            "approved" => stamp(&self.db()?, &cid, &id, self.rev_now(&cid, &id)?, &Said { at: Some(now()), by: "", words: "", comment: None })?,
             "developing" | "delivered" => {}
             _ => unstamp(&self.db()?, &cid, &id)?,
         }

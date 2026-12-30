@@ -751,7 +751,7 @@ def test_mark_developing_hands_the_work_over_and_delivered_waits_for_a_passing_v
     a = cli(env, "publish", "--canvas", c, "--label", "List", "--file", str(f))["id"]
     o = cli(env, "publish", "--canvas", c, "--label", "Other", "--file", str(f))["id"]
     cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "desktop")
-    cli(env, "mark", "--artboard", a, "--state", "chosen")
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"kind": "verdict", "verdict": "approved"}, "text": "Approved", "author": "Ana"})
     d = cli(env, "mark", "--artboard", a, "--state", "developing")
     assert d["state"] == "developing" and d["approved"] is True and "html" not in d
     assert d["briefs"] == {"artboard": "desktop", "page": "", "file": ""} and d["html_url"].endswith(f"/a/{a}")
@@ -760,7 +760,7 @@ def test_mark_developing_hands_the_work_over_and_delivered_waits_for_a_passing_v
     assert refused.returncode != 0 and f"verify --canvas {c} --artboard {a} --url " in refused.stderr
     refused = subprocess.run([*CMD, "mark", "--artboard", o, "--state", "delivered"], env=env, capture_output=True, text=True, timeout=20)
     assert refused.returncode != 0 and "--artboard <approved artboard>" in refused.stderr
-    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": o, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t"})
+    _api(anyfeedback_home, "POST", f"/api/artboards/{a}/verify", {"delivered_artboard": o, "diff": 0.0, "max_diff": 0.02, "ok": True, "at": "t", "approved_version": 1})
     v = cli(env, "mark", "--artboard", a, "--state", "delivered")
     assert v["state"] == "delivered" and v["briefs"]["artboard"] == "desktop"
     assert "warning" in cli(env, "brief", "--canvas", c, "--artboard", a, "--text", "x" * 801)
@@ -779,7 +779,7 @@ def test_verify_compares_the_page_inside_the_approved_artboard_and_closes_the_de
 
     code, v = verify("--out", str(tmp_path / "out0"))
     assert code == 1 and v["ok"] is False
-    cli(env, "mark", "--artboard", a, "--state", "chosen")
+    _api(anyfeedback_home, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"kind": "verdict", "verdict": "approved"}, "text": "Approved", "author": "Ana"})
     code, v = verify("--out", str(tmp_path / "out1"))
     assert code == 0 and v["ok"] is True and v["diff"] <= v["max_diff"] == 0.02, v
     assert v["artboard"] == a and v["brief"] == {"artboard": "blue header", "page": "", "file": ""} and v["divergences"] == []

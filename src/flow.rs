@@ -566,7 +566,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
 /// when flow.json is missing or is not JSON or .flow.lock is a symbolic link, with `Conflict` when .flow.lock.d stays taken
 /// for 10 s, and pass on the error of `change`, writing nothing. A flow kept in a database takes only the process-wide lock,
 /// since the server is the one process that writes it.
-fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
+pub(crate) fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
     let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     if shelf::place(folder).is_some() { return rewrite(folder, change); }
     let mut opts = std::fs::OpenOptions::new();

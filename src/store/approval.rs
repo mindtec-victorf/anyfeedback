@@ -48,17 +48,19 @@ impl Store {
     /// changed}, the version the person approved, when, who, their words ("" when a button gave it), the comment that holds it and
     /// whether the artboard shows another version now. An artboard with none has no `approval`. An approved artboard that changed
     /// is "active" again until the person approves it, and a chosen one stays chosen. An approved or chosen artboard with no
-    /// approval kept gets the one its comments tell (see `approved_by`), on the version on show then, or on the one of now when no comment tells.
+    /// approval kept gets the one its comments tell (see `approved_by`), on the version on show then. When no comment tells, an approved one gets it on the version of now, and so does a
+    /// chosen one the first time a canvas made before approvals were kept is read (its meta has no `dated:<canvas>` yet); any other chosen one has none.
     /// One in development keeps its state and the approval of the version it was given to, `changed` telling that it shows another one; a delivered one, which shows what was built, never counts as changed.
     pub(super) fn with_approvals(&self, canvas_id: &str, arts: &mut [Value], comments: &[Value]) -> Result<()> {
         let mut kept: HashMap<String, Map<String, Value>> = self.all("SELECT artboard_id, rev, at, author, words, comment_id FROM approvals WHERE canvas_id=?", params![canvas_id])?
             .into_iter().map(|r| (s(&r, "artboard_id"), r)).collect();
         let mut old: Vec<(String, i64, Said)> = Vec::new();
+        let undated = !arts.is_empty() && self.all("SELECT 1 FROM meta WHERE k='dated:'||?", params![canvas_id])?.is_empty();
         for a in arts.iter_mut() {
             let (id, state) = (a["id"].as_str().unwrap_or("").to_string(), a["state"].as_str().unwrap_or("").to_string());
             let decided = a.as_object_mut().and_then(|o| o.remove("decided")).is_none_or(|d| d == true);
-            if !kept.contains_key(&id) && (state == "approved" || state == "chosen" && decided) {
-                let c = approved_by(comments, canvas_id, &id);
+            let c = approved_by(comments, canvas_id, &id);
+            if !kept.contains_key(&id) && (state == "approved" || state == "chosen" && decided && (undated || c.is_some())) {
                 let at = c.and_then(|c| c["created_at"].as_f64());
                 let rev = at.map_or(a["rev"].as_i64().unwrap_or(0), |t| version_at(a, t));
                 let said = Said { at, by: c.and_then(|c| c["author"].as_str()).unwrap_or(""), words: "", comment: c.and_then(|c| c["id"].as_i64()) };
@@ -75,12 +77,13 @@ impl Store {
             if changed && state == "approved" { a["state"] = json!("active"); }
             a["approval"] = json!({"rev": r["rev"], "at": r["at"], "by": r["author"], "words": r["words"], "comment": r["comment_id"], "changed": changed});
         }
-        if !old.is_empty() {
+        if undated || !old.is_empty() {
             let mut db = self.db()?;
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             for (id, rev, said) in &old {
                 tx.execute("INSERT OR IGNORE INTO approvals VALUES (?,?,?,?,?,?,?)", params![canvas_id, id, rev, said.at, said.by, said.words, said.comment])?;
             }
+            tx.execute("INSERT OR IGNORE INTO meta VALUES ('dated:'||?, '1')", params![canvas_id])?;
             tx.commit()?;
         }
         Ok(())
@@ -292,6 +295,59 @@ mod tests {
         assert_eq!(seen(&st, &cid, &a)["approval"]["changed"], json!(false));
         check(5);
         assert!(!st.delivery_proof(&a).unwrap().is_null(), "a delivered artboard is checked again against what it shows");
+    }
+
+    /// Return the canvas id and the ids of the two versions of the screen of a new flow, neither of them named as chosen.
+    fn versions(st: &Store) -> (String, String, String) {
+        let cid = st.open_app("Orders", "", Vec::new(), "chat", "", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        let a = put(st, &cid, None, "<h1>1</h1>");
+        flow::edit(Path::new(&st.flow_dir(&cid).unwrap().unwrap()), |d| {
+            let mut v = d["screens"][0].clone();
+            v["id"] = json!("b");
+            d["screens"][0]["variants"] = json!([{"id": "b", "label": "B", "file": v["file"]}]);
+            Ok(())
+        }).unwrap();
+        (cid, a, "b".into())
+    }
+
+    #[test]
+    fn choosing_for_the_agent_approves_nothing_and_choosing_for_the_person_does() {
+        let (st, cid) = canvas();
+        let a = put(&st, &cid, None, "<p>1</p>");
+        let (flow, one, two) = versions(&st);
+        for (c, id) in [(&cid, &a), (&flow, &two), (&flow, &one)] {
+            let art = st.ref_of(c, id).unwrap();
+            assert_eq!(st.set_artboard_state(&art, "chosen").unwrap()["approved"], json!(false));
+            let now = seen(&st, c, id);
+            assert_eq!((now["state"].clone(), now["approval"].clone()), (json!("chosen"), Value::Null));
+            st.record_verify(&art, &json!({"ok": true, "approved_version": now["rev"]})).unwrap();
+            assert!(st.set_artboard_state(&art, "delivered").unwrap_err().to_string().contains("no approval of the person"));
+            assert!(crate::store::review(&st.get_canvas(c).unwrap())["approved"].as_array().unwrap().is_empty());
+            st.set_artboard_state(&art, "developing").unwrap();
+            assert!(st.set_artboard_state(&art, "delivered").is_err());
+            st.set_artboard_state(&art, "active").unwrap();
+        }
+        st.choose(&flow, &two, "Ana", None).unwrap();
+        press(&st, &cid, &a, "approved");
+        for (c, id) in [(&cid, &a), (&flow, &two)] {
+            let art = st.ref_of(c, id).unwrap();
+            let by = |st: &Store| seen(st, c, id)["approval"]["by"].clone();
+            assert_eq!((st.set_artboard_state(&art, "chosen").unwrap()["approved"].clone(), by(&st)), (json!(true), json!("Ana")));
+            st.record_verify(&art, &json!({"ok": true, "approved_version": seen(&st, c, id)["rev"]})).unwrap();
+            assert_eq!(st.set_artboard_state(&art, "delivered").unwrap()["state"], json!("delivered"));
+        }
+    }
+
+    #[test]
+    fn a_chosen_version_from_before_the_table_is_approved_once_and_a_flow_that_names_one_is_not() {
+        let st = canvas().0;
+        let (cid, _, two) = versions(&st);
+        flow::choose(Path::new(&st.flow_dir(&cid).unwrap().unwrap()), &two).unwrap();
+        assert_eq!(seen(&st, &cid, &two)["approval"], Value::Null);
+        st.write("DELETE FROM meta WHERE k='dated:'||?", params![cid]).unwrap();
+        assert_eq!(seen(&st, &cid, &two)["approval"]["changed"], json!(false));
+        st.write("DELETE FROM approvals", []).unwrap();
+        assert_eq!(seen(&st, &cid, &two)["approval"], Value::Null);
     }
 
     #[test]
