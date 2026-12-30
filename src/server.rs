@@ -608,6 +608,7 @@ impl App {
         if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
         if path == "/api/files" && param(q, "places") == "1" { return Ok(js(200, &self.store.places(&param(q, "q"))?)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
+        if path == "/api/waiting" { return Ok(js(200, &self.store.waiting()?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.brief_of(brief_kind(m[0]), m[1])?)); }
         if let Some(m) = route("sbrief", path) { return Ok(js(200, &self.store.screen_brief(m[0], m[1])?)); }

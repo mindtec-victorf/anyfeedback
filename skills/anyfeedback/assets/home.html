@@ -346,7 +346,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   let deepQ = "", chose = false, reading = null;
   let more = { canvases: new Map(), items: [], editing: new Set(), pending: true };
   const texts = new Map(), briefs = new Map(), outbox = Send.browser();
-  let read = null;
+  let read = null, whole = null;
 
   /**
    * Put the lists last read from the server on the page, with the changes on their way (see `Send`).
@@ -1098,7 +1098,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
       const fo = (folderOf(f.folder_id) || {}).name || L.drafts;
       if (has(f.title) || has(fo)) out.files.push({ title: f.title, sub: `${fo}, ${L.pages(f.canvases)}`, href: f.first_canvas ? `/c/${f.first_canvas}` : "#", file: f, at: f.updated_at });
       if (!deep) continue;
-      for (const c of [...more.canvases.values()].filter((x) => x.file_id === f.id)) {
+      for (const c of (whole || []).filter((x) => x.file_id === f.id)) {
         for (const a of c.artboards) {
           const screen = texts.get(a.src + a.rev), brief = briefs.get(a.id);
           const hit = has(a.label) ? null : has(screen) ? [L.onScreen, screen] : has(brief) ? [L.brief, brief] : undefined;
@@ -1155,7 +1155,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
         } catch (e) { cache.delete(key); }
       });
     };
-    for (const a of [...more.canvases.values()].flatMap((c) => c.artboards)) {
+    for (const a of (whole || []).flatMap((c) => c.artboards)) {
       job(texts, a.src + a.rev, async () => { const r = await fetch(a.src); return r.ok ? textOf(await r.text()) : ""; });
       if (a.noted) job(briefs, a.id, async () => (await json(`/api/artboards/${a.id}/brief`)).artboard || "");
     }
@@ -1184,8 +1184,19 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   const showReading = () => {
     const note = $("reading");
     if (!note) return;
-    note.hidden = !reading && !more.pending;
+    note.hidden = !reading && !!whole;
     note.lastChild.textContent = reading ? L.readN(reading.done, reading.total) : "";
+  };
+
+  /**
+   * Read every page of the listed files, which only the deep search looks into, then draw its results again and read their artboards (see `readScreens`).
+   * @returns {Promise<void>}
+   */
+  const readPages = async () => {
+    whole = (await Promise.all([...more.canvases.keys()].map((id) => json(`/api/canvas/${id}`).catch(() => null)))).filter(Boolean);
+    if (!isDeep(typed())) return;
+    searchPage(typed(), true);
+    readScreens();
   };
 
   /**
@@ -1198,7 +1209,8 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     picked = 0;
     chose = false;
     searchPage(deepQ);
-    readScreens();
+    if (whole) readScreens();
+    else if (!more.pending) readPages();
     if (!PHONE) $("q").focus();
   };
 
@@ -1309,7 +1321,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     searchPage.move = (d) => { chose = true; pick(picked + d); if (rows[picked]) rows[picked][0].scrollIntoView({ block: "nearest" }); };
     searchPage.open = () => { if (rows[picked]) rows[picked][0].click(); };
     if (!rows.length) {
-      const busy = deep && (reading || more.pending);
+      const busy = deep && (reading || !whole);
       const none = !deep ? emptyState("search", L.noName(q), L.deepHelp) : busy ? emptyState("search", L.reading, "")
         : emptyState("search", L.nothingFor(q), inFolder === null ? L.otherWord : L.otherFolder);
       if (inFolder !== null) {
@@ -1548,46 +1560,42 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   };
 
   /**
-   * Read every page of the listed files and return what waits for the person: the agent's questions, the changes ready for
-   * review and the approved artboards whose last check found differences still to answer, newest first; with the pages themselves and the ids of the files being
+   * Read what waits in the listed files and return what waits for the person: the agent's questions, the changes ready for
+   * review and the approved artboards whose last check found differences still to answer, newest first; with the pages (see `/api/waiting`) and the ids of the files being
    * edited (a live status or a comment its agent gave a recent sign on).
    * @param {Array<Object>} list files from /api/files
    * @returns {Promise<{canvases: Map<string, Object>, items: Array<Object>, editing: Set<string>}>} details
    */
   const details = async (list) => {
-    const canvases = new Map(), items = [], editing = new Set();
-    await Promise.all(list.map(async (f) => {
-      const file = await json(`/api/files/${f.id}`).catch(() => null);
-      await Promise.all((file ? file.canvases : []).map(async (entry) => {
-        const c = await json(`/api/canvas/${entry.id}`).catch(() => null);
-        if (!c) return;
-        canvases.set(c.id, c);
-        if (c.status.text || (entry.live ?? entry.working)) editing.add(f.id);
-        const label = (id) => (c.artboards.find((a) => a.id === id) || {}).label, page = c.chat_label || c.title;
-        for (const m of c.comments) {
-          if (m.state !== "asking" && m.state !== "review") continue;
-          const last = m.replies.filter((r) => r.author === "agent").pop(), stamp = (m.replies.slice(-1)[0] || m).id;
-          if (UI.cleared(m.id, stamp)) continue;
-          items.push({ kind: m.state === "asking" ? "ask" : "review", file: f.id, number: m.number, text: (m.state === "review" && last ? last : m).text,
-            where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, id: m.id, clear: [m.id, stamp], canvas: c.id, href: `/c/${c.id}?comment=${m.id}` });
-        }
-        for (const a of c.artboards) {
-          const r = (c.checks || {})[a.id], list = r && r.found ? r.found.list : [];
-          if (!r || r.ok !== false || !["approved", "chosen", "developing"].includes(a.state) || (r.approved_version != null && String(r.approved_version) !== String(a.rev))) continue;
-          if (list.length && list.every((d) => d.answer) && list.some((d) => d.answer === "fix")) continue;
-          if (UI.cleared("v" + a.id, r.at)) continue;
-          items.push({ kind: "verify", clear: ["v" + a.id, r.at], file: f.id, text: L.differs(a.label), where: [f.title, page].join(", "), at: Date.parse(r.at) / 1000, href: compareHref(c.id, a.id, r) });
-        }
-      }));
-    }));
+    const canvases = new Map(), items = [], editing = new Set(), of = new Map(list.map((f) => [f.id, f]));
+    for (const c of await json("/api/waiting").catch(() => [])) {
+      const f = of.get(c.file_id);
+      if (!f) continue;
+      canvases.set(c.id, c);
+      if (c.status.text || c.live) editing.add(f.id);
+      const label = (id) => (c.artboards.find((a) => a.id === id) || {}).label, page = c.chat_label || c.title;
+      for (const m of c.comments) {
+        const last = m.replies.filter((r) => r.author === "agent").pop(), stamp = (m.replies.slice(-1)[0] || m).id;
+        if (UI.cleared(m.id, stamp)) continue;
+        items.push({ kind: m.state === "asking" ? "ask" : "review", file: f.id, number: m.number, text: (m.state === "review" && last ? last : m).text,
+          where: [f.title, label(m.artboard_id) || page].join(", "), at: (last || m).created_at, id: m.id, clear: [m.id, stamp], canvas: c.id, href: `/c/${c.id}?comment=${m.id}` });
+      }
+      for (const a of c.artboards) {
+        const r = c.checks[a.id], list = r && r.found ? r.found.list : [];
+        if (!r || r.ok !== false || !["approved", "chosen", "developing"].includes(a.state) || (r.approved_version != null && String(r.approved_version) !== String(a.rev))) continue;
+        if (list.length && list.every((d) => d.answer) && list.some((d) => d.answer === "fix")) continue;
+        if (UI.cleared("v" + a.id, r.at)) continue;
+        items.push({ kind: "verify", clear: ["v" + a.id, r.at], file: f.id, text: L.differs(a.label), where: [f.title, page].join(", "), at: Date.parse(r.at) / 1000, href: compareHref(c.id, a.id, r) });
+      }
+    }
     items.sort((a, b) => b.at - a.at);
     return { canvases, items, editing };
   };
 
   let asked = 0;
   /**
-   * Fetch the folders, the files and the trash and draw them at once, then read the pages (see `details`) and draw what waits
-   * for the person, ignoring the answers of older calls.
+   * Fetch the folders, the files and the trash and draw them at once, then read what waits in the pages (see `details`) and draw what waits
+   * for the person, ignoring the answers of older calls. The pages the deep search read are read again while it is open and forgotten otherwise.
    * @returns {Promise<void>}
    */
   const load = async () => {
@@ -1603,7 +1611,9 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (mine !== asked) return;
     more = next;
     read.items = next.items;
+    if (!isDeep(typed())) whole = null;
     apply(at);
+    if (isDeep(typed())) readPages();
     Review.refresh();
   };
 

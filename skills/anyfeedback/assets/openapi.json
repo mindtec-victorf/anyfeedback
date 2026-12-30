@@ -724,6 +724,25 @@
     }
    }
   },
+  "/api/waiting": {
+   "get": {
+    "summary": "Canvases outside the trash with their live status and what waits for the person in each: questions, reviews and failed checks.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    }
+   }
+  },
   "/api/canvas": {
    "post": {
     "summary": "Create a canvas for a chat, in its file or in `file` (title or id). `listen` in the answer means nobody listens for the chat, with the command to run.",
