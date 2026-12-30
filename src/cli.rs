@@ -1794,7 +1794,7 @@ fn verify(k: Check) -> Value {
     let abs = |n: &str| crate::flow::canon(&out.join(n)).to_string_lossy().into_owned();
     let mut res = json!({"mode": k.mode, "canvas": canvas, "artboard": artboard, "approved_version": r["rev"], "url": k.url});
     if !structure {
-        let shoot = |url: &str, name: &str| crate::shot::shot(&home(), url, w as u32, h as u32, 1.0, &out.join(name), false, false, &[]);
+        let shoot = |url: &str, name: &str| crate::shot::shot(&home(), url, w as u32, h as u32, 1.0, &out.join(name), true, false, &[]);
         let approved = r["src"].as_str().map(str::to_string).unwrap_or_else(|| format!("/a/{artboard}"));
         shoot(&format!("{base}{approved}?r={}", r["rev"].to_string().trim_matches('"')), "approved.png").unwrap_or_else(|e| die(e));
         shoot(&crate::contract::file_url(&page), "delivered.png").unwrap_or_else(|e| die(e));
@@ -1888,7 +1888,7 @@ fn look(canvas: &str, r: &Value, url: &str, w: i64, steps: &[Value], before: &[S
         for (name, at) in &sides {
             let read = crate::contract::pieces(&home(), at, w as u32).map_err(|e| e.to_string())?;
             let (tall, file) = (read["size"][1].as_u64().unwrap_or(900).clamp(100, 4000) as u32, dir.join(format!("{name}.png")));
-            crate::shot::shot(&home(), at, w as u32, tall, 1.0, &file, false, false, &[]).map_err(|e| e.to_string())?;
+            crate::shot::shot(&home(), at, w as u32, tall, 1.0, &file, true, false, &[]).map_err(|e| e.to_string())?;
             let img = std::fs::read(&file).map_err(|e| e.to_string())?;
             data.push((base64::engine::general_purpose::STANDARD.encode(img), read["pieces"].clone()));
         }
