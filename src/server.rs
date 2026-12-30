@@ -23,7 +23,7 @@ pub const DEFAULT_PORT: u16 = 4780;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PRESENCE_TTL: f64 = 30.0;
 const VIEW_H: f64 = 900.0;
-const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*";
+const EMBED: &str = "'self' http://127.0.0.1:* http://localhost:*";
 const QUOTE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~').remove(b'/');
 const AGENT_COLORS: [&str; 8] = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"];
 
@@ -237,7 +237,7 @@ fn unchanged(r: Resp, seen: Option<&HeaderValue>) -> Resp {
 
 /// Build a JSON response with status `code`.
 fn js(code: u16, v: &Value) -> Resp {
-    send(code, v.to_string(), "application/json; charset=utf-8", None)
+    typed(send(code, v.to_string(), "application/json; charset=utf-8", None))
 }
 
 /// Build the JSON error response of `e`: 404, 400, 409, 413 or 500 with {"error": message}, and 413 with
@@ -249,13 +249,34 @@ fn fail(e: Error) -> Resp {
     js(code, &v)
 }
 
-/// Serve the embedded asset `name` as a revalidated file (see `reusable`) with content type `ctype` and the optional
-/// Content-Security-Policy `csp`, or 404.
-fn asset(name: &str, ctype: &str, csp: Option<&str>) -> Resp {
+/// Serve the embedded asset `name` as a revalidated file (see `reusable`) with content type `ctype`, which the browser never guesses again, or 404.
+fn asset(name: &str, ctype: &str) -> Resp {
     match Assets::get(name) {
-        Some(f) => reusable(f.data.into_owned(), ctype, csp),
+        Some(f) => typed(reusable(f.data.into_owned(), ctype, None)),
         None => js(404, &json!({"error": "not found"})),
     }
+}
+
+/// Serve the embedded page `name` as `asset` does, with the policy of `page_policy`, `ancestors` being the origins that may frame it.
+fn page(name: &str, ancestors: &str) -> Resp {
+    let mut r = asset(name, "text/html; charset=utf-8");
+    if let Some(p) = Assets::get(name).and_then(|f| HeaderValue::from_str(&page_policy(&String::from_utf8_lossy(&f.data), ancestors)).ok()) { r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, p); }
+    r
+}
+
+/// Return `r` with the header that keeps the browser to its content type.
+fn typed(mut r: Resp) -> Resp {
+    r.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    r
+}
+
+/// Return the Content-Security-Policy of the page `html` of this server, framed only by `ancestors`: it runs the scripts of this server and the ones written in it, each by the hash of its text as the
+/// browser reads it, and no other; it loads and calls only this server, plus the Google font its style sheet names. An artboard comes in a frame with a policy of its own, so this one does not reach it.
+fn page_policy(html: &str, ancestors: &str) -> String {
+    static OWN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<script>(.*?)</script>").unwrap());
+    let own: String = OWN.captures_iter(&html.replace("\r\n", "\n")).map(|c| format!(" 'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(Sha256::digest(&c[1])))).collect();
+    format!("default-src 'self'; script-src 'self'{own}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; \
+             object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors {ancestors}")
 }
 
 /// Return the text at `key` of the request body `b`, "" when it is missing or null; other values become their JSON text.
@@ -636,9 +657,8 @@ impl App {
     /// the page `src` in a `w`×`h` viewport, newer than the sequence number `since`, with that number in `x-seq`, or 204 when
     /// none came; with `gpu=1` Chrome draws it on the GPU, see `crate::shot::cast`).
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
-        let page = Some("frame-ancestors 'none'");
-        if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", Some("frame-ancestors 'self'"))); }
-        if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
+        if path == "/" { return Ok(page("home.html", "'self'")); }
+        if path == "/app" { return Ok(page("app.html", "'none'")); }
         if path == "/api/files" && param(q, "places") == "1" { return Ok(js(200, &self.store.places(&param(q, "q"))?)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
         if path == "/api/waiting" { return Ok(js(200, &self.store.waiting()?)); }
@@ -673,20 +693,20 @@ impl App {
             r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"file.anyc\"; filename*=UTF-8''{enc}")).unwrap());
             return Ok(r);
         }
-        if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", Some(EMBED))); }
-        if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/send.js" { return Ok(asset("send.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/review.js" { return Ok(asset("review.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/approval.js" { return Ok(asset("approval.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
-        if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
-        if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
+        if route("page", path).is_some() { return Ok(page("canvas.html", EMBED)); }
+        if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8")); }
+        if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8")); }
+        if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8")); }
+        if path == "/send.js" { return Ok(asset("send.js", "text/javascript; charset=utf-8")); }
+        if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8")); }
+        if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8")); }
+        if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8")); }
+        if path == "/review.js" { return Ok(asset("review.js", "text/javascript; charset=utf-8")); }
+        if path == "/approval.js" { return Ok(asset("approval.js", "text/javascript; charset=utf-8")); }
+        if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8")); }
+        if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8")); }
+        if path == "/local.js" { return Ok(typed(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None))); }
+        if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json")); }
         if !param(q, "kept").is_empty() && (path.starts_with("/a/") || path.starts_with("/f/")) {
             let html = self.left(&format!("{path}?kept={}", param(q, "kept")))?;
             return Ok(send(200, html, "text/html; charset=utf-8", Some("sandbox allow-scripts")));
@@ -1855,6 +1875,18 @@ mod claim_tests {
         assert!(d.count(true).is_none());
         let mut say = |name: Value| { let mut b = json!({"author": name, "text": "x"}); d.sign(&mut b); b["author"].clone() };
         assert_eq!([say(json!("Você")), say(json!("Ana")), say(json!("Victor")), say(json!("You")), say(json!(null))], [json!("Você"), json!("Ana"), json!("Ana"), json!("Ana"), json!("Ana")]);
+    }
+
+    #[test]
+    fn a_page_of_this_server_runs_only_its_own_scripts() {
+        let p = page_policy("<script src=\"/a.js\"></script>\r\n<script>\r\nlet a;\r\n</script>", "'none'");
+        assert!(p.contains(&format!("script-src 'self' 'sha256-{}';", base64::engine::general_purpose::STANDARD.encode(Sha256::digest("\nlet a;\n")))) && p.ends_with("frame-ancestors 'none'"), "{p}");
+        for (name, own) in [("home.html", 1), ("canvas.html", 3), ("app.html", 1)] {
+            let r = page(name, "'self'");
+            let p = r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+            assert!(p.matches("'sha256-").count() == own && !p.split(';').any(|d| d.trim().starts_with("script-src") && d.contains("unsafe")), "{name}: {p}");
+            assert_eq!(r.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        }
     }
 
     #[test]
