@@ -262,6 +262,9 @@ fn erase(db: &Connection, id: &str) -> Result<Vec<String>> {
     Ok(gone)
 }
 
+/// The number, kept as the `user_version` of the database, of the format this version reads and writes.
+const FORMAT: i64 = 1;
+
 /// Return what the reply `text` of the person to a difference decides: true for Accept, false for Refuse, in English or in Portuguese, in any case and
 /// with a full stop or an exclamation mark at the end or without; None for any other text.
 pub fn decision(text: &str) -> Option<bool> {
@@ -468,9 +471,13 @@ impl Store {
     /// columns of newer versions to an older database and group the canvases that have no file into one file per chat. The
     /// database is kept in WAL mode, and one in another mode is converted here; when the conversion is not possible now (another
     /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
+    /// A database of an earlier FORMAT is copied beside itself before anything in it changes (see `copy_before`). Fail with `Bad`, changing nothing, when that copy
+    /// cannot be made or when the database is of a later FORMAT, which a newer version of the program wrote.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
         let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), turns: Mutex::default(), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), troubles: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
+        let old = st.format()?;
+        if old.is_some_and(|v| v < FORMAT) { st.copy_before()?; }
         st.wal = st.db()?.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m == "wal");
         let db = st.db()?;
         db.execute_batch(SCHEMA)?;
@@ -521,7 +528,50 @@ impl Store {
         db.execute("CREATE INDEX IF NOT EXISTS artboards_listed ON artboards(canvas_id, pos, state, id, width, height, rev, label, x, y, view_h, updated_at, brief, links)", [])?;
         db.execute("DROP INDEX IF EXISTS artboards_cover", [])?;
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')", [])?;
+        if old != Some(FORMAT) { db.pragma_update(None, "user_version", FORMAT)?; }
         Ok(st)
+    }
+
+    /// Open the database at `path` as `open` does when it is of this FORMAT already, and fail with `Bad`, changing nothing, when it is of another: for a caller that has no time to wait for the copy of a large one.
+    pub fn open_ready(path: &Path) -> Result<Store> {
+        let v: i64 = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if v != FORMAT { return Err(Error::Bad(format!("the database is of format {v}, not {FORMAT}"))); }
+        Store::open(path)
+    }
+
+    /// Return the format of the database, 0 for one made before formats were numbered and None for a new one, with nothing in it; fail with `Bad` when it is later than FORMAT.
+    fn format(&self) -> Result<Option<i64>> {
+        let db = self.db()?;
+        let v: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if v > FORMAT {
+            return Err(Error::Bad(format!("{} was written by a newer AnyFeedback (format {v}, this version reads up to {FORMAT}): update AnyFeedback to open it; nothing was changed", self.path.display())));
+        }
+        let made: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master)", [], |r| r.get(0))?;
+        Ok(made.then_some(v))
+    }
+
+    /// Copy the database, with what its write-ahead log holds, to `<database>.bak-format-<format>` beside it, replacing an earlier copy of that name only once the new one is whole. One process copies at a
+    /// time, under the lock `<database>.format.lock`, and one that waited for another copies nothing. Fail with `Bad` when the copy cannot be made, as when the disk is full.
+    fn copy_before(&self) -> Result<()> {
+        let beside = |end: &str| { let mut p = self.path.clone().into_os_string(); p.push(end); PathBuf::from(p) };
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(beside(".format.lock"))?;
+        lock.lock()?;
+        let Some(v) = self.format()?.filter(|v| *v < FORMAT) else { return Ok(()) };
+        let (part, out) = (beside(".bak-format.part"), beside(&format!(".bak-format-{v}")));
+        let copy = || -> Result<()> {
+            let _ = std::fs::remove_file(&part);
+            let (from, mut to) = (self.db()?, Connection::open(&part)?);
+            to.execute_batch("PRAGMA synchronous=OFF")?;
+            let done = rusqlite::backup::Backup::new(&from, &mut to)?.step(-1)?;
+            if done != rusqlite::backup::StepResult::Done { return Err(Error::Internal("the database is in use".into())); }
+            to.close().map_err(|e| e.1)?;
+            std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
+            Ok(std::fs::rename(&part, &out)?)
+        };
+        copy().map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            Error::Bad(format!("the database must be copied to {} before this version changes it, and the copy failed: {e}. Nothing was changed; it needs as much free space as {}", out.display(), self.path.display()))
+        })
     }
 
     /// Return a new autocommit connection to the database that waits up to 10 s for a lock. In WAL mode it does not
@@ -4589,6 +4639,31 @@ mod tests {
     }
 
     /// Imported comments reach no inbox, whatever their state said, until a person replies to one or reopens it.
+    #[test]
+    fn an_older_database_is_copied_before_it_changes_and_a_newer_one_is_refused_untouched() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-format-{}", rand::random::<u64>()));
+        let path = dir.join("a.db");
+        let version = |p: &Path| Connection::open(p).unwrap().query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap();
+        let names = || { let mut l: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|n| n.contains("format")).collect(); l.sort(); l };
+        let st = Store::open(&path).unwrap();
+        let cid = st.create_canvas("Orders", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        assert!(version(&path) == FORMAT && names().is_empty(), "a new database has nothing to copy");
+        Connection::open(&path).unwrap().execute_batch("DROP TABLE imported; DROP TRIGGER imported_over; PRAGMA user_version=0").unwrap();
+        assert!(Store::open_ready(&path).is_err() && version(&path) == 0 && names().is_empty());
+        assert_eq!(Store::open(&path).unwrap().get_canvas(&cid).unwrap()["title"], "Orders");
+        assert_eq!((version(&path), names()), (FORMAT, vec!["a.db.bak-format-0".to_string(), "a.db.format.lock".to_string()]));
+        let copy = dir.join("a.db.bak-format-0");
+        assert_eq!(version(&copy), 0);
+        let c = Connection::open(&copy).unwrap();
+        assert_eq!(c.query_row("SELECT title FROM canvases", [], |r| r.get::<_, String>(0)).unwrap(), "Orders");
+        assert!(c.prepare("SELECT 1 FROM imported").is_err());
+        assert!(Store::open_ready(&path).is_ok());
+        Connection::open(&path).unwrap().execute_batch("DROP TABLE imported; PRAGMA user_version=2").unwrap();
+        let why = Store::open(&path).err().unwrap().to_string();
+        assert!(why.contains("newer AnyFeedback") && why.contains("nothing was changed"), "{why}");
+        assert!(Connection::open(&path).unwrap().prepare("SELECT 1 FROM imported").is_err());
+    }
+
     #[test]
     fn deleting_for_good_leaves_no_picture_image_or_record_that_nobody_else_uses() {
         let home = std::env::temp_dir().join(format!("anyfeedback-gone-{}", rand::random::<u64>()));

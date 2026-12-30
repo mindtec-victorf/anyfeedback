@@ -1724,9 +1724,9 @@ fn hook_session_start() -> Option<Value> {
     let mut lines = vec![format!("AnyFeedback chat id: {sid}")];
     let db = home().join("anyfeedback.db");
     if db.exists() {
-        if let (Some(host), Ok(store)) = (host_session(), Store::open(&db)) { let _ = store.set_host(&sid, &host); }
+        if let (Some(host), Ok(store)) = (host_session(), Store::open_ready(&db)) { let _ = store.set_host(&sid, &host); }
         let port = recorded()["port"].as_u64().unwrap_or(4780);
-        if let Ok(list) = Store::open(&db).and_then(|s| s.canvases_for_chat(&sid)) {
+        if let Ok(list) = Store::open_ready(&db).and_then(|s| s.canvases_for_chat(&sid)) {
             for c in one_line(&list).as_array().into_iter().flatten() {
                 let n = c["pending"].as_i64().unwrap_or(0);
                 if n > 0 {
@@ -1735,7 +1735,7 @@ fn hook_session_start() -> Option<Value> {
                 }
             }
         }
-        if let Ok(store) = Store::open(&db) { lines.extend(elsewhere(&store, &sid, Path::new(input["transcript_path"].as_str().unwrap_or("")), port)); }
+        if let Ok(store) = Store::open_ready(&db) { lines.extend(elsewhere(&store, &sid, Path::new(input["transcript_path"].as_str().unwrap_or("")), port)); }
     }
     Some(json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": lines.join("\n")}}))
 }
@@ -1770,7 +1770,7 @@ fn hook_user_prompt() -> Option<Value> {
     if sid.is_empty() { return None; }
     let db = home().join("anyfeedback.db");
     if let (Some(host), true) = (host_session(), db.exists()) {
-        if let Ok(store) = Store::open(&db) { let _ = store.set_host(&sid, &host); }
+        if let Ok(store) = Store::open_ready(&db) { let _ = store.set_host(&sid, &host); }
     }
     let port = live()?;
     let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(3)).try_proxy_from_env(false).build();
