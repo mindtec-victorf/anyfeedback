@@ -63,6 +63,9 @@ CREATE INDEX IF NOT EXISTS refs_sha ON refs(sha);
 CREATE TABLE IF NOT EXISTS versions (artboard_id TEXT, rev INTEGER, at REAL, html TEXT, PRIMARY KEY (artboard_id, rev));
 CREATE TRIGGER IF NOT EXISTS versions_ref AFTER DELETE ON versions BEGIN DELETE FROM refs WHERE artboard_id='v:'||OLD.artboard_id||':'||OLD.rev; END;
 CREATE TABLE IF NOT EXISTS approvals (canvas_id TEXT, artboard_id TEXT, rev INTEGER, at REAL, author TEXT, words TEXT, comment_id INTEGER, PRIMARY KEY (canvas_id, artboard_id));
+CREATE TABLE IF NOT EXISTS imported (canvas_id TEXT, artboard_id TEXT, PRIMARY KEY (canvas_id, artboard_id));
+CREATE TRIGGER IF NOT EXISTS imported_over AFTER INSERT ON approvals BEGIN DELETE FROM imported WHERE canvas_id=NEW.canvas_id AND artboard_id=NEW.artboard_id; END;
+CREATE TRIGGER IF NOT EXISTS imported_gone AFTER DELETE ON canvases BEGIN DELETE FROM imported WHERE canvas_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS approvals_gone AFTER DELETE ON canvases BEGIN DELETE FROM approvals WHERE canvas_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS dated_new AFTER INSERT ON canvases BEGIN INSERT OR IGNORE INTO meta VALUES ('dated:'||NEW.id, '1'); END;
 CREATE TRIGGER IF NOT EXISTS dated_gone AFTER DELETE ON canvases BEGIN DELETE FROM meta WHERE k='dated:'||OLD.id; END;
@@ -246,16 +249,26 @@ pub fn stored_secrets(db: &Path, packed: &[PathBuf]) -> Result<Value> {
     Ok(json!({"database": db.to_string_lossy(), "canvases": read, "found": found, "unread": unread}))
 }
 
+/// Return what the reply `text` of the person to a difference decides: true for Accept, false for Refuse, in English or in Portuguese, in any case and
+/// with a full stop or an exclamation mark at the end or without; None for any other text.
+pub fn decision(text: &str) -> Option<bool> {
+    match text.trim().trim_end_matches(['.', '!']).trim_end().to_lowercase().as_str() {
+        "accept" | "accepted" | "aceito" | "aceitar" | "aceita" => Some(true),
+        "refuse" | "refused" | "recuso" | "recusar" | "recusado" | "recusada" => Some(false),
+        _ => None,
+    }
+}
+
 /// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
 /// commented, to_see}, each a list of {id, label} in canvas order: approved holds the delivered ones too, the chosen ones the person approved and the developing ones, both when they did not change after the approval, commented the ones with a
-/// comment of the person and no decision, and to_see the ones with neither. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}, and `changed` when it changed after the approval. `choose` lists
+/// comment of the person and no decision, and to_see the ones with neither; a comment the person keeps without sending it (held) counts nowhere. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}, and `changed` when it changed after the approval. `choose` lists
 /// each group of versions of one screen with two or more approved and none chosen, by label: a choice left to make; it is left out when there is none.
 pub fn review(canvas: &Value) -> Value {
     let mut out = json!({"approved": [], "rejected": [], "commented": [], "to_see": []});
     let mut kin: Vec<(Value, Vec<Value>, bool)> = Vec::new();
     for a in canvas["artboards"].as_array().into_iter().flatten().filter(|a| a["state"] != "archived") {
         let said: Vec<&Value> = canvas["comments"].as_array().into_iter().flatten()
-            .filter(|c| c["artboard_id"] == a["id"] && c["author"] != "agent" && c["anchor"]["kind"] != "verdict" && c["anchor"]["kind"] != "release").collect();
+            .filter(|c| c["artboard_id"] == a["id"] && c["author"] != "agent" && c["state"] != "held" && c["anchor"]["kind"] != "verdict" && c["anchor"]["kind"] != "release").collect();
         let mut one = json!({"id": a["id"], "label": a["label"]});
         if a["approval"]["changed"] == true { one["changed"] = json!(true); }
         let at = match a["state"].as_str().unwrap_or("") {
@@ -813,7 +826,7 @@ impl Store {
     }
 
     /// Keep the flow made of `files` ((path inside the flow, bytes)) in the app as the flow of canvas `canvas_id`, in place of its
-    /// flow folder or of its published artboards, without the text typed by their fill steps (see `flow::clean`), and return {id, title, artboards: how many versions the flow holds, replaced: how
+    /// flow folder or of its published artboards, without the text typed by their fill steps (see `flow::clean`) nor a decision the canvas does not have (see `flow::undecided`), and return {id, title, artboards: how many versions the flow holds, replaced: how
     /// many published artboards it took the place of}. Comments stay on the artboards with the same ids. Fail with `NotFound`
     /// for an unknown canvas and with `Bad`, changing nothing, when a path is refused (see `flow::check_new`), the files are not
     /// a valid flow (see `flow::load`), its flow already lives in the app, or a published artboard has no version with its id.
@@ -821,6 +834,8 @@ impl Store {
         let c = self.one("SELECT flow_dir FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         if c["flow_dir"] == shelf::APP { return Err(Error::Bad(format!("the flow of canvas {canvas_id} already lives in the app"))); }
         let files = files.into_iter().map(|(rel, b)| { flow::check_new(&rel)?; let b = b.map(|b| flow::clean(&rel, b)).transpose()?; Ok((rel, b)) }).collect::<Result<Vec<_>>>()?;
+        let had: HashMap<String, String> = self.get_canvas(canvas_id)?["artboards"].as_array().into_iter().flatten().map(|a| (a["id"].as_str().unwrap_or_default().to_string(), a["state"].as_str().unwrap_or_default().to_string())).collect();
+        let files: Vec<shelf::Change> = files.into_iter().map(|(rel, b)| { let b = if rel == "flow.json" { b.map(|b| flow::undecided(b, |id| had.get(id).cloned())) } else { b }; (rel, b) }).collect();
         let standing = self.standing(canvas_id)?;
         let root = shelf::root(&self.path, canvas_id);
         let made = (|| -> Result<(String, usize, usize)> {
@@ -1534,20 +1549,21 @@ impl Store {
     }
 
     /// Return the versions of artboard `art` (see `ref_of`) a verify may have compared with to prove a delivery: the one the person approved and, once it is
-    /// delivered, the one it shows; none when its approval was undone or it never had one. None when it was approved before approvals kept a version (see `approved`), so any will do.
-    fn due(&self, art: &str) -> Result<Option<Vec<i64>>> {
+    /// delivered, the one it shows; none when its approval was undone, came in an .anyc file or it never had one. None when it was approved before approvals kept a version (see `approved`), so any will do.
+    pub fn due(&self, art: &str) -> Result<Option<Vec<i64>>> {
         let (cid, id) = self.place_of(art)?;
         let c = self.get_canvas(&cid)?;
-        let Some(rev) = self.all("SELECT rev FROM approvals WHERE canvas_id=? AND artboard_id=?", params![cid, id])?.first().and_then(|r| r["rev"].as_i64()) else {
+        let Some(rev) = self.all("SELECT CASE WHEN (canvas_id, artboard_id) IN (SELECT canvas_id, artboard_id FROM imported) THEN -1 ELSE rev END rev FROM approvals WHERE canvas_id=? AND artboard_id=?", params![cid, id])?.first().and_then(|r| r["rev"].as_i64()) else {
             return Ok(if self.approved(art)? { None } else { Some(Vec::new()) });
         };
+        if rev < 0 { return Ok(Some(Vec::new())); }
         let shown = c["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == id.as_str() && a["state"] == "delivered").and_then(|a| a["rev"].as_i64());
         Ok(Some([Some(rev), shown].into_iter().flatten().filter(|r| *r > 0).collect()))
     }
 
     /// Return what lets artboard `artboard_id` count as delivered, or null: a passing verify kept for it, either as the approved
     /// reference or as the artboard that verify republished, made against the approved version (see `due`), unless it says it was run by the chat that builds it (see `builder`), else {"divergence": id} for a divergence on it, on its reference or
-    /// on its republished copy that the person accepted (their latest reply is Accept).
+    /// on its republished copy that the person accepted (see `decision`, on their latest reply) for a version that is still the one to prove (see `diverge` and `due`).
     pub fn delivery_proof(&self, artboard_id: &str) -> Result<Value> {
         let runs: Vec<(String, Value)> = self.all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'", params![])?.into_iter()
             .map(|r| (s(&r, "k")["verify:".len()..].to_string(), serde_json::from_str(&s(&r, "v")).unwrap_or(Value::Null))).collect();
@@ -1567,11 +1583,18 @@ impl Store {
         let marks = vec!["?"; linked.len()].join(",");
         let args: Vec<Sql> = linked.into_iter().map(Sql::Text).collect();
         let name = if artboard_id.contains('/') { "canvas_id||'/'||artboard_id" } else { "artboard_id" };
-        for q in self.all(&format!("SELECT id FROM comments WHERE parent_id IS NULL AND {name} IN ({marks}) AND meta LIKE '%\"divergence\"%'"), params_from_iter(args))? {
+        for q in self.all(&format!("SELECT id, meta FROM comments WHERE parent_id IS NULL AND {name} IN ({marks}) AND meta LIKE '%\"divergence\"%'"), params_from_iter(args))? {
             let id = q["id"].as_i64().unwrap_or(0);
             let said: Vec<String> = self.thread(id)?.as_array().cloned().unwrap_or_default().into_iter()
                 .filter(|t| t["author"] != "agent").filter_map(|t| t["text"].as_str().map(str::to_string)).collect();
-            if said.last().is_some_and(|t| t.trim().eq_ignore_ascii_case("accept")) { return Ok(json!({"divergence": id})); }
+            if said.last().and_then(|t| decision(t)) != Some(true) { continue; }
+            let meta = decoded(&q, "meta", json!({}));
+            let stands = match self.due(meta["of"].as_str().unwrap_or(artboard_id)) {
+                Ok(l) => l.is_none_or(|l| meta["version"].as_i64().is_some_and(|v| l.contains(&v))),
+                Err(Error::NotFound(_)) => false,
+                Err(e) => return Err(e),
+            };
+            if stands { return Ok(json!({"divergence": id})); }
         }
         Ok(Value::Null)
     }
@@ -2060,16 +2083,23 @@ impl Store {
 
     /// Post on artboard `artboard_id` of `canvas_id` the agent's question asking the person to accept or refuse an intended
     /// difference between the delivered page and the approved artboard, `text` being "<item>: <reason>", and return it: an `ask`
-    /// on the artboard's body with the options Accept and Refuse and `meta.kind` "divergence". Fail with `Bad` when `text` has no
+    /// on the artboard's body with the options Accept and Refuse and `meta.kind` "divergence", `meta.of` the approved artboard it is about (this one or the one it
+    /// is the republished copy of, see `ref_of`) and `meta.version` the version of it that is approved now, or on show while none is: the only one the answer counts for. Fail with `Bad` when `text` has no
     /// "item: reason" form and `NotFound` for an unknown canvas or artboard.
     pub fn diverge(&self, canvas_id: &str, artboard_id: &str, text: &str) -> Result<Value> {
         if !text.split_once(':').is_some_and(|(_, r)| !r.trim().is_empty()) {
             return Err(Error::Bad("divergence text must read \"<item>: <reason>\"".into()));
         }
+        let art = self.ref_of(canvas_id, artboard_id)?;
+        let of = if self.approved(&art)? { art } else {
+            self.all("SELECT k FROM meta WHERE k LIKE 'verify:%' AND json_valid(v) AND json_extract(v, '$.delivered_artboard')=?", params![art])?.first().map_or(art, |r| s(r, "k")["verify:".len()..].into())
+        };
+        let (cid, id) = self.place_of(&of)?;
+        let version = match self.all("SELECT rev FROM approvals WHERE canvas_id=? AND artboard_id=? AND rev>0 AND (canvas_id, artboard_id) NOT IN (SELECT canvas_id, artboard_id FROM imported)", params![cid, id])?.first().and_then(|r| r["rev"].as_i64()) { Some(v) => v, None => self.rev_now(&cid, &id)? };
         let q = self.ask(canvas_id, text, Some(artboard_id), Some("body"), None, 0.5, None, None, &["Accept".into(), "Refuse".into()], None)?;
         let id = q["id"].as_i64().unwrap_or(0);
         let mut meta = q["meta"].clone();
-        meta["kind"] = json!("divergence");
+        (meta["kind"], meta["of"], meta["version"]) = (json!("divergence"), json!(of), json!(version));
         self.write("UPDATE comments SET meta=? WHERE id=?", params![meta.to_string(), id])?;
         self.comment(id)
     }
@@ -3582,13 +3612,13 @@ impl Store {
                        params![cmap[&s(c, "id")], c["title"].as_str(), chat_id, s(c, "chat_label"), or_now(&c["created_at"]),
                                tree.get(&cmap[&s(c, "id")]).map(|_| shelf::APP),
                                c["next_number"].as_i64().filter(|n| *n != 0).unwrap_or(1), fid])?;
-            let files: Vec<shelf::Change> = tree.get(&cmap[&s(c, "id")]).into_iter().flatten().map(|(rel, b)| Ok((rel.clone(), Some(flow::clean(rel, b.data.clone())?)))).collect::<Result<_>>()?;
+            let files: Vec<shelf::Change> = tree.get(&cmap[&s(c, "id")]).into_iter().flatten().map(|(rel, b)| { let b = flow::clean(rel, b.data.clone())?; Ok((rel.clone(), Some(if rel == "flow.json" { flow::unapproved(b) } else { b }))) }).collect::<Result<_>>()?;
             shelf::put(&tx, &cmap[&s(c, "id")], &files)?;
         }
         for a in &d.artboards {
             let Some(cid) = cmap.get(&s(a, "canvas_id")) else { continue };
             tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y, view_h) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                       params![amap[&s(a, "id")], cid, a["label"].as_str(), s(a, "html"), a["state"].as_str(), a["rev"].as_i64().filter(|n| *n != 0).unwrap_or(1),
+                       params![amap[&s(a, "id")], cid, a["label"].as_str(), s(a, "html"), a["state"].as_str().map(|t| if t == "approved" { "active" } else { t }), a["rev"].as_i64().filter(|n| *n != 0).unwrap_or(1),
                                a["width"].as_i64(), a["height"].as_i64(), a["pos"].as_i64(), or_now(&a["updated_at"]), a["x"].as_f64(), a["y"].as_f64(), a["view_h"].as_f64()])?;
             for (sha, _) in &refs[&s(a, "id")] {
                 if let Some(b) = assets.get(sha) { tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?; }
@@ -4450,6 +4480,8 @@ mod tests {
         let q = st.diverge(&cid, &other, "Title: serif kept on purpose").unwrap()["id"].as_i64().unwrap();
         assert!(st.set_artboard_state(&other, "delivered").is_err());
         st.answer(q, "Accept", "Ana", false).unwrap();
+        assert!(st.set_artboard_state(&other, "delivered").is_err());
+        st.set_artboard_state(&other, "approved").unwrap();
         assert_eq!(st.set_artboard_state(&other, "delivered").unwrap()["state"], json!("delivered"));
     }
 

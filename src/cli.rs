@@ -1813,6 +1813,23 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
         .find(|v| v["id"] == artboard).map(|v| v["source"].clone()).unwrap_or(Value::Null)
 }
 
+/// Return whether `url` opens a page of the AnyFeedback server in use here, on this computer or on the local network, right away or by a redirect: the
+/// server that answers at its address, or at the one it leads to, is the same process.
+fn own_page(url: &str) -> bool {
+    let http = agent(3);
+    let health = |origin: &str| http.get(&format!("{origin}/api/health")).call().ok().and_then(|r| r.into_json::<Value>().ok()).map(|v| v["pid"].clone()).filter(Value::is_number);
+    let origin = |u: &str| ureq::get(u).request_url().ok().map(|u| (u.host().to_string(), u.port().unwrap_or(if u.scheme() == "https" { 443 } else { 80 }), format!("{}://{}:{}", u.scheme(), u.host(), u.port().unwrap_or(if u.scheme() == "https" { 443 } else { 80 }))));
+    let base = ensure();
+    let mine = health(&base);
+    let lan: Value = http.get(&format!("{base}/api/lan")).call().ok().and_then(|r| r.into_json().ok()).unwrap_or_default();
+    let ours = |u: &str| origin(u).is_some_and(|(host, port, at)| {
+        mine.is_some() && health(&at) == mine || lan["on"] == json!(true) && lan["port"] == json!(port) && (is_loopback(u) || lan["ip"] == host.as_str())
+    });
+    if ours(url) { return true; }
+    let led = match http.get(url).call() { Ok(r) | Err(ureq::Error::Status(_, r)) => r.get_url().to_string(), Err(_) => return false };
+    led != url && ours(&led)
+}
+
 /// Check the real page `k.url` against the approved artboard `k.artboard` of `k.canvas` and return {ok, matches, files, log, mode,
 /// canvas, artboard, approved_version, chat, report, brief, divergences, at} with what the mode adds. The page is frozen with AnySnap at the
 /// artboard's width (or `k.width`) after `k.before` (pages to open first), `k.state` (a saved session) and `k.steps` (clicks
@@ -1820,10 +1837,13 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// with are used, so an open modal is reached again; a fill step among them takes its text from `k.steps`, which then has only those (see `crate::flow::retyped`). The page keeps the data it shows. Its `vh` lengths are shown with the viewport height of the artboard, see `flow::window_height`.
 ///
 /// Mode structure compares the layout contracts of both (see `crate::contract`) and adds `differences`, each {item, approved,
-/// page, accepted}: accepted when the person accepted a divergence whose item, the text before its colon, is that item. The
+/// page, accepted}: accepted when the person accepted, on this approved version, a divergence whose item, the text before its colon, is that item. The
 /// page matches when every difference is accepted. Mode pixel compares pictures of both at the artboard's size (or
 /// `k.width` × `k.height`) and adds `diff`, the share of pixels that differ, `max_diff`, `image` and, for a loose artboard,
 /// `delivered_artboard`, the approved artboard itself, where the person sees the page, and `compare_url`, which opens it there. The page matches when `diff` is at most `k.max_diff`.
+/// `matches` tells only that: whether the page matches, whatever keeps the check from counting.
+///
+/// A page of this server (see `own_page`), the artboard itself above all, is no page of the running app: the process ends with an error and nothing is recorded.
 ///
 /// `ok` is true when the page matches, the artboard is approved, `k.chat`, the chat that checks it, is known and is not the one
 /// that builds it (see `Store::builder`) and, in mode structure, no divergence waits for the person or
@@ -1833,6 +1853,7 @@ fn origin(cv: &Value, canvas: &str, artboard: &str) -> Value {
 /// no difference at all is marked delivered; with differences, that waits for the person's answers.
 fn verify(k: Check) -> Value {
     let (canvas, artboard) = (k.canvas, k.artboard);
+    if own_page(k.url) { die(format!("{} is a page of AnyFeedback itself, so comparing with it proves nothing: give the address of the page in the running app", k.url)); }
     let cv = call("GET", &format!("/api/canvas/{canvas}"), None, 15);
     let arts = cv["artboards"].as_array().cloned().unwrap_or_default();
     let r = arts.iter().find(|x| x["id"] == artboard).cloned().unwrap_or_else(|| die(format!("no artboard {artboard} on canvas {canvas}")));
@@ -1872,11 +1893,11 @@ fn verify(k: Check) -> Value {
     let copy = info["latest"]["delivered_artboard"].clone();
     let asked: Vec<&Value> = cv["comments"].as_array().into_iter().flatten()
         .filter(|x| x["meta"]["kind"] == "divergence" && (x["artboard_id"] == artboard || (!structure && !copy.is_null() && x["artboard_id"] == copy))).collect();
-    let divergences: Vec<Value> = asked.iter().map(|x| json!({"id": x["id"], "text": x["text"], "state": verdict_of(x)})).collect();
+    let divergences: Vec<Value> = asked.iter().map(|x| json!({"id": x["id"], "text": x["text"], "state": verdict_of(x, &info["versions"])})).collect();
     let mut log: Vec<String> = Vec::new();
     let approved = info["approved"] == json!(true);
     if !approved { log.push(format!("artboard {artboard} is not approved: the person approves it on the canvas first")); }
-    let shown = if structure {
+    let (matches, shown) = if structure {
         let accepted: Vec<String> = divergences.iter().filter(|d| d["state"] == "accepted").filter_map(|d| Some(d["text"].as_str()?.split(':').next()?.trim().to_lowercase())).collect();
         let mut r = r.clone();
         r["width"] = json!(w);
@@ -1890,21 +1911,20 @@ fn verify(k: Check) -> Value {
                 log.push(format!("{item}: approved {}, page {}. Fix the page or ask the person: anyfeedback diverge --canvas {canvas} --artboard {artboard} --text \"{item}: <reason>\"", say(&d["approved"]), say(&d["page"])));
             }
         }
-        for x in asked.iter().filter(|x| x["state"] != "resolved" && verdict_of(x) != "accepted") {
-            log.push(format!("divergence {} is {}: {}", x["id"], verdict_of(x), x["text"].as_str().unwrap_or("")));
+        for x in asked.iter().filter(|x| x["state"] != "resolved" && !["accepted", "outdated"].contains(&verdict_of(x, &info["versions"]))) {
+            log.push(format!("divergence {} is {}: {}", x["id"], verdict_of(x, &info["versions"]), x["text"].as_str().unwrap_or("")));
         }
         std::fs::write(out.join("contract.json"), json!({"approved": a, "page": b, "differences": diffs}).to_string()).unwrap_or_else(|e| die(e));
         res["files"] = json!([abs("contract.json")]);
         res["differences"] = json!(diffs);
-        format!("<p>Approved: {}. Page: {}.</p>", esc(a["container"]["says"].as_str().unwrap_or("")), esc(b["container"]["says"].as_str().unwrap_or("")))
+        (diffs.iter().all(|d| d["accepted"] == json!(true)), format!("<p>Approved: {}. Page: {}.</p>", esc(a["container"]["says"].as_str().unwrap_or("")), esc(b["container"]["says"].as_str().unwrap_or(""))))
     } else {
         let pic = |n: &str| std::fs::read(out.join(n)).unwrap_or_else(|e| die(e));
         let diff = (crate::shot::compare(&pic("approved.png"), &pic("delivered.png"), &out.join("side-by-side.png")).unwrap_or_else(|e| die(e)) * 1e6).round() / 1e6;
         if diff > k.max_diff { log.push(format!("{:.2}% of the pixels differ (max {:.2}%)", diff * 100.0, k.max_diff * 100.0)); }
         (res["diff"], res["max_diff"], res["image"], res["files"]) = (json!(diff), json!(k.max_diff), json!(abs("side-by-side.png")), json!([abs("side-by-side.png")]));
-        format!("<p>{:.2}% of the pixels differ (max {:.2}%)</p><p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p>", diff * 100.0, k.max_diff * 100.0)
+        (diff <= k.max_diff, format!("<p>{:.2}% of the pixels differ (max {:.2}%)</p><p><img src='side-by-side.png' style='max-width:100%;border:1px solid #ccc'></p>", diff * 100.0, k.max_diff * 100.0))
     };
-    let matches = log.is_empty();
     if k.chat.is_empty() { log.push("say who checks: run verify with --chat <chat id>, another chat than the one that built the page".into()); }
     else if info["builder"] == k.chat.as_str() { log.push(format!("chat {} built this artboard: another chat must run this verify for it to count", k.chat)); }
     let ok = log.is_empty();
@@ -1921,7 +1941,8 @@ fn verify(k: Check) -> Value {
     std::fs::write(out.join("report.html"), report).unwrap_or_else(|e| die(e));
     let mut kept = json!({"mode": k.mode, "ok": ok, "matches": matches, "chat": k.chat, "at": at, "approved_version": r["rev"]});
     for key in ["delivered_artboard", "diff", "max_diff", "differences"] { if !res[key].is_null() { kept[key] = res[key].clone(); } }
-    let mut seen = look(canvas, &r, k.url, w, &steps, &before, state.as_deref(), &cv["checks"][artboard]).unwrap_or_else(|e| json!({"unseen": e}));
+    let prior = Some(&cv["checks"][artboard]).filter(|c| c["approved_version"] == r["rev"]).unwrap_or(&Value::Null);
+    let mut seen = look(canvas, &r, k.url, w, &steps, &before, state.as_deref(), prior).unwrap_or_else(|e| json!({"unseen": e}));
     (seen["at"], seen["url"], seen["approved_version"]) = (json!(at), json!(k.url), r["rev"].clone());
     let same = seen["found"]["total"] == json!(0);
     let _ = try_call("POST", &format!("{route}/check"), Some(seen), 15);
@@ -2049,7 +2070,7 @@ fn handed(st: &Value) -> Vec<String> {
 }
 
 /// Return {ok, canvas, artboards, open_comments}: for each artboard of `canvas` (see `handed`) its {id, label, status, at} and for
-/// each comment not closed yet its {id, state, artboard, text}. `status` is verified after a passing verify,
+/// each comment of the person sent and not closed yet, a decision or a release left out, its {id, state, artboard, text}. `status` is verified after a passing verify,
 /// divergence_accepted when the person accepted a difference, outdated when the latest verify passed against another version than the approved one, failed when it did not pass and never_checked
 /// otherwise. `ok` is true when every artboard is one of the first two and no comment is open; a release is not a comment.
 fn coverage(canvas: &str) -> Value {
@@ -2063,16 +2084,19 @@ fn coverage(canvas: &str) -> Value {
         json!({"id": id, "label": a["label"], "status": status, "at": v["latest"]["at"]})
     }).collect();
     let open: Vec<Value> = st["comments"].as_array().into_iter().flatten()
-        .filter(|c| ["open", "claimed", "doing", "asking", "failed", "review"].contains(&c["state"].as_str().unwrap_or("")) && c["anchor"]["kind"] != "release")
+        .filter(|c| ["open", "claimed", "doing", "asking", "failed", "review"].contains(&c["state"].as_str().unwrap_or("")) && c["anchor"]["kind"] != "release" && c["anchor"]["kind"] != "verdict")
         .map(|c| json!({"id": c["id"], "state": c["state"], "artboard": c["artboard_id"], "text": c["text"]})).collect();
     json!({"ok": ok && open.is_empty(), "canvas": canvas, "artboards": artboards, "open_comments": open})
 }
 
-/// Return the person's verdict on the divergence question `q`: "accepted" or "refused" when their latest reply is Accept or Refuse,
-/// "open" otherwise.
-fn verdict_of(q: &Value) -> &'static str {
+/// Return the person's verdict on the divergence question `q`: "accepted" or "refused" when their latest reply says so (see `crate::store::decision`), "open" otherwise,
+/// and "outdated" when it was asked on none of `versions`, the versions a verify may compare with (null when any will do, see `Store::due`), or, not accepted yet, while there is none.
+fn verdict_of(q: &Value, versions: &Value) -> &'static str {
     let last = q["replies"].as_array().and_then(|r| r.iter().rev().find(|x| x["author"] != "agent")).and_then(|x| x["text"].as_str()).unwrap_or("");
-    match last.trim().to_lowercase().as_str() { "accept" => "accepted", "refuse" => "refused", _ => "open" }
+    let said = crate::store::decision(last);
+    let stands = versions.as_array().is_none_or(|l| l.contains(&q["meta"]["version"]) || l.is_empty() && said != Some(true));
+    if !stands { return "outdated"; }
+    match said { Some(true) => "accepted", Some(false) => "refused", None => "open" }
 }
 
 /// Set the state of artboard `screen` of the flow canvas `canvas`, developing keeping `chat` as the chat that builds it when it

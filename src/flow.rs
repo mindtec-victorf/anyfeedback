@@ -192,6 +192,33 @@ pub fn untyped(v: &Value) -> Value {
     v
 }
 
+/// Call `each` on every screen and every variant of the flow `data`.
+fn each_version(data: &mut Value, mut each: impl FnMut(&mut Value)) {
+    for s in data["screens"].as_array_mut().into_iter().flatten() {
+        for v in s["variants"].as_array_mut().into_iter().flatten() { each(v); }
+        each(s);
+    }
+}
+
+/// Return the flow.json `bytes` that was sent for a canvas with no decision of its own: a version it says is approved or delivered, when `had`, which
+/// gives the state the canvas has for an id, says another, gets that one instead. Anything else, and what is not JSON, stays as it is.
+pub fn undecided(bytes: Vec<u8>, had: impl Fn(&str) -> Option<String>) -> Vec<u8> {
+    let Some(mut data) = parsed(&bytes).filter(Value::is_object) else { return bytes };
+    let mut n = 0;
+    each_version(&mut data, |v| {
+        let was = had(v["id"].as_str().unwrap_or("")).filter(|s| s != "active");
+        if !(v["state"] == "approved" || v["state"] == "delivered") || v["state"].as_str() == was.as_deref() { return; }
+        n += 1;
+        if let Some(o) = v.as_object_mut() { match was { Some(s) => { o.insert("state".into(), json!(s)); } None => { o.remove("state"); } } }
+    });
+    if n == 0 { bytes } else { pretty(&data).into_bytes() }
+}
+
+/// Return the flow.json `bytes` of an .anyc file with no version approved; what is not JSON stays as it is.
+pub fn unapproved(bytes: Vec<u8>) -> Vec<u8> {
+    undecided(bytes, |_| None)
+}
+
 /// Return the content `bytes` of the file `rel` of a flow as it leaves the app or comes into it: a JSON file without the text of its fill steps (see
 /// `untyped`), any other file, and a JSON file with no such text, as it is. Fail with `Bad` for a flow.json that is not JSON and names a fill step.
 pub fn clean(rel: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
@@ -746,7 +773,7 @@ fn joined(base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>) ->
 /// Write the files `changes` of the flow at `root` (see `shelf::write_all`) made on a copy of it: `base` holds the SHA-256 the
 /// copy had of each of those files (null or missing for a new one) and `flow` the flow.json of the copy before the changes. A
 /// file that changed at `root` since the copy was taken is refused, except flow.json, which is joined with it (see `joined`),
-/// and a file that already holds the same bytes. Fail with `Bad` when a path is refused (see `check_rel`, and `check_new` for a file the flow does not have), `Conflict` naming
+/// and a file that already holds the same bytes. A flow.json brings no decision (see `undecided`). Fail with `Bad` when a path is refused (see `check_rel`, and `check_new` for a file the flow does not have), `Conflict` naming
 /// the files refused, and a `Limit` of kind "file_bytes" when the flow would pass `crate::MAX_FILE_BYTES`, writing nothing.
 pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Change>) -> Result<()> {
     let _g = lock();
@@ -763,6 +790,13 @@ pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Ch
         }
     }
     for (rel, body) in &changes { if body.is_some() && shelf::stat(&root.join(rel)).is_none() { check_new(rel)?; } }
+    if let Some((_, body)) = changes.iter_mut().find(|c| c.0 == "flow.json") {
+        let mut had = BTreeMap::new();
+        if let Some(mut now) = shelf::read(&root.join("flow.json")).ok().and_then(|b| parsed(&b)).filter(Value::is_object) {
+            each_version(&mut now, |v| if let (Some(i), Some(s)) = (v["id"].as_str(), v["state"].as_str()) { had.insert(i.to_string(), s.to_string()); });
+        }
+        *body = body.take().map(|b| undecided(b, |id| had.get(id).cloned()));
+    }
     if !stale.is_empty() { return Err(Error::Conflict(format!("changed on the canvas since the copy was taken: {}; run the command again", stale.join(", ")))); }
     let new: u64 = changes.iter().filter_map(|c| c.1.as_ref()).map(|b| b.len() as u64).sum();
     let held: u64 = shelf::list(root)?.iter().map(|(_, s)| s.len).sum();
