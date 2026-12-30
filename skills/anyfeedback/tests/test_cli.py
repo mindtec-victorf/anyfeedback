@@ -529,7 +529,8 @@ def test_export_tells_the_size_of_the_anyc_on_the_cli_and_the_mcp(env, tmp_path)
     assert got["bytes"] == (tmp_path / "m.anyc").stat().st_size and got["size"].endswith(" KB")
 
 
-def test_mcp_lists_the_verbs_as_tools_and_runs_them(env):
+def test_mcp_lists_the_daily_tools_and_runs_every_verb(env):
+    """The list has the daily verbs, `verbs` and `run`; a verb outside it still runs by its own name and through `run`, and a bad line does not end the server."""
     lines = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -537,13 +538,16 @@ def test_mcp_lists_the_verbs_as_tools_and_runs_them(env):
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "create_canvas", "arguments": {"title": "Via MCP", "chat": "mcp-chat", "label": "m"}}},
         {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "claim", "arguments": {"comment": 999999, "chat": "mcp-chat"}}},
         {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "serve", "arguments": {}}},
+        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "run", "arguments": {"verb": "files"}}},
     ]
-    r = subprocess.run([*CMD, "mcp"], env=env, input="\n".join(json.dumps(x) for x in lines) + "\nnot json\n", capture_output=True, text=True, timeout=60)
-    out = {m["id"]: m for m in map(json.loads, r.stdout.splitlines())}
-    assert sorted(out, key=str) == [1, 2, 3, 4, 5, None]
+    sent = b"\xff\n" + "\n".join(json.dumps(x) for x in lines).encode() + b"\nnot json\n"
+    r = subprocess.run([*CMD, "mcp"], env=env, input=sent, capture_output=True, timeout=60)
+    out = {m["id"]: m for m in map(json.loads, r.stdout.decode().splitlines())}
+    assert sorted(out, key=str) == [1, 2, 3, 4, 5, 6, None]
     assert out[1]["result"]["capabilities"] == {"tools": {}} and "start" in out[1]["result"]["instructions"]
     tools = {t["name"]: t for t in out[2]["result"]["tools"]}
-    assert {"create_canvas", "publish", "wait", "start", "finish", "note"} <= set(tools) and not {"serve", "watch", "mcp"} & set(tools)
+    assert {"open", "publish", "wait", "start", "finish", "verbs", "run"} <= set(tools) and not {"serve", "watch", "mcp", "note"} & set(tools)
+    assert [f["title"] for f in json.loads(out[6]["result"]["content"][0]["text"])] == ["Via MCP"]
     assert tools["finish"]["description"] and set(tools["finish"]["inputSchema"]["required"]) == {"comment", "text"}
     assert tools["finish"]["inputSchema"]["properties"]["publish"]["type"] == "array"
     made = json.loads(out[3]["result"]["content"][0]["text"])
