@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Notify};
 
 pub const MAX_BODY: usize = 22 * 1024 * 1024;
@@ -71,9 +71,41 @@ impl Drop for ViewGuard {
 struct Lan {
     key: String,
     port: u16,
-    allowed: HashSet<IpAddr>,
+    until: f64,
+    allowed: HashMap<IpAddr, Device>,
     sites: HashSet<u16>,
     task: tokio::task::JoinHandle<()>,
+}
+
+/// What the local network access knows of a device it admitted: the name its person writes with, empty until one is given, and what it asked for in the minute that began at `since`.
+struct Device { name: String, since: Instant, reads: u32, writes: u32 }
+
+/// How long the local network access stays on, in seconds: 8 hours, a day of work.
+const LAN_TTL: f64 = 8.0 * 3600.0;
+/// Most reads of one device in a minute: twice what the largest page (120 artboards) asks for when it opens, with its pictures and their files.
+const LAN_READS: u32 = 3000;
+/// Most writes of one device in a minute: one a second, more than a person does by hand.
+const LAN_WRITES: u32 = 60;
+
+impl Device {
+    /// Return a device that asked for nothing yet.
+    fn new() -> Device { Device { name: String::new(), since: Instant::now(), reads: 0, writes: 0 } }
+
+    /// Count one more request, a write or a read, and return the seconds to wait when it is over the limit of the minute, or None when it may go on.
+    fn count(&mut self, write: bool) -> Option<u64> {
+        if self.since.elapsed() >= Duration::from_secs(60) { (self.since, self.reads, self.writes) = (Instant::now(), 0, 0); }
+        let (n, most) = if write { (&mut self.writes, LAN_WRITES) } else { (&mut self.reads, LAN_READS) };
+        *n = n.saturating_add(1);
+        (*n > most).then(|| 60u64.saturating_sub(self.since.elapsed().as_secs()).max(1))
+    }
+
+    /// Put in the write body `b` the name of this device: the first one it wrote with, which it keeps while the access is on; until then, and while the page
+    /// sends the name of a person who gave none ("You" or "Você"), the body keeps what it has.
+    fn sign(&mut self, b: &mut Value) {
+        let given = b["author"].as_str().unwrap_or("").trim().to_string();
+        if self.name.is_empty() && !["", "You", "Você"].contains(&given.as_str()) { self.name = given; }
+        if !self.name.is_empty() && b.is_object() { b["author"] = json!(self.name); }
+    }
 }
 
 type Resp = Response<Body>;
@@ -1113,7 +1145,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
     if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
     if req.uri().path() == "/api/app" { return in_app(app, req, &nets).await; }
-    serve(app, req, &nets, false).await
+    serve(app, req, &nets, None).await
 }
 
 /// Answer one MCP message over HTTP (`POST /mcp`, JSON-RPC in the body, as `crate::mcp::answer` does over stdio): 403 for a
@@ -1194,10 +1226,10 @@ fn own_request(headers: &axum::http::HeaderMap, nets: &[String]) -> bool {
         && of("referer").is_none_or(|r| r.split_once("://").is_some_and(|(_, r)| nets.iter().any(|n| r.split(['/', '?', '#']).next() == Some(n.as_str()))))
 }
 
-/// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
+/// Answer one request whose Host must be one of `nets`, sent by the device `lan` of the local network or, with None, by this computer: 403 for another Host, 403 for a write from an origin `origin_ok`
 /// refuses (including the opaque "null") and for a picture asked by a page of another site (see `own_request`), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
 /// other methods get 404.
-async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: bool) -> Resp {
+async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: Option<IpAddr>) -> Resp {
     let (parts, body) = req.into_parts();
     let (path, q) = (parts.uri.path().to_string(), parts.uri.query().unwrap_or("").to_string());
     let host = parts.headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -1219,7 +1251,10 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: bool) -> Resp 
         let mut b: Value = if raw.is_empty() { json!({}) } else {
             match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return fail(Error::Bad(e.to_string())) }
         };
-        if lan && !from_person(&mut b) { return js(403, &json!({"error": "not allowed from the local network"})); }
+        if let Some(ip) = lan {
+            if !from_person(&mut b) { return js(403, &json!({"error": "not allowed from the local network"})); }
+            if let Some(d) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|l| l.allowed.get_mut(&ip)) { d.sign(&mut b); }
+        }
         let a = app.clone();
         return tokio::task::spawn_blocking(move || counted("POST", &path, || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) }))
             .await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
@@ -1314,35 +1349,42 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
 }
 
 /// Answer one request from another device of the local network. The Host must be an IP address on the local network port.
-/// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie, admits the address of the device and redirects
+/// The access ends by itself at its deadline (see `lan_expire`), and the key with it.
+/// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie until then, admits the address of the device and redirects
 /// to the same address without the key; afterwards the cookie or the admitted address lets the requests of `lan_allows` through
-/// to `serve`, whose writes are those of a person (see `from_person`). Anything else gets 403. For an admitted device, screen
+/// to `serve`, whose writes are those of a person (see `from_person`), under the one name of the device (see `Device::sign`), and within its limit of requests, over which it gets 429 with `Retry-After`. Anything else gets 403. For an admitted device, screen
 /// pages (`/a/`, `/f/`) come with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from
 /// `localhost` look the same, and a GET of `/lh/<port>/<path>` is forwarded to the site on that port of this computer only when a
-/// screen served here named it (never the ports of this server).
+/// screen served here named it (never the ports of this server), and comes in a sandbox, so its scripts reach nothing of this server.
 async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, mut req: Request) -> Resp {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let q = req.uri().query().unwrap_or("").to_string();
     let path = req.uri().path().to_string();
     let cookie = req.headers().get(header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let (key, port) = {
+    lan_expire(&app);
+    let (key, port, until) = {
         let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
-        match lan.as_ref() { Some(l) => (l.key.clone(), l.port), None => return js(404, &json!({"error": "not found"})) }
+        match lan.as_ref() { Some(l) => (l.key.clone(), l.port, l.until), None => return js(404, &json!({"error": "not found"})) }
     };
     let ip_host = host.parse::<SocketAddr>().is_ok_and(|a| a.port() == port);
     if !ip_host { return js(403, &json!({"error": "bad host"})); }
-    let admit = |app: &App| { if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.allowed.insert(peer.ip()); } };
+    let admit = |app: &App| { if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.allowed.entry(peer.ip()).or_insert_with(Device::new); } };
     if param(&q, "k") == key {
         admit(&app);
         let rest: Vec<&str> = q.split('&').filter(|p| !p.starts_with("k=") && !p.is_empty()).collect();
         let to = if rest.is_empty() { path } else { format!("{path}?{}", rest.join("&")) };
         return Response::builder().status(302).header(header::LOCATION, to).header(header::CACHE_CONTROL, "no-store")
-            .header(header::SET_COOKIE, format!("afk={key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")).body(Body::empty()).unwrap();
+            .header(header::SET_COOKIE, format!("afk={key}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax", (until - now()).max(0.0) as u64)).body(Body::empty()).unwrap();
     }
     let by_cookie = cookie.split(';').any(|c| c.trim() == format!("afk={key}"));
     if by_cookie { admit(&app); }
-    let known = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.allowed.contains(&peer.ip()));
-    if !known {
+    let wait = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|l| l.allowed.get_mut(&peer.ip())).map(|d| d.count(req.method() != Method::GET));
+    if let Some(Some(s)) = wait {
+        let mut r = js(429, &json!({"error": format!("too many requests from this device: wait {s} s")}));
+        r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(s));
+        return r;
+    }
+    if wait.is_none() {
         return send(403, "<!doctype html><meta name=viewport content=\"width=device-width\"><p style=\"font:16px system-ui;padding:24px\">AnyFeedback: open the link from the QR code on the computer again.</p>", "text/html; charset=utf-8", None);
     }
     if let Some(c) = Regex::new(r"^/lh/(\d{1,5})(/.*)?$").unwrap().captures(&path) {
@@ -1353,9 +1395,9 @@ async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer
         return tokio::task::spawn_blocking(move || local_site(&target, local)).await.unwrap_or_else(|_| js(502, &json!({"error": "local site"})));
     }
     if !lan_allows(req.method(), &path) { return js(403, &json!({"error": "not allowed from the local network"})); }
-    if !path.starts_with("/a/") && !path.starts_with("/f/") { return serve(app, req, &[host], true).await; }
+    if !path.starts_with("/a/") && !path.starts_with("/f/") { return serve(app, req, &[host], Some(peer.ip())).await; }
     req.headers_mut().remove(header::IF_NONE_MATCH);
-    let (r, sites) = localize(serve(app.clone(), req, &[host], true).await).await;
+    let (r, sites) = localize(serve(app.clone(), req, &[host], Some(peer.ip())).await).await;
     if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.sites.extend(sites); }
     r
 }
@@ -1388,7 +1430,7 @@ fn from_person(b: &mut Value) -> bool {
 }
 
 /// Fetch `url` from a site running on port `local` of this computer and answer with its status, content type and body
-/// (at most 50 MB); HTML and CSS bodies are rewritten by `relink` for that port. Answer 502 when the site does not answer.
+/// (at most 50 MB), in the sandbox of the screens; HTML and CSS bodies are rewritten by `relink` for that port. Answer 502 when the site does not answer.
 fn local_site(url: &str, local: u16) -> Resp {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).try_proxy_from_env(false).redirects(0).build();
     let r = match agent.get(url).call() {
@@ -1404,7 +1446,7 @@ fn local_site(url: &str, local: u16) -> Resp {
     if ctype == "text/html" || ctype == "text/css" {
         body = relink(&String::from_utf8_lossy(&body), Some(local)).into_bytes();
     }
-    send(code, body, &full, None)
+    send(code, body, &full, Some("sandbox allow-scripts"))
 }
 
 static SITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?:)?//(?:localhost|127\.0\.0\.1|\[::1\]):(\d{1,5})").unwrap());
@@ -1441,22 +1483,23 @@ fn lan_ip() -> Option<IpAddr> {
     Some(s.local_addr().ok()?.ip())
 }
 
-/// Describe the local network access: `{"on": false}` when it is off, else `{"on": true, "port", "ip", "url", "qr"}`, where
-/// `url` opens `path` (`/` when empty) from another device with the key, and `qr` is that address as an SVG QR code.
+/// Describe the local network access: `{"on": false}` when it is off, else `{"on": true, "port", "ip", "url", "qr", "until"}`, where
+/// `until` is when it ends by itself (Unix seconds), `url` opens `path` (`/` when empty) from another device with the key, and `qr` is that address as an SVG QR code.
 fn lan_info(app: &App, path: &str) -> Value {
+    lan_expire(app);
     let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
     let (Some(l), Some(ip)) = (lan.as_ref(), lan_ip()) else { return json!({"on": false}) };
     let path = if path.starts_with('/') { path.to_string() } else { "/".to_string() };
     let sep = if path.contains('?') { '&' } else { '?' };
     let url = format!("http://{ip}:{}{path}{sep}k={}", l.port, l.key);
     let qr = qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(200, 200).quiet_zone(true).build()).unwrap_or_default();
-    json!({"on": true, "port": l.port, "ip": ip.to_string(), "url": url, "qr": qr})
+    json!({"on": true, "port": l.port, "ip": ip.to_string(), "url": url, "qr": qr, "until": l.until})
 }
 
 /// Turn the local network access on, replacing a running one: listen on every address of the computer (the recorded port, else
-/// 4880 and the next 20 ports, else any free one), with `key` when given or a new random key, and record `{"on": true, "key",
-/// "port"}` in `lan.json` of the state directory so a restarted server turns it on again with the same links.
-async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
+/// 4880 and the next 20 ports, else any free one), with the key and the deadline `kept` when given, or a new random key and a deadline LAN_TTL from now, and record `{"on": true, "key",
+/// "port", "until"}` in `lan.json` of the state directory so a server restarted before the deadline turns it on again with the same links, until the same time.
+async fn lan_start(app: &Arc<App>, kept: Option<(String, f64)>) -> Result<()> {
     lan_stop(app);
     let saved: Value = std::fs::read_to_string(home().join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let first = saved["port"].as_u64().map(|p| p as u16).unwrap_or(4880);
@@ -1466,12 +1509,24 @@ async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
     }
     let listener = listener.ok_or_else(|| Error::Internal("no free port for the local network".into()))?;
     let port = listener.local_addr()?.port();
-    let key = key.unwrap_or_else(|| rand::random::<[u8; 16]>().iter().map(|b| format!("{b:02x}")).collect());
+    let (key, until) = kept.unwrap_or_else(|| (rand::random::<[u8; 16]>().iter().map(|b| format!("{b:02x}")).collect(), now() + LAN_TTL));
     let router = Router::new().fallback(lan_handle).with_state(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let task = tokio::spawn(async move { let _ = axum::serve(listener, router).await; });
-    std::fs::write(home().join("lan.json"), json!({"on": true, "key": key, "port": port}).to_string())?;
-    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, allowed: HashSet::new(), sites: HashSet::new(), task });
+    std::fs::write(home().join("lan.json"), json!({"on": true, "key": key, "port": port, "until": until}).to_string())?;
+    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, until, allowed: HashMap::new(), sites: HashSet::new(), task });
     Ok(())
+}
+
+/// Turn the local network access off when its deadline passed.
+fn lan_expire(app: &App) {
+    if app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| now() >= l.until) { lan_stop(app); }
+}
+
+/// Return the key and the deadline to turn the local network access on again with, from `saved`, the content of `lan.json`, at the time `now`: None when it was off, its deadline passed, is
+/// further than LAN_TTL away or was never kept.
+fn lan_kept(saved: &Value, now: f64) -> Option<(String, f64)> {
+    let until = saved["until"].as_f64().filter(|u| *u > now && *u <= now + LAN_TTL)?;
+    (saved["on"] == true).then_some((saved["key"].as_str().filter(|k| k.len() == 32)?.to_string(), until))
 }
 
 /// Return what an agent runs so that the comments reach the chat `chat`, for the answer of a command it runs anyway while nobody listens there.
@@ -1529,7 +1584,7 @@ fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
     }
 }
 
-/// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s expired claims reopen and their canvases get a live comment event,
+/// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s the local network access past its deadline goes off, expired claims reopen and their canvases get a live comment event,
 /// the screens of an import that went silent stop waiting and their canvases get a live artboard event, and every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
 /// first time while watched) gets a live artboard event; a canvas no page watches is not walked. Every hour the pictures over
@@ -1559,6 +1614,7 @@ fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
                 for c in changed { a.emit(&c, "comment"); }
             }
             for c in a.store.expire_arrivals() { a.emit(&c, "artboard"); }
+            lan_expire(&a);
         }
     });
     tokio::spawn(async move {
@@ -1771,9 +1827,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone(), due);
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    if saved["on"] == true {
-        let _ = lan_start(&app, saved["key"].as_str().map(str::to_string)).await;
-    }
+    if let Some(kept) = lan_kept(&saved, now()) { let _ = lan_start(&app, Some(kept)).await; }
     ready(real);
     let router = Router::new().fallback(handle).with_state(app.clone());
     let (stopping, late) = (app.clone(), app);
@@ -1787,6 +1841,21 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
 #[cfg(test)]
 mod claim_tests {
     use super::*;
+
+    #[test]
+    fn the_local_network_access_has_a_deadline_a_limit_and_one_name_per_device() {
+        let key = "0".repeat(32);
+        let kept = |v: Value| lan_kept(&v, 1000.0);
+        assert_eq!(kept(json!({"on": true, "key": key, "until": 1500.0})), Some((key.clone(), 1500.0)));
+        for no in [json!({"on": true, "key": key}), json!({"on": true, "key": key, "until": 999.0}), json!({"on": true, "key": key, "until": 1e12}), json!({"on": false, "key": key, "until": 1500.0}), json!({"on": true, "key": "", "until": 1500.0})] { assert!(kept(no).is_none()); }
+        let mut d = Device::new();
+        assert!((0..LAN_WRITES).all(|_| d.count(true).is_none()) && d.count(true).is_some_and(|s| (1..=60).contains(&s)));
+        assert!((0..LAN_READS).all(|_| d.count(false).is_none()) && d.count(false).is_some());
+        d.since = Instant::now().checked_sub(Duration::from_secs(61)).unwrap_or(d.since);
+        assert!(d.count(true).is_none());
+        let mut say = |name: Value| { let mut b = json!({"author": name, "text": "x"}); d.sign(&mut b); b["author"].clone() };
+        assert_eq!([say(json!("Você")), say(json!("Ana")), say(json!("Victor")), say(json!("You")), say(json!(null))], [json!("Você"), json!("Ana"), json!("Ana"), json!("Ana"), json!("Ana")]);
+    }
 
     #[test]
     fn a_page_of_another_site_asks_for_no_picture() {
