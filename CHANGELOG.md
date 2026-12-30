@@ -6,6 +6,8 @@
   the hidden browser into a loop that took more than 200 MB each second. These pages now get their picture, drawn as before.
 - **A tab that hangs is closed** when its picture fails, instead of staying open for up to two minutes, and on Windows no tab of the hidden browser
   takes more than 2 GB.
+- **The list of files opens without reading every canvas:** it asks only for what waits for you, when it opens and each time its window
+  comes to the front. The first search inside the files now reads the canvases at the moment you ask for it, so it takes longer than the next ones.
 
 ## 2.11.1
 
