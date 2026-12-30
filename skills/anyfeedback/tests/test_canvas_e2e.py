@@ -886,6 +886,85 @@ def test_the_card_names_the_state_and_solves_or_deletes_with_one_key(setup):
     expect(page.locator(".undo")).to_be_visible()
 
 
+def test_a_file_without_an_agent_says_so_and_how_to_connect_one(setup):
+    page, base, c, a = setup
+    c = api(base, "POST", "/api/canvas", {"title": "New file", "chat_id": "", "new_file": True})["id"]
+    open_canvas(page, f"{base}/c/{c}")
+    page.evaluate("document.getElementById('t-q').getAttribute('aria-pressed') === 'true' || document.getElementById('t-q').click()")
+    page.locator('#bp [data-tab="chat"]').click()
+    page.locator(".bp-send textarea").fill("Draw a login page")
+    page.keyboard.press("Enter")
+    expect(page.locator("#chat-note")).to_have_text("no agent connected")
+    expect(page.locator("#bp .bp-empty")).to_contain_text(f"Take over the AnyFeedback canvas {c}")
+    page.locator('#bp [data-tab="you"]').click()
+    expect(page.locator("#avs")).to_contain_text("No agent is connected")
+    api(base, "POST", f"/api/canvas/{c}/adopt", {"chat_id": "chat-new", "chat_label": "new"})
+    expect(page.locator("#avs")).to_be_hidden(timeout=8000)
+    assert [i["text"] for i in api(base, "GET", "/api/inbox?chat=chat-new")] == ["Draw a login page"]
+
+
+@pytest.mark.parametrize("how", ["key", "button"])
+def test_a_question_closed_without_an_answer_is_dismissed_with_undo_and_the_agent_hears_it(setup, how):
+    page, base, c, a = setup
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]'})["id"]
+    close = lambda: page.keyboard.press("e") if how == "key" else page.locator(".thread .th-ok").click()
+    click_still(page.locator(".pin.ask"))
+    expect(page.locator(".thread")).to_be_visible()
+    close()
+    expect(page.locator(".undo")).to_contain_text("Question dismissed")
+    page.locator(".undo button").click()
+    expect(page.locator(".pin.ask")).to_have_count(1)
+    assert api(base, "GET", f"/api/comments/{q}")["state"] == "asking"
+    click_still(page.locator(".pin.ask"))
+    expect(page.locator(".thread")).to_be_visible()
+    close()
+    heard = until(lambda: api(base, "GET", "/api/inbox?chat=chat-x"), timeout=9)
+    assert [r["text"] for r in heard[0]["thread"] if r["author"] != "agent"] == ["Dismissed without an answer. Go on without it."]
+
+
+def test_an_artboard_is_commented_approved_and_rejected_with_the_keyboard_alone(setup):
+    page, base, c, a = setup
+    state = lambda: api(base, "GET", f"/api/canvas/{c}")
+    page.keyboard.press("Tab")
+    page.locator(f'.ab[data-id="{a}"]').focus()
+    expect(page.locator(f'.ab[data-id="{a}"] .vd .ok')).to_be_visible()
+    assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "solid"
+    page.keyboard.press("Enter")
+    expect(page.locator(".composer textarea")).to_be_focused()
+    page.keyboard.type("From the keyboard")
+    page.keyboard.press("Control+Enter")
+    assert until(lambda: state()["comments"][0]["text"]) == "From the keyboard"
+    expect(page.locator(".pin").first).to_have_attribute("aria-label", re.compile(r"^Comment 1, .*: From the keyboard$"))
+    for button, wanted in ((".ok", "approved"), (".no", "rejected")):
+        page.locator(f'.ab[data-id="{a}"]').focus()
+        for _ in range(12):
+            page.keyboard.press("Tab")
+            if page.evaluate("(b) => document.activeElement.matches('.ab .vd ' + b)", button):
+                break
+        page.keyboard.press("Enter")
+        assert until(lambda: state()["artboards"][0]["state"], lambda s: s == wanted, timeout=9) == wanted
+
+
+def test_every_button_on_show_has_a_name(setup):
+    page, base, c, a = setup
+    page.locator(f'.ab[data-id="{a}"]').hover()
+    assert page.evaluate("""[...document.querySelectorAll("button")].filter((b) => b.checkVisibility() && !(b.getAttribute("aria-label") || b.title || b.textContent.trim()))
+        .map((b) => b.id || b.className)""") == []
+
+
+def test_a_release_right_after_an_approval_is_taken_back_covers_nothing(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
+    ok = page.locator(f'.ab[data-id="{a}"] .vd .ok')
+    page.locator(f'.ab[data-id="{a}"] .frame').hover()
+    expect(ok).to_have_attribute("aria-pressed", "true", timeout=5000)
+    page.evaluate("""() => { const f = window.fetch;
+        window.fetch = (u, o) => String(u).endsWith("/comments") && o && o.method === "POST" ? new Promise((k) => setTimeout(() => k(f(u, o)), 900)) : f(u, o); }""")
+    ok.click()
+    page.locator("#t-release").click()
+    expect(page.locator('.rel-menu [data-scope="approved"] .n')).to_have_text("0", timeout=8000)
+
+
 def test_a_question_is_answered_with_its_number(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which one?", "artboard_id": a, "selector": '[data-testid="export"]', "options": ["Red", "Blue"]})
@@ -3186,9 +3265,13 @@ def test_panel_lists_agent_replies_not_seen_yet_and_opens_the_comment(setup):
         api(base, "POST", f"/api/comments/{ids[t]}/claim", {"chat_id": "chat-x"})
         api(base, "POST", f"/api/comments/{ids[t]}/reply", {"text": "Reply to " + t, "files": []})
         api(base, "POST", f"/api/comments/{ids[t]}/resolve", {"answered": answered})
-    card = page.locator(".bp-q.new")
-    expect(card.filter(has_text="Reply to why blue?")).to_have_count(1, timeout=5000)
-    expect(card).to_have_count(1, timeout=3000)
+    cards = page.locator(".bp-q.new")
+    expect(cards).to_have_count(2, timeout=5000)
+    cards.filter(has_text="Reply to fix spacing").locator(".bp-go").click()
+    expect(page.locator(".thread")).to_have_attribute("data-id", str(ids["fix spacing"]))
+    page.keyboard.press("Escape")
+    card = cards.filter(has_text="Reply to why blue?")
+    expect(cards).to_have_count(1, timeout=3000)
     expect(page.locator("#t-q b")).to_have_text("1")
     expect(card.locator(".you")).to_have_text("You: why blue?")
     card.get_by_role("button", name="Reply").click()
