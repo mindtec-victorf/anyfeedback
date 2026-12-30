@@ -75,247 +75,247 @@ pub struct FlowAt {
 
 #[derive(Subcommand)]
 pub enum Verb {
-    Serve { #[arg(long)] port: Option<u16> },
+    Serve { #[arg(long, help = "port to listen on")] port: Option<u16> },
     #[command(hide = true, about = "Stop the running server after the requests in progress, for an installer.")]
     Stop,
     #[command(hide = true, about = "End the watches of the installed program when it is an older one, for an installer about to replace it.")]
     StopOldWatches,
     #[command(about = "Create a canvas for this chat in a new file titled like it (a new topic), or in --file (another page of a topic), and return its id and URL. Asked again within 10 minutes with the same title, while the first is still empty, it returns that one, with existing: true.")]
-    CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
+    CreateCanvas { #[arg(long, help = "title of the canvas")] title: String, #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, default_value = "", help = "short topic of this chat, shown on the canvas")] label: String, #[arg(long, default_value = "", help = "id or title of the file it goes into; default: a new file")] file: String,
                    #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
     #[command(about = "Open a new flow canvas titled --title for this chat, its artboards, variants, parts and arrows kept in the app, or, with --flow, one holding a copy of a flow folder (the same folder opens the same canvas again, without copying it again); it goes into a new file titled like it, or into --file. Then add to it with --canvas: publish, flow-import, flow-add-screen, flow-add-edge.")]
-    Open { #[arg(long, required_unless_present = "flow", conflicts_with = "flow")] title: Option<String>, #[arg(long)] flow: Option<PathBuf>, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
+    Open { #[arg(long, required_unless_present = "flow", conflicts_with = "flow", help = "title of the new canvas")] title: Option<String>, #[arg(long, help = "flow folder to copy in, instead of a title")] flow: Option<PathBuf>, #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, default_value = "", help = "short topic of this chat, shown on the canvas")] label: String, #[arg(long, default_value = "", help = "id or title of the file it goes into; default: a new file")] file: String,
            #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
     #[command(about = "List the files (groups of canvases), most recent first. --q keeps those whose titles, artboard names or comments say a text; with --places, list instead each place that says it, the text the artboards show included: file, canvas, artboard, comment and the words around it.")]
-    Files { #[arg(long, default_value = "")] q: String, #[arg(long, requires = "q", help = "where the text is, instead of which files have it")] places: bool },
+    Files { #[arg(long, default_value = "", help = "text to look for")] q: String, #[arg(long, requires = "q", help = "where the text is, instead of which files have it")] places: bool },
     #[command(about = "List the folders of the home page.")]
     Folders,
     #[command(about = "Put a file in a folder of the home page (by id or name, created when missing), or in Drafts when --folder is empty.")]
     MoveFile { #[arg(long, help = "file id")] file: String, #[arg(long, default_value = "", help = "folder id or name; empty for Drafts")] folder: String },
     #[command(about = "Save a file as .anyc and print {file, out, bytes, size}: tell the person its size (size, as in 2.3 MB) before they send it.")]
-    Export { #[arg(long)] file: String, #[arg(long)] out: PathBuf },
+    Export { #[arg(long, help = "file id")] file: String, #[arg(long, help = ".anyc file to write")] out: PathBuf },
     #[command(about = "Load an .anyc file as a new file.")]
-    Import { #[arg(long)] path: PathBuf, #[arg(long, default_value = "")] chat: String, #[arg(long, default_value = "")] title: String },
+    Import { #[arg(long, help = ".anyc file")] path: PathBuf, #[arg(long, default_value = "", help = "chat id that receives its new comments")] chat: String, #[arg(long, default_value = "", help = "title of the new file; default: its own")] title: String },
     #[command(about = "Publish or republish an artboard on a canvas from an HTML file (--file) or by freezing a running page (--url), or every .html of a folder (--dir), sending only what changed; read the warnings.")]
     Publish {
-        #[arg(long)] canvas: String, #[arg(long, help = "name of the artboard; needed for a new one, kept when --artboard republishes one without it")] label: Option<String>,
-        #[arg(long, group = "src")] file: Option<PathBuf>, #[arg(long, group = "src")] url: Option<String>, #[arg(long, group = "src")] generating: bool,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "name of the artboard; needed for a new one, kept when --artboard republishes one without it")] label: Option<String>,
+        #[arg(long, group = "src", help = "HTML file to publish")] file: Option<PathBuf>, #[arg(long, group = "src", help = "running page to freeze")] url: Option<String>, #[arg(long, group = "src", help = "show a placeholder until the artboard is ready")] generating: bool,
         #[arg(long, group = "src", conflicts_with_all = ["label", "artboard", "x", "y", "before", "state", "click", "fill", "select", "clip", "wait"],
               help = "publish each .html right inside this folder as an artboard, sending only the ones that changed since; prints {published, unchanged, conflicts, failed}. An artboards.json in it, {\"list.html\": {label, x, y, width, height, viewport_height, brief}}, says how each new artboard is born")] dir: Option<PathBuf>,
-        #[arg(long)] artboard: Option<String>, #[arg(long, conflicts_with_all = ["dir", "generating"], value_name = "ARTBOARD", help = "the artboard this one takes the place of, <id> or <canvas>/<id>: its comments move here and it is archived")] replaces: Option<String>, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
-        #[arg(long)] x: Option<f64>, #[arg(long)] y: Option<f64>, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Vec<String>,
+        #[arg(long, help = "id of the artboard to republish; leave out for a new one")] artboard: Option<String>, #[arg(long, conflicts_with_all = ["dir", "generating"], value_name = "ARTBOARD", help = "the artboard this one takes the place of, <id> or <canvas>/<id>: its comments move here and it is archived")] replaces: Option<String>, #[arg(long, help = "width in px")] width: Option<i64>, #[arg(long, help = "height in px")] height: Option<i64>,
+        #[arg(long, help = "left edge on the canvas, in px")] x: Option<f64>, #[arg(long, help = "top edge on the canvas, in px")] y: Option<f64>, #[arg(long, help = "height in px of the window the page is shown for")] viewport_height: Option<f64>, #[arg(long, help = "leave vh units as they are")] keep_vh: bool,
+        #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String>, #[arg(long, help = "text or CSS selector to click before the picture (repeatable, in order)")] click: Vec<String>, #[arg(long, help = "<selector>=<value> typed before the picture (repeatable, in order)")] fill: Vec<String>, #[arg(long, help = "<selector>=<option> chosen before the picture (repeatable, in order)")] select: Vec<String>, #[arg(long, help = "selector of an animated canvas to record as a looping video (repeatable)")] clip: Vec<String>, #[arg(long, help = "length of that video, 1 to 30 s")] clip_seconds: Option<u32>, #[arg(long, help = "CSS selector to wait for before the picture (repeatable, in order)")] wait: Vec<String>,
     },
     #[command(about = "Create a flow folder on disk with an empty flow.json, for a flow no canvas shows yet; open --flow copies it into the app. To start on a canvas use open --title.")]
-    FlowInit { #[arg(long)] flow: PathBuf, #[arg(long)] title: String },
+    FlowInit { #[arg(long, help = "folder to create")] flow: PathBuf, #[arg(long, help = "title of the flow")] title: String },
     #[command(about = "Add a screen to a flow, copied from --file or frozen from --url with AnySnap (its stylesheet goes to the flow's shared/, and flow-refresh can freeze it again).")]
     FlowAddScreen {
-        #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long)] label: String,
-        #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
-        #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
+        #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long, help = "name people see")] label: String,
+        #[arg(long, required_unless_present = "url", conflicts_with = "url", help = "HTML file to copy")] file: Option<PathBuf>, #[arg(long, help = "running page to freeze")] url: Option<String>,
+        #[arg(long, default_value_t = 1440, help = "width in px")] width: i64, #[arg(long, default_value_t = 900, help = "height in px")] height: i64,
+        #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String>, #[arg(long, help = "CSS selector to wait for before the picture (repeatable, in order)")] wait: Vec<String>, #[arg(long, help = "text or CSS selector to click before the picture (repeatable, in order)")] click: Vec<String>, #[arg(long, help = "<selector>=<value> typed before the picture (repeatable, in order)")] fill: Vec<String>, #[arg(long, help = "<selector>=<option> chosen before the picture (repeatable, in order)")] select: Vec<String>,
     },
     #[command(about = "Add a variant (another version) of a screen of a flow, copied from --file or frozen from --url; the screen stays the chosen version.")]
     FlowAddVariant {
-        #[command(flatten)] at: FlowAt, #[arg(long)] screen: String, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long)] label: String,
-        #[arg(long, required_unless_present = "url", conflicts_with = "url")] file: Option<PathBuf>, #[arg(long)] url: Option<String>,
-        #[arg(long, default_value_t = 1440)] width: i64, #[arg(long, default_value_t = 900)] height: i64,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
+        #[command(flatten)] at: FlowAt, #[arg(long, help = "id of the screen it is a version of")] screen: String, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long, help = "name people see")] label: String,
+        #[arg(long, required_unless_present = "url", conflicts_with = "url", help = "HTML file to copy")] file: Option<PathBuf>, #[arg(long, help = "running page to freeze")] url: Option<String>,
+        #[arg(long, default_value_t = 1440, help = "width in px")] width: i64, #[arg(long, default_value_t = 900, help = "height in px")] height: i64,
+        #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String>, #[arg(long, help = "CSS selector to wait for before the picture (repeatable, in order)")] wait: Vec<String>, #[arg(long, help = "text or CSS selector to click before the picture (repeatable, in order)")] click: Vec<String>, #[arg(long, help = "<selector>=<value> typed before the picture (repeatable, in order)")] fill: Vec<String>, #[arg(long, help = "<selector>=<option> chosen before the picture (repeatable, in order)")] select: Vec<String>,
     },
     #[command(about = "Freeze several pages of a running app into a flow in one browser, four at a time, each as a new screen that waits in its place on the canvas from the start and shows as soon as it is frozen; --pages is a JSON list of {id, label, url, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints {imported, failed}.")]
-    FlowImport { #[command(flatten)] at: FlowAt, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
+    FlowImport { #[command(flatten)] at: FlowAt, #[arg(long, help = "JSON file with the list of pages: [{id, label, url}]")] pages: PathBuf, #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String> },
     #[command(about = "Add an arrow between two screens or decisions of a flow; --selector is the element it leaves from, --logic the condition shown on hover.")]
     FlowAddEdge {
-        #[command(flatten)] at: FlowAt, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long)] label: String, #[arg(long)] logic: Option<String>,
-        #[arg(long)] selector: Option<String>, #[arg(long)] id: Option<String>, #[arg(long, help = "fixed color of this arrow, #rgb or #rrggbb")] color: Option<String>,
+        #[command(flatten)] at: FlowAt, #[arg(long, help = "id of the screen or decision it leaves")] from: String, #[arg(long, help = "id of the screen or decision it reaches")] to: String, #[arg(long, help = "what the person does to go there")] label: String, #[arg(long, help = "condition shown on hover")] logic: Option<String>,
+        #[arg(long, help = "CSS selector of the element it leaves from")] selector: Option<String>, #[arg(long, help = "id of the new item; made from its label when left out")] id: Option<String>, #[arg(long, help = "fixed color of this arrow, #rgb or #rrggbb")] color: Option<String>,
     },
     #[command(about = "Add a decision diamond after a screen of a flow; its branches are arrows from it (flow-add-edge --from <decision>).")]
-    FlowAddDecision { #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long)] label: String, #[arg(long)] from: String, #[arg(long)] selector: Option<String> },
+    FlowAddDecision { #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the label when left out")] id: Option<String>, #[arg(long, help = "the question it asks")] label: String, #[arg(long, help = "id of the screen it follows")] from: String, #[arg(long, help = "CSS selector of the element it leaves from")] selector: Option<String> },
     #[command(about = "Add a back-end node (request, server, service, queue, worker, db or external) to a flow.")]
     FlowAddNode {
-        #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the title when left out")] id: Option<String>, #[arg(long)] kind: String, #[arg(long)] title: String,
-        #[arg(long, help = "key=value, repeatable")] row: Vec<String>, #[arg(long)] code: Option<String>,
+        #[command(flatten)] at: FlowAt, #[arg(long, help = "made from the title when left out")] id: Option<String>, #[arg(long, value_parser = crate::flow::KINDS, help = "what the node is")] kind: String, #[arg(long, help = "title of the node")] title: String,
+        #[arg(long, help = "key=value, repeatable")] row: Vec<String>, #[arg(long, help = "a few lines of code to show")] code: Option<String>,
         #[arg(long, value_parser = ["all", "any"], help = "the node waits for all incoming wires (AND) or any one (OR)")] join: Option<String>,
     },
     #[command(about = "Add a back-end wire between two nodes of a flow; --step is the number flow-add-step printed.")]
     FlowAddWire {
-        #[command(flatten)] at: FlowAt, #[arg(long)] from: String, #[arg(long)] to: String, #[arg(long, default_value = "")] label: String,
-        #[arg(long, allow_negative_numbers = true)] step: Option<i64>, #[arg(long)] id: Option<String>, #[arg(long, help = "fixed color of this wire, #rgb or #rrggbb")] color: Option<String>,
+        #[command(flatten)] at: FlowAt, #[arg(long, help = "id of the node it leaves")] from: String, #[arg(long, help = "id of the node it reaches")] to: String, #[arg(long, default_value = "", help = "what goes through it")] label: String,
+        #[arg(long, allow_negative_numbers = true, help = "number of the step it belongs to")] step: Option<i64>, #[arg(long, help = "id of the new item; made from its label when left out")] id: Option<String>, #[arg(long, help = "fixed color of this wire, #rgb or #rrggbb")] color: Option<String>,
     },
     #[command(about = "Append a step to the back-end step-by-step of a flow and print its number.")]
-    FlowAddStep { #[command(flatten)] at: FlowAt, #[arg(long)] title: String, #[arg(long, default_value = "")] text: String },
+    FlowAddStep { #[command(flatten)] at: FlowAt, #[arg(long, help = "title of the step")] title: String, #[arg(long, default_value = "", help = "what happens in it")] text: String },
     #[command(about = "Freeze again, in one browser, the screens and variants of a flow taken from a URL (--id for one); one that fails keeps its file and is listed in failed.")]
     FlowRefresh { #[command(flatten)] at: FlowAt, #[arg(long, help = "only this screen or variant")] id: Option<String>,
                   #[arg(long, help = "session file (storageState) to freeze with; needed when the flow's own lies outside its folder")] state: Option<String> },
     #[command(about = "Move the <header>, <nav>, <aside>, <footer> and <dialog> blocks repeated across the screens of a flow into parts/ and point the screens to them (<af-part>, with <af-set> for up to 8 differing tags); flow-import and flow-refresh run it at the end; prints {parts, screens, skipped}.")]
     FlowExtractParts { #[command(flatten)] at: FlowAt },
     #[command(about = "Move each base64 image or font (2 KB or more) that two or more screens of a flow repeat inline (data:) into one file shared/assets/<sha>.<ext>, linked by a relative path; flow-import, flow-refresh and flow-add-screen run it by themselves; --dry-run only lists what it would move; prints {assets, files, saved, skipped}.")]
-    FlowExtractImages { #[command(flatten)] at: FlowAt, #[arg(long = "dry-run")] dry_run: bool },
+    FlowExtractImages { #[command(flatten)] at: FlowAt, #[arg(long = "dry-run", help = "only list what would move")] dry_run: bool },
     #[command(about = "Migrate older flow folders in one go: in each, flow-extract-images then flow-extract-parts, after a full copy of the folder into --backup (default <home>/backups/migrate-<time>) with its report.json; --flow (repeatable) names the folders, --linked takes every flow folder a canvas of this machine shows; --dry-run only lists, per folder, what would move; prints {dry_run, backup, flows}.")]
-    FlowMigrate { #[arg(long)] flow: Vec<PathBuf>, #[arg(long)] linked: bool, #[arg(long = "dry-run")] dry_run: bool, #[arg(long)] backup: Option<PathBuf> },
+    FlowMigrate { #[arg(long, help = "flow folder (repeatable)")] flow: Vec<PathBuf>, #[arg(long, help = "every flow folder a canvas of this machine shows")] linked: bool, #[arg(long = "dry-run", help = "only list what would move")] dry_run: bool, #[arg(long, help = "folder for the full copy made first")] backup: Option<PathBuf> },
     #[command(about = "List what changed in a screen or variant of a flow since it was frozen from the running system: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with the selector outline prints and the part it comes from; [] when nothing changed; prints {screen, base, changes}, the same for the same files.")]
     Changes { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] screen: String },
     #[command(about = "List the edited pages a screen or variant had before a new capture replaced each one (flow-refresh and publish --artboard keep them): {page, at, changes, html_url on a canvas}, oldest first.")]
     History { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] artboard: String },
     #[command(about = "Read or write one file of the flow of a canvas: flow.json, screens/<id>.html, parts/<name>.html or a stylesheet or asset in shared/. Without --path it lists them ({files: [{path, bytes}]}); --out saves the file to edit it, --from writes it back (or a new one) and --delete removes it; refused when the flow would be invalid. For one element use get-node and patch, for a part part-get and part-patch.")]
     FlowFile {
-        #[arg(long)] canvas: String, #[arg(long, help = "path inside the flow, as in shared/app.css")] path: Option<String>,
-        #[arg(long, requires = "path")] out: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with_all = ["out", "delete"])] from: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with = "out")] delete: bool,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "path inside the flow, as in shared/app.css")] path: Option<String>,
+        #[arg(long, requires = "path", help = "file on disk to save it to")] out: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with_all = ["out", "delete"], help = "file on disk to write it from")] from: Option<PathBuf>, #[arg(long, requires = "path", conflicts_with = "out", help = "remove it from the flow")] delete: bool,
     },
     #[command(about = "Validate a flow as the canvas loads it; warnings lists each http(s) address its screens or stylesheets still load (network) and each header, menu, footer or modal block several screens repeat without a part (repeated), and each arrow that leaves no button its screen shows (arrow).")]
     FlowCheck { #[command(flatten)] at: FlowAt },
     #[command(about = "Freeze several running pages in one browser, four at a time, and publish or republish each as an artboard; --pages is a JSON list of {label, url, artboard?, width?, height?, steps?: [{click}, {wait}, {fill: {selector, value}} or {select: {selector, value}}, ...]}; prints one result per page in order and exits 1 when any page failed.")]
-    PublishMany { #[arg(long)] canvas: String, #[arg(long)] pages: PathBuf, #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String> },
+    PublishMany { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "JSON file with the list of pages")] pages: PathBuf, #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String> },
     #[command(about = "Render a page in a headless browser and freeze it into one self-contained HTML file.")]
     Snapshot {
-        #[arg(long)] url: String, #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1100)] width: i64, #[arg(long)] wait: Vec<String>,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] css_dir: Option<PathBuf>,
+        #[arg(long, help = "address of the running page")] url: String, #[arg(long, help = "HTML file to write")] out: PathBuf, #[arg(long, default_value_t = 1100, help = "width in px")] width: i64, #[arg(long, help = "CSS selector to wait for before the picture (repeatable, in order)")] wait: Vec<String>,
+        #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String>, #[arg(long, help = "text or CSS selector to click before the picture (repeatable, in order)")] click: Vec<String>, #[arg(long, help = "<selector>=<value> typed before the picture (repeatable, in order)")] fill: Vec<String>, #[arg(long, help = "<selector>=<option> chosen before the picture (repeatable, in order)")] select: Vec<String>, #[arg(long, help = "selector of an animated canvas to record as a looping video (repeatable)")] clip: Vec<String>, #[arg(long, help = "length of that video, 1 to 30 s")] clip_seconds: Option<u32>, #[arg(long, help = "folder for a stylesheet shared by several pages")] css_dir: Option<PathBuf>,
     },
     #[command(about = "Take a PNG picture with the Chrome or Edge installed here: of a page (--url) in a --width x --height viewport of any width, of a whole canvas page (--canvas), or of an artboard (--canvas --artboard) as the canvas shows it, a flow screen with its parts, at the artboard's own size. --state <storageState file> loads its cookies, each only for the domain the file names, before opening --url and deletes them afterwards; its localStorage is not loaded.")]
     Shot {
-        #[arg(long, required_unless_present = "canvas", conflicts_with = "canvas")] url: Option<String>,
-        #[arg(long)] canvas: Option<String>, #[arg(long, requires = "canvas")] artboard: Option<String>,
-        #[arg(long)] out: PathBuf, #[arg(long, default_value_t = 1280)] width: u32, #[arg(long, default_value_t = 800)] height: u32,
-        #[arg(long, requires = "url")] state: Option<String>,
+        #[arg(long, required_unless_present = "canvas", conflicts_with = "canvas", help = "page to picture")] url: Option<String>,
+        #[arg(long, help = "canvas to picture")] canvas: Option<String>, #[arg(long, requires = "canvas", help = "artboard of that canvas to picture")] artboard: Option<String>,
+        #[arg(long, help = "PNG file to write")] out: PathBuf, #[arg(long, default_value_t = 1280, help = "width in px")] width: u32, #[arg(long, default_value_t = 800, help = "height in px")] height: u32,
+        #[arg(long, requires = "url", help = "storageState JSON file with the login session")] state: Option<String>,
     },
     #[command(about = "Place an artboard at a world position (written into flow.json for a flow canvas).")]
-    Move { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] x: f64, #[arg(long, allow_hyphen_values = true)] y: f64 },
+    Move { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id")] artboard: String, #[arg(long, allow_hyphen_values = true, help = "left edge on the canvas, in px")] x: f64, #[arg(long, allow_hyphen_values = true, help = "top edge on the canvas, in px")] y: f64 },
     #[command(about = "Write on the page, or take away what is written there; prints the shapes of the page. --from is a JSON list of shapes, all written or none. A shape has an id you choose, so the same id later changes only the fields you send, and a kind: section {color: blue, violet, amber or green; its h is needed}, text {size: title or body}, list {items: [text]}, check {items: [text], the person ticks them and you hear of it}, question {options: 2 to 6, suggest: number; the answer comes back like a comment}, note {detail} or arrow {from, to, label; each end is {shape: id} or {artboard: id, selector}}. Every kind but arrow has x, y, w and text, in canvas pixels, where an artboard is as wide as its page. Letters are large so they read beside a whole artboard: a title line is 100 px high, a line of body, list or check 80, a note 130 and a section title 180.")]
-    Write { #[arg(long)] canvas: String, #[arg(long, help = "JSON file with the shapes")] from: Option<PathBuf>, #[arg(long, help = "id of a shape to remove (repeatable); its arrows go with it")] drop: Vec<String> },
+    Write { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "JSON file with the shapes")] from: Option<PathBuf>, #[arg(long, help = "id of a shape to remove (repeatable); its arrows go with it")] drop: Vec<String> },
     #[command(about = "Post a question for the people on the canvas: on an element of an artboard, an arrow, a back-end node or wire, or the canvas as a whole; their answer comes back like a comment.")]
     Ask {
-        #[arg(long)] canvas: String, #[arg(long)] text: String, #[arg(long)] artboard: Option<String>, #[arg(long)] selector: Option<String>,
-        #[arg(long)] edge: Option<String>, #[arg(long, default_value_t = 0.5)] t: f64, #[arg(long)] node: Option<String>, #[arg(long)] wire: Option<String>,
-        #[arg(long)] option: Vec<String>, #[arg(long)] suggest: Option<i64>,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "the question")] text: String, #[arg(long, help = "artboard it is about")] artboard: Option<String>, #[arg(long, help = "CSS selector of the element it is about")] selector: Option<String>,
+        #[arg(long, help = "id of the arrow it is about")] edge: Option<String>, #[arg(long, default_value_t = 0.5, help = "place along that arrow, 0 to 1")] t: f64, #[arg(long, help = "id of the back-end node it is about")] node: Option<String>, #[arg(long, help = "id of the back-end wire it is about")] wire: Option<String>,
+        #[arg(long, help = "answer to pick in one click (repeatable, up to 6)")] option: Vec<String>, #[arg(long, help = "number of the option you recommend, from 1")] suggest: Option<i64>,
     },
     #[command(about = "Pin on the canvas what the person said in this chat, in their words, as their comments: all the pins or none. Each quote must be a literal piece of a message the person sent here; the pin is born in progress, so it does not come back as a new comment, only when the person replies on it.")]
     Pin {
-        #[arg(long)] canvas: String, #[arg(long)] chat: Option<String>,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "chat where the person said it (default: this Claude session)")] chat: Option<String>,
         #[arg(long, help = "JSON list, or a file with it: [{\"quote\": \"<their words>\" or a list of pieces, \"artboard\": \"<id>\", \"selector\": \"<css>\"}]; without selector it goes on the artboard, without artboard on the canvas")] pins: String,
     },
     #[command(about = "Link the same element across artboards under one key, so a comment on one shows on all.")]
-    Link { #[arg(long)] canvas: String, #[arg(long)] key: String, #[arg(long, required = true)] pair: Vec<String> },
+    Link { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "short name both share")] key: String, #[arg(long, required = true, help = "<artboard id>:<selector> (repeatable)")] pair: Vec<String> },
     #[command(about = "Open the canvas for a phone on the same Wi-Fi, as the phone button does: turn the local network access on when it is off (keeping the running key when it is on) and print {on, url, qr}, the link with its key and that link as a text QR code. --off turns the access off.")]
-    Phone { #[arg(long, default_value = "")] canvas: String, #[arg(long)] off: bool },
+    Phone { #[arg(long, default_value = "", help = "canvas to open; default: the home page")] canvas: String, #[arg(long, help = "turn the access off")] off: bool },
     #[command(about = "Mark a comment on its pin: doing while you work on it, delivered once a verify passed or a divergence was accepted or review when it waits for the person to check it; --text is posted as your reply first. The state stays until it changes or the person replies. With several --comment, prints {comments, failed}.")]
-    State { #[arg(long, required = true, value_delimiter = ',', help = "repeatable, or 12,13,14")] comment: Vec<i64>, #[arg(long, value_parser = ["doing", "delivered", "review"])] state: String, #[arg(long, default_value = "")] text: String },
+    State { #[arg(long, required = true, value_delimiter = ',', help = "repeatable, or 12,13,14")] comment: Vec<i64>, #[arg(long, value_parser = ["doing", "delivered", "review"], help = "new state of the comment")] state: String, #[arg(long, default_value = "", help = "your reply, posted first")] text: String },
     #[command(about = "Send a resolved or failed comment back to open in this chat's inbox, with --text as your reply saying why.")]
-    Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
+    Reopen { #[arg(long, help = "comment id")] comment: i64, #[arg(long, default_value = "", help = "your reply saying why")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
-    Diverge { #[arg(long)] canvas: String, #[arg(long, help = "the delivered or approved artboard")] artboard: String, #[arg(long, help = "\"<item>: <reason>\"")] text: String },
+    Diverge { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "the delivered or approved artboard")] artboard: String, #[arg(long, help = "\"<item>: <reason>\"")] text: String },
     #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. The page is compared with the data it shows.")]
     Verify {
-        #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
-        #[arg(long, default_value = "structure", value_parser = ["structure", "pixel"])] mode: String,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
+        #[arg(long, default_value = "structure", value_parser = ["structure", "pixel"], help = "compare the layouts or the pictures")] mode: String,
         #[arg(long, help = "the chat that checks (default: this Claude session); it must not be the one that built the page")] chat: Option<String>,
         #[arg(long, help = "folder for report.html and contract.json or side-by-side.png (default: a temp folder)")] out: Option<PathBuf>,
-        #[arg(long, default_value_t = 0.02, help = "share of pixels that may differ in --mode pixel")] max_diff: f64, #[arg(long)] width: Option<i64>, #[arg(long)] height: Option<i64>,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] wait: Vec<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>,
+        #[arg(long, default_value_t = 0.02, help = "share of pixels that may differ in --mode pixel")] max_diff: f64, #[arg(long, help = "width of the window in px")] width: Option<i64>, #[arg(long, help = "height of the window in px")] height: Option<i64>,
+        #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String>, #[arg(long, help = "CSS selector to wait for before the picture (repeatable, in order)")] wait: Vec<String>, #[arg(long, help = "text or CSS selector to click before the picture (repeatable, in order)")] click: Vec<String>, #[arg(long, help = "<selector>=<value> typed before the picture (repeatable, in order)")] fill: Vec<String>, #[arg(long, help = "<selector>=<option> chosen before the picture (repeatable, in order)")] select: Vec<String>,
     },
     #[command(about = "Print the layout contract of an artboard: its container (modal, panel, popover or page) with its size and place, the tree of its components without text, and its actions. mark --state developing and start on a release return it too.")]
-    Contract { #[arg(long)] canvas: String, #[arg(long)] artboard: String },
+    Contract { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id")] artboard: String },
     #[command(about = "Return what the person released for development: the rule, and each artboard with its layout contract and the address it is checked at.")]
-    Release { #[arg(long)] canvas: String,
+    Release { #[arg(long, help = "canvas id")] canvas: String,
               #[arg(long, help = "<artboard id>=<address of the real page> (repeatable; default: the address it was frozen from)")] url: Vec<String> },
     #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, outdated (it passed against another version than the approved one), failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open. With --file, tell instead where the person stands on each artboard of every page of the file: approved, rejected, commented (open: how many still wait) or to_see; exit 0 only when all are approved.")]
-    Coverage { #[arg(long, required_unless_present = "file", conflicts_with = "file")] canvas: Option<String>, #[arg(long, help = "file id")] file: Option<String> },
+    Coverage { #[arg(long, required_unless_present = "file", conflicts_with = "file", help = "canvas id")] canvas: Option<String>, #[arg(long, help = "file id")] file: Option<String> },
     #[command(about = "Mark an artboard as chosen (the version in use, which is not an approval: only the person approves, on the canvas), archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
     Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>,
-           #[arg(long, help = "for developing: the chat that builds it, whose own verify does not count (default: this Claude session)")] chat: Option<String>, #[arg(long)] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"])] state: String },
+           #[arg(long, help = "for developing: the chat that builds it, whose own verify does not count (default: this Claude session)")] chat: Option<String>, #[arg(long, help = "artboard id")] artboard: String, #[arg(long, value_parser = ["chosen", "archived", "active", "developing", "delivered"], help = "new state of the artboard")] state: String },
     #[command(about = "List the pending comments of this chat without waiting, each with only what says something: id, artboard, element, text, and thread, images or anchor when they matter; --json lists every field.")]
-    Inbox { #[arg(long)] chat: String, #[arg(long, default_value_t = 0)] since: i64, #[arg(long, help = "every field of each comment, briefs included")] json: bool },
+    Inbox { #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, default_value_t = 0, help = "only what came after this sequence number")] since: i64, #[arg(long, help = "every field of each comment, briefs included")] json: bool },
     #[command(about = "Claim a comment so no other agent works on it (409 when someone else has it).")]
-    Claim { #[arg(long)] comment: i64, #[arg(long)] chat: String },
+    Claim { #[arg(long, help = "comment id")] comment: i64, #[arg(long, help = "chat id of this agent")] chat: String },
     #[command(about = "Show or clear (empty --text) the live status the people see on the canvas; with --comment, also say what you are doing on that comment now (its pin shows it).")]
-    Status { #[arg(long, default_value = "")] comment: String, #[arg(long, default_value = "")] canvas: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String, #[arg(long, default_value_t = 120)] ttl: i64 },
+    Status { #[arg(long, default_value = "", help = "comment id, to show it on its pin")] comment: String, #[arg(long, default_value = "", help = "canvas id")] canvas: String, #[arg(long, help = "what you are doing now, about 40 characters; empty clears it")] text: String, #[arg(long, default_value = "", help = "ids of the artboards it is about, comma-separated")] artboards: String, #[arg(long, default_value_t = 120, help = "seconds until it goes away by itself")] ttl: i64 },
     #[command(about = "Reply on a comment's thread.")]
-    Reply { #[arg(long)] comment: i64, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
+    Reply { #[arg(long, help = "comment id")] comment: i64, #[arg(long, help = "your reply")] text: String, #[arg(long, default_value = "", help = "names of the files changed, comma-separated")] files: String,
             #[arg(long, action = ArgAction::Append, help = "image to attach (PNG, JPEG, WebP or GIF; repeatable, up to 5)")] image: Vec<PathBuf> },
     #[command(about = "Record the approval a person wrote in a comment or reply: the artboards it covers become approved, on the version on show when it was written, with their name and words, and the comment is resolved. The list is the whole approval: run it again to correct it.")]
     Approve { #[arg(long, help = "the comment or reply where the person approves")] comment: i64,
               #[arg(long, value_delimiter = ',', help = "every artboard the words cover (default: the one the comment is on)")] artboards: Vec<String>,
               #[arg(long, help = "leave the comment open, when it also asks for something")] open: bool },
     #[command(about = "Resolve a comment.")]
-    Resolve { #[arg(long)] comment: i64 },
+    Resolve { #[arg(long, help = "comment id")] comment: i64 },
     #[command(about = "Give a comment back with the reason it could not be done.")]
-    Fail { #[arg(long)] comment: i64, #[arg(long)] reason: String },
+    Fail { #[arg(long, help = "comment id")] comment: i64, #[arg(long, help = "why it could not be done")] reason: String },
     #[command(about = "Take over a canvas that belongs to another chat; its pending comments move here.")]
-    Adopt { #[arg(long)] canvas: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String },
+    Adopt { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, default_value = "", help = "short topic of this chat, shown on the canvas")] label: String },
     #[command(about = "Rename a canvas (a flow canvas gets the new title in its flow.json).")]
-    RenameCanvas { #[arg(long)] canvas: String, #[arg(long)] title: String },
+    RenameCanvas { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "new title")] title: String },
     #[command(about = "Bind a flow canvas to a flow folder on this machine: a canvas whose folder is not here (moved, or opened from an older .anyc made on another machine) shows the flow again, its comments on the screens with the same ids; prints {id, flow_dir}.")]
-    RelinkFlow { #[arg(long)] canvas: String, #[arg(long)] flow: PathBuf },
+    RelinkFlow { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "flow folder on this machine")] flow: PathBuf },
     #[command(about = "Move a canvas to another file and/or to a place in its file's list (1 = first).")]
-    MoveCanvas { #[arg(long)] canvas: String, #[arg(long, default_value = "")] file: String, #[arg(long)] position: Option<i64> },
+    MoveCanvas { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, default_value = "", help = "id of the file it goes to; default: the same")] file: String, #[arg(long, help = "place in the list, from 1")] position: Option<i64> },
     #[command(about = "Move a canvas to the trash, where it stays 14 days.")]
-    DeleteCanvas { #[arg(long)] canvas: String },
+    DeleteCanvas { #[arg(long, help = "canvas id")] canvas: String },
     #[command(about = "Take a canvas out of the trash.")]
-    RestoreCanvas { #[arg(long)] canvas: String },
+    RestoreCanvas { #[arg(long, help = "canvas id")] canvas: String },
     #[command(about = "Choose this agent's picture on the canvas: a letter or emoji, an image file (svg, png, jpg, webp, gif), or --clear for the initials.")]
-    Avatar { #[arg(long)] chat: String, #[arg(long, default_value = "")] text: String, #[arg(long)] image: Option<PathBuf>, #[arg(long)] clear: bool },
+    Avatar { #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, default_value = "", help = "a letter or an emoji")] text: String, #[arg(long, help = "svg, png, jpg, webp or gif file")] image: Option<PathBuf>, #[arg(long, help = "go back to the initials")] clear: bool },
     #[command(about = "Leave yourself a note on a canvas (or one of its artboards), or --drop N to remove note N; the person never sees it.")]
-    Note { #[arg(long)] canvas: String, #[arg(long, default_value = "")] text: String, #[arg(long, default_value = "")] artboard: String, #[arg(long)] drop: Option<i64> },
+    Note { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, default_value = "", help = "the note")] text: String, #[arg(long, default_value = "", help = "artboard it is about")] artboard: String, #[arg(long, help = "number of the note to remove")] drop: Option<i64> },
     #[command(about = "List the notes you left on a canvas.")]
-    Notes { #[arg(long)] canvas: String },
+    Notes { #[arg(long, help = "canvas id")] canvas: String },
     #[command(about = "Print the canvas URL again.")]
-    ShareUrl { #[arg(long)] canvas: String },
+    ShareUrl { #[arg(long, help = "canvas id")] canvas: String },
     #[command(about = "Open the canvas for the person in the AnyFeedback desktop app, else in the browser.")]
-    OpenCanvas { #[arg(long)] canvas: String },
+    OpenCanvas { #[arg(long, help = "canvas id")] canvas: String },
     #[command(about = "Set the situation shown on the card of the canvas's file on the home: doing, abandoned, rejected, approved or delivered; --status \"\" clears it.")]
-    FileStatus { #[arg(long)] canvas: String, #[arg(long, value_parser = ["", "doing", "abandoned", "rejected", "approved", "delivered"])] status: String },
+    FileStatus { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, value_parser = ["", "doing", "abandoned", "rejected", "approved", "delivered"], help = "situation of the file; empty clears it")] status: String },
     #[command(about = "Show the brief of the canvas's page (or of --artboard, or with --whole-file of its file) with the briefs that hold it and their links, or replace its text with --text: goal, the person's tastes and what matters, about 800 characters; edit only the part that changed. --link <http(s) url> [--link-label <text>] adds a link (or renames the one with that address), --unlink <url> removes one: the repository and branch, the card, the code behind the screen.")]
-    Brief { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String>, #[arg(long)] whole_file: bool, #[arg(long)] text: Option<String>,
-            #[arg(long)] link: Option<String>, #[arg(long, requires = "link")] link_label: Option<String>, #[arg(long)] unlink: Option<String> },
+    Brief { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard it is about; default: the page")] artboard: Option<String>, #[arg(long, help = "the brief of the whole file")] whole_file: bool, #[arg(long, help = "new text, which replaces the old one")] text: Option<String>,
+            #[arg(long, help = "http(s) address to add")] link: Option<String>, #[arg(long, requires = "link", help = "name of that link")] link_label: Option<String>, #[arg(long, help = "address of the link to remove")] unlink: Option<String> },
     #[command(about = "Without --artboard, check the whole canvas without a picture: every artboard with its place and size, the ones that overlap, the text cut, the arrows that leave no button, and the artboards still being read. With it, print the outline of an artboard as the canvas shows it (a flow screen with its parts placed), in --budget bytes at most (2048): one line per block, indented by level, with the selector a pin on it records, its tag, [label], first heading or text, Nc for N links, buttons, fields and images inside, and +N when N blocks inside are left out; --selector outlines only what is inside that element. Read it instead of the whole HTML.")]
-    Outline { #[arg(long)] canvas: String, #[arg(long)] artboard: Option<String>, #[arg(long, requires = "artboard", allow_hyphen_values = true)] selector: Option<String>, #[arg(long, default_value_t = 2048)] budget: usize },
+    Outline { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id; without it, the whole canvas is checked")] artboard: Option<String>, #[arg(long, requires = "artboard", allow_hyphen_values = true, help = "CSS selector of the block to open")] selector: Option<String>, #[arg(long, default_value_t = 2048, help = "size of the answer in bytes, at most")] budget: usize },
     #[command(about = "Print the HTML of the element --selector picks on an artboard (long data: URIs elided) and how many elements it matches (the first counts); --styles adds its computed style as Chrome draws the artboard.")]
-    GetNode { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: String, #[arg(long)] styles: bool },
+    GetNode { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id")] artboard: String, #[arg(long, allow_hyphen_values = true, help = "CSS selector of the element")] selector: String, #[arg(long, help = "add its computed style")] styles: bool },
     #[command(about = "Change one element of an artboard and keep every other byte: --html replaces the whole element (--html-file reads it from a file), --text sets its text, --attr name=value sets an attribute (a bare name removes it). --selector may pick any element of the artboard, not only the pinned one. A published artboard gets a new revision; on a flow canvas the screen file, or the part that holds the element, is written. The canvas updates by itself.")]
     Patch {
-        #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: String,
-        #[arg(long, allow_hyphen_values = true)] html: Option<String>, #[arg(long)] html_file: Option<PathBuf>,
-        #[arg(long, allow_hyphen_values = true)] text: Option<String>, #[arg(long, allow_hyphen_values = true)] attr: Option<String>,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id")] artboard: String, #[arg(long, allow_hyphen_values = true, help = "CSS selector of the element")] selector: String,
+        #[arg(long, allow_hyphen_values = true, help = "HTML of the whole new element")] html: Option<String>, #[arg(long, help = "file with that HTML")] html_file: Option<PathBuf>,
+        #[arg(long, allow_hyphen_values = true, help = "new text of the element")] text: Option<String>, #[arg(long, allow_hyphen_values = true, help = "name=value to set, or a bare name to remove")] attr: Option<String>,
     },
     #[command(about = "Open an artboard of a flow canvas in an editor ($VISUAL, $EDITOR or the system's) with its parts and stylesheets beside it: each save goes back to the app and the canvas reloads. For a person at this computer; it runs until the editor closes.")]
-    Edit { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, help = "command line of the editor, as in \"code --wait\"")] editor: Option<String> },
+    Edit { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id")] artboard: String, #[arg(long, help = "command line of the editor, as in \"code --wait\"")] editor: Option<String> },
     #[command(about = "List the parts of a flow canvas ({file, bytes, screens, parts}) and up to ten smaller components it repeats that could become parts ({artboard, selector, name, uses}, ready for part-extract); it changes nothing.")]
-    PartList { #[arg(long)] canvas: String },
+    PartList { #[arg(long, help = "canvas id")] canvas: String },
     #[command(about = "Print a part of a flow canvas: its html, its outline (the selectors part-patch takes), the screens that show it and the parts that hold it.")]
-    PartGet { #[arg(long)] canvas: String, #[arg(long, help = "parts/header.html, or just header")] part: String },
+    PartGet { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "parts/header.html, or just header")] part: String },
     #[command(about = "Turn an element of an artboard (button, card, field, modal) into a part and place that part wherever the flow repeats it, texts and tags that differ kept per use (<af-set>); every artboard looks the same as before. The element may hold other parts.")]
-    PartExtract { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, allow_hyphen_values = true)] selector: String, #[arg(long, help = "default: its first class, or its tag")] name: Option<String> },
+    PartExtract { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id")] artboard: String, #[arg(long, allow_hyphen_values = true, help = "CSS selector of the element")] selector: String, #[arg(long, help = "default: its first class, or its tag")] name: Option<String> },
     #[command(about = "Change a part once and every artboard that shows it: like patch, with --selector inside the part, or --html/--html-file alone to replace the whole part; refused when an artboard could no longer place it.")]
     PartPatch {
-        #[arg(long)] canvas: String, #[arg(long, help = "parts/header.html, or just header")] part: String, #[arg(long, allow_hyphen_values = true)] selector: Option<String>,
-        #[arg(long, allow_hyphen_values = true)] html: Option<String>, #[arg(long)] html_file: Option<PathBuf>,
-        #[arg(long, allow_hyphen_values = true)] text: Option<String>, #[arg(long, allow_hyphen_values = true)] attr: Option<String>,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "parts/header.html, or just header")] part: String, #[arg(long, allow_hyphen_values = true, help = "CSS selector inside the part; default: the whole part")] selector: Option<String>,
+        #[arg(long, allow_hyphen_values = true, help = "HTML of the whole new element")] html: Option<String>, #[arg(long, help = "file with that HTML")] html_file: Option<PathBuf>,
+        #[arg(long, allow_hyphen_values = true, help = "new text of the element")] text: Option<String>, #[arg(long, allow_hyphen_values = true, help = "name=value to set, or a bare name to remove")] attr: Option<String>,
     },
     #[command(about = "Free one artboard from a part: its content goes into the artboard, which later changes of the part no longer reach.")]
-    PartDetach { #[arg(long)] canvas: String, #[arg(long)] artboard: String, #[arg(long, help = "parts/header.html, or just header")] part: String },
+    PartDetach { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "artboard id")] artboard: String, #[arg(long, help = "parts/header.html, or just header")] part: String },
     #[command(about = "Open the canvas with artboards compared, the first the base or parent: --mode diff (one difference at a time, the default for two), side (whole screens side by side), curtain, blink (one at a time in the same place) or family (the stack of variations, for more than two); pick the mode that shows the change best.")]
-    Compare { #[arg(long)] canvas: String, #[arg(long, value_delimiter = ',', required = true)] artboards: Vec<String>,
-              #[arg(long, value_parser = ["side", "curtain", "blink", "diff", "family"])] mode: Option<String> },
+    Compare { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, value_delimiter = ',', required = true, help = "artboard ids, comma-separated, the base first")] artboards: Vec<String>,
+              #[arg(long, value_parser = ["side", "curtain", "blink", "diff", "family"], help = "how they are shown")] mode: Option<String> },
     #[command(about = "Show the versions of a screen of a flow canvas stacked, only the top one loaded until a click, or side by side: stack to choose one at a time, side to compare them at a glance.")]
-    Layout { #[arg(long)] canvas: String, #[arg(long, help = "the screen or any of its variants")] artboard: String,
-             #[arg(long, value_parser = ["stack", "side"])] mode: String },
+    Layout { #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "the screen or any of its variants")] artboard: String,
+             #[arg(long, value_parser = ["stack", "side"], help = "how the versions are shown")] mode: String },
     #[command(about = "Claim a comment and show the live status in one call; prints the comment as inbox does, with its element's HTML.")]
-    Start { #[arg(long)] comment: i64, #[arg(long)] chat: String, #[arg(long)] text: String, #[arg(long, default_value = "")] artboards: String, #[arg(long, help = "every field of the comment")] json: bool },
+    Start { #[arg(long, help = "comment id")] comment: i64, #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, help = "what you are doing, about 40 characters")] text: String, #[arg(long, default_value = "", help = "artboards it changes, comma-separated; default: the comment's own")] artboards: String, #[arg(long, help = "every field of the comment")] json: bool },
     #[command(about = "Republish artboards, reply, resolve and clear the status in one call. With several --comment, prints {comments, published, failed}.")]
     Finish {
-        #[arg(long, required = true, value_delimiter = ',', help = "repeatable, or 12,13,14: each gets the same reply")] comment: Vec<i64>, #[arg(long)] text: String, #[arg(long, default_value = "")] files: String,
-        #[arg(long)] publish: Vec<String>, #[arg(long)] answer: bool, #[arg(long)] review: bool, #[arg(long)] viewport_height: Option<f64>, #[arg(long)] keep_vh: bool,
-        #[arg(long)] before: Vec<String>, #[arg(long)] state: Option<String>, #[arg(long)] click: Vec<String>, #[arg(long)] fill: Vec<String>, #[arg(long)] select: Vec<String>, #[arg(long)] clip: Vec<String>, #[arg(long)] clip_seconds: Option<u32>, #[arg(long)] wait: Vec<String>,
+        #[arg(long, required = true, value_delimiter = ',', help = "repeatable, or 12,13,14: each gets the same reply")] comment: Vec<i64>, #[arg(long, help = "your reply: what changed")] text: String, #[arg(long, default_value = "", help = "names of the files changed, comma-separated")] files: String,
+        #[arg(long, help = "<artboard id>=<HTML file or address> to republish (repeatable)")] publish: Vec<String>, #[arg(long, help = "it was a question and the text answers it")] answer: bool, #[arg(long, help = "leave it for the person to check instead of delivered")] review: bool, #[arg(long, help = "height in px of the window the page is shown for")] viewport_height: Option<f64>, #[arg(long, help = "leave vh units as they are")] keep_vh: bool,
+        #[arg(long, help = "address opened first in the same session, such as a test login (repeatable)")] before: Vec<String>, #[arg(long, help = "storageState JSON file with the login session")] state: Option<String>, #[arg(long, help = "text or CSS selector to click before the picture (repeatable, in order)")] click: Vec<String>, #[arg(long, help = "<selector>=<value> typed before the picture (repeatable, in order)")] fill: Vec<String>, #[arg(long, help = "<selector>=<option> chosen before the picture (repeatable, in order)")] select: Vec<String>, #[arg(long, help = "selector of an animated canvas to record as a looping video (repeatable)")] clip: Vec<String>, #[arg(long, help = "length of that video, 1 to 30 s")] clip_seconds: Option<u32>, #[arg(long, help = "CSS selector to wait for before the picture (repeatable, in order)")] wait: Vec<String>,
     },
     #[command(about = "Show this agent's named cursor on an element of an artboard, or remove it with --leave.")]
     Cursor {
-        #[arg(long)] canvas: String, #[arg(long)] agent: String, #[arg(long, default_value = "")] artboard: String, #[arg(long, default_value = "")] selector: String,
-        #[arg(long, default_value = "point", value_parser = ["point", "click", "select", "type"])] action: String, #[arg(long, default_value = "")] text: String,
-        #[arg(long)] leave: bool,
+        #[arg(long, help = "canvas id")] canvas: String, #[arg(long, help = "name shown on the cursor")] agent: String, #[arg(long, default_value = "", help = "artboard id")] artboard: String, #[arg(long, default_value = "", help = "CSS selector of the element")] selector: String,
+        #[arg(long, default_value = "point", value_parser = ["point", "click", "select", "type"], help = "what the cursor does")] action: String, #[arg(long, default_value = "", help = "words beside the cursor")] text: String,
+        #[arg(long, help = "remove the cursor")] leave: bool,
     },
     #[command(about = "Print one line per comment that arrives for this chat, until stopped. With --once, say nothing of the comments an agent already received and end as soon as a new one arrives: run in the background with no time limit, its end is the only thing that wakes you.")]
-    Watch { #[arg(long)] chat: String, #[arg(long)] once: bool },
+    Watch { #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, help = "end at the first new comment")] once: bool },
     #[command(about = "Block until comments arrive for this chat and return them as JSON ([] after the timeout: call again).")]
-    Wait { #[arg(long)] chat: String, #[arg(long, default_value_t = 600)] timeout: u64, #[arg(long, help = "every field of each comment, briefs included")] json: bool },
+    Wait { #[arg(long, help = "chat id of this agent")] chat: String, #[arg(long, default_value_t = 600, help = "seconds to wait")] timeout: u64, #[arg(long, help = "every field of each comment, briefs included")] json: bool },
     AgentGuide,
     #[command(about = "Serve the verbs of this CLI as MCP tools over stdio, for any agent that speaks MCP.")]
     Mcp,
