@@ -1671,9 +1671,9 @@ impl Store {
     }
 
     /// Return why the latest check of artboard `artboard_id`, or of the approved one it is the republished copy of, holds its delivery, or nothing:
-    /// its page did not open, or differences wait for the person's answer or for the fix they asked for. A check with no list of
-    /// differences holds nothing.
-    fn held_delivery(&self, artboard_id: &str) -> Result<Option<String>> {
+    /// its page did not open, the comparison the person sees could not be made (`unseen`, in the check or in the verify), or differences wait for the person's answer or for the fix they asked for.
+    /// A verify with no check at all holds nothing.
+    pub fn held_delivery(&self, artboard_id: &str) -> Result<Option<String>> {
         let mut refs = vec![(artboard_id.to_string(), self.last_verify(artboard_id)?)];
         for r in self.all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'", params![])? {
             let (k, v) = (s(&r, "k")["verify:".len()..].to_string(), serde_json::from_str::<Value>(&s(&r, "v")).unwrap_or(Value::Null));
@@ -1682,6 +1682,7 @@ impl Store {
         for (key, run) in refs {
             let c = self.fresh_check(&key, run["at"].as_str())?;
             if !c["error"].is_null() { return Ok(Some("the page did not open in the last check: run verify again".into())); }
+            if let Some(e) = [&c, &run].iter().find_map(|v| v["unseen"].as_str()) { return Ok(Some(format!("the comparison the person sees could not be made in the last check ({e}), so nobody knows what differs: run verify again"))); }
             let list = c["found"]["list"].as_array().cloned().unwrap_or_default();
             let (open, fix) = (list.iter().filter(|d| d["answer"].is_null()).count(), list.iter().filter(|d| d["answer"] == "fix").count());
             let n = |n: usize| format!("{n} difference{}", if n == 1 { "" } else { "s" });
@@ -4586,8 +4587,12 @@ mod tests {
         assert_eq!(st.set_artboard_state(&ab, "delivered").unwrap()["state"], json!("delivered"));
         st.record_check(&ab, &json!({"at": "2", "error": "no page"})).unwrap();
         assert!(why().contains("did not open"), "{}", why());
+        st.record_check(&ab, &json!({"at": "2", "unseen": "page gone"})).unwrap();
+        assert!(why().contains("page gone"), "{}", why());
         check("3", 0);
         assert!(st.set_artboard_state(&ab, "delivered").is_ok());
+        st.record_verify(&ab, &json!({"ok": true, "at": "4", "approved_version": 1, "unseen": "not kept"})).unwrap();
+        assert!(why().contains("not kept"), "{}", why());
         check("4", 1);
         st.record_verify(&ab, &json!({"ok": true, "at": "5", "approved_version": 1})).unwrap();
         assert!(st.set_artboard_state(&ab, "delivered").is_ok());

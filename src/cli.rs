@@ -206,7 +206,7 @@ pub enum Verb {
     Reopen { #[arg(long)] comment: i64, #[arg(long, default_value = "")] text: String },
     #[command(about = "Ask the person to accept or refuse an intended difference from the approved artboard, pinned on it; it never makes a delivery ok by itself.")]
     Diverge { #[arg(long)] canvas: String, #[arg(long, help = "the delivered or approved artboard")] artboard: String, #[arg(long, help = "\"<item>: <reason>\"")] text: String },
-    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. The page is compared with the data it shows.")]
+    #[command(about = "Compare the real page with the approved artboard and print one JSON line {ok, files, log, ...}; exit 0 when ok, 1 otherwise. --mode structure (the default) compares their layouts: the container (modal, panel, popover or page), its size and place, and the buttons, fields, tabs and tables, whatever the texts, images and records are; --mode pixel compares their pictures. With --url the address the artboard was frozen from, the clicks and the session it was frozen with are used again. It is ok only when run by another chat than the one that built the page (see mark --state developing); matches tells the comparison alone. found lists the differences the person sees and warning says what to do about them. The page is compared with the data it shows.")]
     Verify {
         #[arg(long)] canvas: String, #[arg(long, help = "the approved artboard")] artboard: String, #[arg(long, help = "the real page")] url: String,
         #[arg(long, default_value = "structure", value_parser = ["structure", "pixel"])] mode: String,
@@ -220,7 +220,7 @@ pub enum Verb {
     #[command(about = "Return what the person released for development: the rule, and each artboard with its layout contract and the address it is checked at.")]
     Release { #[arg(long)] canvas: String,
               #[arg(long, help = "<artboard id>=<address of the real page> (repeatable; default: the address it was frozen from)")] url: Vec<String> },
-    #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, outdated (it passed against another version than the approved one), failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open. With --file, tell instead where the person stands on each artboard of every page of the file: approved, rejected, commented (open: how many still wait) or to_see; exit 0 only when all are approved.")]
+    #[command(about = "Tell what of a canvas is proven delivered: every released artboard (every one on show before a release) as verified, divergence_accepted, held (it passed, and a difference still waits for the person or for a fix they asked for: held says which), outdated (it passed against another version than the approved one), failed or never_checked, and the comments still open; exit 0 only when all are proven and no comment is open. With --file, tell instead where the person stands on each artboard of every page of the file: approved, rejected, commented (open: how many still wait) or to_see; exit 0 only when all are approved.")]
     Coverage { #[arg(long, required_unless_present = "file", conflicts_with = "file")] canvas: Option<String>, #[arg(long, help = "file id")] file: Option<String> },
     #[command(about = "Mark an artboard as chosen (the version in use, which is not an approval: only the person approves, on the canvas), archived or active, or developing (returns its briefs and html_url to build from) or delivered (only after a passing verify or an accepted divergence). Give --canvas for an artboard of a flow: developing then also returns changes, what differs from the page frozen from the running system (see changes).")]
     Mark { #[arg(long, help = "the flow canvas, for one of its screens")] canvas: Option<String>,
@@ -1871,7 +1871,9 @@ fn own_page(url: &str) -> bool {
 /// that builds it (see `Store::builder`) and, in mode structure, no divergence waits for the person or
 /// was refused and left open. `log` has a line for each reason it is not. `files` are written to `k.out` (a new temporary folder
 /// when none): report.html with contract.json, or with side-by-side.png (approved left, delivered right, differing pixels
-/// red). The result is recorded on the server with what the person sees of the page (see `look`), and an artboard that passes with
+/// red). `found` is the list of differences the person sees (see `look`), {total, waiting, list}, `waiting` telling how many of the list have no answer of theirs, and
+/// `warning` says what the agent does about them (see `advice`); when that comparison could not be made, `unseen` tells why and the delivery is held. Neither changes `ok`, so an answer of the person needs no other
+/// verify. The result is recorded on the server with what the person sees of the page, and an artboard that passes with
 /// no difference at all is marked delivered; with differences, that waits for the person's answers.
 fn verify(k: Check) -> Value {
     let (canvas, artboard) = (k.canvas, k.artboard);
@@ -1967,12 +1969,34 @@ fn verify(k: Check) -> Value {
     let mut seen = look(canvas, &r, k.url, w, &steps, &before, state.as_deref(), prior).unwrap_or_else(|e| json!({"unseen": e}));
     (seen["at"], seen["url"], seen["approved_version"]) = (json!(at), json!(k.url), r["rev"].clone());
     let same = seen["found"]["total"] == json!(0);
-    let _ = try_call("POST", &format!("{route}/check"), Some(seen), 15);
+    (res["found"], res["unseen"]) = (seen["found"].clone(), seen["unseen"].clone());
+    if let Err(e) = try_call("POST", &format!("{route}/check"), Some(seen), 15) { res["unseen"] = json!(e); }
+    let waiting = res["found"]["list"].as_array().into_iter().flatten().filter(|d| d["answer"].is_null()).count();
+    if !res["found"].is_null() { res["found"]["waiting"] = json!(waiting); }
+    if let Some(w) = advice(waiting, res["unseen"].as_str()) { res["warning"] = json!(w); }
+    kept["unseen"] = res["unseen"].clone();
     call("POST", &format!("{route}/verify"), Some(kept), 15);
     if ok && same { let _ = try_call("POST", &format!("{route}/state"), Some(json!({"state": "delivered"})), 15); }
     if let Some(f) = res["files"].as_array_mut() { f.push(json!(abs("report.html"))); }
     (res["ok"], res["log"], res["report"], res["brief"], res["divergences"], res["at"]) = (json!(ok), json!(log), json!(abs("report.html")), brief, json!(divergences), json!(at));
     res
+}
+
+/// Return what an agent does after a verify that left `waiting` differences without the person's answer, or whose comparison for the person failed with `unseen`; nothing when there is neither.
+fn advice(waiting: usize, unseen: Option<&str>) -> Option<String> {
+    if let Some(e) = unseen { return Some(format!("The comparison the person sees could not be made ({e}). The artboard cannot be delivered until another verify makes it.")); }
+    (waiting > 0).then(|| format!("{waiting} of the differences in `found` wait for the person's answer in Compare, on the canvas, and so does the delivery. Fix the page only where it is wrong. \
+                                   Do not change it for a difference that is only other data or variable text, such as a name, the number of records or a longer text: leave it, the person decides."))
+}
+
+/// Return where an artboard stands from what the server tells of its verify, `v`: held when something holds its delivery (see `Store::held_delivery`), verified after a passing verify, divergence_accepted when the
+/// person accepted a difference, outdated when the latest verify passed against another version than the approved one, failed when it did not pass and never_checked otherwise.
+fn standing(v: &Value) -> &'static str {
+    if !v["proof"].is_null() && v["held"].is_string() { return "held"; }
+    if v["proof"]["ok"] == json!(true) { return "verified"; }
+    if !v["proof"].is_null() { return "divergence_accepted"; }
+    if v["latest"].is_null() { return "never_checked"; }
+    if v["latest"]["ok"] == json!(true) { "outdated" } else { "failed" }
 }
 
 /// Look at the page `url` as the person will: freeze it again (see `try_snapshot`), take its
@@ -2092,18 +2116,19 @@ fn handed(st: &Value) -> Vec<String> {
 }
 
 /// Return {ok, canvas, artboards, open_comments}: for each artboard of `canvas` (see `handed`) its {id, label, status, at} and for
-/// each comment of the person sent and not closed yet, a decision or a release left out, its {id, state, artboard, text}. `status` is verified after a passing verify,
-/// divergence_accepted when the person accepted a difference, outdated when the latest verify passed against another version than the approved one, failed when it did not pass and never_checked
-/// otherwise. `ok` is true when every artboard is one of the first two and no comment is open; a release is not a comment.
+/// each comment of the person sent and not closed yet, a decision or a release left out, its {id, state, artboard, text}. `status` is told by `standing`, a held one with the reason
+/// in `held`. `ok` is true when every artboard is verified or divergence_accepted and no comment is open; a release is not a comment.
 fn coverage(canvas: &str) -> Value {
     let st = call("GET", &format!("/api/canvas/{}", enc(canvas)), None, 15);
     let mut ok = true;
     let artboards: Vec<Value> = handed(&st).iter().map(|id| {
         let Some(a) = st["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == id.as_str()) else { ok = false; return json!({"id": id, "status": "gone"}) };
         let v = call("GET", &format!("/api/canvas/{}/artboards/{}/verify", enc(canvas), enc(id)), None, 15);
-        let status = if v["proof"]["ok"] == json!(true) { "verified" } else if !v["proof"].is_null() { "divergence_accepted" } else if v["latest"].is_null() { "never_checked" } else if v["latest"]["ok"] == json!(true) { "outdated" } else { "failed" };
-        ok &= !v["proof"].is_null();
-        json!({"id": id, "label": a["label"], "status": status, "at": v["latest"]["at"]})
+        let status = standing(&v);
+        ok &= ["verified", "divergence_accepted"].contains(&status);
+        let mut one = json!({"id": id, "label": a["label"], "status": status, "at": v["latest"]["at"]});
+        if status == "held" { one["held"] = v["held"].clone(); }
+        one
     }).collect();
     let open: Vec<Value> = st["comments"].as_array().into_iter().flatten()
         .filter(|c| ["open", "claimed", "doing", "asking", "failed", "review"].contains(&c["state"].as_str().unwrap_or("")) && c["anchor"]["kind"] != "release" && c["anchor"]["kind"] != "verdict")
@@ -2666,6 +2691,25 @@ mod codes {
         part.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120)).unwrap();
         assert!(!super::copying(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_verify_tells_what_waits_for_the_person_and_never_to_fix_what_is_only_data() {
+        assert_eq!(super::advice(0, None), None);
+        let two = super::advice(2, None).unwrap();
+        assert!(two.starts_with("2 of the differences") && two.contains("only other data") && two.contains("the person decides"), "{two}");
+        assert!(super::advice(0, Some("page gone")).unwrap().contains("(page gone)"));
+    }
+
+    #[test]
+    fn an_artboard_is_verified_only_when_nothing_holds_its_delivery() {
+        let at = |v| super::standing(&v);
+        assert_eq!(at(json!({"proof": {"ok": true}, "latest": {"ok": true}, "held": "1 of 1 difference"})), "held");
+        assert_eq!(at(json!({"proof": {"divergence": 3}, "latest": {"ok": false}, "held": "1 of 1 difference"})), "held");
+        assert_eq!(at(json!({"proof": {"ok": true}, "latest": {"ok": true}, "held": null})), "verified");
+        assert_eq!(at(json!({"proof": {"divergence": 3}, "latest": null, "held": null})), "divergence_accepted");
+        assert_eq!(at(json!({"proof": null, "latest": {"ok": false}, "held": "1 of 1 difference"})), "failed");
+        assert_eq!((at(json!({"proof": null, "latest": {"ok": true}})), at(json!({"proof": null, "latest": null}))), ("outdated", "never_checked"));
     }
 
     #[test]
