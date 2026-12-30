@@ -4693,7 +4693,7 @@ mod tests {
         st.delete_artboard(&three.2).unwrap();
         assert_eq!(files("attachments"), 1);
         for id in [&one.1, &one.2, &two.1, &two.2, &three.2] { assert!(st.all("SELECT k FROM meta WHERE k LIKE '%'||?||'%'", params![id]).unwrap().is_empty(), "{id}"); }
-        std::fs::remove_dir_all(&home).unwrap();
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
