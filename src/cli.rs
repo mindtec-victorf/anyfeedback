@@ -356,13 +356,13 @@ fn fail(code: &str, msg: impl std::fmt::Display) -> ! {
     std::process::exit(1)
 }
 
-/// Parse the command line; on a usage error print clap's message to stderr and `{"error":"usage","message":...}` as one JSON
+/// Parse the command line; on a usage error print clap's message to stderr and `{"error":"usage","message":...,"saved":false}` as one JSON
 /// line to stdout and end the process with status 2. `--help` and `--version` print as usual and end with status 0.
 pub fn parse() -> Cli {
     let usage = |e: clap::Error| -> ! {
         if !e.use_stderr() { e.exit() }
         let _ = e.print();
-        println!("{}", json!({"error": "usage", "message": e.to_string().lines().next().unwrap_or_default().trim_start_matches("error: ")}));
+        println!("{}", json!({"error": "usage", "message": e.to_string().lines().next().unwrap_or_default().trim_start_matches("error: "), "saved": false}));
         std::process::exit(2)
     };
     let m = Cli::command().try_get_matches().unwrap_or_else(|e| usage(e));

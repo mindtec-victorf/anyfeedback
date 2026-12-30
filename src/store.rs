@@ -28,6 +28,7 @@ pub const LISTEN_TTL: f64 = 40.0;
 /// Most chats `Store::hear` remembers at once; while that many are remembered, a new chat is not recorded.
 pub const HEARD_MAX: usize = 1000;
 pub const MAX_FLOW_FILES: usize = 5000;
+const LIVE: &str = "v.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM files t WHERE t.id=v.file_id AND t.deleted_at IS NOT NULL)";
 pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
 pub const TRASH_TTL: f64 = 14.0 * 86400.0;
 const MAX_VERSIONS: i64 = 20;
@@ -439,6 +440,19 @@ impl Store {
         db.busy_timeout(Duration::from_secs(10))?;
         if self.wal { db.execute_batch("PRAGMA synchronous=NORMAL")?; }
         Ok(db)
+    }
+
+    /// Read the JSON kept in `meta` at `key` (null when there is none or it is not valid), let `change` alter it and keep the result, in one immediate
+    /// transaction, so changes made at the same time all stay. Return the result; when `change` fails, return its error, writing nothing.
+    fn alter(&self, key: &str, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<Value> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let kept: Option<String> = tx.query_row("SELECT v FROM meta WHERE k=?", params![key], |r| r.get(0)).optional()?;
+        let mut v = kept.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        change(&mut v)?;
+        tx.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![key, v.to_string()])?;
+        tx.commit()?;
+        Ok(v)
     }
 
     /// Run one write statement inside an immediate transaction and return (rows changed, last inserted row id).
@@ -1447,11 +1461,13 @@ impl Store {
     }
 
     /// Return the versions of artboard `art` (see `ref_of`) a verify may have compared with to prove a delivery: the one the person approved and, once it is
-    /// delivered, the one it shows; none when its approval was undone. None when no approval of it was ever kept, so any will do.
+    /// delivered, the one it shows; none when its approval was undone or it never had one. None when it was approved before approvals kept a version (see `approved`), so any will do.
     fn due(&self, art: &str) -> Result<Option<Vec<i64>>> {
         let (cid, id) = self.place_of(art)?;
         let c = self.get_canvas(&cid)?;
-        let Some(rev) = self.all("SELECT rev FROM approvals WHERE canvas_id=? AND artboard_id=?", params![cid, id])?.first().and_then(|r| r["rev"].as_i64()) else { return Ok(None) };
+        let Some(rev) = self.all("SELECT rev FROM approvals WHERE canvas_id=? AND artboard_id=?", params![cid, id])?.first().and_then(|r| r["rev"].as_i64()) else {
+            return Ok(if self.approved(art)? { None } else { Some(Vec::new()) });
+        };
         let shown = c["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == id.as_str() && a["state"] == "delivered").and_then(|a| a["rev"].as_i64());
         Ok(Some([Some(rev), shown].into_iter().flatten().filter(|r| *r > 0).collect()))
     }
@@ -1539,8 +1555,10 @@ impl Store {
             let run = self.last_verify(a)?;
             if let (true, Some(due)) = (run["ok"] == true, self.due(a)?) {
                 if !run["approved_version"].as_i64().is_some_and(|n| due.contains(&n)) {
-                    let missing = due.first().map_or("the person has to approve the version of now first, and then".to_string(), |v| format!("version {v}, the one the person approved, is still to be checked:"));
-                    return Err(Error::Bad(format!("{what} cannot be delivered yet: its passing verify is of version {}; {missing} run {cmd}", run["approved_version"])));
+                    return Err(Error::Bad(match due.first() {
+                        Some(v) => format!("{what} cannot be delivered yet: its passing verify is of version {}; version {v}, the one the person approved, is still to be checked: run {cmd}", run["approved_version"]),
+                        None => format!("{what} cannot be delivered yet: it has a passing verify but no approval of the person: they approve it on the canvas first, and then run {cmd}"),
+                    }));
                 }
             }
         }
@@ -1561,21 +1579,20 @@ impl Store {
     /// url, approved_version, error, found, pictures}. Fail with `Conflict` when an answer is for another check than the one kept, whose
     /// `at` it must repeat, and with `Bad` for any other answer or for an `index` it does not have.
     pub fn record_check(&self, artboard_id: &str, change: &Value) -> Result<Value> {
-        let r = self.all("SELECT v FROM meta WHERE k=?", params![format!("check:{artboard_id}")])?;
-        let mut kept: Value = r.first().and_then(|r| serde_json::from_str(&s(r, "v")).ok()).unwrap_or_else(|| json!({}));
-        if !change["running"].is_null() {
-            kept["running"] = change["running"].clone();
-        } else if let Some(answer) = change.get("answer") {
-            if kept["at"].is_null() || kept["at"] != change["at"] { return Err(Error::Conflict("the page was checked again since".into())); }
-            if !answer.is_null() && answer != "fix" && answer != "keep" { return Err(Error::Bad("answer must be fix, keep or null".into())); }
-            let at = change["index"].as_u64().unwrap_or(u64::MAX) as usize;
-            let one = kept["found"]["list"].as_array_mut().and_then(|l| l.get_mut(at)).ok_or_else(|| Error::Bad("no such difference".into()))?;
-            one["answer"] = answer.clone();
-        } else {
-            kept = change.clone();
-        }
-        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("check:{artboard_id}"), kept.to_string()])?;
-        Ok(kept)
+        self.alter(&format!("check:{artboard_id}"), |kept| {
+            if !change["running"].is_null() {
+                kept["running"] = change["running"].clone();
+            } else if let Some(answer) = change.get("answer") {
+                if kept["at"].is_null() || kept["at"] != change["at"] { return Err(Error::Conflict("the page was checked again since".into())); }
+                if !answer.is_null() && answer != "fix" && answer != "keep" { return Err(Error::Bad("answer must be fix, keep or null".into())); }
+                let at = change["index"].as_u64().unwrap_or(u64::MAX) as usize;
+                let one = kept["found"]["list"].as_array_mut().and_then(|l| l.get_mut(at)).ok_or_else(|| Error::Bad("no such difference".into()))?;
+                one["answer"] = answer.clone();
+            } else {
+                *kept = change.clone();
+            }
+            Ok(())
+        })
     }
 
     /// Return the latest check of each artboard of `arts`, those of canvas `canvas_id`, that has one, by artboard id: the outcome kept
@@ -1995,10 +2012,10 @@ impl Store {
     /// reopened since.
     pub fn inbox(&self, chat_id: &str, since: i64) -> Result<Vec<Value>> {
         self.expire_claims()?;
-        let rows = self.all("SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id \
+        let rows = self.all(&format!("SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id \
                              LEFT JOIN artboards a ON a.id=c.artboard_id \
-                             WHERE v.chat_id=? AND c.parent_id IS NULL AND (c.state='open' OR (c.state='held' AND c.delivered_at IS NULL AND json_extract(CASE WHEN json_valid(c.meta) THEN c.meta ELSE '{}' END, '$.stopped')=1)) \
-                             AND c.seq>? ORDER BY COALESCE(c.rank, c.created_at), c.id", params![chat_id, since])?;
+                             WHERE v.chat_id=? AND {LIVE} AND c.parent_id IS NULL AND (c.state='open' OR (c.state='held' AND c.delivered_at IS NULL AND json_extract(CASE WHEN json_valid(c.meta) THEN c.meta ELSE '{{}}' END, '$.stopped')=1)) \
+                             AND c.seq>? ORDER BY COALESCE(c.rank, c.created_at), c.id"), params![chat_id, since])?;
         rows.into_iter().map(|r| {
             let mut it = self.comment_of(r);
             it["redelivered"] = json!(!it["delivered_at"].is_null());
@@ -2490,19 +2507,22 @@ impl Store {
     /// given, and return the notes as `notes` does. A note holds 1 to 2000 characters and never reaches the person's inbox or
     /// the page. Fail with `NotFound` for an unknown canvas and `Bad` for an empty or longer text.
     pub fn note(&self, canvas_id: &str, text: &str, artboard_id: &str, drop: Option<i64>) -> Result<Value> {
-        let mut out: Vec<Value> = self.notes(canvas_id)?.as_array().cloned().unwrap_or_default();
-        let id = |n: &Value| n["id"].as_i64().unwrap_or(0);
-        match drop {
-            Some(d) => out.retain(|n| id(n) != d),
-            None => {
-                let t = text.trim();
-                if t.is_empty() || t.chars().count() > 2000 { return Err(Error::Bad("a note holds 1 to 2000 characters".into())); }
-                let next = out.iter().map(id).max().unwrap_or(0) + 1;
-                out.push(json!({"id": next, "artboard_id": artboard_id, "text": t, "at": now()}));
+        self.one("SELECT id FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
+        self.alter(&format!("notes:{canvas_id}"), |kept| {
+            let mut out: Vec<Value> = kept.as_array().cloned().unwrap_or_default();
+            let id = |n: &Value| n["id"].as_i64().unwrap_or(0);
+            match drop {
+                Some(d) => out.retain(|n| id(n) != d),
+                None => {
+                    let t = text.trim();
+                    if t.is_empty() || t.chars().count() > 2000 { return Err(Error::Bad("a note holds 1 to 2000 characters".into())); }
+                    let next = out.iter().map(id).max().unwrap_or(0) + 1;
+                    out.push(json!({"id": next, "artboard_id": artboard_id, "text": t, "at": now()}));
+                }
             }
-        }
-        self.write("INSERT OR REPLACE INTO meta VALUES (?, ?)", params![format!("notes:{canvas_id}"), Value::Array(out.clone()).to_string()])?;
-        Ok(Value::Array(out))
+            *kept = Value::Array(out);
+            Ok(())
+        })
     }
 
     /// Return the shapes drawn on canvas `canvas_id`, in drawing order: the sections, texts, lists, checks, questions, notes and arrows
@@ -2945,6 +2965,7 @@ impl Store {
         if self.write("UPDATE canvases SET deleted_at=NULL WHERE id=?", params![canvas_id])?.0 != 1 {
             return Err(Error::NotFound(canvas_id.into()));
         }
+        self.resend("id", canvas_id)?;
         Ok(json!({"id": canvas_id}))
     }
 
@@ -2990,11 +3011,34 @@ impl Store {
         Ok(Value::Object(self.one("SELECT id, archived_at FROM files WHERE id=?", params![file_id], file_id)?))
     }
 
+    /// Fail with `Bad`, saying how to bring it back, when canvas `canvas_id` or its file is in the trash; an unknown canvas passes.
+    pub fn not_in_trash(&self, canvas_id: &str) -> Result<()> {
+        let r = self.all(&format!("SELECT v.deleted_at FROM canvases v WHERE v.id=? AND NOT ({LIVE})"), params![canvas_id])?;
+        match r.first() {
+            None => Ok(()),
+            Some(r) if r["deleted_at"].is_null() => Err(Error::Bad(format!("the file of canvas {canvas_id} is in the trash: restore it on the home page first"))),
+            Some(_) => Err(Error::Bad(format!("canvas {canvas_id} is in the trash: run `anyfeedback restore-canvas --canvas {canvas_id}` or restore it on the home page first"))),
+        }
+    }
+
+    /// Put the open comments that reached no agent yet, of the canvases whose `column` is `id`, last in the inbox sequence, so a chat that was already
+    /// watching while they were in the trash receives them.
+    fn resend(&self, column: &str, id: &str) -> Result<()> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids: Vec<i64> = tx.prepare(&format!("SELECT c.id FROM comments c JOIN canvases v ON v.id=c.canvas_id WHERE v.{column}=? AND c.parent_id IS NULL AND c.state='open' AND c.delivered_at IS NULL ORDER BY c.seq"))?
+            .query_map(params![id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for c in ids { let seq = next_seq(&tx)?; tx.execute("UPDATE comments SET seq=? WHERE id=?", params![seq, c])?; }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Take file `file_id` out of the trash and return {id}; fail with `NotFound` for an unknown file.
     pub fn restore_file(&self, file_id: &str) -> Result<Value> {
         if self.write("UPDATE files SET deleted_at=NULL WHERE id=?", params![file_id])?.0 != 1 {
             return Err(Error::NotFound(file_id.into()));
         }
+        self.resend("file_id", file_id)?;
         Ok(json!({"id": file_id}))
     }
 
@@ -3120,11 +3164,14 @@ impl Store {
     /// refused link, writing nothing then, and `NotFound` for an unknown item.
     pub fn annotate(&self, kind: &str, item_id: &str, b: &Value) -> Result<Value> {
         let table = match kind { "file" => "files", "page" => "canvases", "artboard" => "artboards", _ => return Err(Error::Bad("kind must be file, page or artboard".into())) };
-        let links = edit_links(self.brief_of(kind, item_id)?.get("links").and_then(|l| l.get(kind)).unwrap_or(&json!([])), b)?;
         let text = brief_text(b)?;
-        if self.write(&format!("UPDATE {table} SET brief=COALESCE(?, brief), links=? WHERE id=?"), params![text, links.to_string(), item_id])?.0 != 1 {
-            return Err(Error::NotFound(item_id.into()));
-        }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let kept: Option<String> = tx.query_row(&format!("SELECT links FROM {table} WHERE id=?"), params![item_id], |r| r.get(0)).optional()?
+            .ok_or_else(|| Error::NotFound(item_id.into()))?;
+        let links = edit_links(&kept.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null), b)?;
+        tx.execute(&format!("UPDATE {table} SET brief=COALESCE(?, brief), links=? WHERE id=?"), params![text, links.to_string(), item_id])?;
+        tx.commit()?;
         let mut out = self.brief_of(kind, item_id)?;
         if out[kind].as_str().unwrap_or("").chars().count() > 800 { out["warning"] = json!("brief is over 800 characters; keep it about 800"); }
         Ok(out)
@@ -3208,16 +3255,17 @@ impl Store {
         Ok(json!({"id": file_id, "title": title}))
     }
 
-    /// Return (title, bytes) of file `file_id` packed as .anyc: its canvases, their artboards with HTML and the blobs it names,
+    /// Return (title, bytes) of file `file_id` packed as .anyc: its canvases outside the trash, their artboards with HTML and the blobs it names,
     /// links and comments with replies and the images attached to them. A flow canvas carries every file of its flow, in the app
     /// or in its folder (see [`flow::files`]), as `flow_files` rows sorted by path, each file's bytes stored once per sha among the
-    /// assets, and only the folder's name ("flow" for one in the app) as its `flow_dir`. Fail with `NotFound` for an unknown file, with `Bad` when a flow folder
+    /// assets, and only the folder's name ("flow" for one in the app) as its `flow_dir`. Fail with `NotFound` for an unknown file, with `Bad` when the file is in the trash or a flow folder
     /// is missing, is a symlink rather than a real folder, cannot be resolved or read, or the file's flow folders hold more than [`MAX_FLOW_FILES`] files, and with a `Limit` of kind
     /// "file_bytes" when the flow files, each counted as at least [`MIN_FLOW_FILE_BYTES`], add up to more than
     /// [`crate::MAX_FILE_BYTES`].
     pub fn export_file(&self, file_id: &str) -> Result<(String, Vec<u8>)> {
-        let f = self.one("SELECT id, title FROM files WHERE id=?", params![file_id], file_id)?;
-        let mut canvases = self.all("SELECT id, title, chat_label, created_at, flow_dir, next_number FROM canvases WHERE file_id=? ORDER BY created_at", params![file_id])?;
+        let f = self.one("SELECT id, title, deleted_at FROM files WHERE id=?", params![file_id], file_id)?;
+        if !f["deleted_at"].is_null() { return Err(Error::Bad(format!("file {file_id} is in the trash: restore it on the home page first"))); }
+        let mut canvases = self.all(&format!("SELECT v.id, v.title, v.chat_label, v.created_at, v.flow_dir, v.next_number FROM canvases v WHERE v.file_id=? AND {LIVE} ORDER BY v.created_at"), params![file_id])?;
         let ids: Vec<Sql> = canvases.iter().map(|c| Sql::Text(s(c, "id"))).collect();
         let q = if ids.is_empty() { "''".to_string() } else { vec!["?"; ids.len()].join(",") };
         let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, view_h, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
@@ -3501,7 +3549,7 @@ impl Store {
         Ok(list(self.all(&format!("SELECT v.id, v.title, v.chat_id, v.chat_label, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open' \
                           AND NOT (json_extract(CASE WHEN json_valid(c.anchor) THEN c.anchor ELSE '{{}}' END, '$.kind')='release' AND c.delivered_at IS NOT NULL \
                                    AND COALESCE((SELECT r.author FROM comments r WHERE r.parent_id=c.id ORDER BY r.id DESC LIMIT 1), '')='agent')) pending \
-                          FROM canvases v WHERE {which} AND v.deleted_at IS NULL ORDER BY v.created_at"), params![chat_id])?))
+                          FROM canvases v WHERE {which} AND {LIVE} ORDER BY v.created_at"), params![chat_id])?))
     }
 }
 
@@ -3563,7 +3611,8 @@ mod tests {
         let (list, order, sent, no, hidden) = (add(&one, "List"), add(&one, "Order"), add(&one, "Mobile"), add(&one, "Old"), add(&one, "Hidden"));
         let stock = add(&two, "Stock");
         st.set_artboard_state(&list, "approved").unwrap();
-        st.record_verify(&sent, &json!({"ok": true})).unwrap();
+        st.set_artboard_state(&sent, "approved").unwrap();
+        st.record_verify(&sent, &json!({"ok": true, "approved_version": 1})).unwrap();
         st.set_artboard_state(&sent, "delivered").unwrap();
         st.set_artboard_state(&no, "rejected").unwrap();
         st.set_artboard_state(&hidden, "archived").unwrap();
@@ -4045,6 +4094,56 @@ mod tests {
     }
 
     #[test]
+    fn notes_links_and_answers_sent_at_the_same_time_all_stay() {
+        let st = Store::open(&std::env::temp_dir().join(format!("anyfeedback-same-{}", rand::random::<u64>())).join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let art = st.publish(&cid, "List", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        st.record_verify(&art, &json!({"ok": false, "at": "1"})).unwrap();
+        st.record_check(&art, &json!({"at": "1", "found": {"total": 12, "list": vec![json!({"t": "gone"}); 12]}})).unwrap();
+        std::thread::scope(|t| for i in 0..12 {
+            let (st, cid, art) = (&st, &cid, &art);
+            t.spawn(move || {
+                st.note(cid, &format!("n{i}"), "", None).unwrap();
+                st.annotate("artboard", art, &json!({"link": format!("https://example.test/{i}")})).unwrap();
+                st.record_check(art, &json!({"at": "1", "index": i, "answer": "keep"})).unwrap();
+            });
+        });
+        let ids: HashSet<i64> = st.notes(&cid).unwrap().as_array().unwrap().iter().filter_map(|n| n["id"].as_i64()).collect();
+        assert_eq!(ids.len(), 12);
+        assert_eq!(st.brief_of("artboard", &art).unwrap()["links"]["artboard"].as_array().unwrap().len(), 12);
+        let c = st.get_canvas(&cid).unwrap();
+        assert!(c["checks"][&art]["found"]["list"].as_array().unwrap().iter().all(|d| d["answer"] == "keep"));
+        assert!(matches!(st.note("nope", "x", "", None), Err(Error::NotFound(_))));
+        assert!(matches!(st.annotate("artboard", "nope", &json!({})), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn a_canvas_in_the_trash_leaves_the_inbox_and_the_export_until_it_is_restored() {
+        let st = Store::open(&std::env::temp_dir().join(format!("anyfeedback-trash-{}", rand::random::<u64>())).join("a.db")).unwrap();
+        let a = st.create_canvas("a", "chat", "", "", true).unwrap();
+        let file = a["file_id"].as_str().unwrap().to_string();
+        let one = a["id"].as_str().unwrap().to_string();
+        let two = st.create_canvas("b", "chat", "", &file, false).unwrap()["id"].as_str().unwrap().to_string();
+        let say = |c: &str| st.add_comment(c, None, &json!({"kind": "canvas"}), "hi", "Ana", false, &json!({})).unwrap()["seq"].as_i64().unwrap();
+        say(&one);
+        let last = say(&two);
+        let packed = |st: &Store| st.import_file(&st.export_file(&file).unwrap().1, "to", "").unwrap()["canvases"].clone();
+        let pending = || st.canvases_for_chat("chat").unwrap().as_array().unwrap().len();
+        assert_eq!((st.inbox("chat", 0).unwrap().len(), packed(&st), pending()), (2, json!(2), 2));
+        st.trash_canvas(&one).unwrap();
+        assert_eq!((st.inbox("chat", 0).unwrap().len(), packed(&st), pending()), (1, json!(1), 1));
+        assert!(st.not_in_trash(&one).unwrap_err().to_string().contains("restore-canvas"));
+        assert!(st.not_in_trash(&two).is_ok());
+        st.restore_canvas(&one).unwrap();
+        assert_eq!(st.inbox("chat", last).unwrap().len(), 1);
+        st.trash_file(&file).unwrap();
+        assert_eq!((st.inbox("chat", 0).unwrap().len(), pending()), (0, 0));
+        assert!(st.export_file(&file).is_err() && st.not_in_trash(&two).is_err());
+        st.restore_file(&file).unwrap();
+        assert_eq!((st.inbox("chat", 0).unwrap().len(), packed(&st)), (2, json!(2)));
+    }
+
+    #[test]
     fn a_reply_the_agent_did_not_receive_stops_the_closing_once() {
         let dir = std::env::temp_dir().join(format!("anyfeedback-hear-{}", rand::random::<u64>()));
         let st = Store::open(&dir.join("a.db")).unwrap();
@@ -4253,7 +4352,13 @@ mod tests {
         assert!(st.set_artboard_state(&ab, "delivered").is_err());
         st.record_verify(&ab, &json!({"ok": false, "delivered_artboard": "copy1"})).unwrap();
         assert!(st.set_comment_state(c, "delivered", "").is_err());
-        st.record_verify(&ab, &json!({"ok": true, "delivered_artboard": "copy1"})).unwrap();
+        st.record_verify(&ab, &json!({"ok": true, "delivered_artboard": "copy1", "approved_version": 1})).unwrap();
+        for why in [st.set_comment_state(c, "delivered", ""), st.set_artboard_state(&ab, "delivered")] {
+            assert!(why.unwrap_err().to_string().contains("no approval of the person"));
+        }
+        st.write("INSERT INTO meta VALUES (?, 'approved')", params![format!("approved:{ab}")]).unwrap();
+        assert!(!st.delivery_proof(&ab).unwrap().is_null());
+        st.set_artboard_state(&ab, "approved").unwrap();
         assert_eq!(st.set_comment_state(c, "delivered", "").unwrap()["state"], json!("delivered"));
         assert_eq!(st.set_artboard_state(&ab, "delivered").unwrap()["state"], json!("delivered"));
         let loose = st.add_comment(&cid, None, &json!({"kind": "canvas"}), "add a page", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
@@ -4275,7 +4380,8 @@ mod tests {
         let why = || st.set_artboard_state(&ab, "delivered").unwrap_err().to_string();
         let check = |at: &str, n: usize| st.record_check(&ab, &json!({"at": at, "found": {"total": n, "list": vec![json!({"t": "gone"}); n]}})).unwrap();
         let say = |at: &str, i: usize, answer: &str| st.record_check(&ab, &json!({"at": at, "index": i, "answer": answer})).unwrap();
-        st.record_verify(&ab, &json!({"ok": true, "at": "1", "delivered_artboard": "copy1"})).unwrap();
+        st.set_artboard_state(&ab, "approved").unwrap();
+        st.record_verify(&ab, &json!({"ok": true, "at": "1", "delivered_artboard": "copy1", "approved_version": 1})).unwrap();
         check("1", 3);
         assert!(why().contains("3 of 3 differences"), "{}", why());
         assert!(st.set_comment_state(c, "delivered", "").unwrap_err().to_string().contains("3 of 3 differences"));
@@ -4292,7 +4398,7 @@ mod tests {
         check("3", 0);
         assert!(st.set_artboard_state(&ab, "delivered").is_ok());
         check("4", 1);
-        st.record_verify(&ab, &json!({"ok": true, "at": "5"})).unwrap();
+        st.record_verify(&ab, &json!({"ok": true, "at": "5", "approved_version": 1})).unwrap();
         assert!(st.set_artboard_state(&ab, "delivered").is_ok());
         assert_eq!(st.get_canvas(&cid).unwrap()["checks"][&ab]["found"], Value::Null);
         let _ = std::fs::remove_dir_all(&dir);

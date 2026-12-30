@@ -131,10 +131,11 @@ is inside them, with a step-by-step you can play. The agent posts its doubts on
 the canvas, on an artboard, a node, a wire or the canvas as a whole, usually with options to answer in one click.
 
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
-When the session resumes, a hook tells the chat its id and any comments still
-pending. A new chat, as after `/clear`, is told how many comments wait for the
-other chats of the same folder, with the command that brings each canvas to it.
-It takes none by itself, since two chats may work in one folder.
+In Claude Code, when the session resumes, a hook tells the chat its id and any comments
+still pending. After `/clear` the chat is a new one and the comments stay with the
+earlier chat: the new one is told how many wait there, with the command that brings
+each canvas to it, and takes none by itself, since two chats may work in one folder.
+It knows only the chats of the same folder that Claude Code still keeps a transcript of.
 
 ## Flows
 

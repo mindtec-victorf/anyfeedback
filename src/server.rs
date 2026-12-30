@@ -799,6 +799,7 @@ impl App {
             return Ok(out);
         }
         if let Some(m) = route("dup", path) {
+            st.not_in_trash(m[0])?;
             let out = st.duplicate_artboard(m[0], &need(b, "artboard_id")?, b.get("x").and_then(Value::as_f64), b.get("y").and_then(Value::as_f64))?;
             self.emit(m[0], "artboard");
             return Ok(out);
@@ -893,6 +894,7 @@ impl App {
             let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
             let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
             if m[1] == "resolve" && b["agent"] == true { st.caught_up(cid)?; }
+            if m[1] == "answer" || m[1] == "reopen" { st.not_in_trash(st.comment(cid)?["canvas_id"].as_str().unwrap_or(""))?; }
             let mut r = match m[1] {
                 "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs, some(b, "key").as_deref())?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
@@ -922,6 +924,7 @@ impl App {
         }
         let Some(m) = route("cv", path) else { return Err(Error::NotFound(path.into())) };
         let (id, verb) = (m[0], m[1]);
+        if ["artboards", "patch", "parts", "files", "pins", "capture", "shapes", "comments", "ask", "diverge", "handover"].contains(&verb) { st.not_in_trash(id)?; }
         if verb == "patch" { return self.patch_node(id, b); }
         if verb == "parts" { return self.change_part(id, b); }
         let (r, ev) = match verb {
