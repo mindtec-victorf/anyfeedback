@@ -15,6 +15,8 @@
   still with reduced motion or with the effects off.
 - **Changing canvas with the left menu open is lighter:** the rows of the new canvas take their place without an animation behind the loading
   screen, and arrows that leave from an element are drawn once instead of once for each.
+- **Windows installs with the setup `.exe` alone:** `install.ps1` is gone, because antivirus programs block a PowerShell script that
+  downloads and runs an installer. The setup no longer uses PowerShell either.
 
 ## 2.11.1
 

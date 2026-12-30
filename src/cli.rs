@@ -77,6 +77,8 @@ pub enum Verb {
     Serve { #[arg(long)] port: Option<u16> },
     #[command(hide = true, about = "Stop the running server after the requests in progress, for an installer.")]
     Stop,
+    #[command(hide = true, about = "End the watches of the installed program when it is an older one, for an installer about to replace it.")]
+    StopOldWatches,
     #[command(about = "Create a canvas for this chat in a new file titled like it (a new topic), or in --file (another page of a topic), and return its id and URL. Asked again within 10 minutes with the same title, while the first is still empty, it returns that one, with existing: true.")]
     CreateCanvas { #[arg(long)] title: String, #[arg(long)] chat: String, #[arg(long, default_value = "")] label: String, #[arg(long, default_value = "")] file: String,
                    #[arg(long, default_value = "", help = "folder a new file goes into (by name, created when missing); a file already in a folder stays there; default: Drafts")] folder: String },
@@ -2046,6 +2048,7 @@ pub fn run(cli: Cli) {
             return;
         }
         Verb::Stop => json!({"stopped": stop()}),
+        Verb::StopOldWatches => json!({"ended": crate::watches::end_old()}),
         Verb::Mcp => { crate::mcp::serve(); return; }
         Verb::HookSessionStart => {
             if let Some(v) = hook_session_start() { println!("{v}"); }
