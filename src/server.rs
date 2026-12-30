@@ -1906,6 +1906,43 @@ mod claim_tests {
 mod lan_tests {
     use super::*;
 
+    /// A phone that opens the link with the key gets in until the deadline, writes under its first name, is told to wait past its limit, and gets the pages of a site of this computer in a sandbox.
+    #[test]
+    fn a_phone_gets_in_with_the_key_and_stays_within_its_name_its_limit_and_its_sandbox() {
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let there = site.local_addr().unwrap().port();
+        std::thread::spawn(move || for s in site.incoming() {
+            let Ok(mut s) = s else { continue };
+            let _ = std::io::Read::read(&mut s, &mut [0u8; 1024]);
+            let _ = std::io::Write::write_all(&mut s, b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi");
+        });
+        tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(async move {
+            let store = Store::open(&std::env::temp_dir().join(format!("anyfeedback-lan-{}", rand::random::<u64>())).join("a.db")).unwrap();
+            let cid = store.create_canvas("Orders", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+            let lan = Lan { key: "k".repeat(32), port: 4996, until: now() + 100.0, allowed: HashMap::new(), sites: HashSet::from([there]), task: tokio::spawn(async {}) };
+            let app = Arc::new(App { store, cuts: std::sync::mpsc::channel().0, port: 4995, events: broadcast::channel(8).0, chat: Notify::new(), presence: Mutex::default(), lan: Mutex::new(Some(lan)), views: Mutex::default(),
+                                     watchers: Mutex::default(), kept: Mutex::default(), quit: Notify::new() });
+            let ask = |ip: u8, method: &str, path: &str, body: Value| {
+                let req = Request::builder().method(method).uri(path).header(header::HOST, "192.168.0.2:4996").header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap();
+                lan_handle(State(app.clone()), axum::extract::ConnectInfo(SocketAddr::from(([192, 168, 0, ip], 5000))), req)
+            };
+            assert_eq!(ask(9, "GET", "/api/files", Value::Null).await.status(), 403);
+            let r = ask(9, "GET", &format!("/?k={}", "k".repeat(32)), Value::Null).await;
+            let cookie = r.headers()[header::SET_COOKIE].to_str().unwrap().to_string();
+            let age: u64 = cookie.split("Max-Age=").nth(1).unwrap().split(';').next().unwrap().parse().unwrap();
+            assert!(r.status() == 302 && (90..=100).contains(&age), "{cookie}");
+            let page = ask(9, "GET", &format!("/lh/{there}/x"), Value::Null).await;
+            assert_eq!((page.status().as_u16(), page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap()), (200, "sandbox allow-scripts"));
+            for name in ["Ana", "Victor"] { assert_eq!(ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x", "author": name})).await.status(), 200); }
+            assert!(app.store.get_canvas(&cid).unwrap()["comments"].as_array().unwrap().iter().all(|c| c["author"] == "Ana"));
+            for _ in 2..LAN_WRITES { ask(9, "POST", "/api/comments/0/resolve", json!({})).await; }
+            let r = ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x"})).await;
+            assert!(r.status() == 429 && r.headers().contains_key(header::RETRY_AFTER));
+            assert_eq!(ask(9, "GET", "/api/files", Value::Null).await.status(), 200, "reading has a limit of its own");
+            assert_eq!(app.store.get_canvas(&cid).unwrap()["comments"].as_array().unwrap().len(), 2);
+        });
+    }
+
     /// A phone reads what the pages show and writes what a person says or decides; every other route is refused.
     #[test]
     fn the_local_network_reaches_only_what_a_person_does_on_the_phone() {
