@@ -249,6 +249,19 @@ pub fn stored_secrets(db: &Path, packed: &[PathBuf]) -> Result<Value> {
     Ok(json!({"database": db.to_string_lossy(), "canvases": read, "found": found, "unread": unread}))
 }
 
+/// Delete in `db` canvas `id` with its artboards, their earlier versions, links, comments, images and every record kept of it or of them in `meta`, and return its id and
+/// those of its artboards; the blobs nobody names any more stay for the caller to delete.
+fn erase(db: &Connection, id: &str) -> Result<Vec<String>> {
+    let mut gone = vec![id.to_string()];
+    gone.extend(db.prepare("SELECT id FROM artboards WHERE canvas_id=?")?.query_map(params![id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+    db.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![id])?;
+    db.execute("DELETE FROM meta WHERE k IN (SELECT k FROM (SELECT k, substr(k, instr(k, ':')+1) of FROM meta WHERE instr(k, ':')>0) WHERE of=?1 OR substr(of, 1, length(?1)+1)=?1||'/' \
+                OR of IN (SELECT id FROM artboards WHERE canvas_id=?1))", params![id])?;
+    for t in ["comments", "links", "artboards"] { db.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![id])?; }
+    db.execute("DELETE FROM canvases WHERE id=?1", params![id])?;
+    Ok(gone)
+}
+
 /// Return what the reply `text` of the person to a difference decides: true for Accept, false for Refuse, in English or in Portuguese, in any case and
 /// with a full stop or an exclamation mark at the end or without; None for any other text.
 pub fn decision(text: &str) -> Option<bool> {
@@ -1942,9 +1955,11 @@ impl Store {
         tx.execute(&format!("DELETE FROM refs WHERE artboard_id=?1 OR artboard_id IN (SELECT 'c:'||id FROM ({mine}))"), params![artboard_id])?;
         tx.execute(&format!("DELETE FROM comments WHERE id IN ({mine})"), params![artboard_id])?;
         for t in ["links", "approvals"] { tx.execute(&format!("DELETE FROM {t} WHERE artboard_id=?1"), params![artboard_id])?; }
+        tx.execute("DELETE FROM meta WHERE substr(k, instr(k, ':')+1)=?1", params![artboard_id])?;
         tx.execute("DELETE FROM artboards WHERE id=?1", params![artboard_id])?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
+        self.tidy(&[artboard_id.to_string()])?;
         Ok(json!({"id": artboard_id, "canvas_id": a["canvas_id"]}))
     }
 
@@ -3073,21 +3088,35 @@ impl Store {
         Ok(json!({"id": canvas_id}))
     }
 
-    /// Delete canvas `canvas_id` for good, with its screens, links and comments, and return {id}; fail with `NotFound` for an
+    /// Delete canvas `canvas_id` for good, with its screens, links, comments, their images and its pictures that nobody else uses (see `tidy`), and return {id}; fail with `NotFound` for an
     /// unknown canvas and `Bad` for a canvas that is not in the trash.
     pub fn purge_canvas(&self, canvas_id: &str) -> Result<Value> {
         let c = self.one("SELECT id, deleted_at FROM canvases WHERE id=?", params![canvas_id], canvas_id)?;
         if c["deleted_at"].is_null() { return Err(Error::Bad(format!("canvas {canvas_id} is not in the trash"))); }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id=?1 UNION SELECT 'c:'||id FROM comments WHERE canvas_id=?1)", params![canvas_id])?;
-        for t in ["comments", "links", "artboards"] { tx.execute(&format!("DELETE FROM {t} WHERE canvas_id=?1"), params![canvas_id])?; }
-        tx.execute("DELETE FROM meta WHERE k IN ('shapes:'||?1, 'shapes-cut:'||?1, 'visit:'||?1)", params![canvas_id])?;
-        tx.execute("DELETE FROM canvases WHERE id=?1", params![canvas_id])?;
-        for kind in ["sent", "cuts"] { tx.execute("DELETE FROM meta WHERE k >= ?1 AND k < ?2", params![format!("{kind}:{canvas_id}/"), format!("{kind}:{canvas_id}0")])?; }
+        let gone = erase(&tx, canvas_id)?;
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.commit()?;
+        self.tidy(&gone)?;
         Ok(json!({"id": canvas_id}))
+    }
+
+    /// Remove the files beside the database that nobody uses once the canvases and artboards `gone` were deleted: their pictures in `shots/` (see `crate::shot::forget`) and every
+    /// image in `attachments/` that no comment or artboard has any more. No image is attached meanwhile, so one attached again is never taken away.
+    fn tidy(&self, gone: &[String]) -> Result<()> {
+        let Some(home) = self.path.parent() else { return Ok(()) };
+        crate::shot::forget(home, gone);
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for f in std::fs::read_dir(home.join("attachments")).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            let sha = name.split('.').next().unwrap_or("");
+            if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
+            if tx.query_row("SELECT 1 FROM blobs WHERE sha=?", params![sha], |_| Ok(())).optional()?.is_none() { let _ = std::fs::remove_file(f.path()); }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Return the canvases in the trash whose file is not, most recently trashed first, as {id, title, file_id, file_title,
@@ -3153,16 +3182,13 @@ impl Store {
         if f["deleted_at"].is_null() { return Err(Error::Bad(format!("file {file_id} is not in the trash"))); }
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM refs WHERE artboard_id IN (SELECT id FROM artboards WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1) \
-                    UNION SELECT 'c:'||id FROM comments WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1))", params![file_id])?;
-        for t in ["comments", "links", "artboards"] {
-            tx.execute(&format!("DELETE FROM {t} WHERE canvas_id IN (SELECT id FROM canvases WHERE file_id=?1)"), params![file_id])?;
-        }
-        tx.execute("DELETE FROM meta WHERE k IN (SELECT 'shapes:'||id FROM canvases WHERE file_id=?1 UNION SELECT 'shapes-cut:'||id FROM canvases WHERE file_id=?1)", params![file_id])?;
-        tx.execute("DELETE FROM canvases WHERE file_id=?1", params![file_id])?;
+        let canvases: Vec<String> = tx.prepare("SELECT id FROM canvases WHERE file_id=?")?.query_map(params![file_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut gone = Vec::new();
+        for c in &canvases { gone.extend(erase(&tx, c)?); }
         tx.execute("DELETE FROM blobs WHERE sha NOT IN (SELECT sha FROM refs)", [])?;
         tx.execute("DELETE FROM files WHERE id=?1", params![file_id])?;
         tx.commit()?;
+        self.tidy(&gone)?;
         Ok(json!({"id": file_id}))
     }
 
@@ -4563,6 +4589,38 @@ mod tests {
     }
 
     /// Imported comments reach no inbox, whatever their state said, until a person replies to one or reopens it.
+    #[test]
+    fn deleting_for_good_leaves_no_picture_image_or_record_that_nobody_else_uses() {
+        let home = std::env::temp_dir().join(format!("anyfeedback-gone-{}", rand::random::<u64>()));
+        let st = Store::open(&home.join("a.db")).unwrap();
+        let image = |b: &str| Store::images(&[json!(format!("data:image/png;base64,{b}"))]).unwrap();
+        let make = |title: &str, imgs: &[&str]| {
+            let c = st.create_canvas(title, "chat", "", "", false).unwrap();
+            let cid = c["id"].as_str().unwrap().to_string();
+            let a = st.publish(&cid, "A", Some("<p>1</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+            for i in imgs { st.add_comment_with(&cid, Some(&a), &json!({}), "x", "Ana", false, &json!({}), &image(i), None).unwrap(); }
+            st.record_verify(&a, &json!({"ok": true})).unwrap();
+            crate::shot::keep(&home, &format!("/a/{a}"), "1", 100, 100, 0.5, b"\x89PNG").unwrap();
+            crate::shot::keep(&home, &format!("/a/check/{cid}/{a}"), "page", 1, 1, 1.0, b"\x89PNG").unwrap();
+            (c["file_id"].as_str().unwrap().to_string(), cid, a)
+        };
+        let files = |d: &str| std::fs::read_dir(home.join(d)).unwrap().count();
+        let (one, two, three) = (make("One", &["AAAA", "BBBB"]), make("Two", &["BBBB", "CCCC"]), make("Three", &["DDDD"]));
+        std::fs::write(home.join("attachments").join("mine.txt"), "x").unwrap();
+        assert_eq!((files("attachments"), files("shots")), (5, 6));
+        st.trash_file(&one.0).unwrap();
+        assert_eq!((files("attachments"), files("shots")), (5, 6));
+        st.purge_file(&one.0).unwrap();
+        assert_eq!((files("attachments"), files("shots")), (4, 4));
+        st.trash_canvas(&two.1).unwrap();
+        st.purge_canvas(&two.1).unwrap();
+        assert_eq!((files("attachments"), files("shots")), (2, 2));
+        st.delete_artboard(&three.2).unwrap();
+        assert_eq!(files("attachments"), 1);
+        for id in [&one.1, &one.2, &two.1, &two.2, &three.2] { assert!(st.all("SELECT k FROM meta WHERE k LIKE '%'||?||'%'", params![id]).unwrap().is_empty(), "{id}"); }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     #[test]
     fn imported_comments_are_history_until_a_person_writes_or_reopens() {
         let dir = std::env::temp_dir().join(format!("anyfeedback-history-{}", rand::random::<u64>()));
