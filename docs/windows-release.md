@@ -1,6 +1,6 @@
 # Windows release: antivirus
 
-The Windows files carry no Windows certificate yet. Until certificate signing joins the release workflow, Norton and Defender may block a new version only because few people have run it.
+The setup ships without a Windows code-signing certificate, so Windows may warn of an unknown publisher. Norton and Defender may also block a new version only because few people have run it.
 
 After each release:
 
