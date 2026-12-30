@@ -160,7 +160,7 @@ fn reopen_rows(tx: &Connection, where_: &str, args: Vec<Sql>) -> Result<Vec<(i64
     };
     for (id, _) in &rows {
         let seq = next_seq(tx)?;
-        tx.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, meta=json_remove(COALESCE(meta, '{}'), '$.stopped'), seq=? WHERE id=?", params![seq, id])?;
+        tx.execute("UPDATE comments SET state='open', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, meta=json_remove(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.stopped'), seq=? WHERE id=?", params![seq, id])?;
     }
     Ok(rows)
 }
@@ -213,6 +213,29 @@ pub fn review(canvas: &Value) -> Value {
     out
 }
 
+/// Turn the comments `rows` of an .anyc file into history: a top-level one that waited for an agent (open, claimed, being worked on or
+/// held) comes back answered, or resolved when it is a decision or a release, and loses the marks that would send it later (`stopped`
+/// and `rejected` in its meta); a question still waits for the person, and a closed one stays as it was. An empty anchor, meta or
+/// files becomes an empty object or list; fail with `Bad`, naming the comment, when one is not the JSON it must be.
+fn history(rows: &mut Rows) -> Result<()> {
+    for c in rows.iter_mut() {
+        let read = |k: &str, empty: Value| -> Result<Value> {
+            let t = s(c, k);
+            if t.is_empty() { return Ok(empty); }
+            serde_json::from_str::<Value>(&t).ok().filter(|v| v.is_object() == empty.is_object() && v.is_array() == empty.is_array())
+                .ok_or_else(|| Error::Bad(format!("comment {} of the file has an unreadable {k}: nothing was imported", c["id"])))
+        };
+        let (anchor, files, mut meta) = (read("anchor", json!({}))?, read("files", json!([]))?, read("meta", json!({}))?);
+        if let Some(m) = meta.as_object_mut() { m.remove("stopped"); m.remove("rejected"); }
+        let state = s(c, "state");
+        let state = if !c["parent_id"].is_null() { "reply" }
+            else if ["asking", "review", "delivered", "failed", "answered", "resolved"].contains(&state.as_str()) { state.as_str() }
+            else if anchor["kind"] == "verdict" || anchor["kind"] == "release" { "resolved" } else { "answered" }.to_string();
+        for (k, v) in [("anchor", anchor.to_string()), ("files", files.to_string()), ("meta", meta.to_string()), ("state", state)] { c.insert(k.into(), Value::String(v)); }
+    }
+    Ok(())
+}
+
 /// Tell whether `item` of the inbox is a release its agent already received and answered, with nothing new from the person since: it stays open until its agent closes it, but it is not
 /// news.
 pub fn answered_release(item: &Value) -> bool {
@@ -224,9 +247,9 @@ pub fn answered_release(item: &Value) -> bool {
 /// `verdict` that rejects it stays, and so does a request that also names other artboards in `meta.targets`. An earlier verdict closes for
 /// good, without that mark.
 fn stop_requests(tx: &Connection, canvas_id: &str, artboard_id: &str, verdict: i64) -> Result<()> {
-    tx.execute("UPDATE comments SET meta=CASE WHEN json_extract(anchor, '$.kind')='verdict' THEN meta ELSE json_set(COALESCE(meta, '{}'), '$.rejected', state) END, state='resolved' WHERE canvas_id=?1 AND artboard_id=?2 AND id<>?3 AND parent_id IS NULL \
+    tx.execute("UPDATE comments SET meta=CASE WHEN json_extract(CASE WHEN json_valid(anchor) THEN anchor ELSE '{}' END, '$.kind')='verdict' THEN meta ELSE json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.rejected', state) END, state='resolved' WHERE canvas_id=?1 AND artboard_id=?2 AND id<>?3 AND parent_id IS NULL \
                 AND state IN ('held','open','claimed','doing','asking') \
-                AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(comments.meta, '{}'), '$.targets') t WHERE json_extract(t.value, '$.artboard_id') <> ?2)", params![canvas_id, artboard_id, verdict])?;
+                AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(comments.meta) THEN comments.meta ELSE '{}' END, '$.targets') t WHERE t.type='object' AND json_extract(t.value, '$.artboard_id') <> ?2)", params![canvas_id, artboard_id, verdict])?;
     Ok(())
 }
 
@@ -234,8 +257,8 @@ fn stop_requests(tx: &Connection, canvas_id: &str, artboard_id: &str, verdict: i
 /// closed: held and asked ones as they were, the others as open, sent again to the chat.
 fn resume_requests(tx: &Connection, canvas_id: &str, artboard_id: &str) -> Result<()> {
     let rows: Vec<(i64, String)> = {
-        let mut q = tx.prepare("SELECT id, json_extract(meta, '$.rejected') FROM comments WHERE canvas_id=? AND artboard_id=? AND parent_id IS NULL AND state='resolved' \
-                                AND json_extract(meta, '$.rejected') IS NOT NULL ORDER BY id")?;
+        let mut q = tx.prepare("SELECT id, json_extract(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.rejected') FROM comments WHERE canvas_id=? AND artboard_id=? AND parent_id IS NULL AND state='resolved' \
+                                AND json_extract(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.rejected') IS NOT NULL ORDER BY id")?;
         let r = q.query_map(params![canvas_id, artboard_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         r
     };
@@ -1697,7 +1720,7 @@ impl Store {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let ids: Vec<(i64, i64)> = {
-            let mut q = tx.prepare("SELECT id, number FROM comments WHERE canvas_id=? AND artboard_id=? AND parent_id IS NULL AND COALESCE(json_extract(anchor, '$.kind'), '')<>'verdict' ORDER BY id")?;
+            let mut q = tx.prepare("SELECT id, number FROM comments WHERE canvas_id=? AND artboard_id=? AND parent_id IS NULL AND COALESCE(json_extract(CASE WHEN json_valid(anchor) THEN anchor ELSE '{}' END, '$.kind'), '')<>'verdict' ORDER BY id")?;
             let r = q.query_map(params![of, from], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             r
         };
@@ -1974,7 +1997,7 @@ impl Store {
         self.expire_claims()?;
         let rows = self.all("SELECT c.*, v.chat_id, a.label artboard_label FROM comments c JOIN canvases v ON v.id=c.canvas_id \
                              LEFT JOIN artboards a ON a.id=c.artboard_id \
-                             WHERE v.chat_id=? AND c.parent_id IS NULL AND (c.state='open' OR (c.state='held' AND c.delivered_at IS NULL AND json_extract(COALESCE(c.meta, '{}'), '$.stopped')=1)) \
+                             WHERE v.chat_id=? AND c.parent_id IS NULL AND (c.state='open' OR (c.state='held' AND c.delivered_at IS NULL AND json_extract(CASE WHEN json_valid(c.meta) THEN c.meta ELSE '{}' END, '$.stopped')=1)) \
                              AND c.seq>? ORDER BY COALESCE(c.rank, c.created_at), c.id", params![chat_id, since])?;
         rows.into_iter().map(|r| {
             let mut it = self.comment_of(r);
@@ -2002,7 +2025,7 @@ impl Store {
         let mut args: Vec<Sql> = vec![Sql::Real(now())];
         args.extend(ids.iter().map(|i| Sql::Integer(*i)));
         self.write(&format!("UPDATE comments SET delivered_at=? WHERE id IN ({q}) AND delivered_at IS NULL"), params_from_iter(args))?;
-        self.write(&format!("UPDATE comments SET state='resolved' WHERE id IN ({q}) AND state='open' AND json_extract(anchor, '$.kind')='verdict' AND json_extract(anchor, '$.verdict')<>'rejected' \
+        self.write(&format!("UPDATE comments SET state='resolved' WHERE id IN ({q}) AND state='open' AND json_extract(CASE WHEN json_valid(anchor) THEN anchor ELSE '{{}}' END, '$.kind')='verdict' AND json_extract(CASE WHEN json_valid(anchor) THEN anchor ELSE '{{}}' END, '$.verdict')<>'rejected' \
                              AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id=comments.id)"), params_from_iter(ids.iter()))?;
         for id in ids { self.heard_all(*id)?; }
         Ok(rows.iter().map(|r| s(r, "canvas_id")).collect())
@@ -2280,7 +2303,7 @@ impl Store {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let seq = next_seq(&tx)?;
-        let n = tx.execute("UPDATE comments SET state='held', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, step='', seq=?, meta=json_set(COALESCE(meta, '{}'), '$.stopped', 1) \
+        let n = tx.execute("UPDATE comments SET state='held', claimed_by=NULL, claimed_at=NULL, delivered_at=NULL, step='', seq=?, meta=json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.stopped', 1) \
                             WHERE id=? AND parent_id IS NULL AND state IN ('claimed','doing')", params![seq, comment_id])?;
         if n != 1 { return Err(Error::Conflict(format!("no agent works on comment {comment_id}"))); }
         tx.commit()?;
@@ -2571,7 +2594,7 @@ impl Store {
                 let done = |x: &Value| x["items"].as_array().into_iter().flatten().map(|i| i["done"].clone()).collect::<Vec<_>>();
                 if done(&out[p]) != done(&item) {
                     let text = shapes::ticks(&item);
-                    let n = tx.execute("UPDATE comments SET text=? WHERE canvas_id=? AND state='open' AND delivered_at IS NULL AND json_extract(meta, '$.via')='ticks' AND json_extract(anchor, '$.shape')=?",
+                    let n = tx.execute("UPDATE comments SET text=? WHERE canvas_id=? AND state='open' AND delivered_at IS NULL AND json_extract(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.via')='ticks' AND json_extract(CASE WHEN json_valid(anchor) THEN anchor ELSE '{}' END, '$.shape')=?",
                                        params![text, canvas_id, item["id"].as_str()])?;
                     if n == 0 { insert_comment(&tx, canvas_id, None, &anchor, &text, author, false, &json!({"via": "ticks"}), None)?; }
                 }
@@ -3262,20 +3285,21 @@ impl Store {
     }
 
     /// Load the .anyc bytes `data` as a new file with new canvas, artboard and comment ids, bound to `chat_id` ("" for none),
-    /// titled `title` or the title stored in the file, and return {id, title, canvases, flows, warnings}; comments claimed when the file was
-    /// saved come back open. The `flow_files` of each canvas become its flow, kept in the app (see [`shelf`]), and `flows` lists
+    /// titled `title` or the title stored in the file, and return {id, title, canvases, flows, warnings}; the comments come back as history
+    /// (see `history`), which reaches no chat until a person replies to one or reopens it. The `flow_files` of each canvas become its flow, kept in the app (see [`shelf`]), and `flows` lists
     /// {canvas} for those canvases. Any other canvas has no folder: the folder path a version 1 or 2 file was saved
     /// with is ignored, and `warnings` names each canvas that came without its flow folder that way. Base64 data: URIs in the HTML are moved to blobs as by `publish`; the file's own blobs whose bytes match
     /// their SHA-256 are stored too, each artboard's `refs` are the blobs its HTML names, and each comment gets back the images
     /// the file lists for it under the meta key `comment_images`. The shapes of each canvas come back too, `warnings` telling
     /// how many were refused (see `restore_shapes`). Fail with `Bad` when `data` is not
-    /// a valid .anyc file or one of its flow files has a path refused by [`flow::check_rel`], appears twice in its canvas, belongs
+    /// a valid .anyc file, one of its comments has an anchor, meta or files that is not the JSON it must be, or one of its flow files has a path refused by [`flow::check_rel`], appears twice in its canvas, belongs
     /// to no canvas of the file or has no matching asset, or the file holds more than [`MAX_FLOW_FILES`] flow files, writing
     /// nothing then; with the `Limit` of [`crate::check_page`] when one of its canvases fails it, and with a `Limit` of kind
     /// "file_bytes" when its screens' HTML and distinct blobs plus its flow files, each counted as at least
     /// [`MIN_FLOW_FILE_BYTES`], pass [`crate::MAX_FILE_BYTES`].
     pub fn import_file(&self, data: &[u8], chat_id: &str, title: &str) -> Result<Value> {
         let mut d = anyc::unpack(data)?;
+        history(&mut d.comments)?;
         let mut assets: HashMap<String, Blob> = std::mem::take(&mut d.assets).into_iter()
             .filter(|b| format!("{:x}", sha2::Sha256::digest(&b.data)) == b.sha).map(|b| (b.sha.clone(), b)).collect();
         for a in d.artboards.iter_mut() {
@@ -3449,12 +3473,10 @@ impl Store {
             let parent = c["parent_id"].as_i64();
             if parent.is_some_and(|p| !mmap.contains_key(&p)) { continue; }
             let seq = if parent.is_none() { next_seq(&tx)? } else { 0 };
-            let state = if c["state"] == "claimed" { "open".to_string() } else { s(c, "state") };
-            let nonempty = |k: &str, d: &str| { let v = s(c, k); if v.is_empty() { d.to_string() } else { v } };
             tx.execute("INSERT INTO comments (canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, seq, meta) \
                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                       params![cid, art(&c["artboard_id"]), parent.map(|p| mmap[&p]), c["number"].as_i64(), nonempty("anchor", "{}"), c["text"].as_str(),
-                               c["author"].as_str(), nonempty("files", "[]"), state, c["reason"].as_str(), or_now(&c["created_at"]), seq, nonempty("meta", "{}")])?;
+                       params![cid, art(&c["artboard_id"]), parent.map(|p| mmap[&p]), c["number"].as_i64(), s(c, "anchor"), c["text"].as_str(),
+                               c["author"].as_str(), s(c, "files"), s(c, "state"), c["reason"].as_str(), or_now(&c["created_at"]), seq, s(c, "meta")])?;
             if let Some(old) = c["id"].as_i64() { mmap.insert(old, tx.last_insert_rowid()); }
         }
         tx.commit()?;
@@ -3477,7 +3499,7 @@ impl Store {
     /// Return the canvases outside the trash whose chat matches `which`, an SQL condition on `chat_id`, as `canvases_for_chat` does.
     fn pending(&self, which: &str, chat_id: &str) -> Result<Value> {
         Ok(list(self.all(&format!("SELECT v.id, v.title, v.chat_id, v.chat_label, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open' \
-                          AND NOT (json_extract(c.anchor, '$.kind')='release' AND c.delivered_at IS NOT NULL \
+                          AND NOT (json_extract(CASE WHEN json_valid(c.anchor) THEN c.anchor ELSE '{{}}' END, '$.kind')='release' AND c.delivered_at IS NOT NULL \
                                    AND COALESCE((SELECT r.author FROM comments r WHERE r.parent_id=c.id ORDER BY r.id DESC LIMIT 1), '')='agent')) pending \
                           FROM canvases v WHERE {which} AND v.deleted_at IS NULL ORDER BY v.created_at"), params![chat_id])?))
     }
@@ -4319,6 +4341,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Imported comments reach no inbox, whatever their state said, until a person replies to one or reopens it.
+    #[test]
+    fn imported_comments_are_history_until_a_person_writes_or_reopens() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-history-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("t", "from", "", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        for (i, state) in ["open", "claimed", "doing", "held", "reply", "resolved", "asking"].iter().enumerate() {
+            let id = st.add_comment(&cid, None, &json!({"kind": "canvas"}), &format!("n{i}"), "Ana", false, &json!({"stopped": 1, "rejected": "open"})).unwrap()["id"].as_i64().unwrap();
+            st.write("UPDATE comments SET state=? WHERE id=?", params![state, id]).unwrap();
+        }
+        let release = st.add_comment(&cid, None, &json!({"kind": "release"}), "go", "Ana", false, &json!({})).unwrap()["id"].clone();
+        let got = st.import_file(&st.export_file(&fid).unwrap().1, "to", "").unwrap();
+        let new = st.get_file(got["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
+        let list = st.get_canvas(&new).unwrap()["comments"].clone();
+        assert_eq!(list.as_array().unwrap().iter().map(|c| c["state"].as_str().unwrap()).collect::<Vec<_>>(),
+                   ["answered", "answered", "answered", "answered", "answered", "resolved", "asking", "resolved"]);
+        assert!(release.is_i64() && list[0]["meta"] == json!({}));
+        assert!(st.inbox("to", 0).unwrap().is_empty());
+        assert_eq!((st.release(&new, None).unwrap(), st.canvases_for_chat("to").unwrap()[0]["pending"].clone()), (0, json!(0)));
+        st.answer(list[0]["id"].as_i64().unwrap(), "yes, do it", "Ana", false).unwrap();
+        st.reopen_comment(list[3]["id"].as_i64().unwrap(), "").unwrap();
+        assert_eq!(st.inbox("to", 0).unwrap().iter().map(|i| i["text"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["n0", "n3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file whose comments hold broken JSON, or whose database holds more than this app saves in one, is refused whole.
+    #[test]
+    fn a_file_with_broken_json_or_another_schema_is_refused() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-badanyc-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let c = st.create_canvas("t", "chat", "", "", false).unwrap();
+        let (cid, fid) = (c["id"].as_str().unwrap().to_string(), c["file_id"].as_str().unwrap().to_string());
+        st.add_comment(&cid, None, &json!({"kind": "canvas"}), "x", "Ana", false, &json!({})).unwrap();
+        let packed = st.export_file(&fid).unwrap().1;
+        let other = Store::open(&dir.join("b.db")).unwrap();
+        let mut bad: Vec<String> = ["anchor", "meta", "files"].iter().flat_map(|k| ["{bad", "7", "\"x\""].map(|v| format!("UPDATE comments SET {k}='{v}'"))).collect();
+        bad.extend(["UPDATE comments SET meta='[]'", "UPDATE comments SET files='{}'", "CREATE VIEW v AS SELECT 1", "CREATE TRIGGER g AFTER INSERT ON meta BEGIN DELETE FROM meta; END", "CREATE TABLE extra (a)",
+            "ALTER TABLE comments ADD COLUMN more TEXT", "ALTER TABLE comments ADD COLUMN made TEXT AS (text)", "CREATE INDEX i ON meta(v)", "CREATE VIRTUAL TABLE t USING fts5(a)",
+            "ALTER TABLE links RENAME TO kept; CREATE VIEW links AS SELECT * FROM kept", "ALTER TABLE meta RENAME TO kept; CREATE VIEW meta AS SELECT * FROM kept"].map(String::from));
+        for sql in bad { assert!(matches!(other.import_file(&edited(&packed, &sql), "", ""), Err(Error::Bad(_))), "{sql}"); }
+        assert!(other.list_files("", false).unwrap().as_array().unwrap().is_empty());
+        other.import_file(&edited(&packed, "UPDATE comments SET anchor='', meta=NULL, files=NULL"), "", "").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A comment row with broken JSON already in the database hides no other comment from the inbox.
+    #[test]
+    fn a_broken_row_does_not_close_the_inbox() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-badrow-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = s(st.create_canvas("t", "chat", "", "", false).unwrap().as_object().unwrap(), "id");
+        let ids: Vec<i64> = (0..3).map(|i| st.add_comment(&cid, None, &json!({"kind": "canvas"}), &format!("n{i}"), "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap()).collect();
+        st.write("UPDATE comments SET anchor='{bad', meta='{bad', files='{bad', state=CASE WHEN id=?1 THEN 'held' ELSE state END WHERE id<=?2", params![ids[0], ids[1]]).unwrap();
+        let texts = |st: &Store| st.inbox("chat", 0).unwrap().iter().map(|i| i["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(texts(&st), ["n1", "n2"]);
+        assert_eq!(st.canvases_for_chat("chat").unwrap()[0]["pending"], json!(2));
+        st.deliver(&ids).unwrap();
+        st.claim(ids[1], "chat").unwrap();
+        st.stop(ids[1]).unwrap();
+        st.release(&cid, None).unwrap();
+        assert_eq!(texts(&st).len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn flow_rows(packed: &[u8]) -> Vec<(String, String)> {
         anyc::unpack(packed).unwrap().flow_files.iter().map(|r| (s(r, "path"), s(r, "sha"))).collect()
     }
@@ -4372,7 +4459,9 @@ mod tests {
             assert_eq!(shelf::read(&d1.join(p)).unwrap(), before[i]);
         }
         assert_eq!(other.get_canvas(&c1).unwrap()["artboards"].as_array().unwrap().len(), 5);
-        assert_eq!(comments(&other, &c1), old_comments);
+        let mut history = old_comments;
+        history[0][4] = json!("answered");
+        assert_eq!(comments(&other, &c1), history);
         shelf::write(&d1.join("shared/app.css"), b"changed").unwrap();
         assert_eq!(shelf::read(&d2.join("shared/app.css")).unwrap(), *before.last().unwrap());
         assert_eq!(other.get_canvas(&c2).unwrap()["artboards"].as_array().unwrap().len(), 5);

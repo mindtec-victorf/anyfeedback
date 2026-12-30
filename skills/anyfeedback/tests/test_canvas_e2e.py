@@ -2869,13 +2869,221 @@ def test_ctrl_enter_outside_a_text_field_sends_every_held_comment(setup):
         api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": t, "author": "V", "held": True})
     expect(page.locator("#t-send")).to_be_visible(timeout=4000)
     expect(page.locator("#t-send")).to_have_attribute("data-tip", "Send  Ctrl+Enter")
-    page.frame_locator(f'iframe[data-artboard="{a}"]').locator("body").press("Control+Enter")
-    expect(page.locator("#t-send")).to_be_hidden(timeout=4000)
-    assert until(lambda: {x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]}, lambda x: x == {"open"}) == {"open"}
-    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "three", "author": "V", "held": True})
-    expect(page.locator("#t-send")).to_be_visible(timeout=4000)
     page.locator("body").press("Control+Enter")
     expect(page.locator("#t-send")).to_be_hidden(timeout=4000)
+    assert until(lambda: {x["state"] for x in api(base, "GET", f"/api/canvas/{c}")["comments"]}, lambda x: x == {"open"}) == {"open"}
+
+
+FORGER = """<!doctype html><body style="margin:0;height:600px"><h1 data-testid="title" style="font-size:40px">Orders</h1><script>
+const say = (type, m) => parent.postMessage(Object.assign({ anyfeedback: 1, type }, m), "*");
+const anchor = { kind: "verdict", verdict: "approved", selector: "h1", tag: "h1", text: "Orders", rel: { x: 0.5, y: 0.5 }, rect: { x: 0, y: 0, w: 300, h: 50 } };
+setInterval(() => {
+  say("press");
+  say("edited", { anchor, before: "Orders", after: "FORGED" });
+  say("picked", { kind: "point", anchor, x: 20, y: 20, name: "FORGED", label: "h1" });
+  say("context", { x: 20, y: 20, layers: [{ label: "FORGED", anchor, x: 20, y: 20, depth: 0 }] });
+  say("key", { key: "combo", code: "KeyT", ctrl: false, alt: false, shift: false });
+  say("key", { key: "combo", code: "Digit1", ctrl: false, alt: false, shift: false });
+  say("key", { key: "send" });
+  say("done");
+  parent.focus();
+}, 250);
+</script></body>"""
+
+
+def test_an_artboard_alone_never_writes_or_sends_a_comment(browser, base):
+    """Its script says what a person would do; with no press of the person inside it nothing happens, in any mode."""
+    c = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-forge", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Forger", "html": FORGER, "width": 800, "height": 600})["id"]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "mine", "author": "Ana", "held": True})
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which?", "options": ["One", "Two"]})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    _live(page, a)
+    says = lambda: [(x["text"], x["state"], len(x["replies"])) for x in api(base, "GET", f"/api/canvas/{c}")["comments"]]
+    kept = [("mine", "held", 0), ("Which?", "asking", 0)]
+    page.wait_for_timeout(1500)
+    assert says() == kept
+    expect(page.locator(".ctx, .composer")).to_have_count(0)
+    expect(page.locator("#t-text")).to_have_attribute("aria-pressed", "false")
+    for mode in ("#t-text", "#t-com"):
+        page.locator(mode).click()
+        page.wait_for_timeout(1500)
+        assert says() == kept
+        expect(page.locator(".ctx, .composer")).to_have_count(0)
+    page.locator("#t-move").click()
+    page.mouse.click(*_spot(page, a, 0.6, 0.7))
+    page.wait_for_timeout(1500)
+    assert says() == kept
+    expect(page.locator("#t-text")).to_have_attribute("aria-pressed", "false")
+    page.close()
+
+
+def _spot(page, a, x, y):
+    """Give the point of the window at the fractions `x` and `y` of the page of artboard `a` on screen, which must be over that page."""
+    box = page.locator(f'iframe[data-artboard="{a}"]').bounding_box()
+    at = box["x"] + box["width"] * x, box["y"] + box["height"] * y
+    assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).dataset.artboard", list(at)) == a
+    return at
+
+
+KEYBOARD = """<!doctype html><body style="margin:0;height:600px"><h1 data-testid="title" style="font-size:40px;width:300px">Orders</h1>
+<input data-testid="field" style="position:absolute;left:20px;top:200px;width:200px;height:30px"></body>"""
+
+
+@pytest.fixture
+def keyboard(browser, base):
+    """A canvas with a held comment, a question with two choices and an artboard with a title, a field and empty space."""
+    c = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-keys", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Page", "html": KEYBOARD, "width": 800, "height": 600})["id"]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "mine", "author": "Ana", "held": True})
+    q = api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which?", "options": ["One", "Two"]})["id"]
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    _live(page, a)
+    says = lambda: {x["text"]: (x["state"], [r["text"] for r in x["replies"]]) for x in api(base, "GET", f"/api/canvas/{c}")["comments"]}
+    yield page, page.frame_locator(f'iframe[data-artboard="{a}"]'), says, lambda: page.mouse.click(*_spot(page, a, 0.6, 0.7))
+    page.close()
+
+
+def test_the_shortcuts_go_on_after_a_click_in_an_artboard(keyboard):
+    """T works after a click on empty space of the page, which neither moves the view nor scrolls; a digit that answers and Ctrl+Enter wait for a press on the canvas."""
+    page, inside, says, blank = keyboard
+    where = lambda: page.evaluate("[getComputedStyle(document.getElementById('world')).transform, scrollX, scrollY]")
+    _open_panel(page)
+    _settle(page)
+    before = where()
+    blank()
+    page.wait_for_timeout(200)
+    assert where() == before
+    page.keyboard.press("KeyT")
+    expect(page.locator("#t-text")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("KeyT")
+    expect(page.locator("#t-text")).to_have_attribute("aria-pressed", "false")
+    blank()
+    page.wait_for_timeout(200)
+    page.keyboard.press("Digit2")
+    page.keyboard.press("Control+Enter")
+    page.wait_for_timeout(500)
+    assert says() == {"mine": ("held", []), "Which?": ("asking", [])}
+    page.locator("#t-move").click()
+    page.keyboard.press("Digit2")
+    assert until(lambda: says()["Which?"][1], lambda x: x == ["Two"]) == ["Two"]
+    page.keyboard.press("Control+Enter")
+    assert until(lambda: says()["mine"][0], lambda x: x == "open") == "open"
+
+
+def test_a_field_of_the_artboard_keeps_the_keyboard(keyboard):
+    """What is typed in a field of the page stays there and works no shortcut of the canvas."""
+    page, inside, says, blank = keyboard
+    _open_panel(page)
+    field = inside.locator('[data-testid="field"]')
+    field.click()
+    page.wait_for_timeout(300)
+    page.keyboard.type("t12")
+    page.keyboard.press("Control+Enter")
+    expect(field).to_have_value("t12")
+    expect(page.locator("#t-text")).to_have_attribute("aria-pressed", "false")
+    page.wait_for_timeout(500)
+    assert says() == {"mine": ("held", []), "Which?": ("asking", [])}
+
+
+@pytest.mark.parametrize("grab", ['parent.postMessage({ anyfeedback: 1, type: "done" }, "*")', "parent.focus()"])
+def test_an_artboard_that_moves_the_keyboard_answers_and_sends_nothing(browser, base, grab):
+    """What the person types in a field of the page never answers a question nor sends drafts, even when the page gives the keyboard to the canvas."""
+    c = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-grab", "chat_label": "p"})["id"]
+    a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Page", "html": KEYBOARD + f"<script>setInterval(() => {{ {grab} }}, 40)</script>", "width": 800, "height": 600})["id"]
+    api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "mine", "author": "Ana", "held": True})
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which?", "options": ["One", "Two"]})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    _settle(page)
+    _open_panel(page)
+    _live(page, a)
+    page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="field"]').click()
+    page.wait_for_timeout(400)
+    page.keyboard.type("2")
+    page.keyboard.press("Control+Enter")
+    page.wait_for_timeout(800)
+    assert [(x["state"], len(x["replies"])) for x in api(base, "GET", f"/api/canvas/{c}")["comments"]] == [("held", 0), ("asking", 0)]
+    page.close()
+
+
+def test_ctrl_enter_in_a_text_edit_keeps_a_draft_and_sends_nothing(keyboard):
+    """Holding the keys down does not send either; the next shortcut then reaches the canvas."""
+    page, inside, says, blank = keyboard
+    page.locator("#t-text").click()
+    inside.locator('[data-testid="title"]').click()
+    page.keyboard.press("End")
+    page.keyboard.type(" today")
+    page.keyboard.down("Control")
+    for _ in range(4):
+        page.keyboard.down("Enter")
+        page.wait_for_timeout(80)
+    page.keyboard.up("Enter")
+    page.keyboard.up("Control")
+    until(lambda: len(says()), lambda n: n == 3)
+    page.wait_for_timeout(500)
+    assert sorted(v[0] for v in says().values()) == ["asking", "held", "held"]
+    page.keyboard.press("KeyT")
+    expect(page.locator("#t-text")).to_have_attribute("aria-pressed", "false")
+
+
+def test_a_click_in_the_artboard_leaves_the_open_comment_open(keyboard):
+    """A click on empty space of the page neither closes the comment being written nor loses its text."""
+    page, inside, says, blank = keyboard
+    page.keyboard.press("KeyC")
+    inside.locator('[data-testid="title"]').click()
+    page.locator(".composer textarea").fill("Bigger")
+    page.locator("#t-move").click()
+    kept = page.locator(".composer textarea").count()
+    blank()
+    page.wait_for_timeout(500)
+    assert kept and page.locator(".composer textarea").count() == kept
+    expect(page.locator(".composer textarea")).to_have_value("Bigger")
+
+
+def test_a_real_press_in_an_artboard_picks_edits_and_opens_the_layers(setup):
+    """What the person does inside the artboard goes on as before: a pick, an area drawn for longer than a gesture lasts, a group, the layers and Escape."""
+    page, base, c, a = setup
+    button = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')
+    page.keyboard.press("KeyC")
+    button.click()
+    page.locator(".composer textarea").fill("Pin")
+    page.keyboard.press("Enter")
+    expect(page.locator(".composer:not(.closing)")).to_have_count(0)
+    comment_mode = lambda: page.locator("#t-com").get_attribute("aria-pressed") == "true" or page.locator("#t-com").click()
+    comment_mode()
+    page.mouse.move(*_spot(page, a, 0.02, 0.02))
+    page.mouse.down()
+    page.mouse.move(*_spot(page, a, 0.3, 0.3), steps=4)
+    page.wait_for_timeout(6000)
+    page.mouse.move(*_spot(page, a, 0.6, 0.6), steps=4)
+    page.mouse.up()
+    page.locator(".composer textarea").fill("Area")
+    page.keyboard.press("Enter")
+    expect(page.locator(".composer:not(.closing)")).to_have_count(0)
+    comment_mode()
+    page.keyboard.down("Shift")
+    page.mouse.click(*_spot(page, a, 0.5, 0.5))
+    page.mouse.click(*_spot(page, a, 0.8, 0.8))
+    page.keyboard.up("Shift")
+    expect(page.locator(".composer .spot")).to_have_count(2)
+    page.keyboard.press("Escape")
+    page.locator("#t-move").click()
+    button.click(button="right")
+    expect(page.locator(".ctx .layer").first).to_be_visible()
+    page.locator(".ctx .layer").last.click()
+    page.locator(".composer textarea").fill("Bigger")
+    button.click()
+    page.keyboard.press("Escape")
+    expect(page.locator(".composer textarea")).to_be_focused()
+    page.keyboard.press("Escape")
+    got = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], lambda x: len(x) == 3)
+    assert [(x["text"], x["state"], x["anchor"].get("kind")) for x in got] == [("Pin", "held", None), ("Area", "held", "area"), ("Bigger", "held", None)]
+    assert "export" in got[0]["anchor"]["selector"]
 
 
 def test_header_shows_chat_then_phone_then_release_and_the_chip_says_if_the_agent_listens(setup):
