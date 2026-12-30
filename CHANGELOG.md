@@ -10,6 +10,11 @@
 - **The list of files opens without reading every canvas:** it asks only for what waits for you, when it opens and each time its window
   comes to the front. The first search inside the files now reads the canvases when you ask for it, several at the same time, so it
   takes longer than the next ones.
+- **The loading screen shows how far it got:** the bar moves when the canvas was asked for, when the server answered, when the answer was read
+  and when the artboards are in place, and says what it is doing. A light runs over it all the while, also when the page is busy, and stays
+  still with reduced motion or with the effects off.
+- **Changing canvas with the left menu open is lighter:** the rows of the new canvas take their place without an animation behind the loading
+  screen, and arrows that leave from an element are drawn once instead of once for each.
 
 ## 2.11.1
 

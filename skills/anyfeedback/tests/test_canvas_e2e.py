@@ -3739,6 +3739,99 @@ def test_every_canvas_opened_after_another_shows_the_loading_screen_until_it_is_
     page.close()
 
 
+LOADER_MOVES = """() => document.getElementById('ld-bar').getAnimations({ subtree: true }).filter((x) => x.playState === 'running' && x.effect.getComputedTiming().iterations === Infinity)
+    .map((x) => [...new Set(x.effect.getKeyframes().flatMap(Object.keys))].filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k)))"""
+
+
+def _watch_loader_bar(page: Page) -> None:
+    """Keep in `window.steps` every value the bar of the loading screen takes from now on, how much of it is filled then, once its transition ends, in %
+    (null while it is hidden), the frames drawn until then and the time."""
+    page.evaluate("""() => {
+        const bar = document.getElementById('ld-bar'), set = bar.setAttribute.bind(bar);
+        let frames = 0;
+        const beat = () => { frames++; requestAnimationFrame(beat); };
+        beat();
+        const filled = () => {
+            const u = bar.firstElementChild, whole = bar.getBoundingClientRect().width;
+            u.style.transition = 'none';
+            const part = u.getBoundingClientRect().width;
+            u.style.transition = '';
+            return whole ? 100 * part / whole : null;
+        };
+        window.steps = [];
+        bar.setAttribute = (k, v) => { set(k, v); if (k === 'aria-valuenow') window.steps.push({ now: Number(v), filled: filled(), frames, at: performance.now() }); };
+    }""")
+
+
+def test_the_bar_of_the_loading_screen_follows_what_happened_and_moves_while_it_waits(browser, base):
+    a, b = _titled(base, "Steps one", "Steps two")
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{a}")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    _watch_loader_bar(page)
+    with _answers_held(page, b) as held:
+        assert _covered_at_once(page, b)
+        _asked(page, held[b])
+        expect(page.get_by_role("progressbar", name=re.compile("Opening the canvas|Abrindo o canvas"))).to_have_attribute("aria-valuenow", "5")
+        expect(page.locator("#ld-txt")).to_have_text(re.compile("Fetching the artboards|Buscando as pranchetas"))
+        assert {s["now"] for s in page.evaluate("window.steps")} == {0, 5}
+        assert page.evaluate(LOADER_MOVES) == [["transform"]]
+    expect(page.locator("#loader")).to_be_hidden(timeout=10000)
+    steps = page.evaluate("window.steps")
+    now = [s["now"] for s in steps]
+    assert now == sorted(now) and {0, 5, 10, 15, 65, 100} <= set(now) and now[-1] == 100
+    assert all(abs(s["filled"] - s["now"]) < 1 for s in steps if s["now"])
+    placed, ready = (next(s for s in steps if s["now"] == n) for n in (65, 100))
+    assert ready["frames"] > placed["frames"] or ready["at"] - placed["at"] > 90
+    page.close()
+
+
+@pytest.mark.parametrize("quiet", ["reduced motion", "effects off"])
+def test_the_loading_screen_keeps_still_for_who_asks_for_no_motion(browser, base, quiet):
+    a, b = _titled(base, "Still one", "Still two")
+    page = browser.new_page(viewport={"width": 1600, "height": 900}, reduced_motion="reduce" if quiet == "reduced motion" else "no-preference")
+    open_canvas(page, f"{base}/c/{a}")
+    if quiet == "effects off":
+        page.evaluate("UI.effects('off')")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    with _answers_held(page, b) as held:
+        assert _covered_at_once(page, b)
+        _asked(page, held[b])
+        expect(page.locator("#ld-bar")).to_have_attribute("aria-valuenow", "5")
+        assert page.evaluate("document.getElementById('ld-bar').getAnimations({ subtree: true }).length") == 0
+    expect(page.locator("#loader")).to_be_hidden(timeout=10000)
+    expect(page.locator("#title")).to_have_text("Still two")
+    page.close()
+
+
+def test_the_rows_of_another_canvas_take_their_place_in_the_menu_without_moving(browser, base):
+    a, b = _titled(base, "Rows one", "Rows two")
+    for c in (a, b):
+        for i in range(6):
+            api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"Row {i}", "html": PAGE_A})
+    page = browser.new_page(viewport={"width": 1600, "height": 900})
+    open_canvas(page, f"{base}/c/{a}")
+    page.locator("#t-nav").click()
+    expect(page.locator(f'.nav a[data-id="{b}"]')).to_be_visible()
+    expect(page.locator("#nav-boards .brd")).to_have_count(7)
+    page.evaluate("""() => {
+        const real = Element.prototype.animate;
+        window.moved = [];
+        Element.prototype.animate = function (...o) { if (this.matches('.nav .brd')) window.moved.push(this.textContent); return real.apply(this, o); };
+    }""")
+    _covered_at_once(page, b)
+    expect(page.locator("#title")).to_have_text("Rows two", timeout=10000)
+    expect(page.locator("#loader")).to_be_hidden(timeout=10000)
+    expect(page.locator("#nav-boards .brd")).to_have_count(7)
+    assert page.evaluate("window.moved") == []
+    page.locator("#nav-find").fill("row 1")
+    expect(page.locator("#nav-boards .brd:not([hidden])")).to_have_count(1)
+    assert page.evaluate("window.moved.length") > 0
+    page.close()
+
+
 def test_the_late_answer_of_a_canvas_left_never_shows_over_the_one_asked_for_last(browser, base):
     a, b, c = _titled(base, "Late one", "Late two", "Late three")
     page = browser.new_page(viewport={"width": 1600, "height": 900})
