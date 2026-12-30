@@ -2538,6 +2538,75 @@ def test_home_reads_whole_canvases_only_for_a_deep_search(setup):
     assert f"/api/canvas/{c}" in asked
 
 
+def test_home_deep_search_reads_the_canvases_once_and_drops_a_late_answer(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?"})
+    old = api(base, "GET", f"/api/canvas/{c}")
+    old["comments"][0]["text"] = "Which region, late?"
+    held = []
+    page.route(f"**/api/canvas/{c}", lambda r: held.append(r))
+
+    def focus():
+        with page.expect_response("**/api/waiting"):
+            page.evaluate("dispatchEvent(new Event('focus'))")
+        page.wait_for_timeout(300)
+
+    def search():
+        page.locator("#q").fill("which region")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(300)
+
+    page.goto(base + "/")
+    expect(page.locator(".wl", has_text="Which region?")).to_be_visible()
+    search()
+    focus()
+    page.locator("#q").fill("which")
+    search()
+    assert len(held) == 1
+    page.locator("#q").fill("")
+    focus()
+    search()
+    assert len(held) == 2
+    held[1].continue_()
+    expect(page.locator(".rs", has_text="Which region?")).to_be_visible()
+    held[0].fulfill(json=old)
+    page.wait_for_timeout(300)
+    expect(page.locator(".rs", has_text="Which region?")).to_be_visible()
+    expect(page.locator(".rs", has_text="late?")).to_have_count(0)
+
+
+def test_home_asks_again_for_what_waits_when_the_first_answer_fails(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?"})
+    asked = []
+
+    def first_fails(route):
+        asked.append(1)
+        route.fulfill(status=500, body="{}") if len(asked) == 1 else route.continue_()
+
+    page.route("**/api/waiting", first_fails)
+    page.goto(base + "/")
+    page.locator("#grid .card").first.wait_for()
+    page.locator("#q").fill("which region")
+    page.keyboard.press("Enter")
+    expect(page.locator(".rs", has_text="Which region?")).to_be_visible(timeout=10000)
+    page.wait_for_timeout(3500)
+    assert len(asked) == 2
+
+
+def test_home_keeps_what_waits_when_the_server_fails_to_say_it(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?"})
+    page.goto(base + "/")
+    row = page.locator(".wl", has_text="Which region?")
+    expect(row).to_be_visible()
+    page.route("**/api/waiting", lambda r: r.fulfill(status=500, body="{}"))
+    with page.expect_response("**/api/waiting"):
+        page.evaluate("dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(300)
+    expect(row).to_be_visible()
+
+
 def test_home_moves_between_sections_and_stands_still_with_effects_off(setup):
     page, base, c, a = setup
     page.goto(base + "/")

@@ -346,7 +346,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   let deepQ = "", chose = false, reading = null;
   let more = { canvases: new Map(), items: [], editing: new Set(), pending: true };
   const texts = new Map(), briefs = new Map(), outbox = Send.browser();
-  let read = null, whole = null;
+  let read = null, whole = null, pages = null;
 
   /**
    * Put the lists last read from the server on the page, with the changes on their way (see `Send`).
@@ -1190,10 +1190,16 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
 
   /**
    * Read every page of the listed files, which only the deep search looks into, then draw its results again and read their artboards (see `readScreens`).
+   * One reading runs at a time: a call during it does nothing, and `pages` holds it, so its answer is dropped once `load` let go of it.
    * @returns {Promise<void>}
    */
   const readPages = async () => {
-    whole = (await Promise.all([...more.canvases.keys()].map((id) => json(`/api/canvas/${id}`).catch(() => null)))).filter(Boolean);
+    if (pages) return;
+    const mine = pages = {};
+    const got = await Promise.all([...more.canvases.keys()].map((id) => json(`/api/canvas/${id}`).catch(() => null)));
+    if (mine !== pages) return;
+    pages = null;
+    whole = got.filter(Boolean);
     if (!isDeep(typed())) return;
     searchPage(typed(), true);
     readScreens();
@@ -1562,13 +1568,16 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   /**
    * Read what waits in the listed files and return what waits for the person: the agent's questions, the changes ready for
    * review and the approved artboards whose last check found differences still to answer, newest first; with the pages (see `/api/waiting`) and the ids of the files being
-   * edited (a live status or a comment its agent gave a recent sign on).
+   * edited (a live status or a comment its agent gave a recent sign on). When the server does not answer, the last answer counts, and
+   * before the first one what is on the page stays.
    * @param {Array<Object>} list files from /api/files
    * @returns {Promise<{canvases: Map<string, Object>, items: Array<Object>, editing: Set<string>}>} details
    */
   const details = async (list) => {
     const canvases = new Map(), items = [], editing = new Set(), of = new Map(list.map((f) => [f.id, f]));
-    for (const c of await json("/api/waiting").catch(() => [])) {
+    const rows = details.rows = await json("/api/waiting").catch(() => details.rows);
+    if (!rows) return more;
+    for (const c of rows) {
       const f = of.get(c.file_id);
       if (!f) continue;
       canvases.set(c.id, c);
@@ -1596,6 +1605,7 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
   /**
    * Fetch the folders, the files and the trash and draw them at once, then read what waits in the pages (see `details`) and draw what waits
    * for the person, ignoring the answers of older calls. The pages the deep search read are read again while it is open and forgotten otherwise.
+   * While what waits was never read, it tries again every 3 seconds, with one timer at most.
    * @returns {Promise<void>}
    */
   const load = async () => {
@@ -1611,9 +1621,11 @@ mark { background: var(--ask-soft); color: var(--mark); padding: 0 1px; }
     if (mine !== asked) return;
     more = next;
     read.items = next.items;
-    if (!isDeep(typed())) whole = null;
+    if (!isDeep(typed())) whole = pages = null;
     apply(at);
-    if (isDeep(typed())) readPages();
+    clearTimeout(load.again);
+    if (more.pending) load.again = setTimeout(load, 3000);
+    else if (isDeep(typed())) readPages();
     Review.refresh();
   };
 
