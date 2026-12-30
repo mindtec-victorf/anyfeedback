@@ -2521,6 +2521,23 @@ def test_home_keeps_a_question_older_than_72_hours_behind_older(setup):
     expect(page.locator(".wl", has_text="Which region?")).to_be_visible()
 
 
+def test_home_reads_whole_canvases_only_for_a_deep_search(setup):
+    page, base, c, a = setup
+    api(base, "POST", f"/api/canvas/{c}/ask", {"text": "Which region?"})
+    api(base, "POST", f"/api/canvas/{c}/status", {"text": "Editing the filters", "artboards": [], "ttl": 60})
+    asked = []
+    page.on("request", lambda r: asked.append(r.url.removeprefix(base)))
+    page.goto(base + "/")
+    expect(page.locator(".wl", has_text="Which region?")).to_be_visible()
+    with page.expect_response("**/api/waiting"):
+        page.evaluate("dispatchEvent(new Event('focus'))")
+    assert not [u for u in asked if u.startswith(("/api/canvas/", "/api/files/"))]
+    page.locator("#q").fill("which region")
+    page.keyboard.press("Enter")
+    expect(page.locator(".rs", has_text="Which region?")).to_be_visible()
+    assert f"/api/canvas/{c}" in asked
+
+
 def test_home_moves_between_sections_and_stands_still_with_effects_off(setup):
     page, base, c, a = setup
     page.goto(base + "/")

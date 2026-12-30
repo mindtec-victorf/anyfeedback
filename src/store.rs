@@ -31,6 +31,8 @@ pub const MAX_FLOW_FILES: usize = 5000;
 pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
 pub const TRASH_TTL: f64 = 14.0 * 86400.0;
 const MAX_VERSIONS: i64 = 20;
+const HELD: &str = "c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing') AND MAX(COALESCE(c.claimed_at, 0), COALESCE(c.step_at, 0), \
+                    COALESCE((SELECT MAX(r.created_at) FROM comments r WHERE r.parent_id=c.id AND r.author='agent'), 0)) > ?2";
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS canvases (
@@ -2619,6 +2621,15 @@ impl Store {
         Ok(out)
     }
 
+    /// Return the (id, label) of each artboard of canvas `canvas_id`, whose `flow_data` is `flow`, without reading their pages.
+    fn boards(&self, canvas_id: &str, flow: &Option<(PathBuf, Value)>) -> Result<Vec<(String, String)>> {
+        Ok(match flow {
+            Some((_, data)) => data["screens"].as_array().into_iter().flatten().flat_map(|x| std::iter::once(x).chain(x["variants"].as_array().into_iter().flatten()))
+                .map(|x| (x["id"].as_str().unwrap_or("").to_string(), x["label"].as_str().unwrap_or("").to_string())).collect(),
+            None => self.all("SELECT id, label FROM artboards WHERE canvas_id=? ORDER BY pos", params![canvas_id])?.iter().map(|a| (s(a, "id"), s(a, "label"))).collect(),
+        })
+    }
+
     /// Return where the files outside the trash say `q`, whatever its case, in the name or the text an artboard shows and in the comments and their
     /// replies, as {places, more}: each place is {file, title, canvas, page, artboard, label, text} with the words around it (see
     /// `around`) and, in a comment, its number `comment` (of the comment, for a reply); `more` is true when there are over 100, the most it returns.
@@ -2629,11 +2640,7 @@ impl Store {
         for c in self.all("SELECT v.id, v.title page, f.id file, f.title FROM canvases v JOIN files f ON f.id=v.file_id WHERE v.deleted_at IS NULL AND f.deleted_at IS NULL ORDER BY v.created_at DESC", params![])? {
             let id = s(&c, "id");
             let flow = self.flow_data(&id).unwrap_or(None);
-            let boards: Vec<(String, String)> = match &flow {
-                Some((_, data)) => data["screens"].as_array().into_iter().flatten().flat_map(|x| std::iter::once(x).chain(x["variants"].as_array().into_iter().flatten()))
-                    .map(|x| (x["id"].as_str().unwrap_or("").to_string(), x["label"].as_str().unwrap_or("").to_string())).collect(),
-                None => self.all("SELECT id, label FROM artboards WHERE canvas_id=? ORDER BY pos", params![id])?.iter().map(|a| (s(a, "id"), s(a, "label"))).collect(),
-            };
+            let boards = self.boards(&id, &flow)?;
             let mut put = |artboard: &Value, comment: Option<&Value>, text: &str| {
                 let Some(found) = around(text, &what) else { return };
                 let label = boards.iter().find(|b| *artboard == json!(b.0)).map(|b| b.1.clone());
@@ -2721,20 +2728,56 @@ impl Store {
     pub fn get_file(&self, file_id: &str) -> Result<Value> {
         self.expire_claims()?;
         let mut f = self.one("SELECT id, title, chat_id FROM files WHERE id=?", params![file_id], file_id)?;
-        let mut rows = self.all("SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, \
+        let mut rows = self.all(&format!("SELECT v.id, v.title, v.chat_label, v.flow_dir IS NOT NULL flow, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open') open, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing')) working, \
-                             (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing') AND MAX(COALESCE(c.claimed_at, 0), COALESCE(c.step_at, 0), \
-                              COALESCE((SELECT MAX(r.created_at) FROM comments r WHERE r.parent_id=c.id AND r.author='agent'), 0)) > ?2) live, \
+                             (SELECT COUNT(*) FROM comments c WHERE {HELD}) live, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='review') review, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='asking') asking, \
                              (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='answered') answered \
-                             FROM canvases v WHERE v.file_id=?1 AND v.deleted_at IS NULL", params![file_id, now() - claim_ttl()])?;
+                             FROM canvases v WHERE v.file_id=?1 AND v.deleted_at IS NULL"), params![file_id, now() - claim_ttl()])?;
         let order = self.ordered(file_id)?;
         rows.sort_by_key(|r| order.iter().position(|id| *id == s(r, "id")).unwrap_or(usize::MAX));
         let canvases: Vec<Value> = rows.into_iter().map(|mut r| { let b = r["flow"].as_i64() == Some(1); r.insert("flow".into(), json!(b)); Value::Object(r) }).collect();
         f.insert("canvases".into(), Value::Array(canvases));
         Ok(Value::Object(f))
+    }
+
+    /// Return the canvases outside the trash, those of a file in it left out, oldest first, as {id, file_id, title, chat_label, status: {text}, live, comments, artboards,
+    /// checks}: `live` is whether the agent works on one of its comments (as in `get_file`), `comments` the ones that ask the person or
+    /// wait for their review, each {id, artboard_id, number, state, text, created_at, replies: [{id, author, text, created_at}]},
+    /// `checks` the ones that failed (see `checks`) and `artboards` the {id, label} of a canvas with such comments, with the `state` and
+    /// `rev` of `get_canvas` too when a check failed. Only a canvas with a failed check is read whole; no page of the others is.
+    pub fn waiting(&self) -> Result<Value> {
+        self.expire_claims()?;
+        let rows = self.all(&format!("WITH bad AS (SELECT substr(k, instr(k, ':')+1) art FROM meta WHERE (k>='verify:' AND k<'verify;' OR k>='check:' AND k<'check;') \
+                             AND CASE WHEN json_valid(v) THEN json_extract(v, '$.ok')=0 END) \
+                             SELECT v.id, v.file_id, v.title, v.chat_label, CASE WHEN v.status_until>?1 THEN v.status_text ELSE '' END status, \
+                             EXISTS (SELECT 1 FROM comments c WHERE {HELD}) live, \
+                             EXISTS (SELECT 1 FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('asking','review')) asks, \
+                             v.id IN (SELECT CASE WHEN instr(art, '/') THEN substr(art, 1, instr(art, '/')-1) ELSE (SELECT canvas_id FROM artboards WHERE id=art) END FROM bad) failed \
+                             FROM canvases v JOIN files f ON f.id=v.file_id WHERE v.deleted_at IS NULL AND f.deleted_at IS NULL ORDER BY v.created_at"), params![now(), now() - claim_ttl()])?;
+        rows.into_iter().map(|r| {
+            let id = s(&r, "id");
+            let mut out = json!({"id": id, "file_id": r["file_id"], "title": r["title"], "chat_label": r["chat_label"], "status": {"text": s(&r, "status")}, "live": r["live"] == 1,
+                                 "comments": [], "artboards": [], "checks": {}});
+            if r["asks"] == 1 {
+                let flow = self.flow_data(&id).unwrap_or(None);
+                out["artboards"] = self.boards(&id, &flow)?.into_iter().map(|(a, label)| json!({"id": a, "label": if flow.is_some() && label.is_empty() { &a } else { &label }})).collect();
+                out["comments"] = self.all("SELECT id, artboard_id, number, state, text, created_at FROM comments WHERE canvas_id=? AND parent_id IS NULL AND state IN ('asking','review') ORDER BY id", params![id])?
+                    .into_iter().map(|mut c| {
+                        let replies = self.all("SELECT id, author, text, created_at FROM comments WHERE parent_id=? ORDER BY id", params![c["id"].as_i64()])?;
+                        c.insert("replies".into(), list(replies));
+                        Ok(Value::Object(c))
+                    }).collect::<Result<Vec<_>>>()?.into();
+            }
+            if r["failed"] == 1 {
+                let full = self.get_canvas(&id)?;
+                out["artboards"] = full["artboards"].as_array().into_iter().flatten().map(|a| json!({"id": a["id"], "label": a["label"], "state": a["state"], "rev": a["rev"]})).collect();
+                out["checks"] = full["checks"].as_object().into_iter().flatten().filter(|(_, c)| c["ok"] == false).map(|(k, c)| (k.clone(), c.clone())).collect::<Map<_, _>>().into();
+            }
+            Ok(out)
+        }).collect::<Result<Vec<_>>>().map(Value::Array)
     }
 
     /// Return the ids of the canvases of file `file_id` outside the trash, in the order the file shows them: by the position set
@@ -3938,6 +3981,37 @@ mod tests {
         st.ask(cid, "Keep the serif?", None, None, None, 0.0, None, None, &[], None).unwrap();
         let page = st.get_file(c["file_id"].as_str().unwrap()).unwrap()["canvases"][0].clone();
         assert_eq!((page["working"].clone(), page["open"].clone(), page["asking"].clone()), (json!(1), json!(1), json!(1)));
+    }
+
+    #[test]
+    fn waiting_brings_only_what_waits_for_the_person_and_leaves_the_trash_out() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-waiting-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let new = |title: &str| s(st.create_canvas(title, "chat", "ds", "", true).unwrap().as_object().unwrap(), "id");
+        let (calm, asks, fails, gone) = (new("Calm"), new("Asks"), new("Fails"), new("Gone"));
+        let note = |c: &str| st.add_comment(c, None, &json!({"kind": "canvas"}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        let held = note(&calm);
+        st.claim(held, "chat").unwrap();
+        st.publish(&calm, "Quiet", Some("<p>x</p>"), None, None, None, None, None, None).unwrap();
+        note(&asks);
+        let ask = st.ask(&asks, "Keep the serif?", None, None, None, 0.0, None, None, &[], None).unwrap()["id"].as_i64().unwrap();
+        st.reply(ask, "Take your time", &[]).unwrap();
+        let art = |c: &str| st.publish(c, "Client", Some("<p>x</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
+        let (bad, good) = (art(&fails), art(&fails));
+        for (id, ok) in [(&bad, false), (&good, true)] {
+            st.write("INSERT INTO meta VALUES (?, ?)", params![format!("verify:{id}"), json!({"ok": ok, "at": "2026-12-28T10:00:00+00:00"}).to_string()]).unwrap();
+        }
+        st.ask(&gone, "Lost?", None, None, None, 0.0, None, None, &[], None).unwrap();
+        st.trash_file(st.get_canvas(&gone).unwrap()["file_id"].as_str().unwrap()).unwrap();
+        let all = st.waiting().unwrap();
+        let of = |id: &str| all.as_array().unwrap().iter().find(|c| c["id"] == id).cloned().unwrap_or_default();
+        assert_eq!(all.as_array().unwrap().len(), 3);
+        assert_eq!((of(&calm)["live"].clone(), of(&calm)["artboards"].clone(), of(&calm)["comments"].clone()), (json!(true), json!([]), json!([])));
+        let asked = of(&asks)["comments"].clone();
+        assert_eq!((asked.as_array().unwrap().len(), of(&asks)["live"].clone()), (1, json!(false)));
+        assert_eq!((asked[0]["text"].clone(), asked[0]["state"].clone(), asked[0]["replies"][0]["text"].clone()), (json!("Keep the serif?"), json!("asking"), json!("Take your time")));
+        assert_eq!(of(&fails)["checks"], json!({bad.as_str(): st.get_canvas(&fails).unwrap()["checks"][bad.as_str()]}));
+        assert_eq!(of(&fails)["artboards"].as_array().unwrap().len(), 2);
     }
 
     #[test]
