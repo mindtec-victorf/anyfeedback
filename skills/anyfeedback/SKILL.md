@@ -5,12 +5,13 @@ description: Use when the user wants people to comment directly on artboards and
 
 # AnyFeedback
 
-Set the CLI once per session:
+Start each Bash command that uses the CLI with:
 
 ```bash
-RF="sh ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.sh"
-$RF --version >/dev/null 2>&1 || RF="python3 ${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.py"
+anyfeedback() { sh "${CLAUDE_PLUGIN_ROOT}/skills/anyfeedback/scripts/anyfeedback.sh" "$@"; }; RF=anyfeedback
 ```
+
+`not_installed`: give the person the `message` and stop; they install it, not you.
 
 Your chat id is in the session context as `AnyFeedback chat id: <id>`: use it as `--chat`. Every verb prints one JSON line. A failure prints `{"error","message","saved"}`: `saved` is false when nothing changed, else what did; look before repeating an `"unknown"`.
 

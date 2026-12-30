@@ -1,15 +1,13 @@
-import os
 import json
 import subprocess
-import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 
-CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyfeedback.py"
-CMD = [os.environ["ANYFEEDBACK_BIN"]] if os.environ.get("ANYFEEDBACK_BIN") else [sys.executable, str(CLI)]
+from conftest import BIN
+
+CMD = [BIN]
 ROWS = "".join(f'<p class="row">Line {i}</p>' for i in range(60))
 FILES = {
     "/page.html": ("text/html", f'<!doctype html><html><head><link rel="stylesheet" href="/s.css"><script type="module" src="/app.js"></script></head>'
@@ -97,26 +95,9 @@ def test_snapshot_clicks_before_freezing_and_waits_for_the_state(site, tmp_path)
 
 
 def test_snapshot_into_a_flow_folder_shares_the_css(site, tmp_path):
-    import shutil
-    from snapshot import command
-    if "--css-dir" not in subprocess.run([*command(), "--help"], capture_output=True, text=True, shell=False).stdout:
-        pytest.skip("the installed AnySnap has no --css-dir")
     for name in ("a", "b"):
         subprocess.run([*CMD, "snapshot", "--url", f"{site}/page.html", "--out", str(tmp_path / "screens" / f"{name}.html"),
                         "--css-dir", str(tmp_path / "shared")], capture_output=True, text=True, check=True)
     css = list((tmp_path / "shared").glob("*.css"))
     assert len(css) == 1
     assert f'href="../shared/{css[0].name}"' in (tmp_path / "screens" / "a.html").read_text(encoding="utf-8")
-
-
-def test_compare_counts_differing_pixels_and_draws_them_side_by_side(tmp_path):
-    import shot
-    a = bytes([255, 255, 255, 255]) * 4
-    b = bytes([255, 255, 255, 255]) * 3 + bytes([0, 0, 0, 255])
-    pa, pb = shot.png_write(2, 2, a), shot.png_write(2, 2, b)
-    assert shot.png_read(pa) == (2, 2, bytearray(a))
-    assert shot.compare(pa, pa, tmp_path / "same.png") == 0.0
-    assert shot.compare(pa, pb, tmp_path / "sbs.png") == 0.25
-    w, h, px = shot.png_read((tmp_path / "sbs.png").read_bytes())
-    assert (w, h) == (4, 2) and px[(1 * 4 + 3) * 4:(1 * 4 + 3) * 4 + 4] == bytearray([127, 0, 0, 255])
-    assert shot.compare(pa, shot.png_write(1, 2, bytes([255]) * 8), tmp_path / "x.png") == 0.5

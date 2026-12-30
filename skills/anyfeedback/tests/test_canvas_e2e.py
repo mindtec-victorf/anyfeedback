@@ -14,7 +14,7 @@ import pytest
 from playwright.sync_api import APIResponse, Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 import shot
-from conftest import api, click_still, live as _live, menu_still, open_canvas, until
+from conftest import BIN, api, click_still, live as _live, menu_still, open_canvas, until
 
 PAGE_A = '<body style="margin:0;font-family:sans-serif"><main data-rf="Test screen" style="padding:10px"><div class="filters" style="margin:30px;height:50px;background:#eee">Filters</div><button data-testid="export" style="margin:30px">Export</button></main></body>'
 
@@ -119,7 +119,6 @@ def test_generating_then_active_keeps_the_camera(setup):
     assert after == before
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="the screens of a running import are in the Rust engine")
 def test_the_screens_of_a_running_import_wait_in_place_and_say_why_one_failed(browser: Browser, base: str) -> None:
     c = api(base, "POST", "/api/canvas", {"title": "Import", "chat_id": "chat-import"})["id"]
     api(base, "POST", f"/api/canvas/{c}/arrivals", {"screens": [{"id": i, "label": i.upper(), "width": 390, "height": 700} for i in "abc"]})
@@ -706,8 +705,7 @@ def test_reject_is_one_click_with_undo_and_takes_the_open_requests_out_of_the_qu
     ab.locator(".vd .no").click()
     expect(page.locator(".undo")).to_have_count(0, timeout=8000)
     got = until(lambda: api(base, "GET", f"/api/canvas/{c}")["comments"], lambda x: any(m["anchor"].get("verdict") == "rejected" for m in x))
-    if __import__("os").environ.get("ANYFEEDBACK_BIN"):
-        assert [m["state"] for m in got if m["text"] == "bigger"] == ["resolved"]
+    assert [m["state"] for m in got if m["text"] == "bigger"] == ["resolved"]
     assert any(m["anchor"].get("verdict") == "rejected" for m in got)
 
 
@@ -947,7 +945,6 @@ def test_the_timeline_opens_from_the_right_click_and_hides_the_resolved_until_as
     expect(page.locator("#tl")).to_be_hidden()
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="earlier versions are kept by the Rust engine")
 def test_the_playhead_shows_the_version_of_another_time_and_comes_back_to_now(setup):
     page, base, c, a = setup
     page.wait_for_timeout(8000)
@@ -1764,7 +1761,6 @@ def test_a_state_read_before_a_width_is_saved_does_not_undo_it(browser, base):
     page.close()
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
 def test_a_state_read_before_a_text_is_added_does_not_close_its_editor(setup):
     page, base, c, a = setup
     held = _hold_state(page, c)
@@ -3377,7 +3373,6 @@ def test_the_tabs_of_the_panel_scroll_and_follow_the_arrow_keys(setup):
     expect(page.locator('.bp-tabs button[data-tab="you"].on')).to_be_focused()
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="the last sign of the agent is in the Rust engine")
 def test_a_comment_left_doing_says_the_agent_is_offline_and_can_still_be_resolved(setup):
     page, base, c, a = setup
     cid = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": '[data-testid="export"]'}, "text": "move it", "author": "V"})["id"]
@@ -3439,7 +3434,6 @@ def test_pins_close_together_group_when_zoomed_out_and_n_jumps_to_what_waits_for
     expect(page.locator(".thread")).to_have_attribute("data-id", str(ids[1]))
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="deleting an artboard is in the Rust engine")
 def test_delete_on_an_artboard_removes_it_with_its_comments_after_the_undo_window(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "body"}, "text": "x", "author": "V"})
@@ -3485,7 +3479,6 @@ def test_comment_on_a_still_screen_binds_to_the_element_while_typing(setup):
     assert m["artboard_id"] == a
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
 def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_screens(setup):
     page, base, c, a = setup
     label = page.locator(f'.ab[data-id="{a}"] .ab-lab b')
@@ -3553,7 +3546,6 @@ def test_rename_a_screen_write_text_on_the_canvas_and_move_a_section_with_its_sc
     assert (st["artboards"][0]["x"] or 0) > x0
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
 def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     page, base, c, a = setup
     fb = page.locator(f'.ab[data-id="{a}"] .frame').bounding_box()
@@ -3577,7 +3569,6 @@ def test_section_tool_draws_a_section_over_the_dragged_rectangle(setup):
     assert until(lambda: api(base, "GET", f"/api/canvas/{c}")["shapes"][1]["w"]) == 1600
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="stopping the agent and the order of its queue are in the Rust engine")
 def test_stop_takes_the_comment_from_the_agent_and_the_queue_is_reordered_with_the_keyboard(setup):
     page, base, c, a = setup
     chat = api(base, "GET", f"/api/canvas/{c}")["chat_id"]
@@ -3604,7 +3595,6 @@ def test_stop_takes_the_comment_from_the_agent_and_the_queue_is_reordered_with_t
     assert [i["id"] for i in api(base, "GET", f"/api/inbox?chat={chat}") if i.get("stopped")] == [ids[0]]
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="a new capture that failed is told by the Rust engine")
 def test_a_new_capture_that_failed_shows_over_the_artboard_until_the_last_version_is_kept(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/canvas/{c}/arrivals", {"unfrozen": [{"id": a, "error": "could not open http://127.0.0.1:9/orders: net::ERR_CONNECTION_REFUSED"}]})
@@ -3629,7 +3619,6 @@ DROP_PNG ="""(sel) => new Promise((res) => {
 })"""
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
 def test_images_attached_to_a_comment_reach_the_agent_as_files_and_open_large(setup):
     import os
     page, base, c, a = setup
@@ -3652,7 +3641,6 @@ def test_images_attached_to_a_comment_reach_the_agent_as_files_and_open_large(se
     expect(page.locator(".lightbox")).to_have_count(0)
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
 def test_an_image_pasted_in_the_side_panel_chat_reaches_the_agent_and_shows_in_the_chat(setup):
     import os
     page, base, c, a = setup
@@ -3674,7 +3662,6 @@ def test_an_image_pasted_in_the_side_panel_chat_reaches_the_agent_and_shows_in_t
     assert m["images"][0]["mime"] == "image/webp" and os.path.getsize(m["images"][0]["path"]) > 0
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="attached images are kept by the Rust engine")
 def test_a_side_panel_chat_message_that_fails_keeps_its_text_and_image_and_says_so(setup):
     page, base, c, a = setup
     page.route("**/comments", lambda route: route.fulfill(status=400, body='{"error":"x"}') if route.request.method == "POST" else route.continue_())
@@ -4312,7 +4299,6 @@ def test_a_stage_scrolled_by_the_browser_moves_the_camera_instead(setup):
     assert abs(before["y"] - 300 - page.locator(f'.ab[data-id="{a}"]').bounding_box()["y"]) < 2
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
 def test_the_camera_follows_a_text_written_past_the_bottom_of_the_window(setup):
     page, base, c, a = setup
     page.keyboard.press("KeyT")
@@ -4478,7 +4464,6 @@ def test_full_screen_leaves_a_phone_from_its_own_page_and_not_from_the_whole_win
     page.close()
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="sections and texts on the canvas are in the Rust engine")
 def test_a_dropped_section_keeps_its_artboards_together_and_the_neighbour_makes_room(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Group", "chat_id": "chat-group", "chat_label": "p"})["id"]
     ids = [api(base, "POST", f"/api/canvas/{c}/artboards", {"label": f"A{n}", "html": PAGE_A, "width": 400, "height": 400, "x": n * 500, "y": 0})["id"] for n in range(3)]
@@ -4522,10 +4507,6 @@ def test_the_dots_keep_their_distance_and_the_pixels_show_from_four_times_the_si
     page.close()
 
 
-RUST = pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="approvals, sections and versions of an artboard are in the Rust engine")
-
-
-@RUST
 @pytest.mark.parametrize("way", ["x", "right click", "menu row", "more"])
 def test_text_written_in_a_comment_stays_as_a_draft_however_the_comment_is_closed(setup, way):
     page, base, c, a = setup
@@ -4571,7 +4552,6 @@ def test_a_reply_not_sent_is_still_there_when_the_conversation_opens_again(setup
     expect(page.locator(".thread:not(.out) .answer textarea")).to_have_value("")
 
 
-@RUST
 def test_the_name_of_a_new_section_is_typed_at_once_and_no_letter_of_it_is_a_shortcut(setup):
     page, base, c, a = setup
     n = api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "text": "Open", "author": "You", "anchor": {"selector": '[data-testid="export"]', "rel": {"x": 0.5, "y": 0.5}}})["id"]
@@ -4627,7 +4607,6 @@ def test_the_banner_of_an_absent_agent_does_not_show_right_after_sending(setup):
         expect(page.locator("#avs")).to_be_hidden(timeout=1)
 
 
-@RUST
 def test_an_artboard_nobody_approved_is_never_said_to_be_approved(setup):
     page, base, c, a = setup
     api(base, "POST", f"/api/artboards/{a}/state", {"state": "developing"})
@@ -4647,7 +4626,6 @@ def test_an_artboard_nobody_approved_is_never_said_to_be_approved(setup):
     assert "you approved" not in page.locator("body").inner_text().lower()
 
 
-@RUST
 def test_an_artboard_changed_in_development_is_compared_with_the_version_approved(setup, anyfeedback_home, tmp_path):
     page, base, c, a = setup
     api(base, "POST", f"/api/artboards/{a}/state", {"state": "approved"})
@@ -4656,7 +4634,7 @@ def test_an_artboard_changed_in_development_is_compared_with_the_version_approve
     built = tmp_path / "built.html"
     built.write_text("<!doctype html>" + PAGE_A.replace(">Export<", ">Built<"), encoding="utf-8")
     env = {**os.environ, "ANYFEEDBACK_HOME": str(anyfeedback_home), "ANYFEEDBACK_PORT": base.rsplit(":", 1)[1]}
-    r = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "verify", "--mode", "pixel", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", built.as_uri(), "--out", str(tmp_path / "out")],
+    r = subprocess.run([BIN, "verify", "--mode", "pixel", "--chat", "checker", "--canvas", c, "--artboard", a, "--url", built.as_uri(), "--out", str(tmp_path / "out")],
                        env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert json.loads(r.stdout)["approved_version"] == 1, r.stdout + r.stderr
     state = api(base, "GET", f"/api/canvas/{c}")
@@ -4679,7 +4657,6 @@ def test_an_artboard_changed_in_development_is_compared_with_the_version_approve
     expect(page.locator(".ck-q")).not_to_contain_text("Not approved")
 
 
-@RUST
 def test_the_strip_the_left_menu_and_the_top_say_the_same_of_an_artboard(setup):
     page, base, c, a = setup
     if page.locator("#nav").is_hidden():

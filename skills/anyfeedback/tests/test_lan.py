@@ -7,8 +7,6 @@ import pytest
 
 from conftest import api
 
-pytestmark = pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the local network access is served by the Rust engine")
-
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):

@@ -64,7 +64,7 @@ claude --plugin-dir ./anyfeedback
 ```
 
 Then install the native binary once. It goes to `~/.anyfeedback/bin`, and the hooks and the skills use it from then on.
-Without it the plugin falls back to a smaller Python 3 version, without `patch`, `edit`, shared parts or `release`.
+Without it nothing else works: the hooks and the skills only say how to install it.
 
 **Windows:** download
 [AnyFeedback-x86_64-pc-windows-msvc-setup.exe](https://github.com/mindtec-victorf/anyfeedback/releases/latest/download/AnyFeedback-x86_64-pc-windows-msvc-setup.exe)
@@ -191,7 +191,7 @@ frame it; the files page cannot be framed.
 ## Works on
 
 Linux, Windows and WSL. CI tests Linux and Windows.
-The native binary needs nothing else; the Python fallback needs Python 3.10 or newer. Node.js and a
+The program needs nothing else. Node.js and a
 Chromium are needed only to freeze running pages; Playwright for Python only to run the tests.
 
 ## Learn more

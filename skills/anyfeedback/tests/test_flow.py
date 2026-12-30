@@ -5,8 +5,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api, click_still, live, open_canvas, pan_to, until
-import flow
+from conftest import BIN, api, click_still, live, open_canvas, pan_to, until
 import shot
 from test_canvas_e2e import _board_pixels
 
@@ -39,6 +38,18 @@ def write_flow(root, data=None, pages=None):
     return data
 
 
+def loaded(base: str, root: Path) -> dict:
+    """Open the flow folder `root` on the server at `base` and return the state of its canvas."""
+    return api(base, "GET", "/api/canvas/" + api(base, "POST", "/api/flows", {"dir": str(root), "chat_id": "c1"})["id"])
+
+
+def refused(root: Path) -> str:
+    """Check the flow folder `root`, which has to be invalid, and return the message of the CLI."""
+    r = subprocess.run([BIN, "flow-check", "--flow", str(root)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 1, r.stdout
+    return json.loads(r.stdout.strip().splitlines()[-1])["message"]
+
+
 def chosen_once(root: Path, expected: str, timeout: float = 10) -> str:
     """Read the chosen version of the second screen from flow.json until it is the expected one.
 
@@ -62,14 +73,13 @@ def chosen_once(root: Path, expected: str, timeout: float = 10) -> str:
         time.sleep(0.05)
 
 
-def test_load_reads_screens_variants_and_edges(tmp_path):
-    write_flow(tmp_path)
-    f = flow.load(tmp_path)
+def test_load_reads_screens_variants_and_edges(base, flow_dir):
+    write_flow(flow_dir)
+    f = loaded(base, flow_dir)
     assert f["title"] == "Import"
-    assert [(s["id"], s["group"], s["state"]) for s in f["screens"]] == [("list", None, "active"), ("new", None, "archived"), ("new-b", "new", "chosen")]
-    assert f["screens"][2]["width"] == 1440
+    assert [(s["id"], s["group"], s["state"]) for s in f["artboards"]] == [("list", None, "active"), ("new", None, "archived"), ("new-b", "new", "chosen")]
+    assert f["artboards"][2]["width"] == 1440
     assert f["edges"] == [{"id": "list-new", "from": "list", "to": "new", "label": "Clicked New", "logic": "managers only", "from_selector": "a.go", "color": None}]
-    assert f["files"]["new-b"] == (tmp_path / "variants" / "new-b.html").resolve()
 
 
 @pytest.mark.parametrize("bad", ["../outside.html", "/etc/passwd", "C:/Windows/win.ini", "screens/../../x.html"])
@@ -77,8 +87,7 @@ def test_load_refuses_files_outside_the_folder(tmp_path, bad):
     data = write_flow(tmp_path)
     data["screens"][0]["file"] = bad
     (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ValueError, match="outside"):
-        flow.load(tmp_path)
+    assert "outside" in refused(tmp_path)
 
 
 @pytest.mark.parametrize("change, message", [
@@ -92,19 +101,16 @@ def test_load_rejects_invalid_flows(tmp_path, change, message):
     data = write_flow(tmp_path)
     change(data)
     (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ValueError, match=message):
-        flow.load(tmp_path)
+    assert message in refused(tmp_path)
 
 
 def test_load_rejects_broken_json_and_missing_files(tmp_path):
     write_flow(tmp_path)
     (tmp_path / "flow.json").write_text('{"version": 1, "screens": [', encoding="utf-8")
-    with pytest.raises(ValueError):
-        flow.load(tmp_path)
+    assert refused(tmp_path)
     write_flow(tmp_path)
     (tmp_path / "screens" / "list.html").unlink()
-    with pytest.raises(ValueError, match="list.html"):
-        flow.load(tmp_path)
+    assert "list.html" in refused(tmp_path)
 
 
 def test_open_flow_reuses_the_canvas_of_the_same_folder(base, flow_dir):
@@ -172,14 +178,6 @@ def test_changing_a_screen_file_raises_its_rev(base, flow_dir):
     assert api(base, "GET", f"/api/canvas/{c}")["artboards"][0]["rev"] > rev0
 
 
-def test_signature_changes_when_any_file_changes(tmp_path):
-    write_flow(tmp_path)
-    s0 = flow.signature(tmp_path)
-    time.sleep(0.05)
-    (tmp_path / "variants" / "new-b.html").write_text(PAGE + "<p>v2</p>", encoding="utf-8")
-    assert flow.signature(tmp_path) != s0
-
-
 @pytest.fixture(scope="module")
 def browser():
     from playwright.sync_api import sync_playwright
@@ -209,13 +207,13 @@ def test_flow_canvas_draws_edges_from_the_element_and_follows_disk_changes(brows
     page.close()
 
 
-def test_load_reads_positions(tmp_path):
-    data = write_flow(tmp_path)
+def test_load_reads_positions(base, flow_dir):
+    data = write_flow(flow_dir)
     data["screens"][0].update(x=100, y=-40)
-    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
-    f = flow.load(tmp_path)
-    assert (f["screens"][0]["x"], f["screens"][0]["y"]) == (100, -40)
-    assert (f["screens"][1]["x"], f["screens"][1]["y"]) == (None, None)
+    (flow_dir / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    f = loaded(base, flow_dir)
+    assert (f["artboards"][0]["x"], f["artboards"][0]["y"]) == (100, -40)
+    assert (f["artboards"][1]["x"], f["artboards"][1]["y"]) == (None, None)
 
 
 def test_moving_a_flow_screen_writes_x_and_y_to_flow_json(base, flow_dir):
@@ -257,10 +255,8 @@ def test_flow_folder_serves_shared_assets_and_reloads_screens_when_they_change(b
     with urllib.request.urlopen(f"{base}/f/{c}/shared/app.css", timeout=5) as r:
         assert r.read() == b".go{color:red}" and r.headers["Content-Type"].startswith("text/css")
     revs0 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
-    s0 = flow.signature(flow_dir)
     time.sleep(0.05)
     (flow_dir / "shared" / "app.css").write_text(".go{color:blue}", encoding="utf-8")
-    assert flow.signature(flow_dir) != s0
     revs1 = [a["rev"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]]
     assert all(b > a for a, b in zip(revs0, revs1))
 
@@ -351,16 +347,17 @@ def test_hiding_archived_screens_keeps_the_chosen_variant_and_its_edges(browser,
     page.close()
 
 
-def test_choose_sets_the_chosen_version_and_keeps_the_rest(tmp_path):
-    data = write_flow(tmp_path)
-    flow.choose(tmp_path, "new")
-    after = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+def test_choose_sets_the_chosen_version_and_keeps_the_rest(base, flow_dir):
+    data = write_flow(flow_dir)
+    c = loaded(base, flow_dir)["id"]
+    api(base, "POST", f"/api/canvas/{c}/choose", {"artboard_id": "new"})
+    after = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))
     assert after["screens"][1]["chosen"] == "new" and after["edges"] == data["edges"]
-    assert [s["state"] for s in flow.load(tmp_path)["screens"]] == ["active", "chosen", "archived"]
-    with pytest.raises(KeyError):
-        flow.choose(tmp_path, "list")
-    with pytest.raises(KeyError):
-        flow.choose(tmp_path, "nope")
+    assert [a["state"] for a in api(base, "GET", f"/api/canvas/{c}")["artboards"]] == ["active", "chosen", "archived"]
+    for a in ("list", "nope"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            api(base, "POST", f"/api/canvas/{c}/choose", {"artboard_id": a})
+        assert e.value.code in (400, 404)
 
 
 def test_choose_through_the_api(base, flow_dir):
@@ -539,22 +536,20 @@ def _decision_flow(root):
     return write_flow(root, data, {"screens/list.html": PAGE, "screens/new.html": PAGE, "screens/deny.html": PAGE})
 
 
-def test_a_decision_gets_an_edge_from_its_screen_and_edges_leave_from_it(tmp_path):
-    _decision_flow(tmp_path)
-    fl = flow.load(tmp_path)
+def test_a_decision_gets_an_edge_from_its_screen_and_edges_leave_from_it(base, flow_dir):
+    _decision_flow(flow_dir)
+    fl = loaded(base, flow_dir)
     assert fl["decisions"] == [{"id": "is-manager", "label": "Is a manager?", "from": "list", "from_selector": "a.go", "x": None, "y": None}]
     assert [(e["id"], e["from"], e["to"], e["from_selector"]) for e in fl["edges"]] == [
         ("d:is-manager", "list", "is-manager", "a.go"), ("yes", "is-manager", "new", ""), ("no", "is-manager", "deny", "")]
-    data = json.loads((tmp_path / "flow.json").read_text(encoding="utf-8"))
+    data = json.loads((flow_dir / "flow.json").read_text(encoding="utf-8"))
     data["decisions"][0]["from"] = "ghost"
-    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ValueError, match="decision is-manager comes from a screen that does not exist"):
-        flow.load(tmp_path)
+    (flow_dir / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    assert "decision is-manager comes from a screen that does not exist" in refused(flow_dir)
     data["decisions"][0]["from"] = "list"
     data["decisions"][0]["id"] = "new"
-    (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ValueError, match="duplicate decision id: new"):
-        flow.load(tmp_path)
+    (flow_dir / "flow.json").write_text(json.dumps(data), encoding="utf-8")
+    assert "duplicate decision id: new" in refused(flow_dir)
 
 
 def test_a_decision_is_drawn_as_a_diamond_and_moving_it_writes_flow_json(browser, base, flow_dir):
@@ -669,7 +664,6 @@ def test_flow_reads_as_a_numbered_trail_a_storyboard_and_lights_the_arrows_of_th
     page.close()
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="flow folders travel inside the .anyc of the Rust engine")
 def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, tmp_path):
     import base64
     import hashlib
@@ -723,7 +717,6 @@ def test_anyc_carries_the_flow_folder_to_another_home(browser, base, flow_dir, t
         view.close()
 
 
-NEEDS_BIN = pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="parts are placed by the Rust engine")
 HEADER = '<header style="height:60px"><b id="brand">Acme v1</b> <a class="menu" href="#" style="margin-left:40px">Menu</a></header>'
 
 
@@ -736,7 +729,6 @@ def _part_flow(root, n=10):
     return ids
 
 
-@NEEDS_BIN
 def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pins(browser, base, flow_dir):
     import urllib.request
     ids = _part_flow(flow_dir)
@@ -788,7 +780,6 @@ def test_editing_a_part_changes_every_screen_on_the_open_canvas_and_keeps_its_pi
     page.close()
 
 
-@NEEDS_BIN
 def test_a_missing_part_shows_a_banner_on_its_screen_only_and_fails_flow_check(browser, base, flow_dir):
     import os
     import subprocess
@@ -806,7 +797,7 @@ def test_a_missing_part_shows_a_banner_on_its_screen_only_and_fails_flow_check(b
     view.close()
     with urllib.request.urlopen(f"{base}/f/{c}/screens/s0.html", timeout=5) as r:
         assert "<af-part" not in r.read().decode()
-    r = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "flow-check", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([BIN, "flow-check", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
     assert r.returncode != 0
     assert "screen s1 (screens/s1.html)" in r.stdout + r.stderr and "parts/gone.html" in r.stdout + r.stderr
 
@@ -828,12 +819,11 @@ def _extract(flow_dir: Path) -> dict:
     """Run flow-extract-parts of the binary on `flow_dir`, check it succeeded and return its JSON answer."""
     import os
     import subprocess
-    r = subprocess.run([os.environ["ANYFEEDBACK_BIN"], "flow-extract-parts", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([BIN, "flow-extract-parts", "--flow", str(flow_dir)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-@NEEDS_BIN
 def test_extracting_parts_keeps_every_screen_byte_for_byte_and_its_active_menu_item(browser, base, flow_dir):
     import urllib.request
     ids = _menu_flow(flow_dir)
@@ -993,7 +983,6 @@ def _never_blank(seen: dict[str, list[list[float]]]) -> None:
             assert g < 12 and abs(r + b - 204) < 14, f"{i} showed {(r, g, b)} while its picture changed"
 
 
-@NEEDS_BIN
 def test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_a_screen_without_its_picture(browser, base, flow_dir):
     page, near, out = _open_cascade(browser, base, flow_dir)
     page.evaluate("(i) => { window.__t.delay[i] = 200; }", near[0])
@@ -1008,7 +997,6 @@ def test_a_part_edit_cascades_from_the_touched_screen_outwards_and_never_leaves_
     page.close()
 
 
-@NEEDS_BIN
 def test_a_slow_or_failed_picture_keeps_the_old_one_and_does_not_hold_the_cascade(browser, base, flow_dir):
     page, near, out = _open_cascade(browser, base, flow_dir)
     slow, failed, others = near[0], near[1], near[2:]
@@ -1020,7 +1008,6 @@ def test_a_slow_or_failed_picture_keeps_the_old_one_and_does_not_hold_the_cascad
     page.close()
 
 
-@NEEDS_BIN
 def test_the_screens_out_of_view_wait_for_the_ones_in_view_and_skip_the_revision_a_newer_edit_replaced(browser: "playwright.sync_api.Browser", base: str, flow_dir: Path) -> None:
     page, near, out = _open_cascade(browser, base, flow_dir)
     page.evaluate("(i) => { window.__t.held[i] = new Promise((go) => { window.__t.free = go; }); }", near[0])
@@ -1039,7 +1026,6 @@ def test_the_screens_out_of_view_wait_for_the_ones_in_view_and_skip_the_revision
     page.close()
 
 
-@NEEDS_BIN
 def test_with_reduced_motion_the_pictures_of_a_part_edit_only_fade(browser, base, flow_dir):
     page, near, out = _open_cascade(browser, base, flow_dir, reduced_motion="reduce")
     seen = _edit_header(page, flow_dir, near)
@@ -1048,7 +1034,6 @@ def test_with_reduced_motion_the_pictures_of_a_part_edit_only_fade(browser, base
     page.close()
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("ANYFEEDBACK_BIN"), reason="brief links are the Rust engine's")
 def test_the_brief_panel_and_the_agent_see_each_others_text_and_links(browser, base, flow_dir):
     write_flow(flow_dir)
     c = api(base, "POST", "/api/flows", {"dir": str(flow_dir), "chat_id": "c1"})["id"]

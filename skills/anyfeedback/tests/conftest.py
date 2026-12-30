@@ -2,7 +2,6 @@ import json
 import os
 import signal
 import subprocess
-import sys
 import time
 import urllib.request
 from collections.abc import Iterator
@@ -11,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+BIN = os.environ.get("ANYFEEDBACK_BIN") or "ANYFEEDBACK_BIN is not set"
 
 
 @pytest.fixture(autouse=True)
@@ -19,22 +18,6 @@ def anyfeedback_home(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("ANYFEEDBACK_HOME", str(home))
     return home
-
-
-class Clock:
-    def __init__(self, start=1_000_000.0):
-        self.t = start
-
-    def __call__(self):
-        return self.t
-
-    def advance(self, seconds):
-        self.t += seconds
-
-
-@pytest.fixture
-def clock():
-    return Clock()
 
 
 def free_port():
@@ -75,7 +58,7 @@ def rust_server(home, timeout=30.0, cmd=None):
     out = home / "serve.out"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with out.open("wb") as f:
-        p = subprocess.Popen(cmd or [os.environ["ANYFEEDBACK_BIN"], "serve", "--port", "0"], env={**os.environ, "ANYFEEDBACK_HOME": str(home)},
+        p = subprocess.Popen(cmd or [BIN, "serve", "--port", "0"], env={**os.environ, "ANYFEEDBACK_HOME": str(home)},
                              stdout=f, stderr=subprocess.STDOUT)
     try:
         url, last, end = None, "no server.json", time.monotonic() + timeout
@@ -99,18 +82,14 @@ def rust_server(home, timeout=30.0, cmd=None):
 
 @pytest.fixture
 def base(anyfeedback_home):
-    if os.environ.get("ANYFEEDBACK_BIN"):
-        with rust_server(anyfeedback_home) as url:
-            yield url
-        return
-    import threading
-    import server
-    from store import Store, home
-    srv = server.make_server(Store(home() / "anyfeedback.db"), free_port())
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{srv.server_address[1]}"
-    srv.shutdown()
-    srv.server_close()
+    with rust_server(anyfeedback_home) as url:
+        yield url
+
+
+@pytest.fixture
+def store(base, anyfeedback_home):
+    from client import Client
+    return Client(base, anyfeedback_home)
 
 
 def open_canvas(page, url):
