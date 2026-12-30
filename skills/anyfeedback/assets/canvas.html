@@ -1275,10 +1275,12 @@ body.be #t-width, body.be #t-arch { display: none; }
    * shortcut leaves them all, the compare shortcut starts comparing the selected artboard and the next shortcut opens the
    * comment waiting for the person that follows the one opened last. A digit picks that answer of the open comment or, with none
    * open, of the first question of the For you panel.
+   * From an artboard, whose script can make up a key, none answers a question or turns text mode on; a digit answers only as `ownKeys` tells.
    * @param {Object} e keyboard event or key message from a screen
+   * @param {boolean} [artboard] whether it came from an artboard
    * @returns {boolean} whether it was a shortcut
    */
-  const onCombo = (e) => {
+  const onCombo = (e, artboard) => {
     if (full) return false;
     if (e.code === "KeyF" && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift)) { openFull(briefArt); return true; }
     if (isCombo(e, { code: "KeyD", ctrl: true })) { if (!composer) duplicateScreen(briefArt); return true; }
@@ -1293,11 +1295,11 @@ body.be #t-width, body.be #t-arch { display: none; }
     }
     if (isCombo(e, binds.move)) { setPick(false); setText(false); setSec(false); return true; }
     if (isCombo(e, binds.sec)) { if (!composer) setSec(!sectioning); return true; }
-    if (isCombo(e, binds.text)) { if (!composer) setText(!texting); return true; }
+    if (isCombo(e, binds.text)) { if (!composer && (texting || !artboard)) setText(!texting); return true; }
     if (isCombo(e, binds.com)) { if (!composer) setPick(!picking); return true; }
     if (isCombo(e, binds.compare)) { if (!composer) compareHere(); return true; }
     if (isCombo(e, binds.next)) { if (!composer) nextWaiting(); return true; }
-    if (/^Digit[1-9]$/.test(e.code) && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && (openId != null || (panelTab === "you" && !$("bp").hidden))) {
+    if (!artboard && ownKeys() && /^Digit[1-9]$/.test(e.code) && !(e.ctrlKey || e.ctrl || e.metaKey || e.altKey || e.alt || e.shiftKey || e.shift) && (openId != null || (panelTab === "you" && !$("bp").hidden))) {
       const o = openId != null ? ov.querySelector(".thread:not(.out) .opts") : $("bp").querySelector(".bp-q.asking .opts");
       if (o && o.children[e.code.slice(5) - 1]) { o.children[e.code.slice(5) - 1].click(); return true; }
     }
@@ -6660,6 +6662,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (on && texting) setText(false);
     if (on && sectioning) setSec(false);
     picking = on;
+    pressed.clear();
     $("t-com").classList.toggle("on", on);
     $("t-com").setAttribute("aria-pressed", String(on));
     $("t-move").setAttribute("aria-pressed", String(!on));
@@ -6684,6 +6687,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (on && picking) setPick(false);
     if (on && sectioning) setSec(false);
     texting = on;
+    pressed.clear();
     $("t-text").classList.toggle("on", on);
     $("t-text").setAttribute("aria-pressed", String(on));
     $("t-move").setAttribute("aria-pressed", String(!on && !picking));
@@ -6706,6 +6710,64 @@ body.be #t-width, body.be #t-arch { display: none; }
     document.body.classList.toggle("sectioning", on);
   };
 
+  const pressed = new Set();
+  let lent = false;
+
+  /**
+   * Tell whether a key that answers or sends belongs to the canvas: not while the keyboard is in an artboard, nor after it came back from
+   * one, until the person presses on the canvas itself. An artboard can move the keyboard here while the person types in a field of it.
+   * @returns {boolean} whether such a key counts
+   */
+  const ownKeys = () => !lent && document.activeElement?.tagName !== "IFRAME";
+  addEventListener("blur", () => setTimeout(() => { if (document.activeElement?.tagName === "IFRAME") lent = true; }, 0));
+
+  /**
+   * Tell whether the person is acting inside the page of frame `f` right now: it holds the keyboard and a real press or key came moments
+   * ago. No script of an artboard can make this true by itself.
+   * @param {Object} f frame record
+   * @returns {boolean} whether the person is acting there
+   */
+  const acting = (f) => !!f.iframe && document.activeElement === f.iframe && !!navigator.userActivation && navigator.userActivation.isActive;
+
+  /**
+   * Ask the page of frame `f` of artboard `id` for the element at a point the person touched on the canvas, so that its answer counts as
+   * their pick (see `pressed`).
+   * @param {string} id artboard id
+   * @param {Object} f frame record
+   * @param {Object} aim "tap" message
+   * @returns {void}
+   */
+  const tap = (id, f, aim) => { pressed.add(id); post(f, aim); };
+
+  /**
+   * Return text `v` told by an artboard cut to `n` characters, or "" when it is not a text.
+   * @param {*} v value
+   * @param {number} n maximum length
+   * @returns {string} text
+   */
+  const told = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+
+  /**
+   * Return the anchor `a` told by an artboard with only what an anchor on an element or an area has, so that no artboard makes a comment
+   * stand for a decision, a release or a question.
+   * @param {Object} a anchor
+   * @returns {Object} anchor
+   */
+  const placeOf = (a) => {
+    const from = a && typeof a === "object" ? a : {}, area = from.kind === "area";
+    const keys = area ? ["box", "pad"] : ["board", "selector", "text", "tag", "attrs", "rel", "rect", "trail"];
+    const out = Object.fromEntries(keys.filter((k) => from[k] != null).map((k) => [k, from[k]]));
+    return area ? { kind: "area", base: placeOf({ ...from.base, kind: "" }), members: (Array.isArray(from.members) ? from.members : []).slice(0, 24).map((m) => placeOf({ ...m, kind: "" })), ...out } : out;
+  };
+
+  /**
+   * Return the target told by an artboard in `m`, a "picked" message or a layer of a "context" one, with only the fields the canvas uses.
+   * @param {Object} m message or layer
+   * @returns {{kind: string, anchor: Object, x: number, y: number, w: number, h: number, name: string, label: string, size: string, depth: number, board: boolean, shift: boolean}} target
+   */
+  const targetOf = (m) => ({ kind: m.kind === "area" ? "area" : "point", anchor: placeOf(m.anchor), x: Number(m.x) || 0, y: Number(m.y) || 0, w: Number(m.w) || 0, h: Number(m.h) || 0,
+    name: told(m.name, 200), label: told(m.label, 200), size: told(m.size, 40), depth: Number(m.depth) || 0, board: m.board === true, shift: m.shift === true });
+
   /**
    * Keep the text change `m` made on artboard `id` as a held comment pinned on the edited element: its text reads
    * `Text: "before" → "after"` and its meta carries {via: "edit", edit: {before, after}} for the agent.
@@ -6714,7 +6776,8 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {void}
    */
   const suggestText = (id, m) => {
-    addComment({ artboard_id: id, anchor: m.anchor, text: `${L.editText}: "${m.before}" → "${m.after}"`, held: true, meta: { via: "edit", edit: { before: m.before, after: m.after } } });
+    const before = told(m.before, 2000), after = told(m.after, 2000);
+    addComment({ artboard_id: id, anchor: placeOf(m.anchor), text: `${L.editText}: "${before}" → "${after}"`, held: true, meta: { via: "edit", edit: { before, after } } });
   };
 
   /**
@@ -7233,7 +7296,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (!f || !a) return;
     const r = f.fr.getBoundingClientRect(), aim = { type: "tap", shift: true, x: (cx - r.left) / cv.cam.s, y: (cy - r.top) / cv.cam.s };
     forceLive.add(id);
-    if (f.iframe && f.ready) { post(f, aim); return; }
+    if (f.iframe && f.ready) { tap(id, f, aim); return; }
     f.aim = aim;
     if (!f.iframe) drawArtboard(a, f.sec);
   };
@@ -8658,6 +8721,12 @@ body.be #t-width, body.be #t-arch { display: none; }
     showMenu(menu, e.clientX, e.clientY);
   };
 
+  /**
+   * Act on the messages of the artboards. An artboard runs scripts of its own, so whatever it sends may be made up: it never creates,
+   * changes or sends a comment by itself. A pick or a text edit counts only after a real press of the person inside that artboard, or a
+   * touch of theirs on the canvas (see `pressed`), the right-click list and the shortcuts only while they act there (see `acting`); an edited
+   * text becomes a held draft, and Escape there takes the person back to a comment being written instead of closing it.
+   */
   addEventListener("message", (e) => {
     const m = e.data;
     if (!m || m.anyfeedback !== 1) return;
@@ -8693,7 +8762,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       if (m.height && m.height !== f.h) { measured(id, f, m.height); render(); }
       post(f, { type: "pick", on: picking });
       post(f, { type: "text", on: texting });
-      if (f.aim) { post(f, f.aim); f.aim = null; }
+      if (f.aim) { tap(id, f, f.aim); f.aim = null; }
       if (seeking.has(id)) { post(f, { type: "pick", on: true }); post(f, { type: "tap", ...seeking.get(id).point }); }
       if (composer && composer.pending && composer.id === id) post(f, { type: "tap", x: composer.pending.x, y: composer.pending.y });
       sendLinks(id);
@@ -8701,17 +8770,23 @@ body.be #t-width, body.be #t-arch { display: none; }
     } else if (m.type === "resized") {
       if (m.height && m.height !== f.h) { measured(id, f, m.height); f.fr.style.height = heightOf(S.artboards.find((x) => x.id === id)) + "px"; }
       askPositions(id);
+    } else if (m.type === "press") {
+      if ((picking || texting) && acting(f)) pressed.add(id);
+    } else if (m.type === "done") {
+      if (acting(f)) leavePage();
     } else if (m.type === "picked" && seeking.has(id)) {
-      seeking.get(id).end(m);
+      seeking.get(id).end(targetOf(m));
     } else if (m.type === "picked" && picking && composer && composer.pending && composer.id === id) {
-      composer.retarget(m);
+      composer.retarget(targetOf(m));
       post(f, { type: "flash", anchor: m.anchor });
-    } else if (m.type === "picked" && picking) {
-      if (m.shift) { if (!shiftHeld) reopenGroup(); addToGroup(id, m); if (!shiftHeld) commitGroup(); }
-      else if (group.length) { addToGroup(id, m); commitGroup(); }
-      else openComposer(id, m);
+    } else if (m.type === "picked") {
+      if (!picking || !pressed.delete(id)) return;
+      const t = targetOf(m);
+      if (t.shift) { if (!shiftHeld) reopenGroup(); addToGroup(id, t); if (!shiftHeld) commitGroup(); }
+      else if (group.length) { addToGroup(id, t); commitGroup(); }
+      else openComposer(id, t);
     } else if (m.type === "edited") {
-      suggestText(id, m);
+      if (texting && pressed.delete(id)) suggestText(id, m);
     } else if (m.type === "wheel") {
       const r = f.iframe.getBoundingClientRect();
       wheeling();
@@ -8719,7 +8794,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     } else if (m.type === "scrolled") {
       closeCtx();
     } else if (m.type === "context") {
-      openCtx(id, m);
+      if (acting(f)) openCtx(id, { x: Number(m.x) || 0, y: Number(m.y) || 0, layers: (Array.isArray(m.layers) ? m.layers : []).slice(0, 13).map(targetOf) });
     } else if (m.type === "positions") {
       const before = unplaced().size, found = [];
       for (const it of m.items) {
@@ -8735,7 +8810,7 @@ body.be #t-width, body.be #t-arch { display: none; }
           const a = S.artboards.find((x) => x.id === id);
           spots.set(id + "|" + it.id.slice(2), { rev: a && a.rev, box: it.found === "none" || !it.w ? null : { x: it.bx, y: it.by, w: it.w, h: it.h } });
         }
-        else pos.set(it.id, it);
+        else if (S.comments.some((c) => c.id === it.id && c.artboard_id === id)) pos.set(it.id, it);
       }
       if (found.length) cv.setPorts(found);
       drawWires();
@@ -8744,19 +8819,18 @@ body.be #t-width, body.be #t-arch { display: none; }
     } else if (m.type === "hover-link") {
       for (const [k, g] of frames) if (k !== id) post(g, { type: "twin", key: m.key, on: m.on });
     } else if (m.type === "key") {
-      if (m.key === "Escape") onEscape();
-      else if (m.key === "combo") onCombo(m);
+      if (m.key === "Escape") { if (document.activeElement !== f.iframe) return; if (composer && composer.written()) composer.node.querySelector("textarea").focus(); else onEscape(); }
+      else if (m.key === "combo") { if (acting(f)) onCombo(m, true); }
       else if (m.key === "shift-up") shiftUp();
       else if (m.key === "shift-down") shiftHeld = true;
       else if (m.key === "cam") { const w = AnyCanvas.shortcut(m); if (w) cv.key(w); }
       else if (m.key === "space") setShield(m.on);
-      else if (m.key === "send") sendHeld();
     }
   });
 
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") { onEscape(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); sendHeld(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); if (ownKeys()) sendHeld(); return; }
     if (!e.repeat && !e.target.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && onCombo(e)) e.preventDefault();
   });
   addEventListener("keyup", (e) => { if (e.key === "Shift") shiftUp(); if (e.code === "Space") setShield(false); });
@@ -8771,16 +8845,17 @@ body.be #t-width, body.be #t-arch { display: none; }
 
   /**
    * Give the keyboard back to the canvas when it is in the live page of an artboard, for the moment the person leaves that page: a press
-   * outside it, or the wheel that moves or zooms the canvas. Any other focus stays where it is.
+   * outside it, the wheel that moves or zooms the canvas, or the end of a click or text edit there that leaves no field in use. Any other focus stays where it is.
    * @returns {void}
    */
   const leavePage = () => {
     const at = document.activeElement;
     if (!at || at.tagName !== "IFRAME" || !stage.contains(at)) return;
+    lent = true;
     at.blur();
     window.focus();
   };
-  addEventListener("pointerdown", leavePage, true);
+  addEventListener("pointerdown", (e) => { leavePage(); if (e.isTrusted) lent = false; }, true);
 
   let wheelTimer = 0;
 
@@ -8865,7 +8940,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     const r = f.iframe.getBoundingClientRect(), k = r.width / (f.iframe.offsetWidth || r.width);
     const local = (q) => ({ x: (q.x - r.left) / k, y: (q.y - r.top) / k });
     const a = local(p), b = local({ x, y });
-    post(f, { type: "tap", x: a.x, y: a.y, x2: b.x, y2: b.y, area: !!from, shift: touchMulti });
+    tap(node.dataset.id, f, { type: "tap", x: a.x, y: a.y, x2: b.x, y2: b.y, area: !!from, shift: touchMulti });
   };
 
   const fingers = new Map();

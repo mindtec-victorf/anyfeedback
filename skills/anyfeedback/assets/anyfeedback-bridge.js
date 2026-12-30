@@ -451,6 +451,8 @@
       e.preventDefault();
       e.stopPropagation();
       finishEdit(true);
+      window.focus();
+      send("press");
       const t = textTarget(e);
       if (t) startEdit(t, e);
       return;
@@ -458,6 +460,8 @@
     if (!picking || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    window.focus();
+    send("press");
     down = { x: e.clientX, y: e.clientY, t: pinTarget(e) };
     dragging = false;
   }, true);
@@ -497,7 +501,23 @@
     pick(start, { x: e.clientX, y: e.clientY }, start.t, area, e.shiftKey);
   }, true);
 
-  addEventListener("click", (e) => { if (picking || texting) { e.preventDefault(); e.stopPropagation(); } }, true);
+  let ended = "";
+
+  /**
+   * Give the keyboard back to the canvas, whose shortcuts then get the real keys, once the page has handled the current event. The page keeps
+   * it during a text edit and, outside the comment and text modes, while an element of it has the focus or some of its text is selected.
+   * @returns {void}
+   */
+  const giveBack = () => setTimeout(() => {
+    const at = document.activeElement;
+    if (edit || (!picking && !texting && ((at && at !== document.body && at !== document.documentElement) || !getSelection().isCollapsed))) return;
+    send("done");
+  }, 0);
+
+  addEventListener("click", (e) => {
+    if (picking || texting) { e.preventDefault(); e.stopPropagation(); }
+    if (e.isTrusted) giveBack();
+  }, true);
 
   /**
    * Return the name the right-click list shows for `el`: its data-rf, else its aria-label, else its title or the caption,
@@ -864,8 +884,7 @@
 
   addEventListener("keydown", (e) => {
     const t = e.target;
-    if (edit && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finishEdit(true); return; }
-    if (edit && e.key === "Escape") { e.preventDefault(); finishEdit(false); return; }
+    if (edit && ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape")) { e.preventDefault(); finishEdit(e.key === "Enter"); ended = e.key; return; }
     const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     if (e.key === "Shift") send("key", { key: "shift-down" });
     const ctrl = e.ctrlKey || e.metaKey;
@@ -873,11 +892,11 @@
     if (cam) { e.preventDefault(); send("key", { key: "cam", code: e.code, ctrl, shift: e.shiftKey }); return; }
     if (!typing && e.code === "Space" && !e.repeat) { e.preventDefault(); send("key", { key: "space", on: true }); }
     if (e.key === "Escape") send("key", { key: "Escape" });
-    else if (!typing && ctrl && e.key === "Enter") { e.preventDefault(); send("key", { key: "send" }); }
     else if (!typing && !e.repeat && /^(Key[A-Z]|Digit\d)$/.test(e.code)) { if (ctrl && e.code === "KeyD") e.preventDefault(); send("key", { key: "combo", code: e.code, ctrl, alt: e.altKey, shift: e.shiftKey }); }
   }, true);
 
   addEventListener("keyup", (e) => {
+    if (ended === e.key) { ended = ""; giveBack(); }
     if (e.key === "Shift") send("key", { key: "shift-up" });
     if (e.code === "Space") send("key", { key: "space", on: false });
   }, true);
