@@ -59,7 +59,7 @@ impl Ws {
     }
 
     /// Read the next whole text message (joining continuation frames, skipping pings and pongs) as JSON; fails with
-    /// Internal when the connection closes or the message tells that the tab's process ended (`Inspector.enable` asks for it).
+    /// Internal when the connection closes or the message tells that the tab's process ended or the tab closed (`Inspector.enable` asks for it).
     fn recv(&mut self) -> Result<Value> {
         let mut msg = Vec::new();
         loop {
@@ -78,7 +78,7 @@ impl Ws {
             }
             if !fin { continue; }
             let v: Value = serde_json::from_slice(&msg).map_err(|e| Error::Internal(e.to_string()))?;
-            if v["method"] == "Inspector.targetCrashed" { return Err(Error::Internal("the tab ended".into())); }
+            if v["method"] == "Inspector.targetCrashed" || v["method"] == "Inspector.detached" { return Err(Error::Internal("the tab ended".into())); }
             return Ok(v);
         }
     }
@@ -679,6 +679,7 @@ struct Cast {
     view: Mutex<Option<(f64, f64, f64, f64, f64)>>,
     valid_from: std::sync::atomic::AtomicU64,
     next: std::sync::atomic::AtomicU64,
+    ended: std::sync::atomic::AtomicBool,
     id: String,
     used: Mutex<Instant>,
 }
@@ -695,11 +696,11 @@ impl Cast {
 }
 
 /// Open `url` as [`open_tab`] does and start the thread that reads the tab's screencast frames: each frame is
-/// acknowledged and kept, decoded, as the latest with the next sequence number, waking those waiting in [`cast`]; the
-/// thread ends when the tab's connection breaks.
+/// acknowledged and kept, decoded, as the latest with the next sequence number, waking those waiting in [`cast`]; when the
+/// tab's process ends or its connection breaks, the thread marks the cast `ended`, closes the tab and ends.
 fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> Result<std::sync::Arc<Cast>> {
     let t = open_tab(exe, home, url, w, h, gpu)?;
-    let mut reader = Ws(t.ws.0.try_clone()?);
+    let (mut reader, port, tab) = (Ws(t.ws.0.try_clone()?), t.port, t.id.clone());
     reader.0.set_read_timeout(None)?;
     let c = std::sync::Arc::new(Cast {
         out: Mutex::new(t.ws),
@@ -708,6 +709,7 @@ fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> R
         view: Mutex::new(None),
         valid_from: std::sync::atomic::AtomicU64::new(u64::MAX),
         next: std::sync::atomic::AtomicU64::new(t.next + 1),
+        ended: std::sync::atomic::AtomicBool::new(false),
         id: t.id,
         used: Mutex::new(Instant::now()),
     });
@@ -722,6 +724,9 @@ fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> R
             *l = (l.0 + 1, img);
             c.fresh.notify_all();
         }
+        let Some(c) = me.upgrade() else { return };
+        c.ended.store(true, std::sync::atomic::Ordering::Relaxed);
+        close_tab(port, &tab);
     });
     Ok(c)
 }
@@ -731,7 +736,7 @@ fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> R
 /// `scale` device pixels per CSS px (clamped to 0.05–4), as JPEG. One tab per `src`, `w` and `h` stays open and streams
 /// while asked for at least once a minute; a new `clip` or `scale` moves its visible area, and frames from before the
 /// move are not given. Waits up to `CAST_WAIT` for a frame newer than `since` and returns it with its sequence number,
-/// or none when the page did not change in that time. With `gpu` the tab draws on the GPU, otherwise on the CPU only. A tab whose browser went away is opened again once. Fails with
+/// or none when the page did not change in that time. With `gpu` the tab draws on the GPU, otherwise on the CPU only. A tab that ended, or whose browser went away, is opened again, its frames numbered on from `since`. Fails with
 /// Bad for any other `src`, NotFound when no browser is installed and Internal on any DevTools error.
 pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, f64, f64), scale: f64, since: u64, gpu: bool) -> Result<Option<(Vec<u8>, u64)>> {
     if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
@@ -743,11 +748,16 @@ pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, 
     TAB_CLOSER.call_once(|| { std::thread::spawn(close_idle_tabs); });
     if let Some(g) = if gpu { &LIVE_GPU } else { &LIVE }.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { g.2 = Instant::now(); }
     for attempt in 0..2 {
-        let found = CASTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone());
+        let found = {
+            let mut all = CASTS.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|(_, c)| !c.ended.load(std::sync::atomic::Ordering::Relaxed));
+            all.iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone())
+        };
         let c = match found {
             Some(c) => c,
             None => {
                 let c = open_cast(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, gpu)?;
+                c.latest.lock().unwrap_or_else(|e| e.into_inner()).0 += since;
                 CASTS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), c.clone()));
                 c
             }
@@ -1055,15 +1065,35 @@ mod tests {
     }
 
     #[test]
-    fn a_filtered_svg_holding_another_in_a_box_that_scrolls_gets_its_picture() {
-        if browser().is_none() { return; }
+    fn a_filtered_svg_inside_another_in_a_box_that_scrolls_gets_its_picture() {
+        let Some(exe) = browser() else { return };
         let home = std::env::temp_dir().join(format!("anyfeedback-calm-{}", rand::random::<u64>()));
         let page = "data:text/html,<style>svg{filter:blur(1px)}.row{overflow-x:auto}</style><div class=row><button><svg><svg><rect width=8 height=6 opacity=.5 /><rect y=12 width=8 height=6 /></svg></svg></button><p style='width:900px'>text</p></div>";
-        let start = Instant::now();
-        shot(&home, page, 390, 844, 1.0, &home.join("x.png"), true, false, &[]).unwrap();
-        assert!(start.elapsed() < Duration::from_secs(25), "{:?}", start.elapsed());
-        let left = evaluate(&home, "data:text/html,<style>svg{filter:blur(1px)}</style><svg><svg></svg></svg>", 390, 844, "getComputedStyle(document.querySelector('svg svg')).overflow").unwrap();
-        assert_eq!(left, "hidden", "a page outside that case is drawn as it is");
+        warm_shot(&exe, &home, page, 390, 844, 1.0, &[], false, &mut None).unwrap();
+        let read = "new Promise((ok) => setTimeout(() => ok(getComputedStyle(document.querySelector('svg svg')).overflow), 500))";
+        let narrow = page.replace(".row{overflow-x:auto}", "@media(max-width:600px){.row{overflow-x:auto}}");
+        assert_eq!(evaluate_at(&home, &narrow, &[(1440, 900), (390, 844)], read).unwrap(), ["hidden", "visible"]);
+        assert_eq!(evaluate(&home, &page.replace("svg{", "div{"), 390, 844, read).unwrap(), "hidden", "a page outside that case is drawn as it is");
+    }
+
+    #[test]
+    fn a_cast_whose_tab_ended_goes_on_in_another() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-cast-{}", rand::random::<u64>()));
+        let port = pages();
+        let next = |since: u64| {
+            let start = Instant::now();
+            loop {
+                if let Some((_, n)) = cast(&home, port, "/a/moving", 300, 200, (0.0, 0.0, 300.0, 200.0), 1.0, since, false).unwrap() { return n; }
+                assert!(start.elapsed() < Duration::from_secs(20), "no frame after {since}");
+            }
+        };
+        let seen = next(0) + 1000;
+        let first = CASTS.lock().unwrap().iter().find(|(k, _)| k.0 == "/a/moving").unwrap().1.clone();
+        first.send("Page.navigate", json!({"url": "chrome://crash"})).unwrap();
+        while !first.ended.load(std::sync::atomic::Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(20)); }
+        assert!(next(seen) > seen);
+        assert!(CASTS.lock().unwrap().iter().all(|(_, c)| !std::sync::Arc::ptr_eq(c, &first)));
     }
 
     #[test]
@@ -1084,8 +1114,8 @@ mod tests {
     fn a_tab_that_takes_too_much_memory_ends_and_the_browser_goes_on() {
         if browser().is_none() { return; }
         let home = std::env::temp_dir().join(format!("anyfeedback-cap-{}", rand::random::<u64>()));
-        let take = "(() => { const a = []; for (let n = 0; n < 48; n++) a.push(new Uint8Array(1 << 26).fill(1)); return a.length; })()";
-        assert!(evaluate(&home, "data:text/html,x", 300, 200, take).is_err());
+        let take = "(() => { const a = []; try { for (;;) a.push(new Uint8Array(1 << 26).fill(1)); } catch { for (let n = 0; ; n++) a.push(Array(1 << 17).fill(n)); } })()";
+        assert!(evaluate(&home, "data:text/html,x", 300, 200, take).unwrap_err().to_string().contains("the tab ended"));
         assert_eq!(evaluate(&home, "data:text/html,x", 300, 200, "1 + 1").unwrap(), 2);
     }
 
@@ -1101,6 +1131,7 @@ mod tests {
                 let mut line = String::new();
                 let _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(&s), &mut line);
                 let body = if line.contains("/a/entrance") { "<body style='margin:0;animation:x 4s linear forwards'><style>@keyframes x{from{background:#f00}to{background:#0f0}}</style>" }
+                    else if line.contains("/a/moving") { "<body><script>let n = 0; setInterval(() => document.body.style.background = n++ % 2 ? '#0f0' : '#00f', 100)</script>" }
                     else if line.contains("/a/endless") { "<body style='margin:0;background:#0f0'><style>@keyframes s{to{rotate:360deg}}</style><i style='position:fixed;right:0;bottom:0;width:9px;height:9px;animation:s 1s infinite'></i>" }
                     else { "<body style='margin:0;background:#0f0'><script>const go=()=>{document.body.animate([{opacity:1},{opacity:1}],60000).onfinish=go};go()</script>" };
                 let _ = std::io::Write::write_all(&mut s, format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());

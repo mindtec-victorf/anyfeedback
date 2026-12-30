@@ -2,10 +2,11 @@
 
 ## 2.11.2
 
-- **A picture of an artboard no longer takes the memory of the computer:** a page with a filtered icon inside a bar that scrolls sideways sent
-  the hidden browser into a loop that took more than 200 MB each second. These pages now get their picture, drawn as before.
+- **A picture of an artboard no longer takes the memory of the computer:** a page with a filtered icon inside a box that scrolls sent the
+  hidden browser into a loop that took more than 200 MB each second. These pages now get their picture, drawn as before.
 - **A tab that hangs is closed** when its picture fails, instead of staying open for up to two minutes, and on Windows no tab of the hidden browser
-  takes more than 2 GB.
+  takes more than 2 GB. The live picture of an artboard whose tab ended goes on in a new one.
+- **The pictures of a check are as wide as the artboard:** a phone artboard checked against its built page showed both cut on the right.
 - **The list of files opens without reading every canvas:** it asks only for what waits for you, when it opens and each time its window
   comes to the front. The first search inside the files now reads the canvases at the moment you ask for it, so it takes longer than the next ones.
 
