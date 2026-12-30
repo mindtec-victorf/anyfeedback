@@ -8,7 +8,8 @@
   takes more than 2 GB. The live picture of an artboard whose tab ended goes on in a new one.
 - **The pictures of a check are as wide as the artboard:** a phone artboard checked against its built page showed both cut on the right.
 - **The list of files opens without reading every canvas:** it asks only for what waits for you, when it opens and each time its window
-  comes to the front. The first search inside the files now reads the canvases at the moment you ask for it, so it takes longer than the next ones.
+  comes to the front. The first search inside the files now reads the canvases when you ask for it, several at the same time, so it
+  takes longer than the next ones.
 
 ## 2.11.1
 
