@@ -4670,7 +4670,7 @@ mod tests {
         let st = Store::open(&home.join("a.db")).unwrap();
         let image = |b: &str| Store::images(&[json!(format!("data:image/png;base64,{b}"))]).unwrap();
         let make = |title: &str, imgs: &[&str]| {
-            let c = st.create_canvas(title, "chat", "", "", false).unwrap();
+            let c = st.create_canvas(title, "chat", "", "", true).unwrap();
             let cid = c["id"].as_str().unwrap().to_string();
             let a = st.publish(&cid, "A", Some("<p>1</p>"), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string();
             for i in imgs { st.add_comment_with(&cid, Some(&a), &json!({}), "x", "Ana", false, &json!({}), &image(i), None).unwrap(); }

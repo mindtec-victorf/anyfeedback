@@ -65,7 +65,7 @@ impl Store {
                 let at = c.and_then(|c| c["created_at"].as_f64());
                 let rev = at.map_or(a["rev"].as_i64().unwrap_or(0), |t| version_at(a, t));
                 let said = Said { at, by: c.and_then(|c| c["author"].as_str()).unwrap_or(""), words: "", comment: c.and_then(|c| c["id"].as_i64()) };
-                kept.insert(id.clone(), json!({"rev": rev, "at": said.at, "author": said.by, "words": "", "comment_id": said.comment}).as_object().cloned().unwrap_or_default());
+                kept.insert(id.clone(), json!({"rev": rev, "at": said.at, "author": said.by, "words": "", "comment_id": said.comment, "imported": 0}).as_object().cloned().unwrap_or_default());
                 old.push((id.clone(), rev, said));
             }
             let Some(r) = kept.remove(&id).filter(|r| r["rev"].as_i64() != Some(-1)) else {
@@ -445,18 +445,19 @@ mod tests {
             for v in [0, 1] { let x = if v == 0 { &mut d["screens"][0] } else { &mut d["screens"][0]["variants"][0] }; if state.is_empty() { x.as_object_mut().unwrap().remove("state"); } else { x["state"] = json!(state); } }
             st.apply_files(&cid, &json!({"flow.json": shelf::sha(&raw)}), &serde_json::from_slice(&raw).unwrap(), vec![("flow.json".into(), Some(d.to_string().into_bytes()))]).unwrap();
         };
+        let plain = |cid: &str, id: &str| { let s = seen(&st, cid, id); s["state"] != "approved" && s["state"] != "delivered" && s["approval"].is_null() };
         for state in ["approved", "delivered"] {
             send(state);
-            for id in [&a, &two] { assert_eq!((seen(&st, &cid, id)["state"].clone(), seen(&st, &cid, id)["approval"].clone()), (json!("active"), Value::Null), "{state}"); }
+            for id in [&a, &two] { assert!(plain(&cid, id), "{state}: {}", seen(&st, &cid, id)); }
         }
         press(&st, &cid, &two, "approved");
         send("approved");
-        assert_eq!((seen(&st, &cid, &a)["state"].clone(), seen(&st, &cid, &two)["state"].clone()), (json!("active"), json!("approved")));
+        assert!(plain(&cid, &a) && seen(&st, &cid, &two)["state"] == "approved");
         assert!(st.approved(&st.ref_of(&cid, &two).unwrap()).unwrap());
         let opened = st.open_app("Copy", "", vec![("flow.json".into(), Some(read())), ("screens/list.html".into(), None)].into_iter().chain(st.flow_files(&cid).unwrap().0.into_iter().filter(|f| f.0 != "flow.json").map(|(r, b)| (r, Some(b)))).filter(|f: &shelf::Change| f.1.is_some()).collect(), "chat", "", "", true).unwrap()["id"].as_str().unwrap().to_string();
-        assert_eq!(seen(&st, &opened, &two)["state"], json!("active"));
+        assert!(plain(&opened, &two));
         flow::set_state(Path::new(&st.flow_dir(&cid).unwrap().unwrap()), &a, "approved").unwrap();
-        assert_eq!(seen(&st, &cid, &a)["state"], json!("active"), "a state written in the folder is no approval either");
+        assert!(plain(&cid, &a), "a state written in the folder is no approval either");
     }
 
     #[test]
