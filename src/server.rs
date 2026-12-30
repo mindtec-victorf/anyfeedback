@@ -828,7 +828,8 @@ impl App {
         if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
         if path == "/api/kept" {
             let (src, html) = (need(b, "src")?, need(b, "html")?);
-            if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains('?') { return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into())); }
+            crate::shot::page_src(&src)?;
+            if src.contains('?') || src.starts_with("/a/check/") { return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into())); }
             if html.len() > MAX_KEPT { return Err(Error::TooLarge); }
             let at = format!("{src}?kept={:016x}", rand::random::<u64>());
             let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
@@ -1184,8 +1185,17 @@ fn origin_ok(o: &str, nets: &[String]) -> bool {
     nets.iter().any(|n| n == net) || std::env::var("ANYFEEDBACK_ORIGINS").unwrap_or_default().split(',').any(|x| !x.trim().is_empty() && x.trim() == o)
 }
 
+/// Return whether a GET with `headers` may come from a page of this server or from no page at all, and not from one of another site, an artboard included: its Origin
+/// is one `origin_ok` accepts, or, without one, the browser does not call it cross-site or same-site and its Referer, when it has one, is one of `nets`.
+fn own_request(headers: &axum::http::HeaderMap, nets: &[String]) -> bool {
+    let of = |k: &str| headers.get(k).map(|v| v.to_str().unwrap_or("").to_string());
+    if let Some(o) = of("origin") { return origin_ok(&o, nets); }
+    !of("sec-fetch-site").is_some_and(|s| s == "cross-site" || s == "same-site")
+        && of("referer").is_none_or(|r| r.split_once("://").is_some_and(|(_, r)| nets.iter().any(|n| r.split(['/', '?', '#']).next() == Some(n.as_str()))))
+}
+
 /// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
-/// refuses (including the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
+/// refuses (including the opaque "null") and for a picture asked by a page of another site (see `own_request`), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
 /// other methods get 404.
 async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: bool) -> Resp {
     let (parts, body) = req.into_parts();
@@ -1215,6 +1225,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: bool) -> Resp 
             .await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
     }
     if parts.method != Method::GET { return js(404, &json!({"error": "not found"})); }
+    if ["/api/shot", "/api/render", "/api/cast"].contains(&path.as_str()) && !own_request(&parts.headers, nets) { return js(403, &json!({"error": "bad origin"})); }
     if path == "/api/inbox" { return inbox(app, &q).await; }
     if let Some(m) = route("cv", &path) {
         if m[1] == "events" { return events(app, m[0].to_string()).await; }
@@ -1521,10 +1532,16 @@ fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
 /// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s expired claims reopen and their canvases get a live comment event,
 /// the screens of an import that went silent stop waiting and their canvases get a live artboard event, and every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
-/// first time while watched) gets a live artboard event; a canvas no page watches is not walked. The counts of the work
-/// done (see `crate::meter`) are taken from the state directory now and kept there every 5 minutes.
+/// first time while watched) gets a live artboard event; a canvas no page watches is not walked. Every hour the pictures over
+/// the limit go away (see `crate::shot::trim`). The counts of the work done (see `crate::meter`) are taken from the state directory now and kept there every 5 minutes.
 fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
     crate::meter::load(&home());
+    tokio::spawn(async {
+        loop {
+            let _ = tokio::task::spawn_blocking(|| crate::shot::trim(&home(), crate::shot::SHOTS_MOST)).await;
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+        }
+    });
     tokio::spawn(async {
         loop {
             tokio::time::sleep(Duration::from_secs(300)).await;
@@ -1770,6 +1787,14 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
 #[cfg(test)]
 mod claim_tests {
     use super::*;
+
+    #[test]
+    fn a_page_of_another_site_asks_for_no_picture() {
+        let nets = ["127.0.0.1:4995".to_string()];
+        let ask = |list: &[(&'static str, &str)]| { let mut h = axum::http::HeaderMap::new(); for (k, v) in list { h.insert(*k, HeaderValue::from_str(v).unwrap()); } own_request(&h, &nets) };
+        assert!(ask(&[]) && ask(&[("sec-fetch-site", "same-origin"), ("referer", "http://127.0.0.1:4995/c/ab1")]) && ask(&[("sec-fetch-site", "none")]) && ask(&[("origin", "http://127.0.0.1:4995")]));
+        for no in [("sec-fetch-site", "cross-site"), ("sec-fetch-site", "same-site"), ("origin", "null"), ("origin", "https://evil.example"), ("referer", "https://evil.example/x"), ("referer", "http://127.0.0.1:4995.evil.example/")] { assert!(!ask(&[no]), "{no:?}"); }
+    }
 
     #[test]
     fn a_route_is_counted_by_its_shape_and_never_by_what_it_names() {

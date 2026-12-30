@@ -457,17 +457,71 @@ pub fn same_way(home: &Path, url: &str, w: u32, h: u32, out: &Path) -> Result<()
     Ok(())
 }
 
-/// Return the file in `home/shots` that holds the picture of the local page `src` (a path starting with /a/ or /f/) at revision
-/// `rev` in a `w`×`h` window at `scale` (clamped to 0.05–1), whether or not it exists yet;
+/// Accept `src`, the address of a page of this server as it was sent, only in the exact forms of one: `/a/<artboard>`, `/a/<artboard>/v/<version>`,
+/// `/a/check/<canvas>/<artboard>` (the pictures of a check) or `/f/<canvas>/<file>`, with or without a query. The file is read as a browser reads it, and
+/// again until nothing in it is encoded any more: a step "." or "..", an empty one, a backslash or a control character at any depth fails with Bad, as anything else does.
+pub fn page_src(src: &str) -> Result<()> {
+    static EXACT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^/(?:a/(?:check/[a-z0-9]+/[a-z0-9-]+|[a-z0-9]+(?:/v/[0-9]+)?)|f/[a-z0-9]+/([^?#]+))(?:\?[^#\s\\]*)?$").unwrap());
+    let bad = || Error::Bad("src must be a page of this server (/a/... or /f/...)".into());
+    let found = EXACT.captures(src).ok_or_else(bad)?;
+    let mut file = found.get(1).map_or(String::new(), |m| m.as_str().to_string());
+    while !file.is_empty() {
+        if file.contains('\\') || file.chars().any(char::is_control) || file.split('/').any(|s| s.is_empty() || s == "." || s == "..") { return Err(bad()); }
+        let next = percent_encoding::percent_decode_str(&file).decode_utf8_lossy().into_owned();
+        if next == file { break; }
+        file = next;
+    }
+    Ok(())
+}
+
+/// Return the id a picture of the page `src` belongs to, the start of its file name: the artboard, the canvas for a file of a flow, or the canvas and `-check` for the pictures of a check.
+fn owner(src: &str) -> String {
+    let mut steps = src.split(['/', '?']).skip(1);
+    match (steps.next(), steps.next()) {
+        (Some("a"), Some("check")) => format!("{}-check", steps.next().unwrap_or_default()),
+        (_, id) => id.unwrap_or_default().to_string(),
+    }
+}
+
+/// Remove from `home/shots` the pictures of the artboards and canvases `ids` (see `owner`), those of their checks included.
+pub fn forget(home: &Path, ids: &[String]) {
+    for f in std::fs::read_dir(home.join("shots")).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if name.split_once('-').is_some_and(|(id, _)| ids.iter().any(|i| i == id)) { let _ = std::fs::remove_file(f.path()); }
+    }
+}
+
+/// Bring `home/shots` down to three quarters of `most` bytes when it holds more, removing the oldest files first; the pictures of a check (see `owner`), which
+/// cannot be taken again, always stay.
+pub fn trim(home: &Path, most: u64) {
+    let mut all: Vec<(std::time::SystemTime, u64, PathBuf)> = std::fs::read_dir(home.join("shots")).into_iter().flatten().flatten()
+        .filter_map(|f| { let m = f.metadata().ok()?; m.is_file().then_some((m.modified().ok()?, m.len(), f.path())) }).collect();
+    let mut total: u64 = all.iter().map(|f| f.1).sum();
+    if total <= most { return; }
+    all.sort();
+    for (_, len, path) in all {
+        if total <= most / 4 * 3 { break; }
+        if path.file_name().is_some_and(|n| n.to_string_lossy().contains("-check-")) { continue; }
+        if std::fs::remove_file(&path).is_ok() { total -= len; }
+    }
+}
+
+/// Most bytes of pictures kept in `home/shots`.
+pub const SHOTS_MOST: u64 = 1 << 30;
+
+/// Return the file in `home/shots` that holds the picture of the local page `src` (see `page_src`) at revision
+/// `rev` in a `w`×`h` window at `scale` (clamped to 0.05–1), whether or not it exists yet, named after what it belongs to (see `owner`); one named without
+/// that is renamed here;
 /// the name starts from `version` of how pictures settle, SETTLED now (see `settle` and `quiet`) and SETTLED - 1 before it, so each version keeps its own pictures.
 /// Fails with Bad for any other `src`.
 fn shot_file(home: &Path, version: u32, src: &str, rev: &str, w: u32, h: u32, scale: f64) -> Result<PathBuf> {
-    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
-        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
-    }
+    page_src(src)?;
     let scale = if scale.is_finite() { scale.clamp(0.05, 1.0) } else { 1.0 };
     let key = format!("{:x}", Sha256::digest(if scale < 1.0 { format!("{version}\n{src}\n{rev}\n{w}\n{h}\n{scale}") } else { format!("{version}\n{src}\n{rev}\n{w}\n{h}") }));
-    Ok(home.join("shots").join(format!("{}.{}", &key[..24], if scale < 1.0 { "webp" } else { "png" })))
+    let name = format!("{}.{}", &key[..24], if scale < 1.0 { "webp" } else { "png" });
+    let out = home.join("shots").join(format!("{}-{name}", owner(src)));
+    if !out.is_file() { let _ = std::fs::rename(home.join("shots").join(name), &out); }
+    Ok(out)
 }
 
 const SETTLED: u32 = 4;
@@ -522,6 +576,18 @@ struct Tab {
 static TABS: Mutex<Vec<((String, u32, u32), std::sync::Arc<Mutex<Tab>>)>> = Mutex::new(Vec::new());
 static TAB_CLOSER: std::sync::Once = std::sync::Once::new();
 const TAB_IDLE: Duration = Duration::from_secs(60);
+const TABS_MOST: usize = 12;
+
+/// Make room for one more in `all`, the tabs kept open by `render` or by `cast`: while TABS_MOST or more are there, take out the one used longest ago that is
+/// not in use, as `used` tells (None while in use), and return them, for the caller to close.
+fn make_room<K, T>(all: &mut Vec<(K, T)>, used: impl Fn(&T) -> Option<Instant>) -> Vec<T> {
+    let mut out = Vec::new();
+    while all.len() >= TABS_MOST {
+        let Some((i, _)) = all.iter().enumerate().filter_map(|(i, (_, t))| Some((i, used(t)?))).min_by_key(|x| x.1) else { break };
+        out.push(all.remove(i).1);
+    }
+    out
+}
 
 impl Tab {
     /// Send command `method` with `params` and return its result, skipping the events that arrive before it; fails with
@@ -595,16 +661,14 @@ fn close_idle_tabs() {
 
 /// Picture of the local page `src` (a path starting with /a/ or /f/) as Chrome draws it now, from a tab of the browser
 /// kept for it (see `live_browser`) that stays open, with its animations running, while asked for at least once a minute (one
-/// tab per `src`, `w` and `h`). The entrance effects of a page are taken to their end when its tab opens (see `settle`), so no picture shows
+/// tab per `src`, `w` and `h`, TABS_MOST at most, the one used longest ago giving way). The entrance effects of a page are taken to their end when its tab opens (see `settle`), so no picture shows
 /// them halfway; an animation that never ends keeps running. The tab's viewport is `w`×`h` px (each clamped to 100–20000) and the picture covers the
 /// rectangle `clip` (x, y, width, height in CSS px of the page, the whole viewport when none) at `scale` device pixels
 /// per CSS px (clamped to 0.05–4), as JPEG at quality 90 when `jpeg` is true and PNG otherwise. Returns the picture and
 /// whether the page runs animations right now. A tab whose browser went away is opened again once. Fails with Bad for
 /// any other `src`, NotFound when no browser is installed and Internal on any DevTools error.
 pub fn render(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: Option<(f64, f64, f64, f64)>, scale: f64, jpeg: bool) -> Result<(Vec<u8>, bool)> {
-    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
-        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
-    }
+    page_src(src)?;
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let (w, h, scale) = (w.clamp(100, 20000), h.clamp(100, 20000), scale.clamp(0.05, 4.0));
     let key = (src.to_string(), w, h);
@@ -621,7 +685,11 @@ pub fn render(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: Option<(f
                 let mut t = open_tab(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, false)?;
                 t.call("Runtime.evaluate", json!({"awaitPromise": true, "expression": settle()})).inspect_err(|_| close_tab(t.port, &t.id))?;
                 let t = std::sync::Arc::new(Mutex::new(t));
-                TABS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), t.clone()));
+                let mut all = TABS.lock().unwrap_or_else(|e| e.into_inner());
+                let gone = make_room(&mut all, |t| t.try_lock().ok().map(|t| t.used));
+                all.push((key.clone(), t.clone()));
+                drop(all);
+                for g in gone { let g = g.lock().unwrap_or_else(|e| e.into_inner()); close_tab(g.port, &g.id); }
                 t
             }
         };
@@ -682,9 +750,7 @@ pub fn evaluate_at(home: &Path, url: &str, sizes: &[(u32, u32)], expr: &str) -> 
 /// other `src`, NotFound when no browser is installed or the selector picks nothing there, and Internal when DevTools
 /// fails both times.
 pub fn computed(home: &Path, port: u16, src: &str, w: u32, h: u32, selector: &str) -> Result<Value> {
-    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
-        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
-    }
+    page_src(src)?;
     let expr = format!("(() => {{ let e = null; try {{ e = document.querySelector({}); }} catch (x) {{ return null; }} if (!e) return null; \
         const c = getComputedStyle(e), r = e.getBoundingClientRect(), o = {{}}; \
         for (const k of {}) {{ const v = c.getPropertyValue(k).trim(); if (v && !['none', 'normal', 'auto', '0px', 'static', 'visible', 'rgba(0, 0, 0, 0)'].includes(v)) o[k] = v; }} \
@@ -760,9 +826,7 @@ fn open_cast(exe: &Path, home: &Path, url: &str, w: u32, h: u32, gpu: bool) -> R
 /// or none when the page did not change in that time. With `gpu` the tab draws on the GPU, otherwise on the CPU only. A tab that ended, or whose browser went away, is opened again, its frames numbered on from `since`. Fails with
 /// Bad for any other `src`, NotFound when no browser is installed and Internal on any DevTools error.
 pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, f64, f64), scale: f64, since: u64, gpu: bool) -> Result<Option<(Vec<u8>, u64)>> {
-    if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains("..") || src.contains("//") {
-        return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into()));
-    }
+    page_src(src)?;
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let (w, h, scale) = (w.clamp(100, 20000), h.clamp(100, 20000), scale.clamp(0.05, 4.0));
     let key = (src.to_string(), w, h, gpu);
@@ -779,7 +843,12 @@ pub fn cast(home: &Path, port: u16, src: &str, w: u32, h: u32, clip: (f64, f64, 
             None => {
                 let c = open_cast(&exe, home, &format!("http://127.0.0.1:{port}{src}"), w, h, gpu)?;
                 c.latest.lock().unwrap_or_else(|e| e.into_inner()).0 += since;
-                CASTS.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), c.clone()));
+                let mut all = CASTS.lock().unwrap_or_else(|e| e.into_inner());
+                let gone = make_room(&mut all, |c| Some(*c.used.lock().unwrap_or_else(|e| e.into_inner())));
+                all.push((key.clone(), c.clone()));
+                drop(all);
+                let port = if gpu { &LIVE_GPU } else { &LIVE }.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.0);
+                for (g, p) in gone.iter().flat_map(|g| port.map(|p| (g, p))) { close_tab(p, &g.id); }
                 c
             }
         };
@@ -1032,6 +1101,45 @@ pub fn compare(approved: &[u8], delivered: &[u8], out: &Path) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_taken_only_of_the_exact_address_of_a_page() {
+        for ok in ["/a/ab1", "/a/ab1/v/2", "/a/ab1?vh=900", "/a/ab1?kept=00ff", "/a/check/c1/new-b", "/f/c1/screens/a.html", "/f/c1/screens/Nova%20tela.html?r=2", "/f/c1/50%25.html"] { assert!(page_src(ok).is_ok(), "{ok}"); }
+        for no in ["/api/inbox", "/a/", "/a/ab1/x", "/a/../api/inbox", "/a/%2e%2e/api/inbox", "/a/%252e%252e/api/inbox", "/f/c1/../../api/inbox", "/f/c1/%2e%2e/%2E%2e/api/inbox?chat=x&mark=1", "/f/c1/.%2e/x",
+                   "/f/c1/%252e%252e/x", "/f/c1/a%2f..%2fb", "/f/c1/a%5cb", "/f/c1/a\\b", "/f/c1//x", "/f/c1/x#y", "/f/c1/x%00", "//evil/a/ab1", "http://x/a/ab1", "/a/ab1?x\n"] { assert!(page_src(no).is_err(), "{no}"); }
+    }
+
+    #[test]
+    fn pictures_are_named_after_their_owner_forgotten_with_it_and_trimmed_by_age() {
+        let home = std::env::temp_dir().join(format!("anyfeedback-shots-{}", rand::random::<u64>()));
+        let shots = home.join("shots");
+        std::fs::create_dir_all(&shots).unwrap();
+        let img = [b"\xFF\xD8\xFF".as_slice(), &[0u8; 997]].concat();
+        for src in ["/a/one", "/a/one/v/2", "/f/two/screens/a.html", "/a/check/two/a", "/a/three"] { keep(&home, src, "1", 100, 100, 0.5, &img).unwrap(); std::thread::sleep(Duration::from_millis(15)); }
+        let named = shot_file(&home, SETTLED, "/a/three", "1", 100, 100, 0.5).unwrap();
+        let plain = shots.join(named.file_name().unwrap().to_string_lossy().split_once('-').unwrap().1);
+        std::fs::rename(&named, &plain).unwrap();
+        assert!(stored(&home, "/a/three", "1", 100, 100, 0.5).unwrap().is_some() && !plain.exists());
+        let left = || { let mut l: Vec<String> = std::fs::read_dir(&shots).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().split('-').next().unwrap().to_string()).collect(); l.sort(); l };
+        trim(&home, 5000);
+        assert_eq!(left().len(), 5);
+        trim(&home, 4000);
+        assert_eq!(left(), ["three", "two", "two"]);
+        trim(&home, 0);
+        assert_eq!(left(), ["two"], "the pictures of a check stay");
+        forget(&home, &["two".into()]);
+        assert!(left().is_empty());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn the_tab_used_longest_ago_gives_way_and_one_in_use_stays() {
+        let start = Instant::now();
+        let mut all: Vec<(usize, Option<Instant>)> = (0..TABS_MOST).map(|i| (i, (i != 0).then(|| start + Duration::from_secs(i as u64)))).collect();
+        assert_eq!(make_room(&mut all, |t| *t).len(), 1);
+        assert!(all.len() == TABS_MOST - 1 && all[0].0 == 0 && all[1].0 == 2);
+        assert!(make_room(&mut all, |t| *t).is_empty());
+    }
 
     #[test]
     fn compare_counts_differing_pixels_and_draws_them_side_by_side() {
