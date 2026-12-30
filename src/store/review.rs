@@ -18,9 +18,9 @@ fn revs(canvas: &Value) -> Value {
 /// never recorded), as {state, approved, of, last, changed, requests, request, asked_at, fresh, cover}. The versions of one screen count as one
 /// artboard, approved when one of them is; archived, rejected and generating ones and the copies a verify made do not count. `state` is
 /// "approved" when all of them are, "commented" while the agent has requests of the person, else "to_see". `last` is the latest approval as {by, at, words},
-/// `changed` the first artboard that changed after its approval as {label, by, from, to}, `requests` how many comments wait for the agent, `request` the latest and
+/// `changed` the first artboard out of development that changed after its approval as {label, by, from, to}, `requests` how many comments wait for the agent, `request` the latest and
 /// `asked_at` its time, `fresh` whether an artboard changed or came in since the person opened the page, and `cover` the first artboard as {src, rev, width, height}.
-fn stand(canvas: &Value, seen: &Value) -> Value {
+pub(super) fn stand(canvas: &Value, seen: &Value) -> Value {
     let arts: Vec<&Value> = canvas["artboards"].as_array().into_iter().flatten()
         .filter(|a| !["archived", "rejected", "generating"].contains(&a["state"].as_str().unwrap_or("")) && !a["label"].as_str().unwrap_or("").ends_with(" · Delivered")).collect();
     let mut kin: Vec<(&Value, bool)> = Vec::new();
@@ -37,7 +37,7 @@ fn stand(canvas: &Value, seen: &Value) -> Value {
     json!({
         "state": if !kin.is_empty() && ok == kin.len() { "approved" } else if !waiting.is_empty() { "commented" } else { "to_see" },
         "approved": ok, "of": kin.len(), "last": last.map(|p| json!({"by": p["by"], "at": p["at"], "words": p["words"]})),
-        "changed": arts.iter().find(|a| a["approval"]["changed"] == true)
+        "changed": arts.iter().find(|a| a["approval"]["changed"] == true && a["state"] != "developing")
             .map(|a| json!({"label": a["label"], "by": a["approval"]["by"], "from": number(&a["approval"]["rev"]), "to": number(&a["rev"])})),
         "requests": waiting.len(), "request": waiting.last().map(|c| crate::node::cut(c["text"].as_str().unwrap_or(""), 200)), "asked_at": waiting.last().map(|c| c["created_at"].clone()),
         "fresh": seen.is_object() && revs(canvas) != *seen,

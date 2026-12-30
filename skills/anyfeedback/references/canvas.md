@@ -48,7 +48,7 @@ When several artboards are independent (a first version of many artboards, or a 
 
 ## Resume, take over, notes
 
-- To take over a canvas that belongs to another chat, run `$RF adopt --canvas <canvas> --chat <chat-id> --label <label>`. Its pending comments move here.
+- To take over a canvas that belongs to another chat, run `$RF adopt --canvas <canvas> --chat <chat-id> --label <label>`. Its pending comments move here. The session context names the canvases of other chats of this folder with pending comments: those chats may still be at work, so tell the person and adopt only with their yes.
 - Keep the file's situation current on its home card: `$RF file-status --canvas <canvas> --status doing|approved|delivered|rejected|abandoned` (the person can change it too).
 - `$RF share-url --canvas <canvas>` prints the canvas URL again; `$RF open-canvas --canvas <canvas>` opens it again in the app.
 - Keep what the next round must know on the canvas, not in your head: `$RF note --canvas <canvas> --text "<what and why>" [--artboard <id>]` leaves a note the person never sees (decisions, which version is the base, files that build each artboard); `--drop <n>` removes note n. When you come back to a canvas, run `$RF notes --canvas <canvas>` first.

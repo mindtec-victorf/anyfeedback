@@ -83,7 +83,8 @@ Unsure of the element? Leave `selector` out and `reply` with the doubt. Then `st
 - A new capture (`publish --artboard <id> --url`, `flow-refresh`) replaces an edited page: only when the person asks, or to show what was built.
 - Frozen artboards and `.anyc` files carry the page's real data, personal data included: tell the user before sharing either.
 - Hand-written HTML loads no scripts or fonts from `localhost`: the sandbox blocks them.
-- Work built in the real project is delivered only after `verify`, run by another chat, passes against the approved artboard. A screenshot is not a proof.
+- `finish`, `resolve` and `state` answer 409 when the person replied and you had not read it. The message has their words: do what they ask, then run it again.
+- Work built in the real project is delivered only after `verify`, run by another chat, passes against the version the person approved. A screenshot is not a proof.
 
 ## Read when the task needs it
 

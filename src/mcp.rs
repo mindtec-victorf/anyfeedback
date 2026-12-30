@@ -50,18 +50,27 @@ pub fn argv(name: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Run this binary with the arguments `cmd` and return whether it succeeded with its output: stdout on success, stderr on
-/// failure, trimmed. The output goes through temporary files, so a server the verb starts in the background never holds it open.
+/// Run this binary with the arguments `cmd` and return whether it succeeded with its output: stdout on success, stdout and stderr on
+/// failure (see `failed`), trimmed. The output goes through temporary files, so a server the verb starts in the background never holds it open.
 fn run(cmd: &[String]) -> std::io::Result<(bool, String)> {
     let base = std::env::temp_dir().join(format!("anyfeedback-mcp-{}-{}", std::process::id(), rand::random::<u64>()));
     let (out, err) = (base.with_extension("out"), base.with_extension("err"));
     let exe = std::env::current_exe().unwrap_or_else(|_| "anyfeedback".into());
     let status = Command::new(exe).args(cmd).stdin(std::process::Stdio::null())
         .stdout(std::fs::File::create(&out)?).stderr(std::fs::File::create(&err)?).status()?;
-    let text = std::fs::read_to_string(if status.success() { &out } else { &err }).unwrap_or_default().trim().to_string();
+    let read = |p| String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).trim().to_string();
+    let text = if status.success() { read(&out) } else { failed(&read(&out), &read(&err)) };
     let _ = std::fs::remove_file(&out);
     let _ = std::fs::remove_file(&err);
     Ok((status.success(), text))
+}
+
+/// Return what a verb that failed printed, `out` on stdout and then `err` on stderr, each when it has any, without the error line of `err`
+/// that the JSON in `out` already says.
+fn failed(out: &str, err: &str) -> String {
+    let said = out.lines().last().and_then(|l| serde_json::from_str::<Value>(l).ok()).and_then(|v| v["message"].as_str().map(|m| m.trim().to_string()));
+    let rest = said.and_then(|m| err.strip_suffix(&format!("anyfeedback: {m}"))).unwrap_or(err).trim();
+    [out, rest].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// Answer one JSON-RPC request of the MCP protocol: `initialize` (tools capability, the agent guide as instructions), `ping`,
@@ -113,5 +122,18 @@ pub fn serve() {
             let _ = writeln!(out, "{r}");
             let _ = out.flush();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_verb_that_fails_tells_what_it_printed_once() {
+        let verify = "{\"ok\":false,\"log\":[\"button: approved 48 px, page 40 px\"]}";
+        assert_eq!(super::failed(verify, ""), verify);
+        assert_eq!(super::failed("", "no server"), "no server");
+        let out = "{\"error\":\"http_409\",\"message\":\"409 taken\",\"saved\":false}";
+        assert_eq!(super::failed(out, "anyfeedback: 409 taken"), out);
+        assert_eq!(super::failed(out, "a note\nanyfeedback: 409 taken"), format!("{out}\na note"));
     }
 }

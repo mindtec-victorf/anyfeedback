@@ -49,7 +49,7 @@ impl Store {
     /// whether the artboard shows another version now. An artboard with none has no `approval`. An approved artboard that changed
     /// is "active" again until the person approves it, and a chosen one stays chosen. An approved or chosen artboard with no
     /// approval kept gets the one its comments tell (see `approved_by`), on the version on show then, or on the one of now when no comment tells.
-    /// One in development or delivered keeps the approval it had and never counts as changed.
+    /// One in development keeps its state and the approval of the version it was given to, `changed` telling that it shows another one; a delivered one, which shows what was built, never counts as changed.
     pub(super) fn with_approvals(&self, canvas_id: &str, arts: &mut [Value], comments: &[Value]) -> Result<()> {
         let mut kept: HashMap<String, Map<String, Value>> = self.all("SELECT artboard_id, rev, at, author, words, comment_id FROM approvals WHERE canvas_id=?", params![canvas_id])?
             .into_iter().map(|r| (s(&r, "artboard_id"), r)).collect();
@@ -67,8 +67,8 @@ impl Store {
             }
             let Some(r) = kept.remove(&id).filter(|r| r["rev"].as_i64() != Some(-1)) else { continue };
             let changed = match state.as_str() {
-                "approved" | "chosen" | "active" => r["rev"].as_i64() != a["rev"].as_i64(),
-                "developing" | "delivered" => false,
+                "approved" | "chosen" | "active" | "developing" => r["rev"].as_i64() != a["rev"].as_i64(),
+                "delivered" => false,
                 _ => continue,
             };
             if state == "active" && !changed { continue; }
@@ -102,12 +102,16 @@ impl Store {
     }
 
     /// Put the approvals of canvas `canvas_id` on the versions its artboards have after its pages moved: those of `standing` on the
-    /// version of now, the others on 0, so they still count as changed.
+    /// version of now, with the verify made against them, the others on 0, so they still count as changed.
     pub(super) fn restamp(&self, canvas_id: &str, standing: &HashSet<String>) -> Result<()> {
-        for r in self.all("SELECT artboard_id FROM approvals WHERE canvas_id=? AND rev>=0", params![canvas_id])? {
+        for r in self.all("SELECT artboard_id, rev FROM approvals WHERE canvas_id=? AND rev>=0", params![canvas_id])? {
             let id = s(&r, "artboard_id");
             let rev = if standing.contains(&id) { self.rev_now(canvas_id, &id).unwrap_or(0) } else { 0 };
             self.write("UPDATE approvals SET rev=? WHERE canvas_id=? AND artboard_id=?", params![rev, canvas_id, id])?;
+            if rev > 0 {
+                self.write("UPDATE meta SET v=json_set(v, '$.approved_version', ?) WHERE k=? AND json_valid(v) AND json_extract(v, '$.approved_version')=?",
+                           params![rev, format!("verify:{}", self.ref_of(canvas_id, &id)?), r["rev"].as_i64()])?;
+            }
         }
         Ok(())
     }
@@ -259,7 +263,35 @@ mod tests {
         st.set_artboard_state(&a, "developing").unwrap();
         put(&st, &cid, Some(&a), "<p>3</p>");
         let built = seen(&st, &cid, &a);
-        assert_eq!((built["state"].clone(), built["approval"]["changed"].clone()), (json!("developing"), json!(false)));
+        assert_eq!((built["state"].clone(), built["approval"]["changed"].clone(), built["approval"]["rev"].clone()), (json!("developing"), json!(true), json!(3)));
+        assert!(crate::store::review(&st.get_canvas(&cid).unwrap())["approved"].as_array().unwrap().is_empty());
+        assert_eq!(super::review::stand(&st.get_canvas(&cid).unwrap(), &Value::Null)["changed"], Value::Null);
+    }
+
+    #[test]
+    fn a_delivery_takes_only_a_verify_of_the_version_the_person_approved() {
+        let (st, cid) = canvas();
+        let a = put(&st, &cid, None, "<p>1</p>");
+        let check = |rev: i64| { st.record_verify(&a, &json!({"ok": true, "chat": "other", "approved_version": rev})).unwrap(); };
+        press(&st, &cid, &a, "approved");
+        check(1);
+        assert!(!st.delivery_proof(&a).unwrap().is_null());
+        put(&st, &cid, Some(&a), "<p>1</p>");
+        assert_eq!(st.delivery_proof(&a).unwrap()["approved_version"], json!(2), "the same page keeps its proof");
+        put(&st, &cid, Some(&a), "<p>2</p>");
+        press(&st, &cid, &a, "approved");
+        let why = st.set_artboard_state(&a, "delivered").unwrap_err();
+        assert!(matches!(&why, Error::Bad(m) if m.contains("version 3") && m.contains("version 2") && m.contains(&format!("verify --canvas {cid} --artboard {a}"))), "{why}");
+        st.set_artboard_state(&a, "developing").unwrap();
+        put(&st, &cid, Some(&a), "<p>built</p>");
+        check(4);
+        assert!(st.set_artboard_state(&a, "delivered").is_err(), "the version put in development is no reference");
+        check(3);
+        assert_eq!(st.set_artboard_state(&a, "delivered").unwrap()["state"], json!("delivered"));
+        put(&st, &cid, Some(&a), "<p>real</p>");
+        assert_eq!(seen(&st, &cid, &a)["approval"]["changed"], json!(false));
+        check(5);
+        assert!(!st.delivery_proof(&a).unwrap().is_null(), "a delivered artboard is checked again against what it shows");
     }
 
     #[test]

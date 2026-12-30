@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+const ALONE: Duration = Duration::from_secs(30);
+const NARROWEST: u32 = 500;
 static TURNS: [Mutex<Option<Kept>>; 4] = [const { Mutex::new(None) }; 4];
 static TURN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -393,29 +395,39 @@ pub fn browser() -> Option<PathBuf> {
 
 /// Take a picture of `url` in a `w`×`h` px window (each clamped to 100–4000) and write it to `out`, waiting for the page to
 /// load, each giving up after 30 s. When `keep` is true the picture comes from a tab of the browser
-/// kept running for pictures (see `warm`), up to four tabs at a time, each left open for the next picture of this process with `reuse` and closed without it, as a PNG at `scale` 1 and a WebP scaled by `scale` below 1; otherwise, or when that
-/// fails, it is a PNG at full size from a browser started for it alone with its profile in `home/chrome`, one at a time; both profiles stay
-/// apart from the person's own. `cookies` (see `cookies`) are loaded for this picture only, in a browser context of its own
+/// kept running for pictures (see `warm`), up to four tabs at a time, each left open for the next picture of this process with `reuse` and closed without it, as a PNG at `scale` 1 and a WebP scaled by `scale` below 1, and
+/// once more in a new tab when the first fails within ALONE; otherwise, or when that
+/// fails, it is a PNG at full size from a browser started for it alone with its profile in `home/chrome`, one at a time, in what the first failure left of ALONE; both profiles stay
+/// apart from the person's own. A window narrower than NARROWEST gets no picture from that last one, which would cut the page on the right. `cookies` (see `cookies`) are loaded for this picture only, in a browser context of its own
 /// (see `warm_shot`); with any, the picture always comes from the kept browser and its failure is returned. Fails with NotFound
-/// when no browser is installed and with Internal when the browser makes no picture.
+/// when no browser is installed and with Internal when the browser makes no picture or would cut it.
 pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep: bool, reuse: bool, cookies: &[Value]) -> Result<()> {
     let exe = browser().ok_or_else(|| Error::NotFound("Chrome or Edge (set ANYFEEDBACK_CHROME)".into()))?;
     let (w, h) = (w.clamp(100, 4000), h.clamp(100, 4000));
     if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
     let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let part = out.with_extension(format!("{}-{turn}.part.png", std::process::id()));
+    let mut left = ALONE;
     if keep || !cookies.is_empty() {
         let mut slot = TURNS.iter().find_map(|t| t.try_lock().ok()).unwrap_or_else(|| TURNS[turn % TURNS.len()].lock().unwrap_or_else(|e| e.into_inner()));
-        match warm_shot(&exe, home, url, w, h, scale, cookies, reuse, &mut slot) {
+        let start = Instant::now();
+        let mut take = || warm_shot(&exe, home, url, w, h, scale, cookies, reuse, &mut slot);
+        let made = take().or_else(|e| {
+            left = ALONE.saturating_sub(start.elapsed());
+            if left.is_zero() { Err(e) } else { take() }
+        });
+        match made {
             Ok(png) => {
                 std::fs::write(&part, png)?;
                 std::fs::rename(&part, out)?;
                 return Ok(());
             }
             Err(e) if !cookies.is_empty() => return Err(e),
+            Err(e) if w < NARROWEST || left.is_zero() => return Err(e),
             Err(_) => {}
         }
     }
+    if w < NARROWEST { return Err(Error::Internal(format!("a browser window narrower than {NARROWEST} px would cut the page"))); }
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut cmd = Command::new(exe);
     cmd.args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio"])
@@ -427,7 +439,7 @@ pub fn shot(home: &Path, url: &str, w: u32, h: u32, scale: f64, out: &Path, keep
     let mut child = spawn_tied(cmd)?;
     let start = Instant::now();
     while child.try_wait()?.is_none() {
-        if start.elapsed() > Duration::from_secs(30) { let _ = child.kill(); let _ = child.wait(); break; }
+        if start.elapsed() > left { let _ = child.kill(); let _ = child.wait(); break; }
         std::thread::sleep(Duration::from_millis(50));
     }
     if !part.is_file() { return Err(Error::Internal("the browser made no picture".into())); }
@@ -458,7 +470,7 @@ fn shot_file(home: &Path, version: u32, src: &str, rev: &str, w: u32, h: u32, sc
     Ok(home.join("shots").join(format!("{}.{}", &key[..24], if scale < 1.0 { "webp" } else { "png" })))
 }
 
-const SETTLED: u32 = 3;
+const SETTLED: u32 = 4;
 
 /// Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`×`h` window
 /// at `scale` (clamped to 0.05–1, see `shot` for the format), taking it from the server at `port` when it is not in
@@ -1060,6 +1072,15 @@ mod tests {
         assert_eq!(stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap(), (before.clone(), true));
         keep(&home, "/a/x", "1", 1100, 900, 0.5, b"\xFF\xD8\xFFjpeg").unwrap();
         assert!(!stored(&home, "/a/x", "1", 1100, 900, 0.5).unwrap().unwrap().1 && !before.is_file());
+    }
+
+    #[test]
+    fn a_picture_that_would_be_cut_is_refused() {
+        if browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-narrow-{}", rand::random::<u64>()));
+        let out = home.join("a.png");
+        assert!(shot(&home, "data:text/html,x", NARROWEST - 1, 844, 1.0, &out, false, false, &[]).unwrap_err().to_string().contains("cut"));
+        assert!(!out.exists());
     }
 
     #[test]

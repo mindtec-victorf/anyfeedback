@@ -181,7 +181,7 @@ pub(crate) fn lead(arts: &[Value], screen: &str) -> String {
 }
 
 /// Return where the person stands on each artboard on show of `canvas` (as `Store::get_canvas` gives it), as {approved, rejected,
-/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the developing and delivered ones too, and the chosen ones that did not change after the approval, commented the ones with a
+/// commented, to_see}, each a list of {id, label} in canvas order: approved holds the delivered ones too, and the chosen and developing ones that did not change after the approval, commented the ones with a
 /// comment of the person and no decision, and to_see the ones with neither. Any of them may have `requests`, the comments of the person that still wait, each {id, text cut to 120 characters}, and `changed` when it changed after the approval. `choose` lists
 /// each group of versions of one screen with two or more approved and none chosen, by label: a choice left to make; it is left out when there is none.
 pub fn review(canvas: &Value) -> Value {
@@ -193,8 +193,8 @@ pub fn review(canvas: &Value) -> Value {
         let mut one = json!({"id": a["id"], "label": a["label"]});
         if a["approval"]["changed"] == true { one["changed"] = json!(true); }
         let at = match a["state"].as_str().unwrap_or("") {
-            "chosen" if a["approval"]["changed"] != true => "approved",
-            "approved" | "developing" | "delivered" => "approved",
+            "chosen" | "developing" if a["approval"]["changed"] != true => "approved",
+            "approved" | "delivered" => "approved",
             "rejected" => "rejected",
             _ if said.is_empty() => "to_see",
             _ => "commented",
@@ -1042,7 +1042,7 @@ impl Store {
 
     /// Create or republish an artboard of `canvas_id` and return it without its HTML: `html` None marks it generating; HTML takes a
     /// generating artboard to active and keeps any other state of a republished one (approved, chosen, rejected, developing, delivered
-    /// or archived), so a republish with HTML never drops a decision, though an approval stays on the version it was given to unless the HTML is the same (see `with_approvals`); its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
+    /// or archived), so a republish with HTML never drops a decision, though an approval, and a verify made against it, stay on the version they were given to unless the HTML is the same (see `with_approvals`); its rev grows by 1; `x` and `y` place it in the world, and when they are None a new artboard
     /// is laid out by the canvas and a republished one keeps its place. `width`, `height` and `view_h` (the viewport height its
     /// `vh` lengths are shown with, 0 to keep them as they are) default to 1100, 700 and none for a new artboard, and a
     /// republished one keeps the values that are None, and its label when `label` is empty. Fail with `NotFound` for an unknown canvas or an artboard of another canvas,
@@ -1083,6 +1083,8 @@ impl Store {
                 tx.execute("DELETE FROM versions WHERE artboard_id=?1 AND rev NOT IN (SELECT rev FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT ?2)", params![aid, MAX_VERSIONS])?;
             }
             tx.execute("UPDATE approvals SET rev=rev+1 WHERE canvas_id=?1 AND artboard_id=?2 AND EXISTS (SELECT 1 FROM artboards a WHERE a.id=?2 AND a.rev=approvals.rev AND a.html=?3)", params![canvas_id, aid, html])?;
+            tx.execute("UPDATE meta SET v=json_set(v, '$.approved_version', json_extract(v, '$.approved_version')+1) WHERE k='verify:'||?1 AND json_valid(v) \
+                        AND json_extract(v, '$.approved_version')=(SELECT rev FROM artboards WHERE id=?1 AND html=?2)", params![aid, html])?;
             tx.execute("UPDATE artboards SET label=COALESCE(NULLIF(?, ''), label), html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
                        params![label, html, html.is_none(), width, height, now(), x, y, view_h, aid])?;
@@ -1421,14 +1423,29 @@ impl Store {
         Ok(s(&r, "chat_id"))
     }
 
+    /// Return the versions of artboard `art` (see `ref_of`) a verify may have compared with to prove a delivery: the one the person approved and, once it is
+    /// delivered, the one it shows; none when its approval was undone. None when no approval of it was ever kept, so any will do.
+    fn due(&self, art: &str) -> Result<Option<Vec<i64>>> {
+        let (cid, id) = self.place_of(art)?;
+        let c = self.get_canvas(&cid)?;
+        let Some(rev) = self.all("SELECT rev FROM approvals WHERE canvas_id=? AND artboard_id=?", params![cid, id])?.first().and_then(|r| r["rev"].as_i64()) else { return Ok(None) };
+        let shown = c["artboards"].as_array().into_iter().flatten().find(|a| a["id"] == id.as_str() && a["state"] == "delivered").and_then(|a| a["rev"].as_i64());
+        Ok(Some([Some(rev), shown].into_iter().flatten().filter(|r| *r > 0).collect()))
+    }
+
     /// Return what lets artboard `artboard_id` count as delivered, or null: a passing verify kept for it, either as the approved
-    /// reference or as the artboard that verify republished, unless it says it was run by the chat that builds it (see `builder`), else {"divergence": id} for a divergence on it, on its reference or
+    /// reference or as the artboard that verify republished, made against the approved version (see `due`), unless it says it was run by the chat that builds it (see `builder`), else {"divergence": id} for a divergence on it, on its reference or
     /// on its republished copy that the person accepted (their latest reply is Accept).
     pub fn delivery_proof(&self, artboard_id: &str) -> Result<Value> {
         let runs: Vec<(String, Value)> = self.all("SELECT k, v FROM meta WHERE k LIKE 'verify:%'", params![])?.into_iter()
             .map(|r| (s(&r, "k")["verify:".len()..].to_string(), serde_json::from_str(&s(&r, "v")).unwrap_or(Value::Null))).collect();
         for (r, v) in runs.iter().filter(|(r, v)| v["ok"] == true && (r == artboard_id || v["delivered_artboard"] == artboard_id)) {
-            if v["chat"].as_str().is_none_or(|c| self.builder(r).map_or(true, |b| b != c)) { return Ok(v.clone()); }
+            let current = match self.due(r) {
+                Ok(l) => l.is_none_or(|l| v["approved_version"].as_i64().is_some_and(|n| l.contains(&n))),
+                Err(Error::NotFound(_)) => true,
+                Err(e) => return Err(e),
+            };
+            if current && v["chat"].as_str().is_none_or(|c| self.builder(r).map_or(true, |b| b != c)) { return Ok(v.clone()); }
         }
         let mut linked = vec![artboard_id.to_string()];
         for (r, v) in &runs {
@@ -1477,7 +1494,7 @@ impl Store {
     }
 
     /// Fail with `Bad` naming `what` unless artboard `artboard_id` (none for a comment off any artboard) has a delivery proof (see
-    /// `delivery_proof`), with the verify command line to run, and nothing holds its delivery (see `held_delivery`), with what does.
+    /// `delivery_proof`), with the verify command line to run and, when the passing verify it has is of another version, which one is still to be checked, and nothing holds its delivery (see `held_delivery`), with what does.
     fn require_delivery(&self, artboard_id: Option<&str>, what: &str) -> Result<()> {
         if let Some(a) = artboard_id {
             if !self.delivery_proof(a)?.is_null() {
@@ -1495,6 +1512,15 @@ impl Store {
             }
             None => "`anyfeedback verify`".into(),
         };
+        if let Some(a) = artboard_id {
+            let run = self.last_verify(a)?;
+            if let (true, Some(due)) = (run["ok"] == true, self.due(a)?) {
+                if !run["approved_version"].as_i64().is_some_and(|n| due.contains(&n)) {
+                    let missing = due.first().map_or("the person has to approve the version of now first, and then".to_string(), |v| format!("version {v}, the one the person approved, is still to be checked:"));
+                    return Err(Error::Bad(format!("{what} cannot be delivered yet: its passing verify is of version {}; {missing} run {cmd}", run["approved_version"])));
+                }
+            }
+        }
         Err(Error::Bad(format!("{what} cannot be delivered without a passing verify against the approved artboard: run {cmd}, or have \
                                 the person accept a divergence (`anyfeedback diverge`); otherwise mark it review")))
     }
@@ -1978,6 +2004,7 @@ impl Store {
         self.write(&format!("UPDATE comments SET delivered_at=? WHERE id IN ({q}) AND delivered_at IS NULL"), params_from_iter(args))?;
         self.write(&format!("UPDATE comments SET state='resolved' WHERE id IN ({q}) AND state='open' AND json_extract(anchor, '$.kind')='verdict' AND json_extract(anchor, '$.verdict')<>'rejected' \
                              AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id=comments.id)"), params_from_iter(ids.iter()))?;
+        for id in ids { self.heard_all(*id)?; }
         Ok(rows.iter().map(|r| s(r, "canvas_id")).collect())
     }
 
@@ -2063,7 +2090,7 @@ impl Store {
             for a in &arts {
                 let id = text(a, "id");
                 let art = if c["flow"] == true { format!("{cid}/{id}") } else { id.clone() };
-                let yes = match text(a, "state").as_str() { "approved" => true, "chosen" => a["approval"]["changed"] == false, "developing" | "delivered" => kept.contains(&art), _ => false };
+                let yes = match text(a, "state").as_str() { "approved" => true, "chosen" => a["approval"]["changed"] == false, "developing" => kept.contains(&art) && a["approval"]["changed"] != true, "delivered" => kept.contains(&art), _ => false };
                 decided.insert(id, yes);
             }
             let settled: HashSet<String> = arts.iter().filter(|a| decided[&text(a, "id")]).map(screen).collect();
@@ -2277,9 +2304,33 @@ impl Store {
         if n != 1 {
             return Err(Error::Conflict(format!("comment {comment_id} is not open for chat {chat_id}")));
         }
+        self.heard_all(comment_id)?;
         let mut out = self.comment(comment_id)?;
         out["thread"] = self.thread(comment_id)?;
         Ok(out)
+    }
+
+    /// Keep that the agent received every reply comment `comment_id` has now.
+    fn heard_all(&self, comment_id: i64) -> Result<()> {
+        self.write("INSERT OR REPLACE INTO meta SELECT 'heard:'||?1, MAX(id) FROM comments WHERE parent_id=?1 HAVING MAX(id) IS NOT NULL", params![comment_id])?;
+        Ok(())
+    }
+
+    /// Return comment `comment_id` when the agent received every reply the person sent on it, in its inbox or on claiming it; otherwise fail with `Conflict`,
+    /// whose message has the text and the image files of the ones it did not, which counts as receiving them. A reply the person still holds (see `release`) is not
+    /// sent, so it stops nothing. Fail with `NotFound` for an unknown comment.
+    pub fn caught_up(&self, comment_id: i64) -> Result<Value> {
+        let c = self.comment(comment_id)?;
+        if c["state"] == "held" { return Ok(c); }
+        let from = self.all("SELECT CAST(v AS INTEGER) n FROM meta WHERE k='heard:'||?", params![comment_id])?.first().and_then(|r| r["n"].as_i64())
+            .unwrap_or(if c["delivered_at"].is_null() { 0 } else { i64::MAX });
+        let new = self.all("SELECT id, text FROM comments WHERE parent_id=? AND id>? AND author<>'agent' ORDER BY id", params![comment_id, from])?.iter().map(|r| {
+            let images: Vec<String> = self.images_of(r["id"].as_i64().unwrap_or(0))?.as_array().into_iter().flatten().filter_map(|i| i["path"].as_str().map(|p| format!("image {p}"))).collect();
+            Ok(std::iter::once(s(r, "text")).chain(images).collect::<Vec<_>>().join("\n"))
+        }).collect::<Result<Vec<_>>>()?;
+        if new.is_empty() { return Ok(c); }
+        self.heard_all(comment_id)?;
+        Err(Error::Conflict(format!("the person answered comment {comment_id} and you had not read it, so nothing was closed. They wrote: {}. Do what it asks, then run this again", json!(new.join("\n")))))
     }
 
     /// Return the replies under comment `comment_id`, oldest first, as {author, text, files, images} (see `images_of`).
@@ -2302,7 +2353,7 @@ impl Store {
 
     /// Put the top-level comment `comment_id` in `state` and return it, after posting `text` as an agent reply when it is not
     /// empty: "doing" while the agent works on it, "delivered" once its artboard may be delivered (see `require_delivery`),
-    /// "review" when it waits for the person to check it. Marking it doing is a sign of life, as `set_step` is. The state stays until it changes again, the agent reopens it or the
+    /// "review" when it waits for the person to check it, neither with an answer of the person the agent did not receive (see `caught_up`). Marking it doing is a sign of life, as `set_step` is. The state stays until it changes again, the agent reopens it or the
     /// person replies. Fail with `Bad` for another state, a reply, or "delivered" without proof (a comment with no artboard never
     /// has one), `Conflict` for "doing" on a comment the person stopped (see `stop`), and `NotFound` for an unknown comment.
     pub fn set_comment_state(&self, comment_id: i64, state: &str, text: &str) -> Result<Value> {
@@ -2310,7 +2361,7 @@ impl Store {
         if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id}: state must be doing, delivered or review")));
         }
-        if state == "doing" { Store::not_stopped(&c)?; }
+        if state == "doing" { Store::not_stopped(&c)?; } else { self.caught_up(comment_id)?; }
         if state == "delivered" {
             let art = c["artboard_id"].as_str().map(|a| self.ref_of(c["canvas_id"].as_str().unwrap_or(""), a)).transpose()?;
             self.require_delivery(art.as_deref(), &format!("comment {comment_id}"))?;
@@ -3410,13 +3461,25 @@ impl Store {
         Ok((fid, mmap))
     }
 
-    /// Return [{id, title, pending}] for every canvas bound to `chat_id` that is not in the trash, oldest first, `pending` being its open comment count, without a release the agent received and answered last (see `answered_release`).
+    /// Return [{id, title, chat_id, chat_label, pending}] for every canvas bound to `chat_id` that is not in the trash, oldest first, `pending` being its open comment count, without a release the agent received and answered last (see `answered_release`).
     pub fn canvases_for_chat(&self, chat_id: &str) -> Result<Value> {
         self.expire_claims()?;
-        Ok(list(self.all("SELECT v.id, v.title, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open' \
+        self.pending("v.chat_id=?", chat_id)
+    }
+
+    /// Return the canvases outside the trash of every other chat than `chat_id` that have pending comments, as `canvases_for_chat` does.
+    pub fn pending_elsewhere(&self, chat_id: &str) -> Result<Value> {
+        self.expire_claims()?;
+        let all = self.pending("v.chat_id<>?", chat_id)?;
+        Ok(Value::Array(all.as_array().into_iter().flatten().filter(|c| c["pending"].as_i64() > Some(0)).cloned().collect()))
+    }
+
+    /// Return the canvases outside the trash whose chat matches `which`, an SQL condition on `chat_id`, as `canvases_for_chat` does.
+    fn pending(&self, which: &str, chat_id: &str) -> Result<Value> {
+        Ok(list(self.all(&format!("SELECT v.id, v.title, v.chat_id, v.chat_label, (SELECT COUNT(*) FROM comments c WHERE c.canvas_id=v.id AND c.parent_id IS NULL AND c.state='open' \
                           AND NOT (json_extract(c.anchor, '$.kind')='release' AND c.delivered_at IS NOT NULL \
                                    AND COALESCE((SELECT r.author FROM comments r WHERE r.parent_id=c.id ORDER BY r.id DESC LIMIT 1), '')='agent')) pending \
-                          FROM canvases v WHERE v.chat_id=? AND v.deleted_at IS NULL ORDER BY v.created_at", params![chat_id])?))
+                          FROM canvases v WHERE {which} AND v.deleted_at IS NULL ORDER BY v.created_at"), params![chat_id])?))
     }
 }
 
@@ -3507,7 +3570,7 @@ mod tests {
         assert!(matches!(st.hand_over(&one, "file", &again["pages"], "go", "Ana"), Err(Error::Bad(_))));
         let seen = st.get_canvas(&two).unwrap()["releases"][0].clone();
         assert_eq!((seen["id"].clone(), seen["total"].clone(), seen["done"].clone()), (r["id"].clone(), json!(3), json!(0)));
-        st.record_verify(&stock, &json!({"ok": true})).unwrap();
+        st.record_verify(&stock, &json!({"ok": true, "approved_version": 1})).unwrap();
         st.set_artboard_state(&stock, "delivered").unwrap();
         assert_eq!(st.releases(&one).unwrap()[0]["done"], json!(1));
         st.resolve(r["id"].as_i64().unwrap(), true).unwrap();
@@ -3942,7 +4005,7 @@ mod tests {
         assert_eq!(st.set_artboard_state(&aid, "developing").unwrap()["approved"], json!(true));
         assert!(st.set_artboard_state(&aid, "delivered").is_err());
         assert_eq!(st.last_verify(&aid).unwrap(), Value::Null);
-        st.record_verify(&aid, &json!({"delivered_artboard": "b", "diff": 0.0, "ok": true, "at": "t0"})).unwrap();
+        st.record_verify(&aid, &json!({"delivered_artboard": "b", "diff": 0.0, "ok": true, "at": "t0", "approved_version": st.rev_now(&cid, &aid).unwrap()})).unwrap();
         let d = st.set_artboard_state(&aid, "delivered").unwrap();
         assert_eq!((d["state"].clone(), d["approved"].clone()), (json!("delivered"), json!(true)));
         assert_eq!(st.artboard_html(&aid).unwrap().0, "<p>x</p>");
@@ -3957,6 +4020,33 @@ mod tests {
         assert_eq!((q["state"].clone(), q["artboard_id"].clone(), q["meta"]["kind"].clone(), q["meta"]["via"].clone()), (json!("asking"), json!(aid), json!("divergence"), json!("agent")));
         assert_eq!(q["meta"]["options"], json!(["Accept", "Refuse"]));
         assert!(matches!(st.diverge(&cid, &aid, "no reason"), Err(Error::Bad(_))));
+    }
+
+    #[test]
+    fn a_reply_the_agent_did_not_receive_stops_the_closing_once() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-hear-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let id = st.add_comment(&cid, None, &json!({}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        assert!(st.caught_up(id).is_ok(), "a comment with no reply");
+        st.claim(id, "chat").unwrap();
+        st.answer(id, "wait, smaller", "Ana", false).unwrap();
+        let why = st.set_comment_state(id, "review", "done").unwrap_err();
+        assert!(matches!(&why, Error::Conflict(m) if m.contains("wait, smaller")), "{why}");
+        assert_eq!(st.get_canvas(&cid).unwrap()["comments"][0]["replies"].as_array().unwrap().len(), 1);
+        assert_eq!(st.set_comment_state(id, "review", "done").unwrap()["state"], json!("review"));
+        st.answer(id, "and blue", "Ana", false).unwrap();
+        assert!(matches!(st.caught_up(id), Err(Error::Conflict(m)) if m.contains("and blue") && !m.contains("smaller")));
+        st.answer(id, "claimed", "Ana", false).unwrap();
+        st.claim(id, "chat").unwrap();
+        assert!(st.caught_up(id).is_ok());
+        st.answer(id, "received", "Ana", false).unwrap();
+        st.deliver(&[id]).unwrap();
+        assert!(st.caught_up(id).is_ok());
+        st.answer(id, "kept for later", "Ana", true).unwrap();
+        assert!(st.caught_up(id).is_ok());
+        st.release(&cid, None).unwrap();
+        assert!(matches!(st.caught_up(id), Err(Error::Conflict(m)) if m.contains("kept for later")));
     }
 
     #[test]
@@ -4363,7 +4453,7 @@ mod tests {
         let e = st.set_artboard_state(&art, "delivered").unwrap_err().to_string();
         assert!(e.contains(&format!("verify --canvas {cid} --artboard list")), "{e}");
         assert!(st.set_comment_state(c["id"].as_i64().unwrap(), "delivered", "").is_err());
-        st.record_verify(&art, &json!({"ok": true})).unwrap();
+        st.record_verify(&art, &json!({"ok": true, "approved_version": st.rev_now(&cid, "list").unwrap()})).unwrap();
         assert_eq!(st.set_artboard_state(&art, "delivered").unwrap()["state"], json!("delivered"));
         st.set_comment_state(c["id"].as_i64().unwrap(), "delivered", "").unwrap();
         verdict("rejected");

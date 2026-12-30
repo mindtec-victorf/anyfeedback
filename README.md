@@ -132,7 +132,9 @@ the canvas, on an artboard, a node, a wire or the canvas as a whole, usually wit
 
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
 When the session resumes, a hook tells the chat its id and any comments still
-pending, so nothing is lost across `/clear` or a restart.
+pending. A new chat, as after `/clear`, is told how many comments wait for the
+other chats of the same folder, with the command that brings each canvas to it.
+It takes none by itself, since two chats may work in one folder.
 
 ## Flows
 
