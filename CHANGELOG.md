@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.11.3
+
+**After you update**
+
+- The first time it opens, the app copies the database before changing it. It needs free space of about the size of the database, and a large
+  one takes more than a minute. An older version refuses the new database and says so.
+- A difference you accepted before this version, with no version recorded, has to be accepted again.
+- An approval inside a `.anyc` is history: on another computer, approve the artboard there.
+- Phone access is off after the update. Each access lasts 8 hours.
+
+**What changes**
+
+- **The database takes much less space:** artboards, their versions and the files of a flow are kept compressed, over what the artboards of a
+  canvas share. What the app, an agent and a `.anyc` get back is the same HTML, byte for byte. An older database is converted in the background.
+- **An update is installed only when its signature matches:** the release signs `SHA256SUMS`, and the app and `install.sh` check it. An update
+  that fails opens the app again and says why.
+- **Only you approve:** what an agent marks, what comes in a file or in `flow.json`, and a click inside an artboard never count as your
+  approval, and a delivery needs a check against the very version you approved.
+- **The local network reaches only what a person does on the phone,** with a limit for each device.
+- **An artboard cannot act for you:** it does not write, answer or send a comment without your gesture on the canvas, and a page takes files
+  only from its own project.
+- **A comment never passes for something else** in what an agent reads.
+- **The plugin runs only the installed program:** the copy in Python is gone. Without the program, the skill and the hooks say how to install it.
+- **MCP is lighter:** a short list of tools for the daily loop, `verbs` for the others, `run` for one or several verbs in one call, and `erase`
+  for what erases something whole. A long `wait` no longer holds the other calls.
+- **Agents draw diagrams of a service or an architecture** when you ask how something works: the flow skill has a complete example.
+- **A check tells the agent every difference** you see, and what still waits for you.
+- **With no agent connected, the canvas says so** and gives the message to send to one. Comment, approve and reject work from the keyboard.
+- **Deleting for good takes everything:** attachments, pictures and records.
+- **`find-secrets`** lists passwords and keys that older versions kept in the recorded steps of a page. It only reads.
+- There is no macOS version yet, and the installer no longer looks for one.
+
 ## 2.11.2
 
 - **A picture of an artboard no longer takes the memory of the computer:** a page with a filtered icon inside a box that scrolls sent the
