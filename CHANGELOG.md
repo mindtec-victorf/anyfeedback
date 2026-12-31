@@ -37,6 +37,7 @@
 - **The first opening says what it is doing:** the window tells that it is preparing the files, waits for the copy to end, and says what is missing when it fails.
 - **An artboard over the limits of a page is refused** and the others stay as they were.
 - **An answer you sent is never lost:** the agent cannot close a comment, not even as failed, while it has not read your answer.
+- **An agent keeps waiting while the app restarts,** and each reply it reads has its id, so your approval in an answer can be recorded.
 - There is no macOS version yet, and the installer no longer looks for one.
 
 ## 2.11.2
