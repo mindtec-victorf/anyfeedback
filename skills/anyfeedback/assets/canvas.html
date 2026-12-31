@@ -387,8 +387,8 @@ html, body { background: var(--bgc); color: var(--text); font-size: var(--fs-ui)
 .ab-lab > .i { width: 13px; height: 13px; color: var(--t2); }
 .ab-lab .rev { font: var(--fs-mono) var(--mono); color: var(--t3); }
 .ab-lab .vd { display: inline-flex; gap: var(--g1); margin-left: auto; }
-.ab:not(:hover, :has(:focus-visible)) > .ab-ft > :is(.ft-nav, button:not(.ft-by)) { display: none; }
-.ab:not(:hover, :has(:focus-visible)) :is(.ab-lab > :is(.vd, .ver, .rev, .tag:not(.wait))) { display: none; }
+.ab:not(:hover, .keyed, :has(:focus-visible)) > .ab-ft > :is(.ft-nav, button:not(.ft-by)) { display: none; }
+.ab:not(:hover, .keyed, :has(:focus-visible)) :is(.ab-lab > :is(.vd, .ver, .rev, .tag:not(.wait))) { display: none; }
 .ab-lab .vd .ok[aria-pressed="true"] { color: var(--ok); }
 .ab-lab .vd .no[aria-pressed="true"] { color: var(--bad); }
 @container (max-width: 220px) { .ab-lab .vd, .ab-lab .tag, .ab-lab .ver { display: none; } }
@@ -886,12 +886,13 @@ body.be #t-width, body.be #t-arch { display: none; }
 .bp-about .i:last-child { width: 12px; height: 12px; }
 .bp-send .line { display: flex; align-items: flex-end; border: 1px solid var(--line2); border-radius: 9px; padding: 3px; background: var(--bg); }
 .bp-send .line:focus-within { border-color: var(--sel); }
-.bp-send .line textarea { flex: 1; min-width: 0; border: 0; background: none; color: inherit; font: var(--fs-ui)/18px var(--f); padding: 6px 4px; resize: none; max-height: 45vh; }
+.bp-send .line textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: var(--fs-ui)/18px var(--f); padding: 6px 4px; resize: none; max-height: 45vh; }
 .bp-send .line button { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--t3); cursor: pointer; padding: 0; }
-.bp-empty { display: flex; flex-direction: column; align-items: center; text-align: center; margin: auto 0; padding: 24px 12px; color: var(--t3); font-size: 13px; }
+.bp-empty { display: flex; flex-direction: column; align-items: center; text-align: center; margin: auto 0; padding: 24px; color: var(--t3); font-size: 13px; }
 .bp-empty > .i { width: 20px; height: 20px; }
 .bp-empty b { margin-top: 10px; color: var(--t1); font-weight: 600; }
 .bp-empty p { margin: 4px 0 0; color: var(--t2); line-height: 1.45; }
+.bp-empty .bp-btn { margin-top: 16px; }
 .ck-page .bp-empty { padding-top: 20vh; }
 .bp-q .wr .bp-go { align-self: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; padding: 0; color: var(--t2); font: 600 11.5px var(--f); cursor: pointer; }
 .bp-pin { flex: none; width: 20px; height: 20px; border-radius: 50% 50% 50% 4px; display: grid; place-items: center; font: 700 10px var(--f); font-style: normal; border: 1px solid var(--line2); }
@@ -1139,6 +1140,10 @@ body.be #t-width, body.be #t-arch { display: none; }
   Object.assign(STR["pt-BR"], { duplicate: "Duplicar" });
   Object.assign(STR.en, { reloadArt: "Reload", showMore: "Show more", showLess: "Show less", relTitle: "{n} artboards released for development", factOne: "1 artboard", factMany: "{n} artboards", factDev: "{n} in development", factOk: ["{n} approved", "{n} approved"], factAt: "updated {t}", more: "More", commentHere: "Comment here", editText: "Edit text", approveName: "Approve {name}", unapproveName: "Undo approval of {name}", rejectName: "Reject {name}", unrejectName: "Undo rejection of {name}", moreFor: "More for {name}", copyLink: "Copy link", exportFile: "Export .anyc", goTo: "Go to", fitAll: "Fit all", allBoards: "All artboards", onlyName: "Only {name}", widthBar: "Width" });
   Object.assign(STR["pt-BR"], { reloadArt: "Recarregar", showMore: "Mostrar mais", showLess: "Mostrar menos", relTitle: "{n} pranchetas liberadas para desenvolvimento", factOne: "1 prancheta", factMany: "{n} pranchetas", factDev: "{n} em desenvolvimento", factOk: ["{n} aprovada", "{n} aprovadas"], factAt: "atualizado {t}", more: "Mais", commentHere: "Comentar aqui", editText: "Editar texto", approveName: "Aprovar {name}", unapproveName: "Desfazer aprovação de {name}", rejectName: "Recusar {name}", unrejectName: "Desfazer recusa de {name}", moreFor: "Mais para {name}", copyLink: "Copiar link", exportFile: "Exportar .anyc", goTo: "Ir até", fitAll: "Enquadrar tudo", allBoards: "Todas as pranchetas", onlyName: "Só {name}", widthBar: "Largura" });
+  Object.assign(STR.en, { noAgent: "no agent connected", logKept: "saved, no agent connected", noAgentT: "No agent is connected to this file", noAgentText: "Your messages stay here. To connect one, tell your agent: “{ask}”", noAgentAsk: "Take over the AnyFeedback canvas {id}, “{title}”, and listen for comments.", copyAsk: "Copy the message", askCopied: "Copied. Paste it to your agent.",
+    dismissed: "Question dismissed. The agent is told you did not answer.", dismissText: "Dismissed without an answer. Go on without it.", dismiss: "Dismiss the question", pinN: "Comment {n}, {state}", pinAsk: "Question from the agent, {n}", boardL: "Artboard {name}", boardHow: "Enter comments on it. Tab goes to Approve and Reject." });
+  Object.assign(STR["pt-BR"], { noAgent: "nenhum agente ligado", logKept: "guardado, nenhum agente ligado", noAgentT: "Nenhum agente está ligado a este arquivo", noAgentText: "Suas mensagens ficam aqui. Para ligar um, diga ao seu agente: “{ask}”", noAgentAsk: "Assuma o canvas {id} do AnyFeedback, “{title}”, e escute os comentários.", copyAsk: "Copiar a mensagem", askCopied: "Copiado. Cole para o seu agente.",
+    dismissed: "Pergunta dispensada. O agente é avisado de que você não respondeu.", dismissText: "Dispensada sem resposta. Siga sem ela.", dismiss: "Dispensar a pergunta", pinN: "Comentário {n}, {state}", pinAsk: "Pergunta do agente, {n}", boardL: "Prancheta {name}", boardHow: "Enter comenta nela. Tab vai para Aprovar e Recusar." });
   Object.assign(STR.en, { pastAt: "The canvas at {t}", backNow: "Back to now", play: "Play from the start", timeHead: "Time on the canvas", notKept: "Earlier versions were not kept", homeL: "Home", clearAll: "Clear all", redoText: "Not accepted, do it again.", redoWhy: "What is wrong? Enter sends", openClaude: "Open in Claude", findFile: "Find in this file", boardsIn: "Artboards in {page}", newPage: "New page", page: "Page", trashL: "Trash", forYou: "{n} for you", pendingN: "{n} waiting for the agent",
     stEditing: "editing", stApproved: "approved", stChosen: "chosen", stChanged: "changed", stDeveloping: "developing", stDelivered: "delivered", stRejected: "rejected", stArchived: "archived", stGenerating: "generating", stDraft: "draft", resizeL: "Resize the left menu", resizeR: "Resize the right panel", pageLayer: "Page" });
   Object.assign(STR["pt-BR"], { pastAt: "O canvas em {t}", backNow: "Voltar para agora", play: "Reproduzir do início", timeHead: "Momento do canvas", notKept: "As versões anteriores não foram guardadas", homeL: "Início", clearAll: "Limpar tudo", redoText: "Não aceito, faça de novo.", redoWhy: "O que está errado? Enter envia", openClaude: "Abrir no Claude", findFile: "Buscar neste arquivo", boardsIn: "Pranchetas em {page}", newPage: "Nova página", page: "Página", trashL: "Lixeira", forYou: "{n} para você", pendingN: "{n} esperando o agente",
@@ -1181,7 +1186,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     if (performance.now() - keyAt < 500) cv.panBy(-x, -y);
   };
   addEventListener("keydown", (e) => { if (e.key === "Tab" || stage.matches(":focus-within")) keyAt = performance.now(); }, true);
-  let typedAhead = null;
+  let typedAhead = null, keyBoard = null;
   addEventListener("keydown", (e) => {
     if (!typedAhead || e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     e.preventDefault();
@@ -1322,6 +1327,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     KEY.move = comboLabel(binds.move);
     KEY.text = comboLabel(binds.text);
     $("t-text").dataset.tip = `${L.tipText}  ${KEY.text}`;
+    for (const [id, name] of [["t-text", L.tipText], ["t-sec", L.section], ["t-com", L.tipComment], ["t-move", L.tipMove]]) $(id).setAttribute("aria-label", name);
     KEY.sec = comboLabel(binds.sec);
     $("t-sec").dataset.tip = `${L.section}  ${KEY.sec}`;
     $("t-com").dataset.tip = `${L.tipComment}  ${KEY.com}`;
@@ -3145,6 +3151,11 @@ body.be #t-width, body.be #t-arch { display: none; }
       const vdFull = vdBtn("vfull", UI.icon("full"), () => openFull(f.aid));
       const vdMore = vdBtn("vmore", UI.icon("more"), () => openMore(f.aid, vdMore));
       sec.addEventListener("pointerdown", () => select(a.id), true);
+      sec.tabIndex = 0;
+      sec.setAttribute("role", "group");
+      sec.addEventListener("focus", () => { if (!sec.matches(":focus-visible")) return; sec.classList.add("keyed"); keyAt = 0; centerOn(a.id); });
+      sec.addEventListener("focusout", (e) => { if (!sec.contains(e.relatedTarget)) sec.classList.remove("keyed"); });
+      sec.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === sec) { e.preventDefault(); commentBoard(a.id); keyBoard = sec; } });
       lab.insertAdjacentHTML("afterbegin", UI.icon("frame"));
       lab.append(name, rev, ver, tag, pick, vd);
       name.title = L.renameScreen;
@@ -3212,6 +3223,8 @@ body.be #t-width, body.be #t-arch { display: none; }
     f.pre.classList.toggle("custom", viewW.has(a.id));
     put(f.fr.style, "height", heightOf(a) + "px");
     if (!f.name.isContentEditable) put(f.name, "textContent", a.label);
+    put(f.sec, "@aria-label", L.boardL.replace("{name}", () => a.label || a.id));
+    put(f.sec, "@aria-description", L.boardHow);
     if (!Approval.seeing(a.id)) put(f.rev, "textContent", S.flow || !a.rev ? "" : "v" + a.rev);
     const vg = verOf(a.id);
     put(f.ver, "hidden", !vg);
@@ -3350,6 +3363,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       const burst = c.state === "resolved" && pin.dataset.state && pin.dataset.state !== "resolved";
       pin.dataset.state = c.state;
       pin.textContent = pinText(c);
+      put(pin, "@aria-label", pinName(c));
       pin.className = "pin" + st + (openId === c.id ? " on" : "") + (lost ? " lost" : "") + (pin.classList.contains("snap") ? " snap" : "") + (burst ? " burst" : "") + (p.off ? " off" : "");
       pin.title = lost ? L.lost : "";
       pin.style.left = p.x + "px";
@@ -3375,6 +3389,7 @@ body.be #t-width, body.be #t-arch { display: none; }
       const st = " " + stateOf(c).pin;
       pin.className = "pin canvas-pin" + st + (openId === c.id ? " on" : "");
       pin.textContent = pinText(c);
+      put(pin, "@aria-label", pinName(c));
       const here = levelOf(c) === level;
       let at = null;
       if (here && k === "node") { const b = cv.box("b:" + c.anchor.node); at = b && { x: b.x + b.w - 6, y: b.y + 6 }; }
@@ -3456,6 +3471,13 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @returns {string} pin text
    */
   const pinText = (c) => c.state === "resolved" || c.state === "delivered" ? "✓" : c.state === "asking" ? "?" : String(c.number);
+
+  /**
+   * Return the name of the pin of comment `c` for who does not see it: its number, what is happening with it and how its text starts.
+   * @param {Object} c comment
+   * @returns {string} name
+   */
+  const pinName = (c) => `${(c.state === "asking" ? L.pinAsk : L.pinN).replace("{n}", c.number).replace("{state}", stateOf(c).label)}: ${titleOf(c).slice(0, 80)}`;
 
   /**
    * Return the title of the conversation card of comment `c`: what is happening with it, in the words of the person.
@@ -4592,13 +4614,13 @@ body.be #t-width, body.be #t-arch { display: none; }
   const seenMap = () => { try { return JSON.parse(getPref("anyfeedback.seen." + ID, "{}")) || {}; } catch (e) { return {}; } };
 
   /**
-   * Return the comments of this canvas whose latest agent reply the person has not seen yet, newest reply first. Resolved
-   * comments, which the agent only concluded, and the agent's own questions do not count.
+   * Return the comments of this canvas whose latest agent reply the person has not seen yet, newest reply first, those the agent
+   * closed with it in the last 72 hours included. The agent's own questions do not count.
    * @returns {Object[]} comments
    */
   const unseen = () => {
     const m = seenMap();
-    return S.comments.filter((c) => { const r = c.state !== "resolved" && !(c.meta && c.meta.via === "agent") && agentReply(c); return r && r.id > (m[c.id] || 0); })
+    return S.comments.filter((c) => { const r = !(c.meta && c.meta.via === "agent") && agentReply(c); return r && r.id > (m[c.id] || 0) && (c.state !== "resolved" || Date.now() / 1000 - r.created_at < RECENT); })
       .sort((a, b) => agentReply(b).id - agentReply(a).id);
   };
 
@@ -4890,12 +4912,21 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Close comment `c` or send it back to the agent.
+   * Close comment `c`, whose replies then count as seen, or send it back to the agent. A question of the agent without an answer is dismissed instead: it leaves the
+   * screen at once, with Undo for 5 s (see `later`), and then the agent gets the dismissal as the answer and goes on.
    * @param {Object} c comment
    * @param {string} verb "resolve" or "reopen"
    * @returns {void}
    */
-  const setState = (c, verb) => { change("state", c.id, `/api/comments/{on}/${verb}`, {}, verb === "resolve" ? "resolved" : "open"); };
+  const setState = (c, verb) => {
+    if (verb === "resolve" && c.state === "asking") {
+      openId = null;
+      later(L.dismissed, (d) => { const x = d.comments.find((y) => y.id === c.id); if (x) x.state = "open"; }, () => { answerWith(c, L.dismissText); });
+      return;
+    }
+    if (verb === "resolve") markSeen([c]);
+    change("state", c.id, `/api/comments/{on}/${verb}`, {}, verb === "resolve" ? "resolved" : "open");
+  };
 
   /**
    * Delete the comment with id `id` on the server, or only forget it, with what was sent on it, when it never got there.
@@ -4967,8 +4998,8 @@ body.be #t-width, body.be #t-arch { display: none; }
     const b = el("button", "th-ok" + (done ? " on" : ""));
     b.type = "button";
     b.innerHTML = UI.icon("ok");
-    b.title = done ? L.reopen : L.resolved;
-    b.setAttribute("aria-label", done ? L.reopen : L.resolved);
+    b.title = done ? L.reopen : c.state === "asking" ? L.dismiss : L.resolved;
+    b.setAttribute("aria-label", b.title);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       setState(c, done ? "reopen" : "resolve");
@@ -5384,7 +5415,13 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Fill the Chat tab: the canvas-wide conversation with the agent (see `chatOf`) and the box to write to it, which grows with
+   * Return what the person tells an agent so it takes over this page, which no chat holds yet.
+   * @returns {string} the message
+   */
+  const askToConnect = () => L.noAgentAsk.replace("{id}", ID).replace("{title}", () => S.title);
+
+  /**
+   * Fill the Chat tab: how to connect an agent while no chat holds the page, the canvas-wide conversation with the agent (see `chatOf`) and the box to write to it, which grows with
    * the text, takes pasted or dropped images and sends with Enter or its button. A message joins the conversation at once, and one
    * that could not be sent says so under its text, with the button that sends it again (see `outLine`).
    * @param {HTMLElement} body tab body
@@ -5401,7 +5438,13 @@ body.be #t-width, body.be #t-arch { display: none; }
       go.addEventListener("click", openAgent);
       body.append(go);
     }
-    if (!chat.length) list.append(emptyState("com", L.eChatT, L.eChat));
+    if (!S.chat_id) {
+      const copy = el("button", "b bp-btn", L.copyAsk), none = emptyState("com", L.noAgentT, L.noAgentText.replace("{ask}", askToConnect));
+      copy.type = "button";
+      copy.addEventListener("click", () => navigator.clipboard.writeText(askToConnect()).then(() => notice(L.askCopied)));
+      none.append(copy);
+      list.append(none);
+    } else if (!chat.length) list.append(emptyState("com", L.eChatT, L.eChat));
     const message = (m, mine, who, asked) => {
       const box = el("div", "msg " + (mine ? "me" : "agent")), head = el("span", "who", who);
       if (fromChat(m)) head.append(el("small", "", L.fromChat));
@@ -5506,7 +5549,7 @@ body.be #t-width, body.be #t-arch { display: none; }
    * @param {string} key name of the tab
    * @returns {void}
    */
-  const pickTab = (key) => { panelTab = key; panelPicked = true; drawPanel(); };
+  const pickTab = (key) => { panelTab = key; panelPicked = true; drawPanel(); drawListening(); };
   tabBar.addEventListener("keydown", (e) => {
     const all = [...tabBar.querySelectorAll("button")], at = all.indexOf(document.activeElement);
     const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[e.key];
@@ -5799,8 +5842,9 @@ body.be #t-width, body.be #t-arch { display: none; }
   /**
    * Show on the chat chip whether an agent of this canvas's chat is listening now (it runs `watch`), from `S.listening` and the
    * agent list read every 5 seconds: a green dot when it listens, a grey one when it is offline; the note says what
-   * the agent is doing now, else that comments wait for the agent, that it received them, or that it listens or is offline. The banner
-   * that the agent is not answering shows once a comment, other than an approval or a rejection, waits 10 seconds with no agent listening or at work.
+   * the agent is doing now, else that no chat holds the page, that comments wait for the agent, that it received them, or that it listens or is offline. The banner
+   * that the agent is not answering shows once a comment, other than an approval or a rejection, waits 10 seconds with no agent listening or at work; while no chat holds the page
+   * it says so at once, and its button opens the chat, which says how to connect one.
    * @returns {void}
    */
   const drawListening = () => {
@@ -5809,11 +5853,12 @@ body.be #t-width, body.be #t-arch { display: none; }
     const waiting = S.comments.some((c) => c.state === "open" && !c.delivered_at);
     const received = S.comments.some((c) => c.state === "open" && c.delivered_at);
     document.querySelector(".chip").classList.toggle("off", !on);
-    $("chat-note").textContent = S.status.text || (waiting ? L.waitAgent : received ? L.agentGot : on ? L.listening : L.offline);
+    $("chat-note").textContent = S.status.text || (!S.chat_id ? L.noAgent : waiting ? L.waitAgent : received ? L.agentGot : on ? L.listening : L.offline);
     const saved = on || S.status.text || S.comments.some(isLive) ? 0 : S.comments.filter((c) => c.state === "open" && !c.delivered_at && !(c.anchor && c.anchor.kind === "verdict")).length;
     waitsFrom = saved ? waitsFrom || performance.now() : 0;
-    $("avs").hidden = !saved || performance.now() - waitsFrom < 10000;
-    if (saved) put($("avs").querySelector("span"), "textContent", saved === 1 ? L.savedOne : L.savedMany.replace("{n}", saved));
+    $("avs").hidden = !saved || (!!S.chat_id && performance.now() - waitsFrom < 10000) || (!S.chat_id && !$("bp").hidden && panelTab === "chat");
+    put($("avs").querySelector("b"), "textContent", S.chat_id ? L.notAnswering : L.noAgentT);
+    if (saved) put($("avs").querySelector("span"), "textContent", !S.chat_id ? "" : saved === 1 ? L.savedOne : L.savedMany.replace("{n}", saved));
   };
 
   /**
@@ -5826,6 +5871,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     panelTab = "chat";
     if (text) drafts.set("chat", text);
     drawPanel();
+    drawListening();
     const box = $("bp").querySelector("textarea");
     if (box) box.focus();
   };
@@ -5981,6 +6027,8 @@ body.be #t-width, body.be #t-arch { display: none; }
     document.body.classList.toggle("hide-arrows", hideArrows);
     tw.setAttribute("aria-pressed", String(hideArrows));
     tw.dataset.tip = hideArrows ? L.showArrows : L.hideArrows;
+    tw.setAttribute("aria-label", tw.dataset.tip);
+    ta.setAttribute("aria-label", ta.dataset.tip);
     const tp = $("t-pins");
     tp.hidden = !TOUCH && S.comments.length === 0;
     document.body.classList.toggle("hide-pins", hidePins);
@@ -6187,12 +6235,13 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Fetch what each scope of a release covers now, after the change held for undo, if any, reached the server.
+   * Fetch what each scope of a release covers now, after the change held for undo and every one on its way reached the server.
    * @returns {Promise<({approved: Object, page: Object, file: Object}|null)>} plans as `GET /api/canvas/{id}/handover` returns
    *   them, or null, with a notice, when the server did not answer
    */
   const releasePlans = async () => {
     await settle();
+    await outbox.idle();
     const r = await fetch(`/api/canvas/${ID}/handover`).catch(() => null);
     if (r && r.ok) return r.json();
     releaseFailed();
@@ -6609,8 +6658,8 @@ body.be #t-width, body.be #t-arch { display: none; }
       if (op.kind === "handover") releaseFailed();
       else if (!quiet) notice(L.undone);
     } else if (type === "done") {
-      if (op.kind === "comment") log("#" + op.answer.number, op.body.held ? L.logHeld : L.logSent + " " + (S.chat_label || ""));
-      else if (op.kind === "reply") log("#" + op.answer.number, op.body.held ? L.logHeld : L.logAnswer + " " + (S.chat_label || ""));
+      if (op.kind === "comment") log("#" + op.answer.number, op.body.held ? L.logHeld : S.chat_id ? L.logSent + " " + (S.chat_label || "") : L.logKept);
+      else if (op.kind === "reply") log("#" + op.answer.number, op.body.held ? L.logHeld : S.chat_id ? L.logAnswer + " " + (S.chat_label || "") : L.logKept);
       else if (op.kind === "held") log(String(op.answer.released), L.logReleased + " " + (S.chat_label || ""));
       else if (op.kind === "handover" && !undoable) notice(op.data.done);
       refresh();
@@ -7262,10 +7311,10 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
-   * Remove the open comment composer, if any.
+   * Remove the open comment composer, if any, and give the keyboard back to the artboard it was opened from with Enter.
    * @returns {void}
    */
-  const closeComposer = () => { if (composer) { leave(composer.node); composer = null; placeBar(); markCard(null); lightUp(null); } forceLive.clear(); for (const id of seeking.keys()) forceLive.add(id); clearGroup(); };
+  const closeComposer = () => { if (composer) { leave(composer.node); composer = null; placeBar(); markCard(null); lightUp(null); } forceLive.clear(); for (const id of seeking.keys()) forceLive.add(id); clearGroup(); if (keyBoard) keyBoard.focus({ preventScroll: true }); keyBoard = null; };
 
   /**
    * Close the open composer without losing what the person wrote: its text and images stay as a held draft on its pin, and an empty one
@@ -7917,6 +7966,17 @@ body.be #t-width, body.be #t-arch { display: none; }
   };
 
   /**
+   * Open the comment composer on the whole artboard `id`, at the top of its page.
+   * @param {string} id artboard id
+   * @param {Object} [more] further fields of the target, see `openComposer`
+   * @returns {void}
+   */
+  const commentBoard = (id, more) => {
+    const a = S.artboards.find((x) => x.id === id);
+    if (a) openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label, ...more });
+  };
+
+  /**
    * Open the comment composer on a layer of an artboard, marked as an intentional layer choice.
    * @param {string} id artboard id
    * @param {Object} ly layer from the bridge
@@ -8005,7 +8065,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     menu.append(menuItem("go", "frame", L.goTo, () => centerOn(id), "Enter"));
     const write = (more) => {
       centerOn(id);
-      openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label, ...more });
+      commentBoard(id, more);
     };
     menu.append(menuItem("comment", "com", L.comment, () => write(), KEY.com));
     menu.append(el("hr"));
@@ -10325,7 +10385,7 @@ body.be #t-width, body.be #t-arch { display: none; }
     center: (id) => centerOn(id), go: (id) => go(id, true), release: () => openRelease(), live: (x) => isLive(x), kept: (id) => { const g = verOf(id); return g ? g[1][Math.max(0, g[1].findIndex((x) => x.state === "chosen"))].id === id : S.artboards.some((x) => x.id === id && x.state === "approved"); },
     keep: (id) => { if (verOf(id)) keepVersion(id); else decide(id, "approved"); }, keepText: (id) => (verOf(id) ? L.keepThis : L.approveVar), building: (canvas, id) => releaseOf(id, canvas) === "dev" });
   Approval.mount({ state: () => S, author, letter: (id) => letterOf(id), agent: agentName, goTo: (c) => goTo(c), rule, cover: coverWith,
-    comment: (id) => { const a = S.artboards.find((x) => x.id === id); openComposer(id, { kind: "point", anchor: { selector: "body", tag: "body", text: "", rel: { x: 0.5, y: 0.1 } }, x: (a.width || 0) / 2, y: 40, name: L.board, label: a.label }); },
+    comment: (id) => commentBoard(id),
     era: (id, rev) => { const f = frames.get(id), a = S.artboards.find((x) => x.id === id); if (f && a) { showEra(f, a, rev); put(f.rev, "textContent", "v" + (rev || a.rev)); } },
     spot: (id) => { const f = frames.get(id); if (!f) return null; const r = f.fr.getBoundingClientRect(), t = f.sec.querySelector(":scope > .ab-ft").getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, foot: t.height ? t.bottom : r.bottom }; },
     light: (ids, own) => { for (const [id, f] of frames) { const on = ids.includes(id) || id === own; f.sec.classList.toggle("cov", ids.includes(id)); f.sec.classList.toggle("lit", on); } } });
