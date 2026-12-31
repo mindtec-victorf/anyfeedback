@@ -237,7 +237,12 @@ fn wrong(c: &Clap, args: &Map<String, Value>) -> Option<String> {
     (!missing.is_empty()).then(|| format!("{name} needs {}", missing.join(", ")))
 }
 
-/// Run this binary with the arguments `cmd` and return whether it succeeded with the texts it gives the agent: stdout on success, what `failed` tells on
+/// Return the texts of the verb `name` that succeeded: its stdout, `out`, and, for `wait` only, what it wrote on stderr, `err`, such as a server that did not come back.
+fn succeeded(name: &str, out: String, err: String) -> Vec<String> {
+    if name == "wait" && !err.is_empty() { vec![out, err] } else { vec![out] }
+}
+
+/// Run this binary with the arguments `cmd`, the verb first, and return whether it succeeded with the texts it gives the agent: what `succeeded` tells on success, what `failed` tells on
 /// failure, trimmed. None when `stop` turned true: the process is then killed. The output goes through temporary files, so a server the verb starts in the
 /// background never holds it open.
 fn run(cmd: &[String], stop: &AtomicBool) -> std::io::Result<Option<(bool, Vec<String>)>> {
@@ -258,7 +263,7 @@ fn run(cmd: &[String], stop: &AtomicBool) -> std::io::Result<Option<(bool, Vec<S
         };
         let read = |p| String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).trim().to_string();
         Ok(Some((status.success(), match status.code() {
-            Some(0) => vec![read(&out)],
+            Some(0) => succeeded(cmd.first().map_or("", String::as_str), read(&out), read(&err)),
             Some(2) => vec![misused(&read(&err))],
             _ => failed(&read(&out), &read(&err)),
         })))
@@ -514,6 +519,14 @@ pub fn serve() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_wait_that_succeeds_tells_what_it_wrote_on_stderr() {
+        let told = |name: &str, err: &str| super::succeeded(name, "[]".into(), err.into());
+        assert_eq!(told("wait", "anyfeedback: the server stopped answering"), ["[]", "anyfeedback: the server stopped answering"]);
+        assert_eq!(told("wait", ""), ["[]"]);
+        assert_eq!(told("publish", "a note"), ["[]"]);
+    }
+
     #[test]
     fn a_verb_that_fails_tells_what_it_printed_once() {
         let verify = "{\"ok\":false,\"log\":[\"button: approved 48 px, page 40 px\"]}";

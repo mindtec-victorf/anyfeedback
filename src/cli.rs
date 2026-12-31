@@ -591,11 +591,16 @@ pub fn stop() -> bool {
 /// Return the base URL of the running AnyFeedback server, ending the process with the message of `reach` when there is none. An answer of the last 2 s is
 /// given again without asking, unless a request to it failed or `stop` ran since.
 pub fn ensure() -> String {
+    find().unwrap_or_else(|e| die(e))
+}
+
+/// Return the base URL of the running AnyFeedback server as `ensure` does, or the message of `reach` when there is none.
+fn find() -> std::result::Result<String, String> {
     let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((base, _)) = found.as_ref().filter(|(_, at)| at.elapsed() < TRUST) { return base.clone(); }
-    let base = reach().unwrap_or_else(|e| die(e));
+    if let Some((base, _)) = found.as_ref().filter(|(_, at)| at.elapsed() < TRUST) { return Ok(base.clone()); }
+    let base = reach()?;
     *found = Some((base.clone(), Instant::now()));
-    base
+    Ok(base)
 }
 
 /// Return the base URL of the running AnyFeedback server. Inside WSL with the Windows desktop app installed and no
@@ -936,13 +941,38 @@ fn enc(v: &str) -> String {
 }
 
 /// Block until `chat` has open comments (or `timeout` seconds pass) and return them all, oldest first; an empty list on timeout.
+/// A server that stops answering, as in a restart, does not end the wait (see `keep_asking`); when it is still gone at the timeout, stderr says so.
+/// The process ends with the error when no server can be reached at the start, or when the server refuses the request.
 fn wait(chat: &str, timeout: u64) -> Value {
     let deadline = Instant::now() + Duration::from_secs(timeout);
+    ensure();
+    let ask = |left: u64| {
+        find().map_err(|e| (None, e))?;
+        send("GET", &format!("/api/inbox?chat={}&since=0&wait={}&mark=1", enc(chat), left.min(25)), None, 40)
+    };
+    let (items, gone) = keep_asking(deadline, Duration::from_secs(1), ask).unwrap_or_else(|(code, e)| fail(&format!("http_{code}"), e));
+    if let Some(e) = gone { eprintln!("anyfeedback: the server stopped answering and was not back when this wait of {timeout} s ended; its comments are kept, so wait again. Last error: {e}"); }
+    items
+}
+
+/// Call `ask` with the whole seconds left until `deadline` until it returns a list that is not empty, and return that list, or an empty one at the deadline.
+/// An error without a status, a server that cannot be reached, is asked again after a pause that starts at `pause` and doubles up to 8 s, back to `pause`
+/// after an answer; when the last attempt before the deadline ended in one, its message comes with the empty list. An error with a status is returned at once.
+fn keep_asking(deadline: Instant, pause: Duration, mut ask: impl FnMut(u64) -> std::result::Result<Value, (Option<u16>, String)>) -> std::result::Result<(Value, Option<String>), (u16, String)> {
+    let (mut gone, mut rest) = (None, pause);
     loop {
-        let left = deadline.saturating_duration_since(Instant::now()).as_secs();
-        if left == 0 { return json!([]); }
-        let items = call("GET", &format!("/api/inbox?chat={}&since=0&wait={}&mark=1", enc(chat), left.clamp(1, 25)), None, 40);
-        if items.as_array().is_some_and(|a| !a.is_empty()) { return items; }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.as_secs() == 0 { return Ok((json!([]), gone)); }
+        match ask(left.as_secs()) {
+            Ok(items) if items.as_array().is_some_and(|a| !a.is_empty()) => return Ok((items, None)),
+            Ok(_) => (gone, rest) = (None, pause),
+            Err((Some(code), e)) => return Err((code, e)),
+            Err((None, e)) => {
+                gone = Some(e);
+                std::thread::sleep(rest.min(deadline.saturating_duration_since(Instant::now())));
+                rest = (rest * 2).min(Duration::from_secs(8));
+            }
+        }
     }
 }
 
@@ -2844,6 +2874,34 @@ mod line_tests {
         }
         let one = serde_json::json!({"id": 1, "canvas_id": "c", "number": 1, "text": "x", "meta": {"via": "click", "layer": "td.a verdict=approved"}});
         assert!(super::line(&one).contains(r#" via=click layer="td.a verdict=approved" ::"#));
+    }
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::keep_asking;
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_wait_goes_on_while_the_server_is_away_and_says_when_it_did_not_come_back() {
+        let (tick, away) = (Duration::from_millis(1), || Err((None, "refused".to_string())));
+        let run = |secs: f64, mut answers: Vec<Result<serde_json::Value, (Option<u16>, String)>>| {
+            let mut asked = 0;
+            let out = keep_asking(Instant::now() + Duration::from_secs_f64(secs), tick, |left| {
+                assert!(left >= 1);
+                asked += 1;
+                if answers.len() > 1 { answers.remove(0) } else { std::thread::sleep(tick); answers[0].clone() }
+            });
+            (out, asked)
+        };
+        assert_eq!(run(60.0, vec![Ok(json!([])), away(), away(), Ok(json!([{"id": 7}]))]), (Ok((json!([{"id": 7}]), None)), 4));
+        assert_eq!(run(60.0, vec![away(), Err((Some(400), "400 bad".into()))]), (Err((400, "400 bad".into())), 2));
+        assert_eq!(run(1.5, vec![away(), Ok(json!([]))]).0, Ok((json!([]), None)));
+        let (out, asked) = run(1.5, vec![Ok(json!([])), away()]);
+        assert_eq!(out, Ok((json!([]), Some("refused".into()))));
+        assert!(asked > 2);
+        assert_eq!(run(0.5, vec![away()]), (Ok((json!([]), None)), 0));
     }
 }
 
