@@ -12,6 +12,7 @@ pub const KINDS: [&str; 10] = ["request", "server", "service", "queue", "worker"
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,62}$").unwrap());
 static ABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([a-zA-Z]:)?[\\/]|^[a-zA-Z]:").unwrap());
 static WRITE: Mutex<()> = Mutex::new(());
+const MAX_HISTORY_BYTES: u64 = 64 << 20;
 
 #[derive(Clone, Debug)]
 pub struct Flow {
@@ -816,8 +817,8 @@ pub fn free_id(folder: &Path, label: &str, seen: &mut HashSet<String>) -> Result
 
 /// Write `html` as version `id` of the flow at `root`, giving it `label` (its own kept when empty) and the parts of `size` (width, height) and the viewport
 /// height `view_h` (see `window_height`) that are not None, or as a new screen when `id` is None, labelled `label` with an id made from it (see `free_id`) and 1440 x 900 unless
-/// `size` says otherwise, and return the id. Every other field of the version is kept, its source and its base among them. Fail
-/// with `NotFound` when the flow has no version `id`.
+/// `size` says otherwise, and return the id. Every other field of the version is kept, its source and its base among them, and the page it had
+/// goes to its history (see `log`) unless `html` is the same. Fail with `NotFound` when the flow has no version `id`.
 pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, Option<i64>), view_h: Option<f64>, html: &str) -> Result<String> {
     let new = match id { Some(i) => i.to_string(), None => free_id(root, label, &mut HashSet::new())? };
     edit(root, |data| {
@@ -827,7 +828,15 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
             if let Some(w) = size.0 { v["width"] = json!(w); }
             if let Some(h) = size.1 { v["height"] = json!(h); }
             if let Some(h) = view_h { v["viewport_height"] = json!(h); }
-            resolve(root, v["file"].as_str().unwrap_or(""))?
+            let file = resolve(root, v["file"].as_str().unwrap_or(""))?;
+            if shelf::read(&file)? != html.as_bytes() {
+                let mut used = kept_pages(data);
+                let page = keep_page(root, &file)?;
+                log(root, data, &new, &page, None)?;
+                used.extend(kept_pages(data));
+                sweep(root, data, &used);
+            }
+            file
         } else {
             if taken(data, &new) { return Err(Error::Conflict(format!("id '{new}' is taken"))); }
             let rel = format!("screens/{new}.html");
@@ -1164,8 +1173,16 @@ pub fn remove(folder: &Path, id: &str) -> Result<Vec<String>> {
         let files = gone.iter().filter_map(|g| was.files.get(g)).filter(|p| !left.values().any(|q| q == *p));
         let drop: Vec<shelf::Change> = files.filter_map(|p| Some((p.strip_prefix(folder).ok()?.to_string_lossy().replace('\\', "/"), None))).collect();
         shelf::write_all(folder, &drop)?;
+        let data = read(folder)?;
+        sweep(folder, &data, &kept_pages(&data));
     }
     Ok(gone)
+}
+
+/// Return the id of the version whose page is the file `rel` of the flow in `folder`; None when no version shows it or the flow is invalid.
+pub fn version_at(folder: &Path, rel: &str) -> Option<String> {
+    let at = canon(&canon(folder).join(rel));
+    load(folder).ok()?.files.into_iter().find(|(_, p)| *p == at).map(|(id, _)| id)
 }
 
 /// Return whether the file `rel` of the flow in `folder` can be one of its screens: flow.json names a file with its name, in any
@@ -1607,28 +1624,52 @@ fn page_of(root: &Path, file: &Path) -> Result<crate::changes::Page> {
     Ok(crate::changes::Page { sheets: crate::changes::sheets(&html, &|h| stylesheet(root, file.parent()?, h)), html, parts })
 }
 
-/// Write version file `file` of the flow whose canonical folder is `root`, as the canvas shows it now, to base/ and return its path
-/// in the flow: the page, with its parts placed, goes to base/<first 16 hex digits of its SHA-256>.html and each stylesheet it
-/// links to base/<the same of the stylesheet>.css, which the page links instead. A file with that name is reused, so equal pages
-/// and stylesheets are kept once. Fail with `Bad` when base/ is a symbolic link or lies outside the folder.
-fn keep_page(root: &Path, file: &Path) -> Result<String> {
+/// Return the files that keep version file `file` of the flow whose canonical folder is `root` as the canvas shows it now, as (path in
+/// the flow, text), the page last: the page, with its parts placed, is base/<first 16 hex digits of its SHA-256>.html and each stylesheet it
+/// links base/<the same of the stylesheet>.css, which the page links instead, by an address that holds in screens/ too.
+fn as_kept(root: &Path, file: &Path) -> Result<Vec<(String, String)>> {
     let hash = |t: &str| shelf::sha(t.as_bytes())[..16].to_string();
-    let keep = |rel: &str, body: &str| -> Result<()> {
-        let dest = target(root, rel)?;
-        if dest.is_file() { Ok(()) } else { crate::images::put(&dest, body.as_bytes()) }
-    };
     let page = page_of(root, file)?;
-    for s in page.sheets.iter().filter(|s| s.file.is_some()) { keep(&format!("base/{}.css", hash(&s.css)), &s.css)?; }
-    let html = crate::changes::relink(&page.html, &|h| stylesheet(root, file.parent()?, h).map(|(_, css)| format!("{}.css", hash(&css))));
-    let rel = format!("base/{}.html", hash(&html));
-    keep(&rel, &html)?;
-    Ok(rel)
+    let html = crate::changes::relink(&page.html, &|h| stylesheet(root, file.parent()?, h).map(|(_, css)| format!("../base/{}.css", hash(&css))));
+    let mut out: Vec<(String, String)> = page.sheets.into_iter().filter(|s| s.file.is_some()).map(|s| (format!("base/{}.css", hash(&s.css)), s.css)).collect();
+    out.push((format!("base/{}.html", hash(&html)), html));
+    Ok(out)
+}
+
+/// Write version file `file` of the flow whose canonical folder is `root`, as the canvas shows it now, to base/ (see `as_kept`) and return
+/// the path of the page in the flow. A file with that name is reused, so equal pages and stylesheets are kept once. Fail with `Bad` when
+/// base/ is a symbolic link or lies outside the folder.
+fn keep_page(root: &Path, file: &Path) -> Result<String> {
+    let mut page = String::new();
+    for (rel, body) in as_kept(root, file)? {
+        let dest = if shelf::place(root).is_some() { root.join(&rel) } else { target(root, &rel)? };
+        if shelf::stat(&dest).is_none() { shelf::write(&dest, body.as_bytes())?; }
+        page = rel;
+    }
+    Ok(page)
 }
 
 /// Return the pages of base/ that the versions of flow.json `data` name, as their base or in their history.
 fn kept_pages(data: &Value) -> HashSet<String> {
     items(data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants")))
         .flat_map(|v| std::iter::once(&v["base"]).chain(items(v, "history").iter().map(|h| &h["page"]))).filter_map(|p| p.as_str().map(String::from)).collect()
+}
+
+/// Delete the files `keep_page` wrote to base/ of the flow at `root`, whose flow.json is `data`, that nothing needs: the pages that are not
+/// in `used` and, once one of them goes, the stylesheets that no page left there nor any screen names. A file that cannot be deleted stays.
+fn sweep(root: &Path, data: &Value, used: &HashSet<String>) {
+    let ours = |n: &str| n.split_once('.').is_some_and(|(h, x)| h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()) && (x == "html" || x == "css"));
+    let held: Vec<String> = shelf::list(&root.join("base")).unwrap_or_default().into_iter()
+        .filter_map(|(p, _)| Some(p.strip_prefix(root.join("base")).ok()?.to_string_lossy().into_owned())).filter(|n| ours(n)).collect();
+    let (pages, sheets): (Vec<String>, Vec<String>) = held.into_iter().partition(|n| n.ends_with(".html"));
+    let mut gone: Vec<String> = pages.into_iter().map(|n| format!("base/{n}")).filter(|rel| !used.contains(rel)).collect();
+    if gone.is_empty() { return; }
+    if !sheets.is_empty() {
+        let shown = items(data, "screens").iter().flat_map(|s| std::iter::once(s).chain(items(s, "variants"))).filter_map(|v| v["file"].as_str());
+        let texts: Vec<String> = used.iter().map(String::as_str).chain(shown).filter_map(|rel| shelf::text(&resolve(root, rel).ok()?).ok()).collect();
+        gone.extend(sheets.iter().filter(|n| !texts.iter().any(|t| t.contains(*n))).map(|n| format!("base/{n}")));
+    }
+    for rel in gone { let _ = shelf::write_all(root, &[(rel, None)]); }
 }
 
 /// Keep versions `ids` of the flow whose canonical folder is `root` as they are now as their base, what `changes` compares them
@@ -1646,46 +1687,76 @@ fn keep_base(root: &Path, ids: &[Value]) -> Result<()> {
             version(data, id)?["base"] = json!(rel);
         }
         used.extend(kept_pages(data));
-        let pages: Vec<String> = used.iter().filter_map(|rel| std::fs::read_to_string(resolve(root, rel).ok()?).ok()).collect();
-        for e in std::fs::read_dir(root.join("base")).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let ours = name.split_once('.').is_some_and(|(h, x)| h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()) && (x == "html" || x == "css"));
-            let kept = if name.ends_with(".css") { pages.iter().any(|h| h.contains(&name)) } else { used.contains(&format!("base/{name}")) };
-            if ours && !kept { let _ = std::fs::remove_file(e.path()); }
-        }
+        sweep(root, data, &used);
         Ok(())
     })
 }
 
-/// Keep in the history of each version `ids` of the flow whose canonical folder is `root` the page it shows now, when it was edited
-/// since it was frozen (see `changes`), and return [{id, page, changes}] for those: `page` is its file in base/ (see `keep_page`)
-/// and `changes` the list of `changes`. A version without a base, or unchanged, is left out.
-fn keep_edited(root: &Path, ids: &[&str]) -> Result<Vec<Value>> {
+/// Keep the page that each version `ids` of the flow whose canonical folder is `root` shows now, and return [{id, page, changes}]: `page` is
+/// its file in base/ (see `keep_page`) and `changes` what was edited since it was frozen (see `changes`), empty for a version without a base.
+fn keep_shown(root: &Path, ids: &[&str]) -> Result<Vec<Value>> {
     let fl = load(root)?;
     let mut out = Vec::new();
     for id in ids {
-        let Some(list) = changes(root, id).ok().map(|c| c["changes"].clone()).filter(|c| c.as_array().is_some_and(|l| !l.is_empty())) else { continue };
+        let list = changes(root, id).ok().map(|c| c["changes"].clone()).filter(Value::is_array).unwrap_or(json!([]));
         out.push(json!({"id": id, "page": keep_page(root, &fl.files[*id])?, "changes": list}));
     }
     Ok(out)
 }
 
-/// Add each page of `kept` (see `keep_edited`) to the `history` of its version in flow.json of the flow at `root`, as {page, at: the
-/// time now in ISO 8601, changes: how many}, oldest first.
+/// Add `page`, a file of base/ (see `keep_page`), to the `history` of version `id` in the flow.json `data` of the flow at `root`, as {page, at:
+/// the time now in ISO 8601, changes: how many, when given}, oldest first, unless it is the last one there. The history keeps as many as a
+/// loose artboard does (`MAX_VERSIONS`), and those of the whole flow MAX_HISTORY_BYTES (see `trim`).
+fn log(root: &Path, data: &mut Value, id: &str, page: &str, changes: Option<usize>) -> Result<()> {
+    let v = version(data, id)?;
+    if items(v, "history").last().is_some_and(|h| h["page"] == page) { return Ok(()); }
+    let at = crate::cli::iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+    let mut entry = json!({"page": page, "at": at});
+    if let Some(n) = changes { entry["changes"] = json!(n); }
+    push(v, "history", entry);
+    if let Some(l) = v["history"].as_array_mut() { l.drain(..l.len().saturating_sub(crate::store::MAX_VERSIONS as usize)); }
+    let sizes = shelf::list(&root.join("base")).unwrap_or_default().into_iter()
+        .filter_map(|(p, s)| Some((format!("base/{}", p.strip_prefix(root.join("base")).ok()?.to_string_lossy()), s.len))).collect();
+    trim(data, id, &sizes, MAX_HISTORY_BYTES);
+    Ok(())
+}
+
+/// Take out of the histories of the flow.json `data` the oldest pages, of any version, past `max` bytes in all, `sizes` giving the bytes of each
+/// page. The last page of version `id` always stays.
+fn trim(data: &mut Value, id: &str, sizes: &BTreeMap<String, u64>, max: u64) {
+    let mut all: Vec<(String, bool, String)> = Vec::new();
+    each_version(data, |v| {
+        let l = items(v, "history");
+        all.extend(l.iter().enumerate().map(|(i, h)| (str_or(h, "at", ""), v["id"] == id && i + 1 == l.len(), str_or(h, "page", ""))));
+    });
+    all.sort_by(|a, b| (b.1, &b.0).cmp(&(a.1, &a.0)));
+    let mut held = 0;
+    let gone: HashSet<(String, String)> = all.into_iter().filter_map(|(at, last, page)| {
+        held += sizes.get(&page).copied().unwrap_or(0);
+        (held > max && !last).then_some((at, page))
+    }).collect();
+    if gone.is_empty() { return; }
+    each_version(data, |v| if let Some(l) = v.get_mut("history").and_then(Value::as_array_mut) {
+        l.retain(|h| !gone.contains(&(str_or(h, "at", ""), str_or(h, "page", ""))));
+    });
+}
+
+/// Add each page of `kept` (see `keep_shown`) to the history of its version of the flow at `root` (see `log`), unless the version still shows it.
 fn remember(root: &Path, kept: &[Value]) -> Result<()> {
     if kept.is_empty() { return Ok(()); }
-    let at = crate::cli::iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
     edit(root, |data| {
         for k in kept {
-            let v = version(data, k["id"].as_str().unwrap_or(""))?;
-            push(v, "history", json!({"page": k["page"], "at": at, "changes": k["changes"].as_array().map_or(0, Vec::len)}));
+            let (id, page) = (k["id"].as_str().unwrap_or(""), k["page"].as_str().unwrap_or(""));
+            let file = resolve(root, version(data, id)?["file"].as_str().unwrap_or(""))?;
+            if as_kept(root, &file)?.last().is_some_and(|(rel, _)| rel == page) { continue; }
+            log(root, data, id, page, k["changes"].as_array().map(Vec::len))?;
         }
         Ok(())
     })
 }
 
-/// Return {screen, history} for version `id` of the flow at `folder`: the edited pages it had before each new capture replaced them
-/// (see `refresh`), [{page, at, changes}] oldest first. Fail with `NotFound` when the flow has no such version.
+/// Return {screen, history} for version `id` of the flow at `folder`: the pages it had before a publish or a new capture replaced each one
+/// (see `publish` and `refresh`), [{page, at, changes}] oldest first, `changes` only for one a capture replaced. Fail with `NotFound` when the flow has no such version.
 pub fn history(folder: &Path, id: &str) -> Result<Value> {
     let mut data = read(&canon(folder))?;
     Ok(json!({"screen": id, "history": items(version(&mut data, id)?, "history")}))
@@ -1778,7 +1849,7 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>, typed: &[
         }
     }
     let drop_staged = |x: Error| { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } x };
-    let mut kept = keep_edited(&root, &todo.iter().filter(|t| t.1.is_ok()).map(|t| t.0).collect::<Vec<_>>()).map_err(drop_staged)?;
+    let mut kept = keep_shown(&root, &todo.iter().filter(|t| t.1.is_ok()).map(|t| t.0).collect::<Vec<_>>()).map_err(drop_staged)?;
     let mut results = match freeze(&root, &jobs, &mut |_, _| {}) {
         Ok(r) => r.into_iter().zip(jobs.iter().map(|(_, t, _)| t.clone())),
         Err(x) => { for (_, t, _) in &jobs { let _ = std::fs::remove_file(t); } return Err(x); }
@@ -1803,6 +1874,11 @@ pub fn refresh(folder: &Path, only: Option<&str>, state: Option<&str>, typed: &[
     }
     kept.retain(|k| refreshed.contains(&k["id"]));
     remember(&root, &kept)?;
+    kept.retain(|k| k["changes"].as_array().is_some_and(|l| !l.is_empty()));
+    if refreshed.is_empty() {
+        let data = read(&root)?;
+        sweep(&root, &data, &kept_pages(&data));
+    }
     let linked = link_commit(&root, &cwd(), &refreshed);
     let images = shared_images(&root);
     let mut out = json!({"refreshed": &refreshed, "kept": kept, "failed": failed, "warnings": warned, "images": images, "extracted": extracted(&root)});
@@ -2290,8 +2366,8 @@ mod tests {
         keep_base(&root, &[json!("a"), json!("b")]).unwrap();
         let text = std::fs::read_to_string(root.join("screens/a.html")).unwrap();
         std::fs::write(root.join("screens/a.html"), text.replace("one", "edited")).unwrap();
-        let kept = keep_edited(&root, &["a", "b"]).unwrap();
-        assert_eq!((kept.len(), kept[0]["id"].clone(), kept[0]["changes"][0]["to"].clone()), (1, json!("a"), json!("edited")));
+        let kept = keep_shown(&root, &["a", "b"]).unwrap();
+        assert_eq!((kept[1]["changes"].clone(), kept[0]["id"].clone(), kept[0]["changes"][0]["to"].clone()), (json!([]), json!("a"), json!("edited")));
         std::fs::write(root.join("screens/a.html"), text.replace("one", "captured")).unwrap();
         std::fs::write(root.join("shared/app.css"), "h1{color:blue}").unwrap();
         remember(&root, &kept).unwrap();
@@ -2303,6 +2379,42 @@ mod tests {
         assert!(page.contains("edited") && std::fs::read_to_string(root.join("base").join(css)).unwrap().contains("red"), "{page}");
         assert_eq!(history(&root, "b").unwrap()["history"], json!([]));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Return the pages the history of screen a of the flow at `root` keeps, oldest first.
+    fn past(root: &Path) -> Vec<String> {
+        history(root, "a").unwrap()["history"].as_array().unwrap().iter().map(|h| shelf::text(&root.join(h["page"].as_str().unwrap())).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_publish_keeps_the_page_it_replaces_up_to_the_cap_and_never_an_equal_one() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-publish-{:016x}", rand::random::<u64>()));
+        shelf::write_all(&root, &[("flow.json".into(), Some(json!({"version": 1, "title": "T", "screens": [{"id": "a", "file": "screens/a.html"}]}).to_string().into_bytes())),
+            ("shared/app.css".into(), Some(b"h1{color:red}".to_vec())), ("screens/a.html".into(), Some(b"<link rel=\"stylesheet\" href=\"../shared/app.css\"><h1>0</h1>".to_vec()))]).unwrap();
+        let root = canon(&root);
+        let put = |html: &str| publish(&root, Some("a"), "", (None, None), None, html).unwrap();
+        for html in ["<h1>1</h1>", "<h1>1</h1>"] { put(html); }
+        let first = past(&root);
+        assert!(first.len() == 1 && first[0].contains("<h1>0</h1>"), "{first:?}");
+        shelf::write(&root.join("shared/app.css"), b"h1{color:blue}").unwrap();
+        put(&first[0]);
+        assert!(page_of(&root, &root.join("screens/a.html")).unwrap().sheets[0].css.contains("red"));
+        for n in 2..30 { put(&format!("<h1>{n}</h1>")); }
+        let all = past(&root);
+        assert_eq!((all.len(), all[0].as_str(), all[19].as_str()), (crate::store::MAX_VERSIONS as usize, "<h1>9</h1>", "<h1>28</h1>"));
+        assert_eq!(shelf::list(&root.join("base")).unwrap().len(), 21);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_oldest_pages_leave_first_when_the_histories_of_a_flow_weigh_too_much() {
+        let h = |n: u32| json!({"page": format!("base/{n}.html"), "at": format!("2026-01-0{n}T00:00:00Z")});
+        let mut data = json!({"screens": [{"id": "a", "history": [h(1), h(4)]}, {"id": "b", "history": [h(2), h(3)]}]});
+        let sizes: BTreeMap<String, u64> = (1..5).map(|n| (format!("base/{n}.html"), 10)).collect();
+        trim(&mut data, "a", &sizes, 25);
+        assert_eq!((&data["screens"][0]["history"], &data["screens"][1]["history"]), (&json!([h(4)]), &json!([h(3)])));
+        trim(&mut data, "a", &sizes, 5);
+        assert_eq!((&data["screens"][0]["history"], &data["screens"][1]["history"]), (&json!([h(4)]), &json!([])));
     }
 
     #[test]

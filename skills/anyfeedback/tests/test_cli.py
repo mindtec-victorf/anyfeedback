@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from client import loosen
 from conftest import BIN, free_port
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -18,9 +19,13 @@ CMD = [BIN]
 
 
 def cli(env, *args):
+    """Return the JSON a verb prints; a canvas made by create-canvas becomes one of loose artboards (see `client.loosen`), and `open` makes a flow."""
     r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
     assert r.returncode == 0, r.stderr
-    return json.loads(r.stdout)
+    out = json.loads(r.stdout)
+    if args[0] == "create-canvas" and not out.get("existing"):
+        loosen(Path(env["ANYFEEDBACK_HOME"]), out["id"])
+    return out
 
 
 def _api(home, method, path, body):

@@ -106,7 +106,7 @@ $RF flow-add-variant --canvas <canvas> --screen new --id new-upload --label "Upl
 
 ## 6. Refresh and share
 
-- `$RF flow-refresh --canvas <canvas> [--id <screen>]` freezes the imported screens again from their URLs, in place of the edited ones. Each edited page stays in `$RF history --canvas <canvas> --artboard <screen>`, and `kept` in the answer lists them with their edits. Run it only when the user asks, never on your own.
+- `$RF flow-refresh --canvas <canvas> [--id <screen>]` freezes the imported screens again from their URLs, in place of the edited ones. The page each one had stays in `$RF history --canvas <canvas> --artboard <screen>`, as after every publish over a screen, and `kept` in the answer lists the edited ones with their edits. Run it only when the user asks, never on your own.
 - `$RF changes --canvas <canvas> --screen <screen>` lists what was edited since the screen was frozen from its URL: texts, classes, styles, elements added or removed, stylesheet rules. The frozen pages are in `base/`; never edit them.
 - `$RF flow-check --canvas <canvas>` validates the flow. It must print no `warnings` (`network: <files>: <url>` is a `localhost` or app URL left; `arrow: ...` an arrow that leaves no button the screen shows) before exporting.
 - `$RF export --file <file id> --out flow.anyc` writes a `.anyc` with the whole flow; it opens elsewhere with no app and no network.

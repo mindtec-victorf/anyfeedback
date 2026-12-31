@@ -12,6 +12,15 @@ class Conflict(Exception):
     """The server answered 409."""
 
 
+def loosen(home: Path, canvas: str) -> None:
+    """Turn the new, empty flow canvas `canvas` of the server that keeps its state in `home` into one of loose artboards, as versions up
+    to 2.11.2 created and people still have."""
+    with closing(sqlite3.connect(home / "anyfeedback.db", timeout=10)) as db, db:
+        db.execute("UPDATE canvases SET flow_dir=NULL WHERE id=?", (canvas,))
+        db.execute("DELETE FROM flow_files WHERE canvas_id=?", (canvas,))
+        db.execute("DELETE FROM flow_data WHERE sha NOT IN (SELECT sha FROM flow_files)")
+
+
 class Client:
     def __init__(self, base: str, home: Path) -> None:
         """Talk to the server at `base`, which keeps its state in `home`. Every method raises ValueError for an answer 400, KeyError
@@ -48,7 +57,10 @@ class Client:
                         db.execute(f"UPDATE {table} SET {c[1]}={c[1]}-? WHERE {c[1]}>0", (seconds,))
 
     def create_canvas(self, title: str, chat: str, label: str, file: str = "") -> dict:
-        return self.post("/api/canvas", title=title, chat_id=chat, chat_label=label, file=file)
+        """Return a new canvas of loose artboards (see `loosen`)."""
+        c = self.post("/api/canvas", title=title, chat_id=chat, chat_label=label, file=file)
+        loosen(self.home, c["id"])
+        return c
 
     def get_canvas(self, c: str) -> dict:
         return self.get(f"/api/canvas/{c}")
