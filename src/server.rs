@@ -972,7 +972,10 @@ impl App {
                 r = st.comment(rid)?;
             }
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "comment");
-            if r["anchor"]["kind"] == "release" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
+            if r["anchor"]["kind"] == "release" {
+                if m[1] == "resolve" && b["agent"] == true && r["state"] == "resolved" { for c in st.close_approvals(&r)? { self.emit(&c, "comment"); } }
+                self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?;
+            }
             return Ok(r);
         }
         let Some(m) = route("cv", path) else { return Err(Error::NotFound(path.into())) };

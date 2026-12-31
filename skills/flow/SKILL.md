@@ -5,7 +5,7 @@ description: Use when the user wants to see how something works or moves, drawn 
 
 # The flow of a canvas
 
-Uses the `$RF` CLI set up in the anyfeedback skill. Every canvas is a flow kept in the app: `flow.json`, one HTML file per screen in `screens/`, the shared pieces in `parts/` and the stylesheets, fonts and images in `shared/`. Each verb takes `--canvas <canvas>` and prints one JSON line; on failure `{"error": "..."}` and exit status 1. Ids are lowercase letters, digits and hyphens.
+Uses the `$RF` CLI set up in the anyfeedback skill. Every canvas is a flow kept in the app: `flow.json`, one HTML file per screen in `screens/` and per other version in `variants/`, the shared pieces in `parts/` and the stylesheets, fonts and images in `shared/`. Each verb takes `--canvas <canvas>` and prints one JSON line; on failure `{"error","message","saved"}` and exit status 1. Ids are lowercase letters, digits and hyphens.
 
 ## Diagram of a service or an architecture
 
@@ -108,7 +108,7 @@ $RF flow-add-variant --canvas <canvas> --screen new --id new-upload --label "Upl
 
 - `$RF flow-refresh --canvas <canvas> [--id <screen>]` freezes the imported screens again from their URLs, in place of the edited ones. The page each one had stays in `$RF history --canvas <canvas> --artboard <screen>`, as after every publish over a screen, and `kept` in the answer lists the edited ones with their edits. Run it only when the user asks, never on your own.
 - `$RF changes --canvas <canvas> --screen <screen>` lists what was edited since the screen was frozen from its URL: texts, classes, styles, elements added or removed, stylesheet rules. The frozen pages are in `base/`; never edit them.
-- `$RF flow-check --canvas <canvas>` validates the flow. It must print no `warnings` (`network: <files>: <url>` is a `localhost` or app URL left; `arrow: ...` an arrow that leaves no button the screen shows) before exporting.
+- `$RF flow-check --canvas <canvas>` validates the flow. It must print no `warnings` (`network: <files>: <url>` is a `localhost` or app URL left; `arrow: ...` an arrow that leaves no button the screen shows; `repeated: ...` a block without a part; `cut-text: ...` a card that cuts its text) before exporting.
 - `$RF export --file <file id> --out flow.anyc` writes a `.anyc` with the whole flow; it opens elsewhere with no app and no network.
 
 ## Rules
