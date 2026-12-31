@@ -136,13 +136,16 @@ impl Store {
     /// changed}], undone: [id]}. Each becomes approved with the person, time and words of that comment; one chosen, in development or
     /// delivered keeps its state. The artboards the comment covered before and `arts` leaves out go back to active, and with `person` = (name, text)
     /// each of them gets a verdict comment by that name, `{label}` in the text being the artboard's, so the agent hears of it. An empty `arts` undoes the whole
-    /// approval, and repeating a call changes nothing. Fail with `Bad` for a comment of the agent, a verdict that is not an approval,
+    /// approval, and repeating a call changes nothing. Fail with `Bad` for a comment of the agent, naming the one of the person to give instead (see `not_a_person`), a verdict that is not an approval,
     /// an artboard still generating or, without a version, one the person decided on after that comment, and with `NotFound` for an
     /// unknown canvas, artboard or comment of that canvas, changing nothing.
     pub fn approve_by(&self, canvas_id: &str, comment_id: i64, arts: &[(String, Option<i64>)], person: Option<(&str, &str)>) -> Result<Value> {
         let c = self.comment(comment_id)?;
         if c["canvas_id"] != canvas_id { return Err(Error::NotFound(comment_id.to_string())); }
-        if c["author"] == "agent" || c["meta"]["via"] == "agent" { return Err(Error::Bad(format!("comment {comment_id} is the agent's: only a person's words approve an artboard"))); }
+        if c["author"] == "agent" || c["meta"]["via"] == "agent" {
+            let top = match c["parent_id"].as_i64() { Some(p) => self.comment(p)?, None => c };
+            return Err(Error::Bad(not_a_person(comment_id, &top, &self.thread(top["id"].as_i64().unwrap_or(comment_id))?)));
+        }
         if c["anchor"]["kind"] == "verdict" && c["anchor"]["verdict"] != "approved" { return Err(Error::Bad(format!("comment {comment_id} does not approve"))); }
         let at = c["created_at"].as_f64().unwrap_or(0.0);
         let canvas = self.get_canvas(canvas_id)?;
@@ -238,9 +241,27 @@ impl Store {
     }
 }
 
+/// Return why comment `id` of the agent approves nothing, with the id to give instead: the last reply of the person in `thread` (see `Store::thread`),
+/// or else the comment `top` the thread hangs from when the person wrote it, or that the person has written nothing there yet.
+fn not_a_person(id: i64, top: &Value, thread: &Value) -> String {
+    let theirs = |v: &&Value| v["author"] != "agent" && v["meta"]["via"] != "agent";
+    let said = thread.as_array().into_iter().flatten().rev().find(theirs).or(Some(top).filter(theirs)).and_then(|v| v["id"].as_i64());
+    let next = said.map_or("the person has not written there yet".into(), |n| format!("the person's last words there are comment {n}; if they approve, give --comment {n}"));
+    format!("comment {id} is the agent's: only a person's words approve an artboard; {next}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_approval_by_the_agents_own_comment_names_the_persons_last_words() {
+        let ask = json!({"id": 1, "author": "agent", "meta": {"via": "agent"}});
+        let reply = |id: i64, who: &str| json!({"id": id, "author": who, "text": "x"});
+        assert!(not_a_person(1, &ask, &json!([reply(2, "Ana"), reply(3, "Ana"), reply(4, "agent")])).ends_with("give --comment 3"));
+        assert!(not_a_person(4, &reply(1, "Ana"), &json!([reply(4, "agent")])).ends_with("give --comment 1"));
+        assert!(not_a_person(1, &ask, &json!([reply(4, "agent")])).ends_with("has not written there yet"));
+    }
 
     /// Return a new store with a canvas and its id.
     fn canvas() -> (Store, String) {

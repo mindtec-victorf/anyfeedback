@@ -2673,10 +2673,10 @@ impl Store {
         Err(Error::Conflict(format!("the person answered comment {comment_id} and you had not read it, so nothing was closed. They wrote: {}. Do what it asks, then run this again", json!(new.join("\n")))))
     }
 
-    /// Return the replies under comment `comment_id`, oldest first, as {author, text, files, images} (see `images_of`).
+    /// Return the replies under comment `comment_id`, oldest first, as {id, author, text, files, images} (see `images_of`).
     fn thread(&self, comment_id: i64) -> Result<Value> {
         self.all("SELECT id, author, text, files FROM comments WHERE parent_id=? ORDER BY id", params![comment_id])?.into_iter()
-            .map(|t| Ok(json!({"author": t["author"], "text": t["text"], "files": decoded(&t, "files", json!([])),
+            .map(|t| Ok(json!({"id": t["id"], "author": t["author"], "text": t["text"], "files": decoded(&t, "files", json!([])),
                                "images": self.images_of(t["id"].as_i64().unwrap_or(0))?}))).collect::<Result<Vec<_>>>().map(Value::Array)
     }
 

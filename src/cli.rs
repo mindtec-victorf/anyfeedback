@@ -235,7 +235,7 @@ pub enum Verb {
     Reply { #[arg(long, help = "comment id")] comment: i64, #[arg(long, help = "your reply")] text: String, #[arg(long, default_value = "", help = "names of the files changed, comma-separated")] files: String,
             #[arg(long, action = ArgAction::Append, help = "image to attach (PNG, JPEG, WebP or GIF; repeatable, up to 5)")] image: Vec<PathBuf> },
     #[command(about = "Record the approval a person wrote in a comment or reply: the artboards it covers become approved, on the version on show when it was written, with their name and words, and the comment is resolved. The list is the whole approval: run it again to correct it.")]
-    Approve { #[arg(long, help = "the comment or reply where the person approves")] comment: i64,
+    Approve { #[arg(long, help = "id of the comment with the person's words; when they answered your question, the id of their reply in its thread, not of the question")] comment: i64,
               #[arg(long, value_delimiter = ',', help = "every artboard the words cover (default: the one the comment is on)")] artboards: Vec<String>,
               #[arg(long, help = "leave the comment open, when it also asks for something")] open: bool },
     #[command(about = "Resolve a comment.")]
@@ -2768,10 +2768,10 @@ mod codes {
     #[test]
     fn short_keeps_what_the_agent_acts_on() {
         let whole = json!({"id": 7, "canvas_id": "c", "artboard_id": "a", "artboard_label": "List", "text": "bigger", "state": "open", "seq": 3, "created_at": 1.5, "reason": null,
-            "anchor": {"selector": "#go", "rel": {"x": 0.5}, "trail": ["main"]}, "images": [], "meta": {"via": "click"}, "redelivered": false, "stopped": false, "thread": [],
+            "anchor": {"selector": "#go", "rel": {"x": 0.5}, "trail": ["main"]}, "images": [], "meta": {"via": "click"}, "redelivered": false, "stopped": false, "thread": [{"id": 8, "author": "Ana", "text": "yes", "files": [], "images": []}],
             "briefs": {"artboard": "", "page": "a long brief"}});
         assert_eq!(short(&whole), json!({"id": 7, "canvas_id": "c", "artboard_id": "a", "artboard_label": "List", "text": "bigger", "anchor": {"selector": "#go"},
-            "meta": {"via": "click"}, "brief_missing": ["artboard"]}));
+            "meta": {"via": "click"}, "thread": [{"id": 8, "author": "Ana", "text": "yes"}], "brief_missing": ["artboard"]}));
     }
 
     /// The `vh` warning comes only when the window the page is shown for is not as tall as the artboard, and names the height to give.

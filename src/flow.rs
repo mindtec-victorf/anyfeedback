@@ -44,12 +44,15 @@ fn show(v: Option<&Value>) -> String {
     v.map(|x| x.to_string()).unwrap_or_else(|| "None".into())
 }
 
-/// The size in bytes of the file at a resolved path, None when there is none.
-type Stats<'a> = &'a dyn Fn(&Path) -> Option<u64>;
+/// The size and the modification time of the file at a resolved path, None when there is none.
+type Stats<'a> = &'a dyn Fn(&Path) -> Option<shelf::Stat>;
 
-/// Return the size of the file `p` as it is now.
-fn held(p: &Path) -> Option<u64> {
-    shelf::stat(p).map(|m| m.len)
+/// Return what `shelf::stat` says now of the files of the flow whose canonical folder is `root`, read all at once for a flow kept in a database.
+fn held(root: &Path) -> Box<dyn Fn(&Path) -> Option<shelf::Stat>> {
+    match shelf::place(root).and_then(|_| shelf::list(root).ok()) {
+        Some(all) => { let all: std::collections::HashMap<PathBuf, shelf::Stat> = all.into_iter().collect(); Box::new(move |p| all.get(p).copied()) }
+        None => Box::new(shelf::stat),
+    }
 }
 
 /// Return the resolved path of the HTML file `rel` inside the flow folder `root`; fail with `Bad` when `rel` is not a relative
@@ -66,7 +69,7 @@ fn screen_file(root: &Path, rel: Option<&Value>, stat: Stats) -> Result<PathBuf>
     if !p.starts_with(root) {
         return Err(Error::Bad(format!("screen file outside the flow folder: {r}")));
     }
-    let len = stat(&p).ok_or_else(|| Error::Bad(format!("screen file missing: {r}")))?;
+    let len = stat(&p).map(|m| m.len).ok_or_else(|| Error::Bad(format!("screen file missing: {r}")))?;
     if len > MAX_HTML {
         return Err(Error::Bad(format!("screen file larger than 20 MB: {r}")));
     }
@@ -80,11 +83,6 @@ pub fn resolve(folder: &Path, rel: &str) -> Result<PathBuf> {
     let p = canon(&root.join(rel));
     let ok = p.starts_with(&root) && p != root && shelf::stat(&p).is_some_and(|m| m.len <= MAX_HTML);
     if ok { Ok(p) } else { Err(Error::NotFound(rel.into())) }
-}
-
-/// Return the modification time of `p` in nanoseconds since the epoch, or 0 when it cannot be read.
-fn mtime_ns(p: &Path) -> u128 {
-    shelf::stat(p).map_or(0, |s| s.ns)
 }
 
 /// Return whether `p` is one of the files the flow verbs keep beside the flow while they work: the .flow.lock lock, a
@@ -620,7 +618,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
     let root = canon(folder);
     let raw = shelf::text(&root.join("flow.json")).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
     let data: Value = serde_json::from_str(&raw).map_err(|e| Error::Bad(format!("flow.json is not valid JSON: {e}")))?;
-    let mut flow = parse(&root, &data, &held)?;
+    let mut flow = parse(&root, &data, &*held(&root))?;
     let Some(screens) = flow.data["screens"].as_array_mut() else { return Ok(flow) };
     if let Some(looks) = crate::looks::looks(&root, &screens.iter().filter_map(|s| s["path"].as_str().map(String::from)).collect()) {
         for s in screens.iter_mut() {
@@ -664,7 +662,7 @@ fn parse(root: &Path, data: &Value, stat: Stats) -> Result<Flow> {
             let state = v["state"].as_str().filter(|x| STATES.contains(x))
                 .unwrap_or(if variants.is_empty() { "active" } else if vid == chosen { "chosen" } else { "archived" });
             let (vw, view_h) = (size(v.get("width"), width)?, tall(v.get("viewport_height"))?.or(view));
-            let rev = revision(mtime_ns(&f).max(assets), window_height(view_h, vw));
+            let rev = revision(stat(&f).map_or(0, |m| m.ns).max(assets), window_height(view_h, vw));
             let note = text(v.get("note").or_else(|| if group.is_null() { None } else { s.get("note") }), 200);
             screens.push(json!({"id": vid, "label": str_or(v, "label", &vid), "note": note, "path": rel, "width": vw,
                                 "height": size(v.get("height"), height)?, "view_h": view_h, "x": coord(v.get("x"))?, "y": coord(v.get("y"))?, "group": group,
@@ -677,7 +675,7 @@ fn parse(root: &Path, data: &Value, stat: Stats) -> Result<Flow> {
         }
     }
     let area = screens.iter().map(|s| s["width"].as_u64().unwrap_or(0).saturating_mul(s["height"].as_u64().unwrap_or(0))).fold(0, u64::saturating_add);
-    let bytes = files.values().map(|f| stat(f).unwrap_or(0)).sum();
+    let bytes = files.values().map(|f| stat(f).map_or(0, |m| m.len)).sum();
     crate::check_page(screens.len() as u64, area, bytes)?;
     let (mut decisions, mut edges) = (Vec::new(), Vec::new());
     for d in items(data, "decisions") {
@@ -715,13 +713,13 @@ fn parse(root: &Path, data: &Value, stat: Stats) -> Result<Flow> {
 fn sound(root: &Path, was: &Value, next: &Value, stat: Stats) -> Result<()> {
     let Err(e) = parse(root, next, stat) else { return Ok(()) };
     let count = |d: &Value| -> usize { items(d, "screens").iter().map(|s| 1 + items(s, "variants").len()).sum() };
-    if parse(root, was, &held).is_ok() || count(next) > count(was) { Err(e) } else { Ok(()) }
+    if parse(root, was, &*held(root)).is_ok() || count(next) > count(was) { Err(e) } else { Ok(()) }
 }
 
 /// Accept the file `p` of the flow at `root` becoming `len` bytes long, its flow.json being `was` now and `next` afterwards (see `sound`).
 fn takes(root: &Path, was: &Value, next: &Value, p: &Path, len: u64) -> Result<()> {
-    let p = canon(p);
-    sound(root, was, next, &|f| if f == p { Some(len) } else { held(f) })
+    let (p, now) = (canon(p), held(root));
+    sound(root, was, next, &|f| if f == p { Some(shelf::Stat { len, ns: 0 }) } else { now(f) })
 }
 
 /// Accept the file `p` of the flow at `root` becoming `len` bytes long with its flow.json as it is; fail as `load` does when the flow loads now
@@ -769,7 +767,8 @@ fn rewrite(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Resu
     let was = read(folder)?;
     let mut data = was.clone();
     change(&mut data)?;
-    sound(&canon(folder), &was, &data, &held)?;
+    let root = canon(folder);
+    sound(&root, &was, &data, &*held(&root))?;
     if shelf::place(folder).is_some() { return shelf::write(&folder.join("flow.json"), pretty(&data).as_bytes()); }
     let tmp = fresh(&folder.join(".flow.json"), "tmp")?;
     std::fs::write(&tmp, pretty(&data))?;
@@ -848,8 +847,9 @@ pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Ch
         Some((_, b)) => b.as_deref().and_then(parsed).ok_or_else(|| Error::Bad("flow.json is not valid JSON".into()))?,
         None => was.clone(),
     };
-    let sizes: std::collections::HashMap<PathBuf, Option<u64>> = changes.iter().map(|(rel, b)| (canon(&root.join(rel)), b.as_ref().map(|b| b.len() as u64))).collect();
-    sound(&canon(root), &was, &next, &|p| sizes.get(p).copied().unwrap_or_else(|| self::held(p)))?;
+    let sizes: std::collections::HashMap<PathBuf, Option<shelf::Stat>> = changes.iter().map(|(rel, b)| (canon(&root.join(rel)), b.as_ref().map(|b| shelf::Stat { len: b.len() as u64, ns: 0 }))).collect();
+    let (whole, now) = (canon(root), self::held(&canon(root)));
+    sound(&whole, &was, &next, &|p| sizes.get(p).copied().unwrap_or_else(|| now(p)))?;
     shelf::write_all(root, &changes)
 }
 
