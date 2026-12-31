@@ -145,7 +145,7 @@ pub enum Verb {
         #[arg(long, allow_negative_numbers = true, help = "number of the step it belongs to")] step: Option<i64>, #[arg(long, help = "id of the new item; made from its label when left out")] id: Option<String>, #[arg(long, help = "fixed color of this wire, #rgb or #rrggbb")] color: Option<String>,
     },
     #[command(about = "Append a step to the back-end step-by-step of a flow and print its number.")]
-    FlowAddStep { #[command(flatten)] at: FlowAt, #[arg(long)] title: String, #[arg(long, default_value = "")] text: String },
+    FlowAddStep { #[command(flatten)] at: FlowAt, #[arg(long, help = "title of the step")] title: String, #[arg(long, default_value = "", help = "what happens in it")] text: String },
     #[command(about = "Freeze again, in one browser, the screens and variants of a flow taken from a URL (--id for one); one that fails keeps its file and is listed in failed, as one frozen with --fill does until its text is given again with --fill.")]
     FlowRefresh { #[command(flatten)] at: FlowAt, #[arg(long, help = "only this screen or variant")] id: Option<String>,
                   #[arg(long, help = "session file (storageState) to freeze with; needed on a canvas, and on a folder when the flow's own lies outside it")] state: Option<String>,
