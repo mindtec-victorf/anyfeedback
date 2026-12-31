@@ -324,9 +324,9 @@ pub fn review(canvas: &Value) -> Value {
     out
 }
 
-/// Turn the comments `rows` of an .anyc file into history: a top-level one that waited for an agent (open, claimed or being worked
-/// on) comes back answered, or resolved when it is a decision or a release, and loses the marks that would send it later (`stopped`
-/// and `rejected` in its meta); one the person kept without sending stays held, a question still waits for the person, and a closed one stays as it was. An empty anchor, meta or
+/// Turn the comments `rows` of an .anyc file into history: a top-level one that waited for an agent (open, claimed, being worked on or
+/// held) comes back answered, or resolved when it is a decision or a release, and loses the marks that would send it later (`stopped`
+/// and `rejected` in its meta); a question still waits for the person, and a closed one stays as it was. An empty anchor, meta or
 /// files becomes an empty object or list; fail with `Bad`, naming the comment, when one is not the JSON it must be.
 fn history(rows: &mut Rows) -> Result<()> {
     for c in rows.iter_mut() {
@@ -341,7 +341,7 @@ fn history(rows: &mut Rows) -> Result<()> {
         let state = s(c, "state");
         let state = if !c["parent_id"].is_null() { "reply" }
             else if ["asking", "review", "delivered", "failed", "answered", "resolved"].contains(&state.as_str()) { state.as_str() }
-            else if anchor["kind"] == "verdict" || anchor["kind"] == "release" { "resolved" } else if state == "held" { "held" } else { "answered" }.to_string();
+            else if anchor["kind"] == "verdict" || anchor["kind"] == "release" { "resolved" } else { "answered" }.to_string();
         for (k, v) in [("anchor", anchor.to_string()), ("files", files.to_string()), ("meta", meta.to_string()), ("state", state)] { c.insert(k.into(), Value::String(v)); }
     }
     Ok(())
@@ -4836,14 +4836,13 @@ mod tests {
         let new = st.get_file(got["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
         let list = st.get_canvas(&new).unwrap()["comments"].clone();
         assert_eq!(list.as_array().unwrap().iter().map(|c| c["state"].as_str().unwrap()).collect::<Vec<_>>(),
-                   ["answered", "answered", "answered", "held", "answered", "resolved", "asking", "resolved"]);
+                   ["answered", "answered", "answered", "answered", "answered", "resolved", "asking", "resolved"]);
         assert!(release.is_i64() && list[0]["meta"] == json!({}));
         assert!(st.inbox("to", 0).unwrap().is_empty());
-        assert_eq!(st.canvases_for_chat("to").unwrap()[0]["pending"], json!(0));
-        assert_eq!(st.release(&new, None).unwrap(), 1);
+        assert_eq!((st.release(&new, None).unwrap(), st.canvases_for_chat("to").unwrap()[0]["pending"].clone()), (0, json!(0)));
         st.answer(list[0]["id"].as_i64().unwrap(), "yes, do it", "Ana", false).unwrap();
-        st.reopen_comment(list[2]["id"].as_i64().unwrap(), "").unwrap();
-        assert_eq!(st.inbox("to", 0).unwrap().iter().map(|i| i["text"].as_str().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>(), ["n0", "n2", "n3"].map(String::from).into());
+        st.reopen_comment(list[3]["id"].as_i64().unwrap(), "").unwrap();
+        assert_eq!(st.inbox("to", 0).unwrap().iter().map(|i| i["text"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["n0", "n3"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
