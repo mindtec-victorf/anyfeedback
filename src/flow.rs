@@ -830,11 +830,9 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
             if let Some(h) = view_h { v["viewport_height"] = json!(h); }
             let file = resolve(root, v["file"].as_str().unwrap_or(""))?;
             if shelf::read(&file)? != html.as_bytes() {
-                let mut used = kept_pages(data);
                 let page = keep_page(root, &file)?;
                 log(root, data, &new, &page, None)?;
-                used.extend(kept_pages(data));
-                sweep(root, data, &used);
+                sweep(root, data, &kept_pages(data));
             }
             file
         } else {
@@ -2446,7 +2444,7 @@ mod tests {
         for n in 2..30 { put(&format!("<h1>{n}</h1>")); }
         let all = past(&root);
         assert_eq!((all.len(), all[0].as_str(), all[19].as_str()), (crate::store::MAX_VERSIONS as usize, "<h1>9</h1>", "<h1>28</h1>"));
-        assert_eq!(shelf::list(&root.join("base")).unwrap().len(), 21);
+        assert_eq!(shelf::list(&root.join("base")).unwrap().len(), 20);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
