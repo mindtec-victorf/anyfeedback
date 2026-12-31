@@ -44,9 +44,17 @@ fn show(v: Option<&Value>) -> String {
     v.map(|x| x.to_string()).unwrap_or_else(|| "None".into())
 }
 
+/// The size in bytes of the file at a resolved path, None when there is none.
+type Stats<'a> = &'a dyn Fn(&Path) -> Option<u64>;
+
+/// Return the size of the file `p` as it is now.
+fn held(p: &Path) -> Option<u64> {
+    shelf::stat(p).map(|m| m.len)
+}
+
 /// Return the resolved path of the HTML file `rel` inside the flow folder `root`; fail with `Bad` when `rel` is not a relative
-/// path, points outside `root`, does not exist or is larger than MAX_HTML.
-fn screen_file(root: &Path, rel: Option<&Value>) -> Result<PathBuf> {
+/// path, points outside `root`, does not exist or is larger than MAX_HTML, by what `stat` says of it.
+fn screen_file(root: &Path, rel: Option<&Value>, stat: Stats) -> Result<PathBuf> {
     let r = match rel.and_then(Value::as_str) {
         Some(s) if !s.trim().is_empty() => s,
         _ => return Err(Error::Bad(format!("screen file must be a relative path: {}", show(rel)))),
@@ -58,8 +66,8 @@ fn screen_file(root: &Path, rel: Option<&Value>) -> Result<PathBuf> {
     if !p.starts_with(root) {
         return Err(Error::Bad(format!("screen file outside the flow folder: {r}")));
     }
-    let meta = shelf::stat(&p).ok_or_else(|| Error::Bad(format!("screen file missing: {r}")))?;
-    if meta.len > MAX_HTML {
+    let len = stat(&p).ok_or_else(|| Error::Bad(format!("screen file missing: {r}")))?;
+    if len > MAX_HTML {
         return Err(Error::Bad(format!("screen file larger than 20 MB: {r}")));
     }
     Ok(p)
@@ -612,13 +620,27 @@ pub fn load(folder: &Path) -> Result<Flow> {
     let root = canon(folder);
     let raw = shelf::text(&root.join("flow.json")).map_err(|e| Error::Bad(format!("cannot read flow.json: {e}")))?;
     let data: Value = serde_json::from_str(&raw).map_err(|e| Error::Bad(format!("flow.json is not valid JSON: {e}")))?;
+    let mut flow = parse(&root, &data, &held)?;
+    let Some(screens) = flow.data["screens"].as_array_mut() else { return Ok(flow) };
+    if let Some(looks) = crate::looks::looks(&root, &screens.iter().filter_map(|s| s["path"].as_str().map(String::from)).collect()) {
+        for s in screens.iter_mut() {
+            let view_h = window_height(s["view_h"].as_f64(), s["width"].as_i64().unwrap_or(1440));
+            if let Some(rev) = s["path"].as_str().and_then(|p| looks.get(p)) { s["rev"] = json!(at_height(*rev, view_h)); }
+        }
+    }
+    Ok(flow)
+}
+
+/// Return the flow that `data`, the parsed flow.json of the folder whose canonical path is `root`, describes, as `load` does, with every `rev` made
+/// from the modification times and the sizes of the files taken from `stat`. Fail with `Bad` or `Limit` in the cases `load` names.
+fn parse(root: &Path, data: &Value, stat: Stats) -> Result<Flow> {
     if !data.is_object() || !data.get("version").is_some_and(|v| v.as_i64() == Some(1) && !v.is_f64()) {
         return Err(Error::Bad("flow.json version must be 1".into()));
     }
     let mut seen = HashSet::new();
     let (mut screens, mut files, mut heads) = (Vec::new(), BTreeMap::new(), HashSet::new());
-    let assets = if shelf::place(&root).is_some() { 0 } else { assets_mtime(&root) };
-    for s in items(&data, "screens") {
+    let assets = if shelf::place(root).is_some() { 0 } else { assets_mtime(root) };
+    for s in items(data, "screens") {
         let sid = check_id(s.get("id"), &mut seen, "screen")?;
         heads.insert(sid.clone());
         let (width, height) = (size(s.get("width"), 1440)?, size(s.get("height"), 900)?);
@@ -637,8 +659,8 @@ pub fn load(folder: &Path) -> Result<Flow> {
             return Err(Error::Bad(format!("layout of screen {sid} must be stack or side")));
         }
         for (vid, v, group) in versions {
-            let f = screen_file(&root, v.get("file"))?;
-            let rel = f.strip_prefix(&root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
+            let f = screen_file(root, v.get("file"), stat)?;
+            let rel = f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
             let state = v["state"].as_str().filter(|x| STATES.contains(x))
                 .unwrap_or(if variants.is_empty() { "active" } else if vid == chosen { "chosen" } else { "archived" });
             let (vw, view_h) = (size(v.get("width"), width)?, tall(v.get("viewport_height"))?.or(view));
@@ -654,17 +676,11 @@ pub fn load(folder: &Path) -> Result<Flow> {
             files.insert(vid, f);
         }
     }
-    if let Some(looks) = crate::looks::looks(&root, &screens.iter().filter_map(|s| s["path"].as_str().map(String::from)).collect()) {
-        for s in screens.iter_mut() {
-            let view_h = window_height(s["view_h"].as_f64(), s["width"].as_i64().unwrap_or(1440));
-            if let Some(rev) = s["path"].as_str().and_then(|p| looks.get(p)) { s["rev"] = json!(at_height(*rev, view_h)); }
-        }
-    }
     let area = screens.iter().map(|s| s["width"].as_u64().unwrap_or(0).saturating_mul(s["height"].as_u64().unwrap_or(0))).fold(0, u64::saturating_add);
-    let bytes = files.values().map(|f| shelf::stat(f).map_or(0, |m| m.len)).sum();
+    let bytes = files.values().map(|f| stat(f).unwrap_or(0)).sum();
     crate::check_page(screens.len() as u64, area, bytes)?;
     let (mut decisions, mut edges) = (Vec::new(), Vec::new());
-    for d in items(&data, "decisions") {
+    for d in items(data, "decisions") {
         let did = check_id(d.get("id"), &mut seen, "decision")?;
         let from = d.get("from").and_then(Value::as_str).filter(|s| heads.contains(*s))
             .ok_or_else(|| Error::Bad(format!("decision {did} comes from a screen that does not exist: {}", show(d.get("from")))))?.to_string();
@@ -681,16 +697,38 @@ pub fn load(folder: &Path) -> Result<Flow> {
         items(&back, "nodes").iter().any(|n| n["id"] == s && n["in"].is_null()).then(|| json!(format!("b:{s}")))
     };
     let mut eseen = HashSet::new();
-    for e in items(&data, "edges") {
+    for e in items(data, "edges") {
         let eid = check_id(e.get("id"), &mut eseen, "edge")?;
         let at = |key: &str| end(e.get(key)).ok_or_else(|| Error::Bad(format!("edge {eid} points to a screen that does not exist: {}", show(e.get(key)))));
         edges.push(json!({"id": eid, "from": at("from")?, "to": at("to")?, "label": str_or(e, "label", ""), "logic": str_or(e, "logic", ""),
                           "from_selector": str_or(e, "from_selector", ""), "color": color(e.get("color")),
                           "how": text(e.get("how"), 200), "back": e["back"] == true, "fork": choice(e, "fork", &format!("edge {eid}"), &["all", "any"])?}));
     }
-    let paths = paths(&data, &edges)?;
-    let title = str_or(&data, "title", &root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let paths = paths(data, &edges)?;
+    let title = str_or(data, "title", &root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     Ok(Flow { data: json!({"title": title, "screens": screens, "decisions": decisions, "edges": edges, "paths": paths, "backend": back}), files })
+}
+
+/// Accept writing the flow.json `next` over `was` in the flow whose canonical folder is `root`, with the sizes of the files taken from `stat`. A
+/// `next` that does not load (see `load`) is refused with the error of `load`, except when `was` does not load either and `next` has no more
+/// versions than it, so a flow that is already broken can be mended in more than one step.
+fn sound(root: &Path, was: &Value, next: &Value, stat: Stats) -> Result<()> {
+    let Err(e) = parse(root, next, stat) else { return Ok(()) };
+    let count = |d: &Value| -> usize { items(d, "screens").iter().map(|s| 1 + items(s, "variants").len()).sum() };
+    if parse(root, was, &held).is_ok() || count(next) > count(was) { Err(e) } else { Ok(()) }
+}
+
+/// Accept the file `p` of the flow at `root` becoming `len` bytes long, its flow.json being `was` now and `next` afterwards (see `sound`).
+fn takes(root: &Path, was: &Value, next: &Value, p: &Path, len: u64) -> Result<()> {
+    let p = canon(p);
+    sound(root, was, next, &|f| if f == p { Some(len) } else { held(f) })
+}
+
+/// Accept the file `p` of the flow at `root` becoming `len` bytes long with its flow.json as it is; fail as `load` does when the flow loads now
+/// and would not load then.
+pub fn grows(root: &Path, p: &Path, len: u64) -> Result<()> {
+    let (root, data) = (canon(root), read(root)?);
+    takes(&root, &data, &data, p, len)
 }
 
 /// Apply `change` to the parsed `folder`/flow.json and write it back with every other field kept, through a temporary file
@@ -699,7 +737,7 @@ pub fn load(folder: &Path) -> Result<Flow> {
 /// temporary file gets a new random name (see `fresh`). Where the file system cannot lock files (a `\\wsl.localhost` share
 /// seen from Windows, see `unsupported`) the lock is the folder `folder`/.flow.lock.d instead (see `DirLock`). Fail with `Bad`
 /// when flow.json is missing or is not JSON or .flow.lock is a symbolic link, with `Conflict` when .flow.lock.d stays taken
-/// for 10 s, and pass on the error of `change`, writing nothing. A flow kept in a database takes only the process-wide lock,
+/// for 10 s, and pass on the error of `change` and of a flow.json that would not load (see `sound`), writing nothing. A flow kept in a database takes only the process-wide lock,
 /// since the server is the one process that writes it.
 pub(crate) fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
     let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
@@ -725,11 +763,13 @@ pub(crate) fn edit(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>)
 }
 
 /// Apply `change` to the parsed `folder`/flow.json and write it back through a temporary file renamed over flow.json, with no
-/// lock of its own (see `edit`). Fail with `Bad` when flow.json is missing or is not JSON, and pass on the error of `change`,
-/// writing nothing.
+/// lock of its own (see `edit`). Fail with `Bad` when flow.json is missing or is not JSON, and pass on the error of `change`
+/// and of a flow.json that would not load (see `sound`), writing nothing.
 fn rewrite(folder: &Path, change: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
-    let mut data = read(folder)?;
+    let was = read(folder)?;
+    let mut data = was.clone();
     change(&mut data)?;
+    sound(&canon(folder), &was, &data, &held)?;
     if shelf::place(folder).is_some() { return shelf::write(&folder.join("flow.json"), pretty(&data).as_bytes()); }
     let tmp = fresh(&folder.join(".flow.json"), "tmp")?;
     std::fs::write(&tmp, pretty(&data))?;
@@ -775,7 +815,8 @@ fn joined(base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>) ->
 /// copy had of each of those files (null or missing for a new one) and `flow` the flow.json of the copy before the changes. A
 /// file that changed at `root` since the copy was taken is refused, except flow.json, which is joined with it (see `joined`),
 /// and a file that already holds the same bytes. A flow.json brings no decision (see `undecided`). Fail with `Bad` when a path is refused (see `check_rel`, and `check_new` for a file the flow does not have), `Conflict` naming
-/// the files refused, and a `Limit` of kind "file_bytes" when the flow would pass `crate::MAX_FILE_BYTES`, writing nothing.
+/// the files refused, a `Limit` of kind "file_bytes" when the flow would pass `crate::MAX_FILE_BYTES`, `Bad` when flow.json would be gone or would not be
+/// JSON, and with the error of `load` when the flow would not load (see `sound`), writing nothing.
 pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Change>) -> Result<()> {
     let _g = lock();
     let mut stale = Vec::new();
@@ -802,6 +843,13 @@ pub fn apply(root: &Path, base: &Value, flow: &Value, mut changes: Vec<shelf::Ch
     let new: u64 = changes.iter().filter_map(|c| c.1.as_ref()).map(|b| b.len() as u64).sum();
     let held: u64 = shelf::list(root)?.iter().map(|(_, s)| s.len).sum();
     if new.saturating_add(held) > crate::MAX_FILE_BYTES { return Err(Error::Limit { kind: "file_bytes", max: crate::MAX_FILE_BYTES, value: new.saturating_add(held) }); }
+    let was = read(root).unwrap_or(Value::Null);
+    let next = match changes.iter().find(|c| c.0 == "flow.json") {
+        Some((_, b)) => b.as_deref().and_then(parsed).ok_or_else(|| Error::Bad("flow.json is not valid JSON".into()))?,
+        None => was.clone(),
+    };
+    let sizes: std::collections::HashMap<PathBuf, Option<u64>> = changes.iter().map(|(rel, b)| (canon(&root.join(rel)), b.as_ref().map(|b| b.len() as u64))).collect();
+    sound(&canon(root), &was, &next, &|p| sizes.get(p).copied().unwrap_or_else(|| self::held(p)))?;
     shelf::write_all(root, &changes)
 }
 
@@ -818,10 +866,11 @@ pub fn free_id(folder: &Path, label: &str, seen: &mut HashSet<String>) -> Result
 /// Write `html` as version `id` of the flow at `root`, giving it `label` (its own kept when empty) and the parts of `size` (width, height) and the viewport
 /// height `view_h` (see `window_height`) that are not None, or as a new screen when `id` is None, labelled `label` with an id made from it (see `free_id`) and 1440 x 900 unless
 /// `size` says otherwise, and return the id. Every other field of the version is kept, its source and its base among them, and the page it had
-/// goes to its history (see `log`) unless `html` is the same. Fail with `NotFound` when the flow has no version `id`.
+/// goes to its history (see `log`) unless `html` is the same. Fail with `NotFound` when the flow has no version `id`, and with the error of `load`, changing nothing, when the flow would not load with it (see `sound`).
 pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, Option<i64>), view_h: Option<f64>, html: &str) -> Result<String> {
     let new = match id { Some(i) => i.to_string(), None => free_id(root, label, &mut HashSet::new())? };
     edit(root, |data| {
+        let was = data.clone();
         let file = if id.is_some() {
             let v = version(data, &new)?;
             if !label.is_empty() { v["label"] = json!(label); }
@@ -829,12 +878,11 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
             if let Some(h) = size.1 { v["height"] = json!(h); }
             if let Some(h) = view_h { v["viewport_height"] = json!(h); }
             let file = resolve(root, v["file"].as_str().unwrap_or(""))?;
+            takes(&canon(root), &was, data, &file, html.len() as u64)?;
             if shelf::read(&file)? != html.as_bytes() {
-                let mut used = kept_pages(data);
                 let page = keep_page(root, &file)?;
                 log(root, data, &new, &page, None)?;
-                used.extend(kept_pages(data));
-                sweep(root, data, &used);
+                sweep(root, data, &kept_pages(data));
             }
             file
         } else {
@@ -843,6 +891,7 @@ pub fn publish(root: &Path, id: Option<&str>, label: &str, size: (Option<i64>, O
             let mut entry = json!({"id": new, "label": label, "file": rel, "width": size.0.unwrap_or(1440), "height": size.1.unwrap_or(900)});
             if let Some(h) = view_h { entry["viewport_height"] = json!(h); }
             push(data, "screens", entry);
+            takes(&canon(root), &was, data, &root.join(&rel), html.len() as u64)?;
             if shelf::place(root).is_some() { root.join(rel) } else { target(root, &rel)? }
         };
         shelf::write(&file, html.as_bytes())
@@ -1145,9 +1194,15 @@ pub fn approve(folder: &Path, ids: &[String]) -> Result<()> {
 
 /// Take version `id` out of the flow at `folder` and return the ids that left it: a variant alone, or a screen with its variants
 /// and the decisions asked after it; the arrows that touch any of them leave too, and, for a flow kept in the app, the HTML files
-/// no other version shows. Fail with `NotFound` when the flow has no such version and `Bad` when the flow is invalid.
+/// no other version shows. Fail with `NotFound` when the flow has no such version. A flow that does not load can lose a version too.
 pub fn remove(folder: &Path, id: &str) -> Result<Vec<String>> {
-    let was = load(folder)?;
+    let root = canon(folder);
+    let shown = |mut data: Value| -> BTreeMap<String, PathBuf> {
+        let mut out = BTreeMap::new();
+        each_version(&mut data, |v| if let (Some(id), Some(f)) = (v["id"].as_str(), v["file"].as_str()) { out.insert(id.to_string(), canon(&root.join(f))); });
+        out
+    };
+    let was = shown(read(folder)?);
     let mut gone = vec![id.to_string()];
     edit(folder, |data| {
         let ids = |l: &[Value]| -> Vec<String> { l.iter().filter_map(|v| v["id"].as_str().map(String::from)).collect() };
@@ -1169,9 +1224,9 @@ pub fn remove(folder: &Path, id: &str) -> Result<Vec<String>> {
         Ok(())
     })?;
     if shelf::place(folder).is_some() {
-        let left = load(folder)?.files;
-        let files = gone.iter().filter_map(|g| was.files.get(g)).filter(|p| !left.values().any(|q| q == *p));
-        let drop: Vec<shelf::Change> = files.filter_map(|p| Some((p.strip_prefix(folder).ok()?.to_string_lossy().replace('\\', "/"), None))).collect();
+        let left = shown(read(folder)?);
+        let files = gone.iter().filter_map(|g| was.get(g)).filter(|p| !left.values().any(|q| q == *p));
+        let drop: Vec<shelf::Change> = files.filter_map(|p| Some((p.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/"), None))).collect();
         shelf::write_all(folder, &drop)?;
         let data = read(folder)?;
         sweep(folder, &data, &kept_pages(&data));
@@ -1472,7 +1527,7 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
     let done = filled.and_then(|_| edit(&root, |data| {
         fits(data)?;
         if is_link(&dest) { return Err(Error::Bad(format!("{rel} is a symbolic link"))); }
-        std::fs::rename(&tmp, &dest)?;
+        let was = data.clone();
         match screen {
             None => push(data, "screens", entry.clone()),
             Some(s) => {
@@ -1482,6 +1537,8 @@ pub fn add_version(folder: &Path, screen: Option<&str>, id: &str, label: &str, s
                 push(sc, "variants", entry.clone());
             }
         }
+        takes(&root, &was, data, &dest, std::fs::metadata(&tmp)?.len())?;
+        std::fs::rename(&tmp, &dest)?;
         Ok(())
     }));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
@@ -1564,8 +1621,11 @@ pub fn import(folder: &Path, pages: &Value, before: &[String], state: Option<&st
         let landed = edit(&root, |data| {
             if taken(data, id) { return Err(Error::Bad(format!("id '{id}' is taken"))); }
             if is_link(dest) { return Err(Error::Bad(format!("{file} is a symbolic link"))); }
-            std::fs::rename(tmp, dest)?;
             let mut entry = untyped(e);
+            let mut next = data.clone();
+            push(&mut next, "screens", entry.clone());
+            takes(&root, data, &next, dest, std::fs::metadata(tmp)?.len())?;
+            std::fs::rename(tmp, dest)?;
             match keep_page(&root, dest) {
                 Ok(rel) => { entry["base"] = json!(rel); paths.push(rel); }
                 Err(x) => unkept = Some(x.to_string()),
@@ -2446,7 +2506,39 @@ mod tests {
         for n in 2..30 { put(&format!("<h1>{n}</h1>")); }
         let all = past(&root);
         assert_eq!((all.len(), all[0].as_str(), all[19].as_str()), (crate::store::MAX_VERSIONS as usize, "<h1>9</h1>", "<h1>28</h1>"));
-        assert_eq!(shelf::list(&root.join("base")).unwrap().len(), 21);
+        assert_eq!(shelf::list(&root.join("base")).unwrap().len(), 20);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn no_write_leaves_a_flow_that_does_not_load_and_a_broken_one_can_be_mended() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-sound-{:016x}", rand::random::<u64>()));
+        let set = |screens: Value| shelf::write_all(&root, &[("flow.json".into(), Some(json!({"version": 1, "title": "T", "screens": screens, "edges": []}).to_string().into_bytes()))]).unwrap();
+        for f in ["screens/a.html", "screens/b.html"] { shelf::write_all(&root, &[(f.into(), Some(b"<p>old</p>".to_vec()))]).unwrap(); }
+        set(json!([{"id": "a", "file": "screens/a.html"}, {"id": "b", "file": "screens/b.html"}]));
+        let root = canon(&root);
+        let now = || (shelf::read(&root.join("flow.json")).unwrap(), shelf::read(&root.join("screens/a.html")).unwrap(), shelf::list(&root).unwrap().into_iter().map(|f| f.0).filter(|p| !p.ends_with(".flow.lock")).collect::<Vec<_>>());
+        edit(&root, |_| Ok(())).unwrap();
+        let was = now();
+        let put = |id: Option<&str>, w: Option<i64>, h: Option<i64>, view: Option<f64>| publish(&root, id, "New", (w, h), view, "<p>new</p>");
+        let area = crate::MAX_PAGE_AREA as i64;
+        for id in [None, Some("a")] {
+            for (w, h, view) in [(Some(-5), None, None), (None, Some(-1), None), (None, None, Some(-1.0)), (Some(area), Some(1), None)] { assert!(put(id, w, h, view).is_err()); }
+        }
+        assert!(resize(&root, "a", 0).is_err() && resize(&root, "a", area).is_err() && place(&root, "a", &json!("x"), &json!(1)).is_err());
+        let sha = json!({"flow.json": shelf::sha(&was.0)});
+        let nowhere = br#"{"version": 1, "screens": [{"id": "a", "file": "screens/a.html"}], "edges": [{"id": "e", "from": "a", "to": "z"}]}"#.to_vec();
+        for body in [None, Some(nowhere), Some(b"{".to_vec()), Some(br#"{"version": 1, "screens": [{"id": "a", "file": "screens/none.html"}]}"#.to_vec())] {
+            assert!(apply(&root, &sha, &json!({}), vec![("flow.json".into(), body)]).is_err());
+        }
+        assert_eq!(now(), was);
+
+        set(json!([{"id": "a", "file": "screens/a.html"}, {"id": "b", "file": "screens/b.html", "height": -1}, {"id": "c", "file": "screens/b.html", "width": -5}]));
+        assert!(put(None, None, None, None).is_err());
+        put(Some("b"), None, Some(900), None).unwrap();
+        assert!(load(&root).is_err());
+        assert_eq!(remove(&root, "c").unwrap(), ["c"]);
+        assert_eq!(load(&root).unwrap().files.len(), 2);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -2605,7 +2697,7 @@ mod tests {
                         let screens = d["screens"].as_array_mut().unwrap();
                         let n = screens.len();
                         std::thread::sleep(std::time::Duration::from_millis(5));
-                        screens.insert(n, json!({"id": format!("s{i}")}));
+                        screens.insert(n, json!({"id": format!("s{i}"), "file": "flow.json"}));
                         Ok(())
                     }).unwrap();
                 });
