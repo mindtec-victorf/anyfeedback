@@ -243,7 +243,7 @@ fn js(code: u16, v: &Value) -> Resp {
 /// Build the JSON error response of `e`: 404, 400, 409, 413 or 500 with {"error": message}, and 413 with
 /// {"error": message, "limit": {kind, max, value}} for a `Limit`.
 fn fail(e: Error) -> Resp {
-    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge | Error::Limit { .. } => 413, Error::Internal(_) => 500 };
+    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge | Error::Limit { .. } => 413, Error::Internal(_) | Error::Copy { .. } => 500 };
     let mut v = json!({"error": e.to_string()});
     if matches!(e, Error::Limit { .. }) { v["limit"] = e.limit(); }
     js(code, &v)

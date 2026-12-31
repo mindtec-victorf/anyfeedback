@@ -2,8 +2,9 @@
 
 use std::sync::atomic::{AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use anyfeedback::server::is_newer;
+use anyfeedback::Error;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -212,35 +213,68 @@ fn let_go(w: &WebviewWindow, hash: &str) -> tauri::Result<()> {
     w.destroy()
 }
 
-/// Finds or starts the server (see `serve`), trying again 2 s after a failure, and then opens in the window, when there is one, the
-/// path of the server left in `ASKED`. Until then the window says that AnyFeedback is starting, written again every 500 ms.
+/// Returns what the window says while no server answers, in Portuguese with `pt`: that the files are being prepared while the database is copied (`copying`), else why the last copy
+/// failed (`failed`), else that AnyFeedback is starting.
+fn opening(copying: bool, failed: Option<&Error>, pt: bool) -> String {
+    match failed {
+        _ if copying && pt => "Preparando seus arquivos para esta versão. Acontece uma vez e pode levar alguns minutos.".into(),
+        _ if copying => "Preparing your files for this version. It happens once and can take a few minutes.".into(),
+        Some(Error::Copy { needs: Some(n), to, .. }) => {
+            let (n, at) = (anyfeedback::gb(*n), to.parent().unwrap_or(to).display());
+            if pt { format!("Falta espaço no disco para preparar seus arquivos para esta versão. Deixe {} GB livres no disco de {at}. Nada foi alterado, e o AnyFeedback tenta de novo a cada 30 segundos.", n.replace('.', ",")) }
+            else { format!("There is not enough disk space to prepare your files for this version. Free up {n} GB on the disk of {at}. Nothing was changed, and AnyFeedback tries again every 30 seconds.") }
+        }
+        Some(Error::Copy { why, .. }) if pt => format!("Não foi possível preparar seus arquivos para esta versão: {why}. Nada foi alterado, e o AnyFeedback tenta de novo a cada 30 segundos."),
+        Some(Error::Copy { why, .. }) => format!("Your files could not be prepared for this version: {why}. Nothing was changed, and AnyFeedback tries again every 30 seconds."),
+        _ if pt => "Iniciando o AnyFeedback…".into(),
+        _ => "Starting AnyFeedback…".into(),
+    }
+}
+
+/// Writes in the window, when there is one, what `opening` returns now, and forgets the failure in `failed` once a copy moves again.
+fn say_opening(app: &AppHandle, failed: &mut Option<Error>) {
+    let copying = anyfeedback::cli::copying(&anyfeedback::home());
+    if copying { *failed = None; }
+    let Some(win) = app.get_webview_window("main") else { return };
+    let text = serde_json::json!(opening(copying, failed.as_ref(), portuguese()));
+    let _ = win.eval(format!("document.documentElement.style.cssText = 'background:#0b0b0f;color:#c9c9d1;font:15px system-ui'; if (document.body) document.body.textContent = {text}"));
+}
+
+/// Finds or starts the server (see `serve`), trying again 2 s after a failure, or 30 s after one of the copy of the database, and then opens in the window, when there is one, the
+/// path of the server left in `ASKED`. Until then the window says what goes on (see `opening`), written again every 500 ms.
 fn open_when_served(app: AppHandle) {
-    std::thread::spawn(move || loop {
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || drop(tx.send(serve())));
-        let served = loop {
-            match rx.recv_timeout(Duration::from_millis(500)) {
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let Some(win) = app.get_webview_window("main") else { continue };
-                    let _ = win.eval("document.documentElement.style.cssText = 'background:#0b0b0f;color:#c9c9d1;font:15px system-ui'; if (document.body) document.body.textContent = 'Starting AnyFeedback…'");
+    std::thread::spawn(move || {
+        let mut failed = None;
+        loop {
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || drop(tx.send(serve())));
+            let served = loop {
+                match rx.recv_timeout(Duration::from_millis(500)) {
+                    Err(mpsc::RecvTimeoutError::Timeout) => say_opening(&app, &mut failed),
+                    got => break got.unwrap_or_else(|e| Err(Error::Internal(e.to_string()))),
                 }
-                got => break got.unwrap_or_else(|e| Err(e.to_string())),
-            }
-        };
-        match served {
-            Ok(p) => {
-                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
-                PORT.store(p, Ordering::Relaxed);
-                if let (Some(win), Some(path)) = (app.get_webview_window("main"), asked.take()) {
-                    if let Ok(u) = format!("http://127.0.0.1:{p}/app#{path}").parse() {
-                        let _ = win.navigate(u);
+            };
+            match served {
+                Ok(p) => {
+                    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+                    PORT.store(p, Ordering::Relaxed);
+                    if let (Some(win), Some(path)) = (app.get_webview_window("main"), asked.take()) {
+                        if let Ok(u) = format!("http://127.0.0.1:{p}/app#{path}").parse() {
+                            let _ = win.navigate(u);
+                        }
+                    }
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("anyfeedback: the server did not start: {e}");
+                    let copy = matches!(e, Error::Copy { .. });
+                    if copy { failed = Some(e); }
+                    let turns = if copy { 60 } else { 4 };
+                    for _ in 0..turns {
+                        say_opening(&app, &mut failed);
+                        std::thread::sleep(Duration::from_millis(500));
                     }
                 }
-                return;
-            }
-            Err(e) => {
-                eprintln!("anyfeedback: the server did not start: {e}");
-                std::thread::sleep(Duration::from_secs(2));
             }
         }
     });
@@ -466,25 +500,37 @@ fn live() -> Option<u16> {
 /// Returns the port of a running AnyFeedback server: the recorded one when it answers, else one started on a background thread
 /// of this process (see `anyfeedback::server::run`). Holds `server.lock` of the state directory while it decides, as the CLI
 /// does, so only one server starts. Fails with the reason when the server does not listen within 90 seconds, which covers
-/// the wait for an older server to stop.
-fn serve() -> Result<u16, String> {
+/// the wait for an older server to stop; the time the database is copied (see `anyfeedback::cli::copying`) does not count, so only a copy that stopped moving fails, with `Copy`.
+fn serve() -> Result<u16, Error> {
     let dir = anyfeedback::home();
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("server.lock")).map_err(|e| e.to_string())?;
-    lock.lock().map_err(|e| e.to_string())?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("server.lock"))?;
+    lock.lock()?;
     if let Some(p) = live() {
         return Ok(p);
     }
-    let (tx, rx) = mpsc::channel::<Result<u16, String>>();
+    let (tx, rx) = mpsc::channel::<Result<u16, Error>>();
     let ready = tx.clone();
     std::thread::spawn(move || {
         let rt = match anyfeedback::server::runtime() {
             Ok(rt) => rt,
-            Err(e) => return drop(tx.send(Err(e.to_string()))),
+            Err(e) => return drop(tx.send(Err(e.into()))),
         };
         let r = rt.block_on(anyfeedback::server::run(None, move |p| drop(ready.send(Ok(p)))));
-        let _ = tx.send(r.map_err(|e| e.to_string()));
+        let _ = tx.send(r);
     });
-    rx.recv_timeout(Duration::from_secs(90)).map_err(|e| e.to_string())?
+    let mut t0 = Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(500)) {
+            Ok(r) => return r,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Internal("the server ended".into())),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if anyfeedback::cli::copying(&dir) { t0 = Instant::now(); }
+        if t0.elapsed() > Duration::from_secs(90) {
+            let part = dir.join("anyfeedback.db.bak-format.part");
+            return Err(if part.exists() { Error::Copy { needs: None, to: part, why: "the copy stopped moving".into() } } else { Error::Internal("no answer in 90 s".into()) });
+        }
+    }
 }
 
 /// Opens `url`, a web address, an address of another app (such as `claude://`) or a folder, in the program the system has for
@@ -518,7 +564,7 @@ struct Questions {
 
 impl Questions {
     /// Returns how many agents' questions wait for a person across every file of the database in the state directory, or 0 when
-    /// it cannot be read. They are counted again only when the database changed since the last call.
+    /// it cannot be read or the server has not brought it to this format yet. They are counted again only when the database changed since the last call.
     fn waiting(&mut self) -> usize {
         self.count().unwrap_or_else(|| {
             *self = Self::default();
@@ -531,7 +577,7 @@ impl Questions {
         if self.store.is_none() {
             let db = anyfeedback::home().join("anyfeedback.db");
             if !db.exists() { return None; }
-            self.store = anyfeedback::store::Store::open(&db).ok();
+            self.store = anyfeedback::store::Store::open_ready(&db).ok();
         }
         let st = self.store.as_ref()?;
         let version = st.version().ok()?;
@@ -792,7 +838,21 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotted, is_newer, signed_setup, target, tooltip, update_failed, Questions, SETUP};
+    use super::{dotted, is_newer, opening, Error, signed_setup, target, tooltip, update_failed, Questions, SETUP};
+
+    #[test]
+    fn the_window_says_what_holds_the_opening() {
+        let say = |copying: bool, needs: Option<Option<u64>>, pt: bool| {
+            let e = needs.map(|needs| Error::Copy { needs, to: std::path::Path::new("home").join("a.db"), why: "the copy stopped moving".into() });
+            opening(copying, e.as_ref(), pt)
+        };
+        assert_eq!((say(false, None, false), say(false, None, true)), ("Starting AnyFeedback…".into(), "Iniciando o AnyFeedback…".into()));
+        assert!(say(true, Some(None), false).starts_with("Preparing your files") && say(true, None, true).starts_with("Preparando seus arquivos"));
+        let full = Some(Some(2_345_000_000));
+        assert!(say(false, full, false).contains("2.2 GB on the disk of home.") && say(false, full, true).contains("2,2 GB livres no disco de home."));
+        assert!(say(false, Some(None), false).contains("the copy stopped moving") && say(false, Some(None), true).starts_with("Não foi possível"));
+        assert_eq!(opening(false, Some(&Error::Internal("x".into())), false), "Starting AnyFeedback…");
+    }
 
     #[test]
     fn only_a_higher_release_tag_is_newer() {

@@ -484,8 +484,8 @@ impl Store {
     /// columns of newer versions to an older database and group the canvases that have no file into one file per chat. The
     /// database is kept in WAL mode, and one in another mode is converted here; when the conversion is not possible now (another
     /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
-    /// A database of an earlier FORMAT is copied beside itself before anything in it changes (see `copy_before`). Fail with `Bad`, changing nothing, when that copy
-    /// cannot be made or when the database is of a later FORMAT, which a newer version of the program wrote.
+    /// A database of an earlier FORMAT is copied beside itself before anything in it changes (see `copy_before`). Fail, changing nothing, with `Copy` when that copy
+    /// cannot be made and with `Bad` when the database is of a later FORMAT, which a newer version of the program wrote.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
         let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), turns: Mutex::default(), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), troubles: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
@@ -609,26 +609,49 @@ impl Store {
     }
 
     /// Copy the database, with what its write-ahead log holds, to `<database>.bak-format-<format>` beside it, replacing an earlier copy of that name only once the new one is whole. One process copies at a
-    /// time, under the lock `<database>.format.lock`, and one that waited for another copies nothing. Fail with `Bad` when the copy cannot be made, as when the disk is full.
+    /// time, under the lock `<database>.format.lock`, and one that waited for another copies nothing. The copy reaches the disk
+    /// every `STEP` pages, so the time of `<database>.bak-format.part` tells whether it still moves (see `crate::cli::copying`). Fail with `Copy` when it cannot be made; a disk with no room for it is
+    /// told before the first page where the system reserves the room of a file (Windows).
     fn copy_before(&self) -> Result<()> {
         let beside = |end: &str| { let mut p = self.path.clone().into_os_string(); p.push(end); PathBuf::from(p) };
         let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(beside(".format.lock"))?;
         lock.lock()?;
         let Some(v) = self.format()?.filter(|v| *v < FORMAT) else { return Ok(()) };
         let (part, out) = (beside(".bak-format.part"), beside(&format!(".bak-format-{v}")));
-        let copy = || -> Result<()> {
+        const STEP: i32 = 16384;
+        let mut db = self.db()?;
+        let from = db.transaction()?;
+        let size: i64 = from.query_row("SELECT page_count*page_size FROM pragma_page_count, pragma_page_size", [], |r| r.get(0))?;
+        let mut full = false;
+        let mut copy = || -> Result<()> {
             let _ = std::fs::remove_file(&part);
-            let (from, mut to) = (self.db()?, Connection::open(&part)?);
+            let file = std::fs::File::create(&part)?;
+            let room = file.set_len(size as u64).and_then(|()| file.set_len(0));
+            full = room.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+            room?;
+            let mut to = Connection::open(&part)?;
             to.execute_batch("PRAGMA synchronous=OFF")?;
-            let done = rusqlite::backup::Backup::new(&from, &mut to)?.step(-1)?;
-            if done != rusqlite::backup::StepResult::Done { return Err(Error::Internal("the database is in use".into())); }
+            {
+                let pages = rusqlite::backup::Backup::new(&from, &mut to)?;
+                loop {
+                    let step = pages.step(STEP).inspect_err(|e| full = e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull))?;
+                    file.sync_all()?;
+                    match step {
+                        rusqlite::backup::StepResult::Done => break,
+                        rusqlite::backup::StepResult::More => {}
+                        _ => return Err(Error::Internal("the database is in use".into())),
+                    }
+                }
+            }
             to.close().map_err(|e| e.1)?;
-            std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
+            file.sync_all()?;
+            drop(file);
             Ok(std::fs::rename(&part, &out)?)
         };
-        copy().map_err(|e| {
+        let done = copy();
+        done.map_err(|e| {
             let _ = std::fs::remove_file(&part);
-            Error::Bad(format!("the database must be copied to {} before this version changes it, and the copy failed: {e}. Nothing was changed; it needs as much free space as {}", out.display(), self.path.display()))
+            Error::Copy { needs: full.then_some(size as u64), to: out.clone(), why: e.to_string() }
         })
     }
 
@@ -4716,6 +4739,10 @@ mod tests {
         assert!(version(&path) == FORMAT && names().is_empty(), "a new database has nothing to copy");
         Connection::open(&path).unwrap().execute_batch("DROP TABLE imported; DROP TRIGGER imported_over; PRAGMA user_version=0").unwrap();
         assert!(Store::open_ready(&path).is_err() && version(&path) == 0 && names().is_empty());
+        let part = dir.join("a.db.bak-format.part");
+        std::fs::create_dir(&part).unwrap();
+        assert!(matches!(Store::open(&path), Err(Error::Copy { needs: None, .. })) && version(&path) == 0);
+        std::fs::remove_dir(&part).unwrap();
         assert_eq!(Store::open(&path).unwrap().get_canvas(&cid).unwrap()["title"], "Orders");
         assert_eq!((version(&path), names()), (FORMAT, vec!["a.db.bak-format-0".to_string(), "a.db.format.lock".to_string()]));
         let copy = dir.join("a.db.bak-format-0");

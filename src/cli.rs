@@ -621,7 +621,12 @@ fn reach() -> std::result::Result<String, String> {
     let dir = home();
     let _ = std::fs::create_dir_all(&dir);
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("server.lock")).map_err(|e| e.to_string())?;
-    lock.lock().map_err(|e| e.to_string())?;
+    let mut told = false;
+    while let Err(e) = lock.try_lock() {
+        if let std::fs::TryLockError::Error(e) = e { return Err(e.to_string()); }
+        tell_copy(&dir, &mut told);
+        std::thread::sleep(Duration::from_millis(100));
+    }
     if let Some(p) = settle()? { return Ok(format!("http://127.0.0.1:{p}")); }
     while installing(&dir) {
         std::thread::sleep(Duration::from_millis(500));
@@ -639,19 +644,23 @@ fn reach() -> std::result::Result<String, String> {
         cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let (mut t0, mut told) = (Instant::now(), false);
+    let mut t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(90) {
         if let Some(p) = live() { return Ok(format!("http://127.0.0.1:{p}")); }
-        if copying(&dir) {
-            t0 = Instant::now();
-            if !told { eprintln!("anyfeedback: copying the database before this version changes it, once only; a large one takes minutes"); }
-            told = true;
-        }
+        if tell_copy(&dir, &mut told) { t0 = Instant::now(); }
         if child.try_wait().map_err(|e| e.to_string())?.is_some_and(|s| !s.success()) { break; }
         std::thread::sleep(Duration::from_millis(100));
     }
     let said = std::fs::read(dir.join("server.log")).ok().and_then(|l| l.get(before..).map(|l| String::from_utf8_lossy(l).into_owned())).and_then(|l| last_words(&l));
     Err(format!("server did not start{}; see {}", said.map_or(String::new(), |w| format!(": {w}")), dir.join("server.log").display()))
+}
+
+/// Say once on stderr, keeping in `told` that it was said, that the database of the state directory `dir` is being copied; return whether it is (see `copying`).
+fn tell_copy(dir: &Path, told: &mut bool) -> bool {
+    let now = copying(dir);
+    if now && !*told { eprintln!("anyfeedback: copying the database before this version changes it, once only; a large one takes minutes"); }
+    *told |= now;
+    now
 }
 
 /// Return whether the server of the state directory `dir` is copying its database before the first use by this version (see `Store::open`): the unfinished copy is there and something was written to it in the last 60 s.
