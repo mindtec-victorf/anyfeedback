@@ -2246,8 +2246,31 @@ pub fn extract_parts(folder: &Path) -> Result<Value> {
     Ok(json!({"parts": out, "screens": changed, "skipped": skipped}))
 }
 
-/// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, warnings}: the count
-/// of screens and variants, the count of arrows (with the one into each decision), and one "network: <files>: <url>" for each http(s)
+/// Return one "cut-text: card <id>: …" for each node of `back`, a section as `backend` returns it, whose title or line is longer than
+/// its card shows, with each cut text, its length and the length that fits. A node with no line shows its first row there.
+fn cut_cards(back: &Value) -> Vec<String> {
+    const FITS: [(&str, usize); 2] = [("title", 16), ("line", 20)];
+    items(back, "nodes").iter().filter_map(|n| {
+        let long: Vec<String> = FITS.iter().filter_map(|&(key, fits)| {
+            let own = n[key].as_str().unwrap_or("");
+            let row = || items(n, "rows").first().and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+            let (name, shown) = if key == "line" && own.is_empty() { ("first row", row()) } else { (key, own.to_string()) };
+            let has = shown.chars().count();
+            (has > fits).then(|| format!("{name} {shown:?} has {has} characters, about {fits} fit"))
+        }).collect();
+        (!long.is_empty()).then(|| format!("cut-text: card {}: {}", n["id"].as_str().unwrap_or(""), long.join("; ")))
+    }).collect()
+}
+
+/// Return the `cut_cards` warnings of the back end in `text`, the content of a flow.json, or none when it does not hold a valid one.
+pub fn cut_cards_in(text: &[u8]) -> Vec<String> {
+    let data: Value = serde_json::from_slice(text).unwrap_or_default();
+    backend(data.get("backend")).map(|b| cut_cards(&b)).unwrap_or_default()
+}
+
+/// Validate the flow in `folder` as the canvas loads it (see `load`) and return {ok: true, screens, edges, nodes, wires, steps,
+/// warnings}: the count of screens and variants, the count of arrows (with the one into each decision), the counts of cards, wires
+/// and steps of its back end, one "cut-text: card …" for each card that cuts its text (see `cut_cards`), and one "network: <files>: <url>" for each http(s)
 /// address that a screen's HTML (with its parts placed, see `assemble`) or a stylesheet of the folder still loads (see
 /// `remote`), which the screen misses when that server is off or the folder travels, and one "repeated: …" for each
 /// `<header>`, `<nav>`, `<aside>`, `<footer>` or `<dialog>` block that two or more screens still repeat without a part (see
@@ -2295,7 +2318,10 @@ pub fn check(folder: &Path) -> Result<Value> {
         members.iter().map(|m| screens[m.0].0.as_str()).for_each(|id| if !ids.contains(&id) { ids.push(id) });
         warnings.push(format!("repeated: the <{tag}> of {} screens ({}) is the same block without a part; flow-extract-parts moves it to parts/", ids.len(), ids.join(", ")));
     }
-    Ok(json!({"ok": true, "screens": fl.data["screens"].as_array().map_or(0, Vec::len), "edges": fl.data["edges"].as_array().map_or(0, Vec::len), "warnings": warnings}))
+    let back = &fl.data["backend"];
+    warnings.extend(cut_cards(back));
+    Ok(json!({"ok": true, "screens": items(&fl.data, "screens").len(), "edges": items(&fl.data, "edges").len(), "nodes": items(back, "nodes").len(),
+              "wires": items(back, "wires").len(), "steps": items(back, "steps").len(), "warnings": warnings}))
 }
 
 #[cfg(test)]
@@ -2336,6 +2362,24 @@ mod tests {
         let f = load(&root).unwrap().data;
         assert_eq!((&f["paths"][0]["edges"][1], &f["edges"][0]["how"], &f["edges"][1]["back"]), (&json!("home"), &json!("Clicks"), &json!(true)));
         for bad in [json!([]), json!(["go", "go"]), json!(["none"])] { walk(bad.clone()); assert!(load(&root).is_err(), "{bad}"); }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn check_counts_the_back_end_and_names_each_card_that_cuts_its_text() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-cards-{:016x}", rand::random::<u64>()));
+        let flow = json!({"version": 1, "title": "T", "screens": [], "backend": {
+            "nodes": [{"id": "fits", "title": "x".repeat(16), "line": "ç".repeat(20)}, {"id": "long", "title": "x".repeat(17), "line": "ç".repeat(21)},
+                      {"id": "row", "title": "R", "rows": [["port", "y".repeat(20)]]}, {"id": "hidden", "title": "H", "line": "ok", "rows": [["port", "y".repeat(20)]]}],
+            "wires": [{"id": "w", "from": "fits", "to": "long"}], "steps": [{"title": "One"}, {"title": "Two"}]}}).to_string();
+        shelf::write_all(&root, &[("flow.json".into(), Some(flow.clone().into_bytes()))]).unwrap();
+        let got = check(&root).unwrap();
+        assert_eq!((&got["screens"], &got["nodes"], &got["wires"], &got["steps"]), (&json!(0), &json!(4), &json!(1), &json!(2)));
+        let told = [format!("cut-text: card long: title {:?} has 17 characters, about 16 fit; line {:?} has 21 characters, about 20 fit", "x".repeat(17), "ç".repeat(21)),
+                    format!("cut-text: card row: first row {:?} has 25 characters, about 20 fit", format!("port {}", "y".repeat(20)))];
+        assert_eq!(got["warnings"], json!(told));
+        assert_eq!(cut_cards_in(flow.as_bytes()), told);
+        assert!(cut_cards_in(b"not json").is_empty() && cut_cards_in(br#"{"version": 1}"#).is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

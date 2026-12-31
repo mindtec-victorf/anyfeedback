@@ -34,6 +34,7 @@ Every artboard keeps the size you give it with `--width` and `--height` (a new o
 - **`origin-mismatch`, from AnySnap:** the page was opened at one local host (`127.0.0.1:3000`) and asked for resources at another on the same port (`localhost:3000`, usually the app's `APP_URL`). AnySnap fetched them from the host you opened, so the CSS is in; set the app URL to match.
 - **`no-hydration`, from AnySnap:** a request under `/_next/` failed or got a 4xx or 5xx, so the Next.js page was frozen without its JavaScript. On `next dev`, add the host to `allowedDevOrigins` in `next.config`, then freeze again.
 
+- **`cut-text: card <id>`, from `flow-file` and `flow-check`:** a back-end card cuts its title or line. Shorten it to the length named and put the rest in `gets`, `does` or `gives`.
 - **`cut-text`, text a person sees cut:** at 1440 px, or at 390 px on a page that adapts to it. It is read after the publish answers, so it comes as a line of `watch` (`warning=cut-text canvas= artboard= label= :: <width>px at="<selector>" "<text>"`), or, without a watch, in the `warnings` of the next `publish` or `start` on that canvas. Each one is told once, until the text changes.
 
 `--ignore-warning <code>` (repeatable, on any verb) leaves a code you already know about out of the output.
