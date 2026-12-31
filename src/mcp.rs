@@ -13,8 +13,8 @@ use std::time::Duration;
 
 const SKIP: [&str; 9] = ["stop", "stop-old-watches", "serve", "watch", "edit", "agent-guide", "hook-session-start", "hook-user-prompt", "mcp"];
 const READS: [&str; 17] = ["files", "find-secrets", "folders", "changes", "history", "flow-check", "contract", "release", "coverage", "inbox", "notes", "share-url", "outline", "get-node", "part-list", "part-get", "verbs"];
-const ERASES: [(&str, &[&str]); 9] = [
-    ("delete-canvas", &[]), ("publish-many", &[]), ("publish", &["artboard", "dir"]), ("finish", &["publish"]), ("part-patch", &["html", "html_file", "text"]),
+const ERASES: [(&str, &[&str]); 6] = [
+    ("delete-canvas", &[]), ("part-patch", &["html", "html_file", "text"]),
     ("flow-file", &["from", "delete"]), ("brief", &["text", "unlink"]), ("note", &["drop"]), ("write", &["drop"]),
 ];
 const MAX_STEPS: usize = 50;
@@ -167,7 +167,7 @@ pub fn tools() -> Vec<Value> {
         "items": {"type": "object", "properties": {"verb": verb, "arguments": arguments}, "required": ["verb"]}});
     out.push(json!({"name": "run", "description": "Run one verb by name, or several in one call with steps: any but wait and what erases. It stops at the first step that fails and tells which one and what the others returned.",
         "inputSchema": {"type": "object", "properties": {"verb": verb, "arguments": arguments, "steps": steps}, "required": []}, "annotations": marks("run")}));
-    out.push(json!({"name": "erase", "description": "Run one verb that erases or replaces something whole with no copy kept: delete_canvas, publish_many, note or write with drop, flow_file with from or delete, part_patch of a whole part, or an out file that exists.",
+    out.push(json!({"name": "erase", "description": "Run one verb that erases or replaces something whole with no copy kept: delete_canvas, note or write with drop, flow_file with from or delete, part_patch of a whole part, or an out file that exists.",
         "inputSchema": {"type": "object", "properties": {"verb": verb, "arguments": arguments}, "required": ["verb"]}, "annotations": marks("erase")}));
     out
 }
@@ -547,7 +547,7 @@ mod tests {
             assert!(when.iter().all(|w| known.iter().any(|k| k == w)), "{name}");
         }
         let hint = |n: &str| list.iter().find(|t| t["name"] == n).unwrap()["annotations"]["destructiveHint"].clone();
-        assert_eq!((hint("run"), hint("erase"), hint("reply")), (false.into(), true.into(), false.into()));
+        assert_eq!((hint("run"), hint("erase"), hint("publish"), hint("finish")), (false.into(), true.into(), false.into(), false.into()));
     }
 
     #[test]
@@ -582,7 +582,6 @@ mod tests {
             ("delete_canvas", serde_json::json!({"canvas": "c"}), "erase"), ("note", serde_json::json!({"canvas": "c", "drop": 1}), "erase"),
             ("flow-file", serde_json::json!({"canvas": "c", "path": "a", "delete": true}), "erase"), ("part_patch", serde_json::json!({"canvas": "c", "part": "p", "html-file": "x"}), "erase"),
             ("snapshot", serde_json::json!({"url": "http://127.0.0.1:1", "out": here}), "erase"), ("brief", serde_json::json!({"canvas": "c", "text": ""}), "brief"),
-            ("publish", serde_json::json!({"canvas": "c", "artboard": "a", "file": "x"}), "publish"), ("finish", serde_json::json!({"comment": 1, "text": "t", "publish": ["a=b"]}), "finish"),
         ] {
             let end = format!("call the tool {own}");
             assert!(said(call("run", step(verb, args.clone()))).contains(&end), "{verb}");
@@ -590,7 +589,8 @@ mod tests {
             assert!(list.contains("step 1: ") && list.contains(&end) && list.contains("no step ran"), "{list}");
         }
         for (verb, args) in [("note", serde_json::json!({"canvas": "c", "text": "t"})), ("flow_file", serde_json::json!({"canvas": "c", "path": "a", "delete": false})),
-            ("part_patch", serde_json::json!({"canvas": "c", "part": "p", "selector": "b", "text": "t"})), ("publish", serde_json::json!({"canvas": "c", "label": "l", "file": "x"}))] {
+            ("part_patch", serde_json::json!({"canvas": "c", "part": "p", "selector": "b", "text": "t"})), ("publish", serde_json::json!({"canvas": "c", "artboard": "a", "file": "x"})),
+            ("finish", serde_json::json!({"comment": 1, "text": "t", "publish": ["a=b"]})), ("publish_many", serde_json::json!({"canvas": "c", "pages": "p"}))] {
             assert!(super::barred(super::verb(verb).unwrap(), args.as_object().unwrap()).is_none(), "{verb}");
             assert!(said(call("erase", step(verb, args))).contains("erases nothing: call run"), "{verb}");
         }
