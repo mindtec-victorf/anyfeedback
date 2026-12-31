@@ -547,6 +547,7 @@ impl App {
                     let body = t.replacen(&old, &new, 1);
                     (p, body)
                 };
+                flow::grows(&dir, &target, body.len() as u64)?;
                 shelf::write(&target, body.as_bytes())?;
                 json!(target.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| target.to_string_lossy().into_owned()))
             }
